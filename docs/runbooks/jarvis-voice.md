@@ -33,9 +33,9 @@ spoken replies. Wake chimes, timers and music remain separate audio paths.
 No UI-managed pipeline edits are needed. Music playback still uses the soundbar.
 
 The face subscribes to the response sensor along with its three existing
-entities. It renders plain text, retains the latest response across idle and
-reconnects, and scrolls long replies. Face version 20 is adopted by the existing
-config polling mechanism even when the kiosk boot URL has an earlier version.
+entities. It renders plain text and scrolls long replies. Each reply clears
+20 seconds after publication, including when the face reconnects during that
+window. The kiosk adopts new face versions through config polling.
 
 Model caches and encrypted Groq credentials are retained for recovery; this
 change does not delete persistent data or revoke an external API key. Roll back
@@ -663,11 +663,9 @@ Local NVMe avoids a NAS dependency for inference, but is not an independent back
   jank the T600; if it does, suspect the pipeline first.
 - Face deploys are self-updating. `home-assistant/www/jarvis/` ships in the
   HA ConfigMap and the init container copies it onto the PVC
-  (`/config/www/jarvis/`) on every HA start; bump `face_version` in
-  `config.json` and the kiosk `?v=` in
-  `flake/hosts/homelab-05/default.nix` to match. The face polls
-  `config.json` every 60s and self-navigates to the new version, bypassing
-  the kiosk browser cache. No kiosk restart is needed.
+  (`/config/www/jarvis/`) on every HA start. Bump `face_version` in
+  `config.json` with each change. The face polls that file every 60 seconds
+  and self-navigates to the new version, bypassing the kiosk browser cache.
 
 ## Observability
 
