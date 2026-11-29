@@ -88,6 +88,19 @@
       "auto": true
     },
     {
+      "name": "home-pc-01",
+      "paths": [
+        "flake/hosts/home-pc-01/",
+        "flake/modules/fleet-ssh-keys.nix",
+        "config/ci/remote-hosts.known_hosts",
+        "config/uptime/"
+      ],
+      "operations": [
+        "deploy-home-pc-01"
+      ],
+      "auto": true
+    },
+    {
       "name": "agent-workspace-host",
       "paths": [
         "flake/modules/agent-workspace",
@@ -121,7 +134,6 @@
         "scripts/k3s_backup_source.py"
       ],
       "operations": [
-        "deploy-fleet-dry-run",
         "deploy-fleet"
       ],
       "auto": true
@@ -158,6 +170,7 @@
         "flake/modules/projectctl.nix",
         "config/ci/projectctl-contracts.json",
         "config/ci/ship-routes.json",
+        "config/ci/schedules.json",
         "secrets/woodpecker-clone.sops.env",
         "scripts/ci/build_users.py",
         "scripts/ci/container_release.py",
@@ -180,7 +193,6 @@
         "secrets/registry-ci-issuer.sops.json"
       ],
       "operations": [
-        "deploy-ci-host-dry-run",
         "deploy-ci-host"
       ],
       "auto": true
@@ -191,7 +203,6 @@
         "scripts/ci/state.py"
       ],
       "operations": [
-        "deploy-fleet-dry-run",
         "deploy-fleet"
       ],
       "auto": true

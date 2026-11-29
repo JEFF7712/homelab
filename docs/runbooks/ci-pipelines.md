@@ -8,7 +8,19 @@ to GitHub as the off-site source copy; recovery is in
 
 All agents use Docker. Sandbox jobs receive no production credentials,
 host mounts, Docker socket, privileged mode, or host Nix trust. Containers
-have an 8 GiB memory limit and two CPU quota. The Docker daemon uses ci.slice.
+have an 8 GiB memory limit; the CPU quota is per agent (below). The Docker
+daemon uses ci.slice.
+
+Sandbox and trusted job containers get `/dev/kvm`, so NixOS VM checks run
+under KVM instead of TCG. Under TCG the four VM checks took a median 10
+minutes of every full gate, one at a time, and `niks3-cache-service` missed
+its shell timeout in every `cache-publish` run of 2026-11-21, which then
+published nothing. Woodpecker passes step `devices` only to repositories
+with volume trust, which the policy keeps cleared, so the agents carry
+`flake/patches/woodpecker-agent-devices.patch`: `WOODPECKER_BACKEND_DOCKER_DEVICES`
+adds agent-chosen devices to every container of that agent. Deploy-tier
+containers do not get it. `/dev/kvm` exposes the host kernel's KVM
+interface to job code; it grants no file, socket or credential access.
 Validation runs in the slim `ci` dev shell; protected operations run in
 the `ops` shell, which adds registry, cache, and release clients but leaves
 out the virtualization and GUI closure of the default shell (2.4 GiB instead
@@ -23,9 +35,11 @@ and its kubelet reserves 8 GiB for typical concurrent CI (one validation
 and one operation) beside the system's 2 GiB and the agent workspaces'
 14 GiB, so GPU pods there are not scheduled into CI memory. monerod on
 homelab-04 is capped at 2 GiB, and the CPU-only, NFS-backed games apps
-prefer homelab-02 and homelab-03. The homelab-05 CI slice is limited to three CPUs and 10 GiB, with that budget
-reserved from the kubelet alongside the Omarchy VM. Jobs retain the two-CPU
-and 8 GiB container limits.
+prefer homelab-02 and homelab-03. On homelab-05 the kubelet reserves three
+CPUs and 10 GiB for CI alongside the Omarchy VM; the CI slice is capped at
+10 GiB and may burst to six CPUs, with CPUWeight 50 so pods win when they
+compete, as on homelab-04. A hard three-CPU cap left full gates CPU-bound
+while the host idled. Jobs keep the 8 GiB container limit.
 
 Job Nix builds as the `cibld` users (UIDs 40001+) that every server-owned
 Nix step adds to its container as its first command, selected by
@@ -90,7 +104,13 @@ reuse evidence falls back to source validation.
 
 Cron reuse is a separate mechanism: a successful main validation for the same
 commit can be reused within 24 hours, and a schedule defers gated work while
-main validation is running. See the scheduling section below and
+main validation is running. When a validation of the commit failed within the
+last hour, schedules skip gated work instead of revalidating (a
+`main-validation-failed` marker); after that hour the next schedule
+revalidates, so a flaky failure heals. Before 2026-11-21 every promote run
+revalidated a red main, holding a sandbox slot ten minutes in fifteen. The
+watchdog always runs ungated, and `cache-publish` runs ungated whenever a
+schedule defers or skips, so a red main no longer lets the Nix cache go cold. See the scheduling section below and
 `scripts/ci/policy.py`.
 
 ### Safe change-based scoping
@@ -123,7 +143,12 @@ Validation steps invoke `python -m scripts.ci.validate repository`:
   narrow changes run the union of their checks. A scoped lane also runs every
   unit test that names a changed file, or a directory of it at least three
   levels deep, including `ROOT / "flake" / "hosts" / ...` written in parts
-  (`reading_tests` in `scripts/ci/scope.py`). Validation infrastructure
+  (`reading_tests` in `scripts/ci/scope.py`). It also runs every test whose
+  `glob`, `rglob` or `iterdir` of a repository directory matches a changed
+  path: `(ROOT / "gitops").rglob("*.yaml")` reads every manifest, and a
+  directory part no literal names reads the whole tree. #2008 merged two
+  unclassified namespaces because the test that scans them did not run.
+  Validation infrastructure
   (`scripts/checks/`, CI config, flake inputs, and the gate's own
   `scripts/ci/` modules), shared Nix modules, and any unmapped path still force
   the full gate. The gate's modules are those that select, run or report
@@ -138,6 +163,30 @@ Validation steps invoke `python -m scripts.ci.validate repository`:
   breaks an unrelated test fails its own main pipeline. API display-list
   truncation cannot omit checks; missing mirror evidence falls back to full
   validation.
+- **Branches that contain main validate as main** (`CI_MAIN_BACKSTOP=1`),
+  and their merge reuses that result: when a main push's tree equals a
+  branch head that contained the merge's first parent, and that branch
+  push passed validation-v2 within 24 hours, main's validation-v2 only
+  names the reused pipeline. Both runs see the same changed paths, and the
+  backstop gives the branch main's whole-suite scope, so the second run
+  proved nothing new; on 2026-11-21 nine of twelve merges matched, each
+  repeating a validation of up to 18 minutes. The policy keeps the
+  eligible heads in memory, so after a policy restart main validates
+  normally.
+- **Independent merges deploy from their branch result.** When a merge's
+  branch head and main's newer changes are independent under the merge
+  policy's freshness rule (`scripts/verifier/freshness.py`, which is why the
+  head merged without revalidation) and that exact head passed validation-v2
+  on a branch push within 24 hours, main's validation-v2 names the reused
+  pipeline and a separate `main-backstop` workflow runs the full scoped
+  validation of the merged tree. Nothing depends on `main-backstop`: the
+  deployment policy accepts a running parent whose validation-v2 passed,
+  and `just ship` deploys once only the backstop is still running, saving
+  the 2.5-3.3 minute main validation. A backstop failure turns main red and
+  alerts, and stops a ship that has not deployed yet; an interaction the
+  freshness scopes miss can therefore reach a deployment before main
+  catches it, the accepted trade. Any other main push still validates
+  before deploying.
 - **Full offline gate**: Periodic cron runs, release tags, and
   any changes touching shared Nix files or infrastructure paths unconditionally run the
   full offline gate (`just check`, whose flake lane is `scripts/checks/flake.sh`).
@@ -154,9 +203,15 @@ Nix-integration subset rather than running the suite twice. The sandbox has no
 `python -m scripts.ci.tests --nix-integration` selects exactly those modules
 and the Python lane runs them with `SKIP_NIX_EVAL=0`. Before this, only the Zot
 and agent-workspace modules ran, and a stale `tests.test_host_secrets`
-assertion stayed red on `main` for days without failing CI. The subset takes
-about 95 s and peaks near 0.8 GB; keep each module's `nix eval` to one host at
-a time so it fits beside the flake lane's evaluators.
+assertion stayed red on `main` for days without failing CI. The subset runs
+its modules on two workers (`CI_NIX_INTEGRATION_JOBS`), about 120 s instead of
+176 s serially, and each module's evaluator peaks near 0.8 GB; keep each
+module's `nix eval` to one host at a time so two fit beside the flake lane's
+evaluators. Exporting host facts from the flake evaluation instead was
+considered and set aside: `nix-eval-jobs` evaluates each attribute in its own
+worker, so the facts would repeat the host evaluations there, and one
+attribute holding every host's facts brings back the single-evaluator memory
+peak.
 
 The flake lane evaluates every check and every host configuration with
 `nix-eval-jobs` (two workers, each restarted past 2048 MiB) instead of
@@ -271,6 +326,12 @@ stalls) and completely decommissioned on 2026-11-17 (`atticd`, port 8080,
   update it.
 - A niks3 path error or exit status fails `cache-publish`, so a niks3 fault
   shows as a red maintenance run.
+- A target that fails to build (typically a VM check timing out under load)
+  also fails `cache-publish`, but only after the targets that did build are
+  pushed. Before 2026-11-21 one flaky check withheld every path, the cache
+  went cold, and each full validation rebuilt about 13 minutes of VM checks.
+  An evaluation failure, or an exit status the build report does not
+  explain, still publishes nothing.
 - Trusted key: `homelab-niks3-1:LXFpoJ6mA2PYYca5dMeXCu+I2Qqt6i8WeOlh5qTUhec=`.
   Rotating `/persist/niks3/signing-key` needs the new public key in every
   substituter list above first.
@@ -295,11 +356,15 @@ keeps completed configurations out of a single long-lived evaluator.
 
 The fast builder comes from pinned nixpkgs in the `ops` or `default`
 development shell. Its selection is
-generated from the native builder's same 23 homelab targets: seven host
-systems, all thirteen checks and three development shells. `just cache-populate`
+generated from the native builder's same 26 homelab targets: seven host
+systems, all sixteen checks and three development shells. `just cache-populate`
 publishes the same target set, including the Zot service VM check. The fast
 builder uses two evaluation workers, a 2048 MiB memory budget per worker and
-two concurrent build jobs.
+two concurrent build jobs. The four VM checks (agent-workspace packet flow and
+libvirt normalization, the Zot and niks3 services) build in a second pass,
+one at a time: CI containers have no KVM, and four emulated tests sharing a
+two-CPU trusted slot timed out booting niks3's VMs on every run for six hours
+(2026-11-21).
 The initial 1536 MiB budget caused worker restarts; the matched CI runs also
 observed worker retries at the 4096 MiB combined budget in two fast runs.
 The worker budget does not cap total process memory. The CI container's
@@ -344,9 +409,10 @@ Timing visibility is provided by `scripts.ci.run` and `scripts.ci.timings_report
   and the other check names in the same breakdown. Each measures the Nix
   invocation, including substitution and dependencies, rather than only
   the check's test process. `scripts/checks/flake_jobs.py` builds VM tests
-  in their own pool, one per four CPUs of quota and at least one, because
-  CI guests run under TCG and two in a two-CPU container miss their boot
-  timeouts. Other checks build half the quota at once (at least two;
+  in their own pool. With `/dev/kvm` that is one per two CPUs of quota,
+  at most two beside host evaluation in the 8 GiB limit; without it, one
+  per four CPUs, because TCG guests two at a time in a two-CPU container
+  miss their boot timeouts. At least one either way. Other checks build half the quota at once (at least two;
   `CI_FLAKE_BUILD_JOBS` overrides), so rebuilt VM tests no longer queue the
   unit suite behind them, and `repository-contract` splits the unit suite
   by module across `NIX_BUILD_CORES` workers (`scripts.ci.tests --jobs`).
@@ -368,7 +434,13 @@ cannot be read, the import runs anyway.
 
 Cron schedules are owned by `config/ci/woodpecker-crons.json`, repository
 settings by `config/ci/woodpecker-repository.json`, and the operations each
-schedule runs by `SCHEDULES` in `scripts/ci/policy.py`. Reconcile the live
+schedule runs by `config/ci/schedules.json`. Agents own the schedules: the
+policy runs only read-only scheduled operations and mutations the catalog
+grants to agents, and emits a failing `<operation>-operator-only` workflow
+for anything else, so a schedule cannot run an operator-only operation.
+Runner slot counts and CPUs likewise live in
+`flake/modules/woodpecker-capacity.nix`, outside the enforcement code that
+keeps the runners' trust settings. Reconcile the live
 server with `just woodpecker-settings plan` and `just woodpecker-settings apply`.
 `maintenance` runs twice an hour and carries the short work: webhook
 watchdog, registry lock import, drift, retention, resolve, auth consistency,
@@ -400,7 +472,12 @@ full validation beside it. When the previous run
 of the same schedule (Woodpecker records the cron name as the sender) is
 still pending or running, the new run emits only a failing
 `schedule-overlap` workflow: the schedule outlives its interval and needs
-attention, and the repository monitor alerts on it.
+attention, and the repository monitor alerts on it. A run created more than
+six hours earlier (`STRANDED_SCHEDULE_SECONDS`) does not count: an agent
+restart, such as homelab-04 switching itself, kills the job but leaves the
+pipeline marked running, and on 2026-11-21 such a run failed every later
+`promote` until it left the 50-pipeline window. Cancel stranded pipelines
+by hand (`POST /api/repos/1/pipelines/<n>/cancel`).
 
 Same-repository PRs normally defer to branch push validation as described
 above. When the metadata or reuse checks cannot establish that path, the PR
@@ -455,9 +532,13 @@ Woodpecker catalog before requesting this operation. See
 [OPNsense agent access](opnsense-agent-access.md) for provisioning, recovery,
 and the distinction between this deployment authority and agent read access.
 
-For NixOS fleet changes, use the `deploy-fleet-dry-run` operation first, then
-the dependent `deploy-fleet` operation after the agent checks the dry-run result.
-The task request authorizes both operations. They consider the configured fleet
+For NixOS fleet changes, run `deploy-fleet`. It builds every changed host
+and previews each activation (`switch-to-configuration dry-activate`) before
+the first switch, so a host whose build or activation would fail stops the
+run with the fleet untouched; it replaced a separate `deploy-fleet-dry-run`
+prerequisite that cost about 3 minutes per deployment. The dry-run operation
+remains for evidence (`just deployment-report`) and is not required.
+The task request authorizes the operation. They consider the configured fleet
 and skip hosts already running their desired closure; the CI policy rejects per-run variable overrides,
 so they do not provide host-level target selection. The operation catalog
 enforces the prerequisite and consumes fresh validation for the same source

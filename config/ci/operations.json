@@ -373,7 +373,7 @@
     "commands": [
       "export REGISTRY_DEST_AUTH_FILE=\"$REGISTRY_IMPORTER_AUTH_FILE\"",
       "export REGISTRY_SOURCE_AUTH_FILE",
-      "timeout --kill-after=60 2700 python -m scripts.registry copy --lock registry/images.lock.json --kind upstream --concurrency 8 --report artifacts/registry/lock-import-report.json"
+      "timeout --kill-after=60 2700 python -m scripts.registry copy --lock registry/images.lock.json --kind upstream --declared-first --concurrency 8 --report artifacts/registry/lock-import-report.json"
     ],
     "environment": {
       "REGISTRY_IMPORTER_AUTH_FILE": {
@@ -605,6 +605,95 @@
     "needs": [
       "deploy-registry-platform"
     ],
+    "outputs": [],
+    "automatic": false,
+    "mutation": true,
+    "prerequisite": "",
+    "agent": true
+  },
+  "offsite-backup-start": {
+    "commands": [
+      "export PATH=\"/run/current-system/sw/bin:$PATH\"",
+      "mkdir -p ~/.ssh",
+      "cp \"$SSH_DEPLOY_KEY\" ~/.ssh/id_ed25519",
+      "chmod 600 ~/.ssh/id_ed25519",
+      "cp \"$HOSTS_KNOWN\" ~/.ssh/known_hosts",
+      "chmod 600 ~/.ssh/known_hosts",
+      "export SSH_OPTS=\"-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOME/.ssh/known_hosts -o StrictHostKeyChecking=yes\"",
+      "ssh $SSH_OPTS rupan@10.0.30.10 'sudo systemctl start --no-block immich-offsite-copy.service && sleep 20 && systemctl show immich-offsite-copy.service -p ActiveState -p Result'"
+    ],
+    "environment": {
+      "HOSTS_KNOWN": {
+        "from_secret": "hosts_known"
+      },
+      "SSH_DEPLOY_KEY": {
+        "from_secret": "fleet_deploy_ssh_key"
+      },
+      "TF_HTTP_USERNAME": "deploy",
+      "TF_HTTP_PASSWORD": {
+        "from_secret": "state_deploy_password"
+      },
+      "STATE_CA_FILE": {
+        "from_secret": "state_ca_file"
+      },
+      "FORGEJO_SOURCE_READ_TOKEN": {
+        "from_secret": "forgejo_source_read_token"
+      }
+    },
+    "file_secrets": [
+      "HOSTS_KNOWN",
+      "SSH_DEPLOY_KEY",
+      "STATE_CA_FILE"
+    ],
+    "group": "immich-offsite-copy",
+    "needs": [],
+    "outputs": [],
+    "automatic": false,
+    "mutation": true,
+    "prerequisite": "",
+    "agent": true
+  },
+  "deploy-home-pc-01": {
+    "commands": [
+      "export PATH=\"/run/current-system/sw/bin:$PATH\"",
+      "mkdir -p ~/.ssh",
+      "cp \"$SSH_DEPLOY_KEY\" ~/.ssh/id_ed25519",
+      "chmod 600 ~/.ssh/id_ed25519",
+      "cp \"$HOSTS_KNOWN\" ~/.ssh/known_hosts",
+      "printf '\\n' >> ~/.ssh/known_hosts",
+      "cat config/ci/remote-hosts.known_hosts >> ~/.ssh/known_hosts",
+      "chmod 600 ~/.ssh/known_hosts",
+      "export SSH_OPTS=\"-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes\"",
+      "export KH_OPTS=\"-o UserKnownHostsFile=$HOME/.ssh/known_hosts\"",
+      "export NIX_SSHOPTS=\"$SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes -p 2201\"",
+      "nixos-rebuild --flake ./flake#home-pc-01 --use-remote-sudo switch --target-host rupan@10.0.30.10 --build-host rupan@10.0.30.10",
+      "ssh $NIX_SSHOPTS rupan@10.0.30.10 'test \"$(hostname)\" = home-pc-01 && systemctl is-system-running --wait && systemctl is-active netbird sshd display-manager && findmnt -rn /home'"
+    ],
+    "environment": {
+      "HOSTS_KNOWN": {
+        "from_secret": "hosts_known"
+      },
+      "SSH_DEPLOY_KEY": {
+        "from_secret": "fleet_deploy_ssh_key"
+      },
+      "TF_HTTP_USERNAME": "deploy",
+      "TF_HTTP_PASSWORD": {
+        "from_secret": "state_deploy_password"
+      },
+      "STATE_CA_FILE": {
+        "from_secret": "state_ca_file"
+      },
+      "FORGEJO_SOURCE_READ_TOKEN": {
+        "from_secret": "forgejo_source_read_token"
+      }
+    },
+    "file_secrets": [
+      "HOSTS_KNOWN",
+      "SSH_DEPLOY_KEY",
+      "STATE_CA_FILE"
+    ],
+    "group": "home-pc-01",
+    "needs": [],
     "outputs": [],
     "automatic": false,
     "mutation": true,
@@ -1511,7 +1600,7 @@
     "outputs": [],
     "automatic": false,
     "mutation": true,
-    "prerequisite": "deploy-fleet-dry-run",
+    "prerequisite": "",
     "agent": true
   },
   "fleet-reboot": {
@@ -2423,7 +2512,7 @@
     "outputs": [],
     "automatic": false,
     "mutation": true,
-    "prerequisite": "deploy-ci-host-dry-run",
+    "prerequisite": "",
     "agent": true
   },
   "fleet-cordon-heal": {
@@ -2801,7 +2890,7 @@
   "deploy-switch-runtime": {
     "commands": [
       "export PATH=\"/run/current-system/sw/bin:$PATH\"",
-      "mkdir -p ~/.ssh",
+      "mkdir -p ~/.ssh ~/.kube",
       "cp \"$SSH_DEPLOY_KEY\" ~/.ssh/id_ed25519",
       "chmod 600 ~/.ssh/id_ed25519",
       "cp \"$HOSTS_KNOWN\" ~/.ssh/known_hosts",
@@ -2809,6 +2898,9 @@
       "export SSH_OPTS=\"-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes\"",
       "export KH_OPTS=\"-o UserKnownHostsFile=$HOME/.ssh/known_hosts\"",
       "export NIX_SSHOPTS=\"$SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes\"",
+      "ssh $SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes rupan@10.0.30.11 'sudo cat /etc/rancher/k3s/k3s.yaml' | sed 's/127.0.0.1/10.0.30.11/' > ~/.kube/config",
+      "chmod 600 ~/.kube/config",
+      "export KUBECONFIG=\"$HOME/.kube/config\"",
       "just deploy-fleet --target adguard-netbird-01 --target nas-01"
     ],
     "environment": {

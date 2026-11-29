@@ -54,6 +54,11 @@ let
       --force-device-scale-factor=${cfg.scaleFactor} \
       --app="${bootUrl}"
   '';
+  swayBrowser = pkgs.writeShellScript "sway-kiosk-browser" ''
+    export PATH="${lib.makeBinPath [ pkgs.coreutils ]}:$PATH"
+    set -- ${pkgs.sway}/bin/swaymsg ${kioskBrowser}
+    ${builtins.readFile ./kiosk-sway-browser.sh}
+  '';
   swayConfigFile = pkgs.writeText "sway-kiosk.conf" ''
     # Default Sway configuration for homelab kiosk and gaming
     output * bg #000000 solid_color
@@ -74,7 +79,7 @@ let
     ''}
 
     workspace 1
-    exec ${kioskBrowser}
+    exec ${swayBrowser}
 
     for_window [app_id="(?i)chromium.*"] fullscreen enable
     for_window [class="(?i)chromium.*"] fullscreen enable

@@ -219,3 +219,10 @@ iteration, serve `flake/modules/workshop-display/` with `python -m http.server`
 and open `/display.html?preview=clock` (or `?preview=night`); no HA credentials
 or running backend are needed. The iframe preview is same-origin only; live
 state, camera and real QR endpoints remain loopback-only.
+
+If the monitor is black while the HDMI output is enabled, check
+`curl --fail http://127.0.0.1:9222/json/list` on the host for the workshop
+page. Sway can stay active with a black background when Chromium exits.
+The Sway launcher logs Chromium's exit status and retries after three
+seconds while the originating compositor is still running. Browser messages
+are in the kiosk user's journal.

@@ -16,6 +16,16 @@ let
     "tank/s3"
   ];
   mediaExtraBranches = [ "/mnt/media-3tb" ];
+  # Branches that keep serving their files but take no new ones: the 2 TB
+  # disk holds the offline archive instead.
+  mediaNoCreateBranches = [ "/mnt/media-2tb" ];
+  # The offline archive is rebuildable from the Kiwix catalog, so it stays out
+  # of restic; the k3s updater (gitops/offline) writes it as this uid.
+  offlineArchive = {
+    dataset = "media2/offline";
+    path = "/tank/offline";
+    uid = 1000;
+  };
   # Rebuildable caches, metrics, logs and models stay out of the backup.
   localBackupExcludes = [
     "observability-prometheus-*"
@@ -28,6 +38,16 @@ let
     "thumbs"
     "encoded-video"
   ];
+  # tank is one HDD and holds the NFS exports. Backups that read it in
+  # parallel saturate it and stall NFS clients (Prowlarr liveness-looped on
+  # 2026-11-24). cgroup I/O limits do not apply: ZFS issues pool I/O from its
+  # own threads. Run one backup at a time, reading one file at a time; the
+  # lock is a directory both units can open read-only.
+  backupLock = ''
+    exec 9</mnt/backup-local
+    flock 9
+  '';
+  resticReadConcurrency = "--read-concurrency 1";
 in
 {
   networking.firewall.allowedTCPPorts = [
@@ -46,7 +66,7 @@ in
   };
 
   # tank/media and the media2 and media3 pools appear as one tree at the
-  # original path, so NFS clients, Samba and the static PV are unchanged. New
+  # original path (media2 as a no-create branch), so NFS clients, Samba and the static PV are unchanged. New
   # files go to the branch with the most free space; link and rename clone the
   # parent path onto the source branch, so *arr hardlink imports keep working.
   fileSystems."/tank/media" = {
@@ -88,10 +108,45 @@ in
       for branch in ${lib.escapeShellArgs mediaExtraBranches}; do
         current=$(getfattr --only-values -n user.mergerfs.branches "$control")
         case ":$current:" in
-          *":$branch=RW:"*) ;;
+          *":$branch="*) ;;
           *) setfattr -n user.mergerfs.branches -v "+>$branch" "$control" ;;
         esac
       done
+      # Rewriting the whole list changes a branch's mode in place; removing
+      # and re-adding it would hide its files from NFS clients meanwhile.
+      for branch in ${lib.escapeShellArgs mediaNoCreateBranches}; do
+        current=$(getfattr --only-values -n user.mergerfs.branches "$control")
+        case ":$current:" in
+          *":$branch=NC:"*) ;;
+          *":$branch=RW:"*)
+            wanted=$(printf ':%s:' "$current" | sed "s#:$branch=RW:#:$branch=NC:#; s#^:##; s#:\$##")
+            setfattr -n user.mergerfs.branches -v "$wanted" "$control"
+            ;;
+          *)
+            echo "no-create branch $branch is not in the union: $current" >&2
+            exit 1
+            ;;
+        esac
+      done
+    '';
+  };
+
+  # The k3s updater runs unprivileged, so its tree must exist and belong to
+  # its uid before nfs-server exports the dataset.
+  systemd.services.offline-archive-layout = {
+    description = "Prepare the offline archive directory tree";
+    after = [ "tank-offline.mount" ];
+    requires = [ "tank-offline.mount" ];
+    before = [ "nfs-server.service" ];
+    wantedBy = [ "multi-user.target" ];
+    unitConfig.RequiresMountsFor = [ offlineArchive.path ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      install -d -m 0755 -o ${toString offlineArchive.uid} -g ${toString offlineArchive.uid} \
+        ${offlineArchive.path}/kiwix ${offlineArchive.path}/maps
     '';
   };
 
@@ -174,21 +229,26 @@ in
       ''
         /tank/media ${nodeExports mediaFsid} 10.0.10.0/24(ro,sync,no_subtree_check,root_squash,mountpoint${mediaFsid})
         /tank/cluster ${nodeExports ""}
+        ${offlineArchive.path} ${nodeExports ""} 10.0.10.0/24(ro,sync,no_subtree_check,root_squash,mountpoint)
       '';
   };
 
   systemd.services.nfs-server = {
     wants = [
       "media-extra-branches.service"
+      "offline-archive-layout.service"
       "tank-media.mount"
       "tank-backups.mount"
       "tank-cluster.mount"
+      "tank-offline.mount"
     ];
     after = [
       "media-extra-branches.service"
+      "offline-archive-layout.service"
       "tank-media.mount"
       "tank-backups.mount"
       "tank-cluster.mount"
+      "tank-offline.mount"
     ];
   };
 
@@ -217,6 +277,15 @@ in
       autosnap = true;
       autoprune = true;
     };
+    # Archive updates replace whole multi-GB files, so a few days of
+    # snapshots cover a bad update without pinning months of old copies.
+    templates.offline = {
+      hourly = 0;
+      daily = 3;
+      monthly = 0;
+      autosnap = true;
+      autoprune = true;
+    };
     datasets = {
       "tank/photos".useTemplate = [ "personal" ];
       "tank/documents".useTemplate = [ "personal" ];
@@ -227,12 +296,18 @@ in
       "tank/media".useTemplate = [ "media" ];
       "media2/media".useTemplate = [ "media" ];
       "media3/media".useTemplate = [ "media" ];
+      "${offlineArchive.dataset}".useTemplate = [ "offline" ];
       "tank/registry".useTemplate = [ "operational" ];
     };
   };
 
   systemd.services.nas-backup-local = {
     description = "Encrypted backup of irreplaceable tank data to the local backup disk";
+    # A changed unit would otherwise be stopped mid-run and restarted by
+    # activation, which then waits for the whole backup: the 2026-11-23
+    # nixpkgs switch killed a 40-minute run and held nas-01's deploy for 53
+    # minutes. The next timer run picks up the new unit.
+    restartIfChanged = false;
     after = [
       "mnt-backup\\x2dlocal.mount"
       "tank-cluster.mount"
@@ -259,6 +334,7 @@ in
       );
     };
     script = ''
+      ${backupLock}
       export RESTIC_REPOSITORY=/mnt/backup-local/nas-restic
       export RESTIC_CACHE_DIR=$CACHE_DIRECTORY
       export RESTIC_PASSWORD_FILE=${config.sops.secrets.registry-restic-password.path}
@@ -288,7 +364,7 @@ in
       }
       trap cleanup EXIT
 
-      restic backup --host nas-01 --tag nas-data --group-by host,tags \
+      restic backup --host nas-01 --tag nas-data --group-by host,tags ${resticReadConcurrency} \
         ${
           lib.concatMapStringsSep " " (pattern: "--exclude ${lib.escapeShellArg pattern}") localBackupExcludes
         } \
@@ -335,8 +411,10 @@ in
       pkgs.restic
       pkgs.zfs
       pkgs.coreutils
+      pkgs.util-linux
     ];
     script = ''
+      ${backupLock}
       export RESTIC_REPOSITORY=/mnt/backup-local/registry-restic
       export RESTIC_PASSWORD_FILE=${config.sops.secrets.registry-restic-password.path}
       if [ ! -f "$RESTIC_REPOSITORY/config" ]; then
@@ -353,7 +431,7 @@ in
 
       # Timestamped snapshot paths are not a stable retention identity. Tag new
       # backups and leave legacy snapshots outside this policy for audited cleanup.
-      restic backup --host nas-01 --tag registry-v2 --group-by host,tags \
+      restic backup --host nas-01 --tag registry-v2 --group-by host,tags ${resticReadConcurrency} \
         "/tank/registry/.zfs/snapshot/''${snapshot#*@}" /persist/zot /var/lib/acme
       restic forget --host nas-01 --tag registry-v2 --group-by host,tags \
         --prune --keep-daily 7 --keep-weekly 5 --keep-monthly 6

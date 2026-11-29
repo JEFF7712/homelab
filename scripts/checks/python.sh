@@ -6,6 +6,7 @@ for tool in ruff pyright python; do command -v "$tool" >/dev/null || { echo "mis
 ruff_paths=(
   scripts opnsense_reconciler tests flake/modules services/bus-display
   services/led-matrix gitops/observability/network-monitor gitops/media/spotify-sync
+  gitops/offline/kiwix-update
 )
 # Scripts that ConfigMap generators deploy from gitops/, linted but not
 # formatted: they were extracted byte for byte from inline ConfigMaps, and
@@ -37,7 +38,7 @@ pyright_paths=(
   scripts/netbird_agent_workspaces.py scripts/prometheus_storage_migrate.py
   scripts/record_jev_decisions.py scripts/recovery_guest.py scripts/recovery_host.py
   scripts/recovery_pack.py scripts/score_l1_acceptance.py
-  scripts/navidrome_lookup.py
+  scripts/navidrome_lookup.py scripts/lan_gateway.py
   scripts/voice_stt_switch.py scripts/voice_topology.py
   flake/modules/moonlight-autostart.py flake/modules/repo_monitor.py flake/modules/kiosk-rotate.py
   flake/modules/kiosk-ha-token-seed.py flake/modules/jarvis-spectrum.py
@@ -63,8 +64,12 @@ elif [[ "${CI_UNIT_TESTS_EXTERNAL:-0}" == "1" ]]; then
   # repository-contract runs the suite in the Nix sandbox, where every module
   # that needs a real nix (shutil.which("nix")) skips, so run those here.
   # all.sh's SKIP_NIX_EVAL=1 spares the nix lane's host evaluation that the
-  # flake lane repeats; it must not skip these tests as well.
-  SKIP_NIX_EVAL=0 python -m scripts.ci.tests --start tests --nix-integration --output "${CI_TEST_REPORT:-artifacts/ci/nix-integration.xml}" &
+  # flake lane repeats; it must not skip these tests as well. Two workers
+  # (one module each) cut the subset from 176 s to 120 s; each module's
+  # evaluator peaks near 0.8 GB beside the flake lane's.
+  SKIP_NIX_EVAL=0 python -m scripts.ci.tests --start tests --nix-integration \
+    --jobs "${CI_NIX_INTEGRATION_JOBS:-2}" \
+    --output "${CI_TEST_REPORT:-artifacts/ci/nix-integration.xml}" &
 elif [[ -n "${CI_TEST_REPORT:-}" ]]; then
   python -m scripts.ci.tests --output "$CI_TEST_REPORT" &
 else

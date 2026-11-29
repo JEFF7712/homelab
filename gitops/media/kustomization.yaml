@@ -10,16 +10,19 @@ resources:
   - arr.yaml
   - arr-secret-sync.yaml
   - arr-queue-hygiene.yaml
+  - bookshelf-missing-search.yaml
   - spotify-sync.yaml
   - soularr.yaml
   - download.yaml
   - slskd.yaml
   - jellyfin.yaml
   - books.yaml
+  - audiobooks.yaml
   - music.yaml
   - frontend.yaml
   - recommender.yaml
   - games.yaml
+  - questarr-romm-rescan.yaml
   - clamav.yaml
 
 # Script ConfigMaps are generated from the source files beside this file.
@@ -63,6 +66,19 @@ configMapGenerator:
     files:
       - beets/config.yaml
       - beets/nightly.py
+  - name: bookshelf-missing-search
+    namespace: media
+    options:
+      disableNameSuffixHash: true
+    files:
+      - bookshelf-missing-search/weekly.py
+  - name: books-handoff
+    namespace: media
+    options:
+      disableNameSuffixHash: true
+    files:
+      - books-handoff/qbit-finished.sh
+      - books-handoff/ingest-mover.sh
   - name: arr-credential-sync
     namespace: media
     options:
@@ -106,3 +122,7 @@ configMapGenerator:
       disableNameSuffixHash: true
     files:
       - lookup.py=navidrome-lookup/lookup.py
+  - name: questarr-romm-rescan
+    namespace: media
+    files:
+      - questarr-romm-rescan.mjs

@@ -110,7 +110,10 @@ spec:
         - alert: KubePersistentVolumeFillingUp
           expr: |
             min by (namespace, persistentvolumeclaim) (
-              (kubelet_volume_stats_available_bytes / kubelet_volume_stats_capacity_bytes) * 100
+              # The API server re-exports these series under namespace "default";
+              # only the kubelet's copy names the PVC's own namespace.
+              (kubelet_volume_stats_available_bytes{job="kubelet"}
+                / kubelet_volume_stats_capacity_bytes{job="kubelet"}) * 100
             ) < 15
           for: 15m
           labels:
@@ -174,6 +177,32 @@ spec:
             description: >-
               The immich_backup_last_success_timestamp_seconds metric is missing from
               adguard-netbird-01:9100. Check node exporter textfile collector.
+
+        # The copy is weekly and home-pc-01 is a family desktop that may be off,
+        # so one failed run is not an alert; nine days without a copy is.
+        - alert: OffsiteBackupStale
+          expr: time() - offsite_backup_last_success_timestamp_seconds{job="adguard-netbird-01-node"} > 777600
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Offsite backup copy to home-pc-01 is stale"
+            description: >-
+              The weekly offsite copy of the external backup repository to home-pc-01 has
+              not completed in over 9 days. Check that home-pc-01 is on and on NetBird, then
+              systemctl status immich-offsite-copy.service on adguard-netbird-01.
+
+        # The first weekly run copies the whole repository over a home uplink.
+        - alert: OffsiteBackupMissing
+          expr: absent(offsite_backup_last_success_timestamp_seconds{job="adguard-netbird-01-node"})
+          for: 10d
+          labels:
+            severity: warning
+          annotations:
+            summary: "Offsite backup copy to home-pc-01 has never completed"
+            description: >-
+              No offsite copy to home-pc-01 has completed in 10 days. Check
+              immich-offsite-copy.service on adguard-netbird-01.
 
         - alert: ZfsPoolDegraded
           expr: node_zfs_zpool_state{job="nas-01-node",state!="online"} > 0
@@ -384,3 +413,56 @@ spec:
           annotations:
             summary: "Postgres instance {{ $labels.namespace }}/{{ $labels.pod }} is not reporting"
             description: "The CloudNativePG exporter on {{ $labels.pod }} reports its collector down."
+
+    # Outside-in uptime from home-pc-01's Gatus (docs/runbooks/uptime-monitor.md).
+    - name: uptime.rules
+      rules:
+        - record: homelab:external_endpoint_up:ratio_24h
+          expr: avg_over_time(gatus_results_endpoint_success{job="home-pc-01-uptime"}[24h])
+        - record: homelab:external_endpoint_up:ratio_7d
+          expr: avg_over_time(gatus_results_endpoint_success{job="home-pc-01-uptime"}[7d])
+
+        # One site down while most answer: that service, not the uplink.
+        - alert: ExternalEndpointDown
+          expr: |
+            gatus_results_endpoint_success{job="home-pc-01-uptime"} == 0
+            unless on() (
+              count(gatus_results_endpoint_success{job="home-pc-01-uptime"} == 0)
+              / count(gatus_results_endpoint_success{job="home-pc-01-uptime"}) > 0.5
+            )
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.name }} is down from outside the homelab"
+            description: >-
+              home-pc-01 has failed to load https://{{ $labels.name }}/ for 10 minutes
+              (status 5xx, timeout or expiring certificate). Check the backing service
+              and its Cloudflare tunnel route; history is on the Gatus page.
+
+        # Most sites down together: the uplink, Cloudflare or the tunnel.
+        - alert: ExternalHomelabUnreachable
+          expr: |
+            count(gatus_results_endpoint_success{job="home-pc-01-uptime"} == 0)
+            / count(gatus_results_endpoint_success{job="home-pc-01-uptime"}) > 0.5
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Most public services are unreachable from outside"
+            description: >-
+              More than half of the sites home-pc-01 probes are failing. Suspect the home
+              uplink, Cloudflare or cloudflared rather than individual services; see
+              network-monitor and the cloudflared pods.
+
+        # The desktop may be off; an hour without the probe is worth a look.
+        - alert: ExternalUptimeMonitorDown
+          expr: up{job="home-pc-01-uptime"} == 0 or absent(up{job="home-pc-01-uptime"})
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Outside-in uptime probe on home-pc-01 is not reporting"
+            description: >-
+              Prometheus cannot scrape Gatus on home-pc-01 through 10.0.30.10:2202. The PC
+              may be off or off NetBird, or the home-pc-01-uptime relay is down.

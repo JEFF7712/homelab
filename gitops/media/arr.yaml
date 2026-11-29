@@ -25,7 +25,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: fix-permissions
-          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4  # yamllint disable-line rule:line-length
           command:
             - sh
             - -c
@@ -131,7 +131,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: fix-permissions
-          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4  # yamllint disable-line rule:line-length
           command:
             - sh
             - -c
@@ -241,7 +241,7 @@ spec:
         node-role.kubernetes.io/control-plane: "true"
       initContainers:
         - name: fix-permissions
-          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4  # yamllint disable-line rule:line-length
           command:
             - sh
             - -c
@@ -368,19 +368,7 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
-      initContainers:
-        - name: fix-permissions
-          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616  # yamllint disable-line rule:line-length
-          command:
-            - sh
-            - -c
-            - '[ "$(stat -c ''%u:%g'' /config)" = "1000:1000" ] || chown -R 1000:1000 /config'
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-          volumeMounts:
-            - name: config
-              mountPath: /config
+      # LinuxServer repairs config ownership to its runtime UID and GID.
       containers:
         - name: prowlarr
           image: registry.rupan.dev/upstream/lscr.io/linuxserver/prowlarr@sha256:6660787a99b2e58203539583663c973b48979fc00ff2cb78dc0ea17429e1f6ef  # yamllint disable-line rule:line-length
@@ -403,11 +391,21 @@ spec:
               mountPath: /tmp
             - name: run
               mountPath: /run
+          # The SQLite databases live on NFS. While nightly NAS backups load
+          # tank, startup took over 3 minutes and /ping timed out on
+          # "database is locked"; the old liveness probe restarted it in a
+          # loop. Allow a 10-minute start and ~6 minutes of slow pings.
+          startupProbe:
+            httpGet:
+              path: /ping
+              port: 9696
+            periodSeconds: 20
+            timeoutSeconds: 10
+            failureThreshold: 30
           readinessProbe:
             httpGet:
               path: /ping
               port: 9696
-            initialDelaySeconds: 60
             periodSeconds: 20
             timeoutSeconds: 10
             failureThreshold: 5
@@ -415,10 +413,9 @@ spec:
             httpGet:
               path: /ping
               port: 9696
-            initialDelaySeconds: 120
-            periodSeconds: 20
-            timeoutSeconds: 10
-            failureThreshold: 5
+            periodSeconds: 30
+            timeoutSeconds: 20
+            failureThreshold: 12
           resources:
             requests:
               cpu: 100m
@@ -471,7 +468,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: fix-permissions
-          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4  # yamllint disable-line rule:line-length
           command:
             - sh
             - -c
@@ -484,7 +481,7 @@ spec:
               mountPath: /config
       containers:
         - name: bazarr
-          image: registry.rupan.dev/upstream/lscr.io/linuxserver/bazarr@sha256:e0c5d45965242830c5eeddaafe9ae2b5e8ca3f6c01ecda9ee9364f550921dc50  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/lscr.io/linuxserver/bazarr@sha256:b3db4247d3afa0c68bc5aa311bedd67b1caf4b3eabc3a85577682970435d5013  # yamllint disable-line rule:line-length
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

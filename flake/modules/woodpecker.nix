@@ -82,14 +82,21 @@ let
     };
   deployNetwork = "ci-deploy";
   deployBridge = "br-cideploy";
+  ensureDeployNetwork = ''
+    docker network inspect ${deployNetwork} >/dev/null 2>&1 || docker network create \
+      --driver bridge --subnet 10.255.31.0/24 --gateway 10.255.31.1 \
+      -o com.docker.network.bridge.name=${deployBridge} ${deployNetwork}
+  '';
   oplockPort = 8031;
   policySource = pkgs.runCommand "woodpecker-policy-source" { } ''
     mkdir -p $out/scripts/ci $out/scripts/verifier $out/config/ci
     cp ${../../scripts/verifier/enforcement.py} $out/scripts/verifier/enforcement.py
+    cp ${../../scripts/verifier/freshness.py} $out/scripts/verifier/freshness.py
     cp ${../../config/ci/projectctl-contracts.json} $out/config/ci/projectctl-contracts.json
     cp ${../../scripts/ci/policy.py} $out/scripts/ci/policy.py
     cp ${../../scripts/ci/deployment_source.py} $out/scripts/ci/deployment_source.py
     cp ${../../config/ci/ship-routes.json} $out/config/ci/ship-routes.json
+    cp ${../../config/ci/schedules.json} $out/config/ci/schedules.json
     cp ${../../scripts/ci/deployment_risk.py} $out/scripts/ci/deployment_risk.py
     PYTHONPATH=$out ${python}/bin/python -m scripts.ci.deployment_risk ${authoritySource} > $out/authority-baseline.json
     cp ${../../scripts/ci/applications.py} $out/scripts/ci/applications.py
@@ -134,8 +141,11 @@ let
       load_development_projects(Path("${../../config/ci/projects.json}"))
     ''}
   '';
+  sandboxModule = config.homelab.woodpeckerSandbox;
+  capacity = (import ./woodpecker-capacity.nix).homelab-04;
   agent = tier: count: cpus: {
     enable = true;
+    package = sandboxModule.agentPackage;
     extraGroups = [ "docker" ];
     environment = {
       WOODPECKER_SERVER = "127.0.0.1:9000";
@@ -362,21 +372,19 @@ in
         NoNewPrivileges = true;
       };
     };
+    # Slot counts and CPUs live in woodpecker-capacity.nix, which agents tune.
     services.woodpecker-agents.agents = {
-      # One sandbox slot: a second 8G validation overcommitted the host's
-      # memory; homelab-05 carries the other sandbox slot. Four CPUs: at two,
-      # parallel gate lanes spent more time throttled than running (#12452:
-      # 1,098 s throttled in a 348 s gate). The ci slice caps all slots at
-      # ten CPUs and CPUWeight keeps pods ahead under contention.
-      sandbox = agent "sandbox" 1 4;
-      # Two trusted slots: scheduled read-only work holds at most one (its
-      # shared concurrency group), so pushes and operator plans keep the other.
-      trusted = agent "trusted" 2 2;
-      # Operations serialize per resource group, so a second deploy slot lets
-      # unrelated mutations (a cache push and a Home Assistant apply) overlap.
-      # Its containers also join the deploy network, the only one that
-      # reaches the operation lock service.
-      deploy = lib.recursiveUpdate (agent "deploy" 2 2) {
+      # Validation and cache-publish build NixOS VM checks, so both tiers get
+      # KVM.
+      sandbox = lib.recursiveUpdate (agent "sandbox" capacity.sandbox.slots capacity.sandbox.cpus) {
+        environment.WOODPECKER_BACKEND_DOCKER_DEVICES = sandboxModule.kvmDevice;
+      };
+      trusted = lib.recursiveUpdate (agent "trusted" capacity.trusted.slots capacity.trusted.cpus) {
+        environment.WOODPECKER_BACKEND_DOCKER_DEVICES = sandboxModule.kvmDevice;
+      };
+      # Deploy containers join the deploy network, the only one that reaches
+      # the operation lock service.
+      deploy = lib.recursiveUpdate (agent "deploy" capacity.deploy.slots capacity.deploy.cpus) {
         environment.WOODPECKER_BACKEND_DOCKER_NETWORK = deployNetwork;
       };
     };
@@ -396,11 +404,14 @@ in
         Type = "oneshot";
         RemainAfterExit = true;
       };
-      script = ''
-        docker network inspect ${deployNetwork} >/dev/null 2>&1 || docker network create \
-          --driver bridge --subnet 10.255.31.0/24 --gateway 10.255.31.1 \
-          -o com.docker.network.bridge.name=${deployBridge} ${deployNetwork}
-      '';
+      script = ensureDeployNetwork;
+    };
+    # The weekly system prune deletes every network without a container,
+    # including an idle deploy network, and the oneshot above stays active, so
+    # nothing recreated it and deploy jobs failed to start (2026-11-23).
+    systemd.services.docker-prune = {
+      path = [ config.virtualisation.docker.package ];
+      postStart = ensureDeployNetwork;
     };
     # Woodpecker cannot limit a catalog group to one running operation, so
     # operations hold the group's lock here for the life of a connection.

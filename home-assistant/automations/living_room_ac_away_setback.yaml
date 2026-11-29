@@ -57,9 +57,11 @@ actions:
               scene_id: pre_away_climate
               snapshot_entities:
                 - climate.living_room_ac_living_room_ac_thermostat
-          - action: climate.turn_off
+          - action: climate.set_hvac_mode
             target:
               entity_id: climate.living_room_ac_living_room_ac_thermostat
+            data:
+              hvac_mode: "off"
       - conditions:
           - condition: trigger
             id: "enforced"
@@ -69,9 +71,11 @@ actions:
             entity_id: input_boolean.guest_mode
             state: "off"
         sequence:
-          - action: climate.turn_off
+          - action: climate.set_hvac_mode
             target:
               entity_id: climate.living_room_ac_living_room_ac_thermostat
+            data:
+              hvac_mode: "off"
       - conditions:
           - condition: trigger
             id: "restart"
@@ -81,9 +85,11 @@ actions:
             entity_id: input_boolean.guest_mode
             state: "off"
         sequence:
-          - action: climate.turn_off
+          - action: climate.set_hvac_mode
             target:
               entity_id: climate.living_room_ac_living_room_ac_thermostat
+            data:
+              hvac_mode: "off"
       - conditions:
           - condition: trigger
             id: "return"

@@ -36,6 +36,7 @@ from scripts.ci.platform_backup import snapshot_database
 from scripts.ci.policy import (
     DEPLOY_AUTHORS,
     SCHEDULES,
+    STRANDED_SCHEDULE_SECONDS,
     VALIDATION,
     VALIDATION_COMMAND,
     SourceMirror,
@@ -47,6 +48,7 @@ from scripts.ci.policy import (
     held_schedule_targets,
     resolve_configuration,
     schedule_state,
+    scheduled_target_allowed,
     verify_request,
 )
 from scripts.ci.prepare_platform import certificate, clone_environment
@@ -503,12 +505,37 @@ class PolicyTest(unittest.TestCase):
             for item in result["configs"]
         }
 
-    def test_scheduled_fleet_deployment_follows_its_dry_run(self) -> None:
+    def test_scheduled_fleet_deployment_previews_itself(self) -> None:
+        # deploy-fleet previews every activation before its first switch, so
+        # the nightly run no longer waits for a separate dry run.
         workflows = self.nightly_workflows()
-        self.assertIn("deploy-fleet-dry-run", workflows["deploy-fleet"]["depends_on"])
-        self.assertNotIn(
-            "deploy-fleet", workflows["deploy-fleet-dry-run"]["depends_on"]
-        )
+        self.assertEqual(workflows["deploy-fleet"]["depends_on"], [VALIDATION])
+        self.assertNotIn("deploy-fleet-dry-run", workflows)
+        self.assertEqual(self.catalog["deploy-fleet"]["prerequisite"], "")
+        self.assertEqual(self.catalog["deploy-ci-host"]["prerequisite"], "")
+
+    def test_schedules_name_catalog_operations_agents_may_run(self) -> None:
+        for name, targets in SCHEDULES.items():
+            for target in targets:
+                with self.subTest(schedule=name, target=target):
+                    self.assertIn(target, self.catalog)
+                    self.assertTrue(scheduled_target_allowed(self.catalog[target]))
+
+    def test_an_operator_only_scheduled_mutation_fails_instead_of_running(
+        self,
+    ) -> None:
+        catalog = copy.deepcopy(self.catalog)
+        catalog["deploy-fleet"]["agent"] = False
+        self.request["pipeline"].update(event="cron", cron="nightly")
+        result = configuration(self.request, catalog, current=SHA)
+        workflows = {
+            item["name"].removesuffix(".yaml"): yaml.safe_load(item["data"])
+            for item in result["configs"]
+        }
+        self.assertNotIn("deploy-fleet", workflows)
+        step = workflows["deploy-fleet-operator-only"]["steps"][0]
+        self.assertEqual(step["commands"][-1], "exit 1")
+        self.assertIn("nixos-deploy", workflows)
 
     def test_held_scheduled_deployment_reports_and_the_rest_runs(self) -> None:
         workflows = self.nightly_workflows(
@@ -518,7 +545,6 @@ class PolicyTest(unittest.TestCase):
         held = workflows["deploy-fleet-held"]
         self.assertEqual(held["labels"]["tier"], "sandbox")
         self.assertIn("flake/modules/approvals.nix", held["steps"][0]["commands"][0])
-        self.assertIn("deploy-fleet-dry-run", workflows)
         self.assertIn("nixos-deploy", workflows)
 
     def test_scheduled_host_deployments_get_the_agent_authority_check(self) -> None:
@@ -724,6 +750,13 @@ class PolicyTest(unittest.TestCase):
         )
         idle = [dict(item, status="success") for item in pipelines]
         idle[2]["created"] = 1000 - 90000
+        # Pipeline 7's validation failed 20 seconds ago; once that is older
+        # than the retry interval nothing current remains.
+        self.assertEqual(
+            schedule_state(request, idle, details.__getitem__, 1000),
+            (False, "failed"),
+        )
+        idle[1]["created"] = 1000 - 3700
         self.assertEqual(
             schedule_state(request, idle, details.__getitem__, 1000), (False, "none")
         )
@@ -738,14 +771,46 @@ class PolicyTest(unittest.TestCase):
             "validating",
         )
 
+    def test_a_stranded_schedule_run_does_not_block_its_successors(self) -> None:
+        request = {
+            "pipeline": {"cron": "promote", "commit": SHA, "number": 9, "event": "cron"}
+        }
+        now = 100000
+        run = {
+            "number": 8,
+            "event": "cron",
+            "sender": "promote",
+            "status": "running",
+            "commit": SHA,
+            "branch": "main",
+        }
+        details = {8: {"workflows": []}}
+        for age, overlap in (
+            (STRANDED_SCHEDULE_SECONDS, True),
+            (STRANDED_SCHEDULE_SECONDS + 1, False),
+        ):
+            with self.subTest(age=age):
+                self.assertEqual(
+                    schedule_state(
+                        request,
+                        [dict(run, created=now - age)],
+                        details.__getitem__,
+                        now,
+                    )[0],
+                    overlap,
+                )
+
     def test_schedules_wait_for_main_validation_in_flight(self) -> None:
         self.request["pipeline"].update(event="cron", cron="maintenance")
         result = configuration(
             self.request, self.catalog, current=SHA, main_validation="validating"
         )
         self.assertEqual(
-            [item["name"] for item in result["configs"]], ["webhook-watchdog.yaml"]
+            [item["name"] for item in result["configs"]],
+            ["webhook-watchdog.yaml", "cache-publish.yaml"],
         )
+        for item in result["configs"]:
+            self.assertNotIn("depends_on", yaml.safe_load(item["data"]))
         self.request["pipeline"].update(cron="promote")
         result = configuration(
             self.request, self.catalog, current=SHA, main_validation="validating"
@@ -754,6 +819,61 @@ class PolicyTest(unittest.TestCase):
             [item["name"] for item in result["configs"]],
             ["awaiting-main-validation.yaml"],
         )
+
+    def test_schedules_skip_a_recently_failed_main_commit(self) -> None:
+        """Every promote run revalidated a red main: ten sandbox minutes in fifteen."""
+        self.request["pipeline"].update(event="cron", cron="promote")
+        result = configuration(
+            self.request, self.catalog, current=SHA, main_validation="failed"
+        )
+        self.assertEqual(
+            [item["name"] for item in result["configs"]],
+            ["main-validation-failed.yaml"],
+        )
+        step = yaml.safe_load(result["configs"][0]["data"])["steps"][0]
+        self.assertNotIn("exit 1", step["commands"])
+        # The cache stays warm and the watchdog keeps reporting while red.
+        self.request["pipeline"].update(cron="maintenance")
+        result = configuration(
+            self.request, self.catalog, current=SHA, main_validation="failed"
+        )
+        self.assertEqual(
+            [item["name"] for item in result["configs"]],
+            ["webhook-watchdog.yaml", "cache-publish.yaml"],
+        )
+        # A schedule that validates for itself still gates cache-publish.
+        result = configuration(self.request, self.catalog, current=SHA)
+        configs = {
+            item["name"]: yaml.safe_load(item["data"]) for item in result["configs"]
+        }
+        self.assertIn(VALIDATION + ".yaml", configs)
+        self.assertEqual(configs["cache-publish.yaml"]["depends_on"], [VALIDATION])
+
+    def test_schedule_state_retries_a_failed_commit_hourly(self) -> None:
+        request = {
+            "pipeline": {"cron": "promote", "commit": SHA, "number": 9, "event": "cron"}
+        }
+        failed = {
+            "number": 6,
+            "event": "push",
+            "sender": "rupan",
+            "status": "failure",
+            "commit": SHA,
+            "branch": "main",
+            "created": 4000,
+            "finished": 4600,
+        }
+        details = {6: {"workflows": [{"name": VALIDATION, "state": "failure"}]}}
+        state = lambda now, pipelines=[failed]: schedule_state(  # noqa: E731
+            request, pipelines, details.__getitem__, now
+        )[1]
+        self.assertEqual(state(4600 + 3600), "failed")
+        self.assertEqual(state(4600 + 3601), "none")
+        # A validation still running for the commit outranks the failure.
+        running = dict(failed, number=7, status="running", finished=0)
+        details[7] = {"workflows": [{"name": VALIDATION, "state": "running"}]}
+        self.assertEqual(state(4700, [failed, running]), "validating")
+        self.assertEqual(state(4700, [running, failed]), "validating")
 
     def test_same_repository_prs_defer_to_the_branch_push(self) -> None:
         pull = {

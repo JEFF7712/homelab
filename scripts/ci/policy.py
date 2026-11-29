@@ -37,9 +37,13 @@ from scripts.ci.development_projects import (
     load_development_projects,
 )
 from scripts.ci.development_projects import configuration as development_configuration
+from scripts.verifier.freshness import narrowed, overlap
 
 IMAGE = "registry.rupan.dev/upstream/docker.io/nixos/nix@sha256:7a007c766426c1877758ddc5cb87a965ac131fc78c582ce0083d922d51ae945c"
 VALIDATION = "validation-v2"
+# Validates a merged tree whose validation-v2 reused an independent branch
+# head's result; deployment does not wait for it.
+BACKSTOP = "main-backstop"
 # Job steps build as the unprivileged users that BUILD_USERS adds first;
 # see scripts/ci/build_users.py for why neither the image's nixbld users nor
 # root work.
@@ -77,6 +81,73 @@ REPOSITORY_URL = "https://git.rupan.dev/JEFF7712/homelab.git"
 # A branch touching more paths than this almost certainly needs the full
 # gate anyway, and the list travels in the step environment.
 SCOPE_FILES_LIMIT = 1000
+
+# Branch heads validated as main would validate their merge: head commit ->
+# (tree, main tip the head contains). Kept in memory, so a policy restart
+# only costs one more main validation.
+BRANCH_VALIDATIONS: dict[str, tuple[str, str]] = {}
+BRANCH_VALIDATIONS_LIMIT = 512
+BRANCH_VALIDATIONS_LOCK = threading.Lock()
+
+
+def record_branch_validation(commit: str, tree: str, main: str) -> None:
+    with BRANCH_VALIDATIONS_LOCK:
+        BRANCH_VALIDATIONS.pop(commit, None)
+        BRANCH_VALIDATIONS[commit] = (tree, main)
+        while len(BRANCH_VALIDATIONS) > BRANCH_VALIDATIONS_LIMIT:
+            BRANCH_VALIDATIONS.pop(next(iter(BRANCH_VALIDATIONS)))
+
+
+def find_branch_validation(
+    tree: str,
+    parent: str,
+    records: dict[str, tuple[str, str]],
+    pipelines: list[dict[str, Any]],
+    details: Callable[[int], dict[str, Any]],
+    now: int,
+) -> dict[str, Any] | None:
+    """A green branch push that already validated this main commit's content.
+
+    A merge commit whose tree equals a branch head that contained the merge's
+    first parent changes exactly what that branch push validated, and the
+    branch ran main's whole-suite backstop, so validating it again on main
+    proves nothing new. The branch pipeline must have passed validation-v2
+    within 24 hours.
+    """
+    heads = {
+        commit
+        for commit, (head_tree, main) in records.items()
+        if head_tree == tree and main == parent
+    }
+    return green_branch_push(heads, pipelines, details, now)
+
+
+def green_branch_push(
+    heads: set[str],
+    pipelines: list[dict[str, Any]],
+    details: Callable[[int], dict[str, Any]],
+    now: int,
+) -> dict[str, Any] | None:
+    """A same-repository branch push of one of heads that passed validation-v2
+    within 24 hours."""
+    for item in pipelines:
+        if (
+            item.get("commit") not in heads
+            or item.get("event") != "push"
+            or item.get("branch") in {None, "", "main"}
+            or item.get("from_fork")
+            or item.get("status") != "success"
+            or now - item.get("finished", 0) > 86400
+        ):
+            continue
+        workflows = details(item["number"]).get("workflows") or []
+        if any(
+            w.get("name") == VALIDATION and w.get("state") == "success"
+            for w in workflows
+        ):
+            return item
+    return None
+
 
 OPERATOR_AUTHORS = frozenset({"rupan", "JEFF7712"})
 AGENT_AUTHOR = "homelab-agent"
@@ -215,71 +286,45 @@ def find_reusable_validation(
     return None
 
 
-# Scheduled operations by Woodpecker cron name (config/ci/woodpecker-crons.json).
-# The frequent schedule carries only short registry and watchdog work so it
-# finishes well inside its interval; slow host dry runs and proofs run nightly.
-# A schedule that outlives its interval queues behind itself and every queued
-# operation then fails the current-main check, so an overlapping run reports
-# a failing schedule-overlap workflow instead of queueing more work.
-SCHEDULES: dict[str, tuple[str, ...]] = {
-    "maintenance": (
-        "webhook-watchdog",
-        "registry-lock-import",
-        "registry-drift-check",
-        "registry-retention-reconcile",
-        "registry-resolve",
-        "registry-auth-consistency",
-        # FRR can hold the VIP routes without installing them, which went
-        # unnoticed for six hours on 2026-11-02; this probes them through
-        # OPNsense and posts to ntfy when they stop answering.
-        "vip-dataplane-watch",
-        # The CI host's switch kills the deploy job driving it, which then
-        # never uncordons the host; this releases such a cordon once the
-        # host runs the desired system healthily (2026-11-16: two hours).
-        "fleet-cordon-heal",
-        # Post-merge housekeeping lives here rather than on every main push,
-        # so a merge's pipeline (the parent deployments need) ends quickly.
-        "sync-to-github",
-        "cache-publish",
-    ),
-    # Promotion is the application release path, so it runs often and alone.
-    "promote": (
-        "registry-promote-first-party",
-        "registry-promote-nix-agent",
-        # One upstream image step per run (scripts/ci/registry_advance.py).
-        "registry-advance",
-    ),
-    "nightly": (
-        "registry-gc-fixture",
-        "cloudflare-access-drift",
-        "switches-drift-nightly",
-        "opnsense-plan",
-        "opnsense-dataplane",
-        "opnsense-inventory",
-        "nas-proof",
-        "deploy-fleet-dry-run",
-        # Delivers main to the fleet after its dry run, including the night's
-        # nixpkgs update. It runs only when the deployed authorization
-        # baseline admits main (held_schedule_targets).
-        "deploy-fleet",
-        "deploy-agent-workspace-host-dry-run",
-        "deploy-home-assistant-dry-run",
-        # Retries the open laptop lock update and delivers new main commits.
-        "nixos-deploy",
-    ),
-    # Proposes the fleet's nixpkgs update early enough for its PR to merge
-    # before the nightly delivery.
-    "fleet-lock": ("fleet-lock-update",),
-    # Reboots hosts onto the installed kernel; the operation only acts inside
-    # 03:00-05:00 America/Chicago, so two UTC runs cover daylight saving.
-    "fleet-reboot": ("fleet-reboot",),
-    "weekly": (
-        "nixos-lock-update",
-        "registry-cve-audit",
-        # One Madgrades /terms call unless a new term is out; then a refresh PR.
-        "uwagent-grades-refresh",
-    ),
-}
+# Scheduled operations by Woodpecker cron name, from config/ci/schedules.json.
+# Agents own that file; the policy runs only read-only scheduled operations and
+# mutations the catalog grants to agents (scheduled_target_allowed), so a
+# schedule never runs an operator-only operation. A schedule that outlives its
+# interval queues behind itself and every queued operation then fails the
+# current-main check, so an overlapping run reports a failing
+# schedule-overlap workflow instead of queueing more work.
+SCHEDULES_PATH = Path(__file__).resolve().parents[2] / "config/ci/schedules.json"
+
+
+def load_schedules(path: Path = SCHEDULES_PATH) -> dict[str, tuple[str, ...]]:
+    schedules = json.loads(path.read_text())["schedules"]
+    return {name: tuple(entry["operations"]) for name, entry in schedules.items()}
+
+
+SCHEDULES = load_schedules()
+
+
+def scheduled_target_allowed(operation: dict[str, Any]) -> bool:
+    """A schedule may run read-only operations and agent-granted mutations."""
+    return not operation["mutation"] or bool(operation.get("agent"))
+
+
+# A schedule run still marked running this long after creation lost its
+# job: an agent restart kills the container but Woodpecker never closes the
+# pipeline. Counting it as an overlap failed every promote run after
+# pipeline #19804 was stranded by the homelab-04 switch on 2026-11-21.
+STRANDED_SCHEDULE_SECONDS = 6 * 3600
+# A red main commit was revalidated by every schedule run: four full
+# validations an hour on the sandbox tier, each failing the same test, which
+# held a sandbox slot ten minutes in fifteen and queued agents' PRs behind
+# them (2026-11-21). Schedules now retry a failed commit hourly, so a flaky
+# failure still heals and a real one costs one validation an hour.
+FAILED_VALIDATION_RETRY = 3600
+# Scheduled work that runs whatever main's validation says: the watchdog
+# reports missing or stuck validation, and cache-publish keeps the Nix cache
+# that every validation substitutes from warm, so gating either on main
+# hides or prolongs the outage it serves.
+UNGATED_SCHEDULED = ("webhook-watchdog", "cache-publish")
 
 
 def schedule_state(
@@ -291,10 +336,12 @@ def schedule_state(
     """(overlap, main validation) for a cron request on the current main commit.
 
     Overlap: another run of the same schedule (Woodpecker records the cron
-    name as the sender) is still pending or running. Main validation is
+    name as the sender) is still pending or running, unless it was created
+    more than STRANDED_SCHEDULE_SECONDS ago. Main validation is
     "validated" when a push, manual, or cron pipeline already passed
     validation-v2 for this commit within 24 hours, "validating" when one is
-    still running it, and "none" otherwise.
+    still running it, "failed" when one failed it within the retry interval,
+    and "none" otherwise.
     """
     pipeline = request["pipeline"]
     name, commit = pipeline.get("cron"), pipeline.get("commit")
@@ -303,6 +350,7 @@ def schedule_state(
         and item.get("sender") == name
         and item.get("status") in {"pending", "running"}
         and item.get("number") != pipeline.get("number")
+        and now - item.get("created", 0) <= STRANDED_SCHEDULE_SECONDS
         for item in pipelines
     )
     state = "none"
@@ -324,6 +372,13 @@ def schedule_state(
             "running",
         }:
             state = "validating"
+        elif (
+            "failure" in states
+            and state == "none"
+            and now - (item.get("finished") or item.get("created", 0))
+            <= FAILED_VALIDATION_RETRY
+        ):
+            state = "failed"
     return overlap, state
 
 
@@ -436,6 +491,70 @@ class SourceMirror:
             self.lock.release()
         return tuple(os.fsdecode(path) for path in changes.split(b"\0") if path)
 
+    def contains_main(self, commit: str) -> tuple[str, str] | None:
+        """(tree, main tip) when commit contains main, after branch_changes."""
+        try:
+            with self.lock:
+                main = self.git("rev-parse", "refs/heads/main").decode().strip()
+                self.git("merge-base", "--is-ancestor", main, commit)
+                tree = self.git("rev-parse", commit + "^{tree}").decode().strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return tree, main
+
+    def merge_identity(self, commit: str) -> tuple[str, str] | None:
+        """(tree, first parent) of a main commit, after push_changes."""
+        try:
+            with self.lock:
+                tree = self.git("rev-parse", commit + "^{tree}").decode().strip()
+                parent = self.git("rev-parse", commit + "^1").decode().strip()
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return tree, parent
+
+    def independent_head(self, commit: str) -> str | None:
+        """The branch head of a merge whose two sides are independent.
+
+        Independence is the merge policy's freshness rule
+        (scripts/verifier/freshness.py) between the merge base and each
+        parent: the head merged without revalidation because main's newer
+        changes could not interact with it. Call after push_changes; anything
+        unreadable counts as dependent.
+        """
+        no_fetch = {"GIT_TERMINAL_PROMPT": "0", "GIT_NO_LAZY_FETCH": "1"}
+
+        def reader(revision: str) -> Callable[[str], str | None]:
+            def read(path: str) -> str | None:
+                try:
+                    return self.git("show", f"{revision}:{path}", env=no_fetch).decode()
+                except (OSError, subprocess.SubprocessError, UnicodeDecodeError):
+                    return None
+
+            return read
+
+        try:
+            with self.lock:
+                parents = self.git("rev-list", "--parents", "-n", "1", commit).split()
+                if len(parents) != 3:
+                    return None
+                main, head = (item.decode() for item in parents[1:])
+                base = self.git("merge-base", main, head).decode().strip()
+                sides = {}
+                for name, target in (("branch", head), ("main", main)):
+                    out = self.git(
+                        "diff", "--name-only", "--no-renames", "-z", base, target
+                    )
+                    sides[name] = [os.fsdecode(p) for p in out.split(b"\0") if p]
+                reasons = overlap(
+                    sides["branch"],
+                    sides["main"],
+                    narrowed(sides["branch"], reader(base), reader(head)),
+                    narrowed(sides["main"], reader(base), reader(main)),
+                )
+        except (OSError, subprocess.SubprocessError):
+            return None
+        return None if reasons else head
+
     def push_changes(
         self, commit: str, credentials: dict[str, Any]
     ) -> tuple[str, ...] | None:
@@ -545,6 +664,9 @@ def configuration(
     authority_grant: str = "",
     source_compatible: bool = False,
     held_targets: dict[str, list[str]] | None = None,
+    main_backstop: bool = False,
+    branch_validation: dict[str, Any] | None = None,
+    independent_validation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     repo, pipeline = request["repo"], request["pipeline"]
     if (
@@ -695,6 +817,9 @@ def configuration(
         # full validation would only compete with it for sandbox slots and
         # memory, so gated scheduled work waits for the next run.
         defer_to_main_validation = event == "cron" and main_validation == "validating"
+        # Main's validation of this commit failed within the retry interval:
+        # revalidating it would fail the same way, so gated work waits too.
+        skip_failed_main = event == "cron" and main_validation == "failed"
         validation_env = {
             "NIX_CONFIG": NIX_CONFIG,
             "CI_LINT_EXTERNAL": "1",
@@ -714,8 +839,78 @@ def configuration(
             and len(scope_files) <= SCOPE_FILES_LIMIT
         ):
             validation_env["CI_SCOPE_FILES"] = json.dumps(list(scope_files))
+        if event == "push" and not main and main_backstop:
+            # The branch contains main, so its merge can change nothing
+            # else: validate as main would and let main reuse the result.
+            validation_env["CI_MAIN_BACKSTOP"] = "1"
 
-        if not reuse_main_validation and not defer_to_main_validation:
+        if event == "push" and main and branch_validation is not None:
+            add(
+                VALIDATION,
+                {
+                    "when": [{"event": event}],
+                    "labels": {"tier": "sandbox", "type": "docker"},
+                    "steps": [
+                        {
+                            "name": VALIDATION,
+                            "image": IMAGE,
+                            "commands": [
+                                "echo "
+                                + shlex.quote(
+                                    "Reusing validation of the same tree from pipeline"
+                                    f" #{branch_validation.get('number')}"
+                                    f" ({branch_validation.get('commit')})"
+                                )
+                            ],
+                        }
+                    ],
+                },
+            )
+        elif event == "push" and main and independent_validation is not None:
+            # The branch head passed validation and main's newer changes are
+            # independent of it, so deployment may start from that result.
+            # main-backstop still validates the merged tree: nothing gates on
+            # it, and a failure turns main red and alerts.
+            add(
+                VALIDATION,
+                {
+                    "when": [{"event": event}],
+                    "labels": {"tier": "sandbox", "type": "docker"},
+                    "steps": [
+                        {
+                            "name": VALIDATION,
+                            "image": IMAGE,
+                            "commands": [
+                                "echo "
+                                + shlex.quote(
+                                    "Reusing validation of the independent branch head"
+                                    f" from pipeline #{independent_validation.get('number')}"
+                                    f" ({independent_validation.get('commit')});"
+                                    f" {BACKSTOP} validates the merged tree"
+                                )
+                            ],
+                        }
+                    ],
+                },
+            )
+            add(
+                BACKSTOP,
+                {
+                    "when": [{"event": event}],
+                    "labels": {"tier": "sandbox", "type": "docker"},
+                    "steps": [
+                        {
+                            "name": BACKSTOP,
+                            "image": IMAGE,
+                            "environment": validation_env,
+                            "commands": [BUILD_USERS, VALIDATION_COMMAND],
+                        }
+                    ],
+                },
+            )
+        elif not (
+            reuse_main_validation or defer_to_main_validation or skip_failed_main
+        ):
             add(
                 VALIDATION,
                 {
@@ -753,29 +948,41 @@ def configuration(
                     )
             elif event == "cron" and pipeline.get("cron") in SCHEDULES:
                 schedule = SCHEDULES[pipeline["cron"]]
-                # The watchdog reports missing or stuck validation, so it
-                # runs ungated: depending on validation would silence exactly
-                # the outage it watches for.
-                if "webhook-watchdog" in schedule:
-                    operation_workflow("webhook-watchdog", "${CI_PIPELINE_NUMBER}", [])
                 # Main validation of this exact commit already passed, so a
                 # schedule reuses it instead of revalidating every run.
                 gate = [] if reuse_main_validation else [VALIDATION]
-                if defer_to_main_validation:
+                waiting = defer_to_main_validation or skip_failed_main
+                # The watchdog always runs ungated; cache-publish does when
+                # this pipeline has no validation of its own to follow.
+                for target in UNGATED_SCHEDULED:
+                    if target in schedule and (target == "webhook-watchdog" or waiting):
+                        operation_workflow(target, "${CI_PIPELINE_NUMBER}", [])
+                if waiting:
                     if not configs:
+                        name, message = (
+                            (
+                                "awaiting-main-validation",
+                                "Main validation of this commit is still"
+                                " running; the next run proceeds",
+                            )
+                            if defer_to_main_validation
+                            else (
+                                "main-validation-failed",
+                                "Main validation of this commit failed within"
+                                f" {FAILED_VALIDATION_RETRY // 60} minutes;"
+                                " gated work waits for a fix or the hourly retry",
+                            )
+                        )
                         add(
-                            "awaiting-main-validation",
+                            name,
                             {
                                 "when": [{"event": "cron"}],
                                 "labels": {"tier": "sandbox", "type": "docker"},
                                 "steps": [
                                     {
-                                        "name": "awaiting-main-validation",
+                                        "name": name,
                                         "image": IMAGE,
-                                        "commands": [
-                                            "echo 'Main validation of this commit is"
-                                            " still running; the next run proceeds'"
-                                        ],
+                                        "commands": ["echo " + shlex.quote(message)],
                                     }
                                 ],
                             },
@@ -787,6 +994,32 @@ def configuration(
                 held = held_targets or {}
                 for target in schedule:
                     if target == "webhook-watchdog":
+                        continue
+                    if not scheduled_target_allowed(operations[target]):
+                        # Agents edit the schedules; an operator-only mutation
+                        # listed there fails visibly instead of running.
+                        add(
+                            f"{target}-operator-only",
+                            {
+                                "when": [{"event": "cron"}],
+                                "labels": {"tier": "sandbox", "type": "docker"},
+                                "steps": [
+                                    {
+                                        "name": f"{target}-operator-only",
+                                        "image": IMAGE,
+                                        "commands": [
+                                            "echo "
+                                            + shlex.quote(
+                                                f"{target} is operator-only and cannot"
+                                                " run on a schedule"
+                                            )
+                                            + " >&2",
+                                            "exit 1",
+                                        ],
+                                    }
+                                ],
+                            },
+                        )
                         continue
                     if target in held:
                         # A host deployment that would activate unapproved
@@ -848,9 +1081,11 @@ def configuration(
             )
     if current != pipeline["commit"] and not source_compatible:
         raise StaleDeployment("Operation source must be the current main commit")
+    # A parent may still be running: main-backstop does not gate deployment,
+    # and validation-v2 must have passed (checked below) either way.
     if (
         not parent
-        or parent.get("status") not in {"success", "failure"}
+        or parent.get("status") not in {"success", "failure", "running"}
         or parent.get("commit") != pipeline["commit"]
     ):
         raise ValueError("Successful validation of this commit is required")
@@ -859,7 +1094,8 @@ def configuration(
         or parent.get("ref") != "refs/heads/main"
     ):
         raise ValueError("Parent must be main-branch validation")
-    if (now or int(time.time())) - parent.get("finished", 0) > 86400:
+    validated = parent.get("finished") or parent.get("created", 0)
+    if (now or int(time.time())) - validated > 86400:
         raise ValueError("Validation has expired; run validation again")
     workflows = parent.get("workflows", [])
     if not any(
@@ -966,6 +1202,7 @@ def resolve_configuration(
     ):
         changed_files = push_changed_files(request, mirror)
     branch_files = None
+    main_backstop = False
     authority_changes = None
     authority_grant = ""
     if (
@@ -977,6 +1214,13 @@ def resolve_configuration(
         branch_files = mirror.branch_changes(
             request["pipeline"].get("commit", ""), request.get("netrc", {})
         )
+        if branch_files is not None:
+            identity = mirror.contains_main(request["pipeline"].get("commit", ""))
+            if identity is not None:
+                main_backstop = True
+                record_branch_validation(
+                    request["pipeline"]["commit"], identity[0], identity[1]
+                )
     if (
         request["pipeline"].get("event") == "deployment"
         and request["pipeline"].get("author") == AGENT_AUTHOR
@@ -1004,6 +1248,57 @@ def resolve_configuration(
             credentials["password"],
         )
         current = tip["commit"]["id"]
+    branch_validation = None
+    independent_validation = None
+    if (
+        request["pipeline"].get("event") == "push"
+        and request["pipeline"].get("ref") == "refs/heads/main"
+        and current == request["pipeline"].get("commit")
+        and changed_files is not None
+        and mirror is not None
+    ):
+        identity = mirror.merge_identity(current)
+        if identity is not None:
+            with BRANCH_VALIDATIONS_LOCK:
+                records = dict(BRANCH_VALIDATIONS)
+            token = os.environ.get("POLICY_API_TOKEN", "")
+            try:
+                branch_validation = find_branch_validation(
+                    identity[0],
+                    identity[1],
+                    records,
+                    api(
+                        "http://127.0.0.1:8000/api/repos/1/pipelines?perPage=50",
+                        token,
+                    )
+                    if token and records
+                    else [],
+                    lambda number: api(
+                        f"http://127.0.0.1:8000/api/repos/1/pipelines/{number}", token
+                    ),
+                    int(time.time()),
+                )
+            except Exception:
+                branch_validation = None
+        if branch_validation is None:
+            head = mirror.independent_head(current)
+            token = os.environ.get("POLICY_API_TOKEN", "")
+            if head is not None and token:
+                try:
+                    independent_validation = green_branch_push(
+                        {head},
+                        api(
+                            "http://127.0.0.1:8000/api/repos/1/pipelines?perPage=50",
+                            token,
+                        ),
+                        lambda number: api(
+                            f"http://127.0.0.1:8000/api/repos/1/pipelines/{number}",
+                            token,
+                        ),
+                        int(time.time()),
+                    )
+                except Exception:
+                    independent_validation = None
     source_compatible = False
     if (
         request["pipeline"].get("event") == "deployment"
@@ -1059,6 +1354,9 @@ def resolve_configuration(
         authority_grant=authority_grant,
         source_compatible=source_compatible,
         held_targets=held_targets,
+        main_backstop=main_backstop,
+        branch_validation=branch_validation,
+        independent_validation=independent_validation,
     )
 
 

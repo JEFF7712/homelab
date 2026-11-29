@@ -7,6 +7,7 @@
 }:
 let
   cfg = config.homelab.woodpeckerSandbox;
+  capacity = (import ./woodpecker-capacity.nix).homelab-05.sandbox;
   inherit (fleetInventory) hosts networks;
   tunnelUser = "woodpecker-sandbox-tunnel";
   knownHosts = pkgs.writeText "woodpecker-sandbox-known-hosts" ''
@@ -17,6 +18,29 @@ in
   options.homelab.woodpeckerSandbox = {
     enable = lib.mkEnableOption "one additional isolated Woodpecker sandbox slot";
     acceptTunnel = lib.mkEnableOption "the restricted sandbox agent RPC tunnel";
+    agentPackage = lib.mkOption {
+      type = lib.types.package;
+      readOnly = true;
+      internal = true;
+      # WOODPECKER_BACKEND_DOCKER_DEVICES adds agent-chosen host devices to
+      # every job container. Step `devices` would need repository volume
+      # trust, which the server-owned policy keeps cleared.
+      default = pkgs.woodpecker-agent.overrideAttrs (old: {
+        patches = (old.patches or [ ]) ++ [ ../patches/woodpecker-agent-devices.patch ];
+        postCheck = (old.postCheck or "") + ''
+          go test ./pipeline/backend/docker -run '^TestToHostConfigAgentDevices$'
+        '';
+      });
+      description = "Woodpecker agent that can add host devices to job containers.";
+    };
+    kvmDevice = lib.mkOption {
+      type = lib.types.str;
+      readOnly = true;
+      internal = true;
+      # NixOS VM checks run under TCG without it: several times slower, and
+      # niks3-cache-service missed its shell timeout in every cache-publish.
+      default = "/dev/kvm:/dev/kvm";
+    };
   };
 
   config = lib.mkMerge [
@@ -47,8 +71,10 @@ in
         "woodpecker-sandbox-agent.env".restartUnits = [ "woodpecker-agent-sandbox.service" ];
         woodpecker-sandbox-ssh-key.restartUnits = [ "woodpecker-sandbox-tunnel.service" ];
       };
+      # The slice bursts to the capacity file's CPUs while the host is idle;
+      # CPUWeight keeps pods ahead when they compete.
       systemd.slices.ci.sliceConfig = {
-        CPUQuota = "300%";
+        CPUQuota = "${toString (capacity.cpus * 100)}%";
         CPUWeight = 50;
         MemoryHigh = "8G";
         MemoryMax = "10G";
@@ -103,6 +129,7 @@ in
       };
       services.woodpecker-agents.agents.sandbox = {
         enable = true;
+        package = cfg.agentPackage;
         extraGroups = [ "docker" ];
         environment = {
           WOODPECKER_SERVER = "127.0.0.1:19000";
@@ -110,12 +137,11 @@ in
           WOODPECKER_BACKEND = "docker";
           DOCKER_HOST = "unix:///run/docker.sock";
           WOODPECKER_AGENT_LABELS = "tier=sandbox,type=docker,platform=linux/amd64";
-          WOODPECKER_MAX_WORKFLOWS = "1";
+          WOODPECKER_MAX_WORKFLOWS = toString capacity.slots;
           WOODPECKER_HEALTHCHECK = "false";
           WOODPECKER_BACKEND_DOCKER_LIMIT_MEM = "8589934592";
-          # The whole ci slice: its 300% is what homelab-05's kubelet
-          # reserves for CI, so growing it would shrink pod allocatable.
-          WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_QUOTA = "300000";
+          WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_QUOTA = toString (capacity.cpus * 100000);
+          WOODPECKER_BACKEND_DOCKER_DEVICES = cfg.kvmDevice;
         };
         environmentFile = [ config.sops.secrets."woodpecker-sandbox-agent.env".path ];
       };

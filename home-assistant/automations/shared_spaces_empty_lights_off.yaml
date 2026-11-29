@@ -7,7 +7,8 @@ description: >-
   re-apply the stale snapshot over lights others have since changed. Dark
   returns re-apply the sunset-driven exit sign, since
   the snapshot alone would leave it off all night. Skipped while Guest Mode
-  is on, so guests are never left in the dark.
+  is on, so guests are never left in the dark. Recheck labeled lights and
+  switches every five minutes to retry any missed shutoffs.
 triggers:
   - trigger: state
     entity_id:
@@ -34,18 +35,22 @@ triggers:
       - switch.fuck_off_sign
       - switch.living_room_good_vibes_sign
       - switch.exit_sign
+      - switch.kitchen_mushroom_lamp
+      - light.apollo_led_strip_apollo_led_strip
       - light.kitchen_ceiling_light_1
       - light.kitchen_ceiling_light_2
       - light.living_room_floor_lamp
       - light.living_room_tulip_lamp
       - light.kitchen_dining_table_ceiling_light_2
       - light.living_room_led_strip
-    from: "off"
     to: "on"
     id: "enforced"
   - trigger: homeassistant
     event: start
     id: "restart"
+  - trigger: time_pattern
+    minutes: "/5"
+    id: "reconcile"
 conditions: []
 actions:
   - choose:
@@ -162,4 +167,26 @@ actions:
           - action: switch.turn_on
             target:
               entity_id: switch.exit_sign
+      - conditions:
+          - condition: trigger
+            id: "reconcile"
+          - condition: template
+            value_template: "{{ states.person | selectattr('state', 'eq', 'home') | list | count == 0 }}"
+          - condition: state
+            entity_id: input_boolean.guest_mode
+            state: "off"
+        sequence:
+          # Retry lights that stayed on after a bulk shutoff without changing
+          # the departure snapshot or sending commands to devices already off.
+          - variables:
+              shared_lights_on: >-
+                {{ expand(label_entities('shared_space'))
+                   | selectattr('domain', 'in', ['light', 'switch'])
+                   | selectattr('state', 'eq', 'on')
+                   | map(attribute='entity_id') | list }}
+          - condition: template
+            value_template: "{{ shared_lights_on | count > 0 }}"
+          - action: homeassistant.turn_off
+            target:
+              entity_id: "{{ shared_lights_on }}"
 mode: queued

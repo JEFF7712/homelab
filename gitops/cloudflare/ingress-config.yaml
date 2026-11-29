@@ -107,8 +107,6 @@ data:
         service: http://calibre-web.media:80
       - hostname: media.rupan.dev
         service: http://filebrowser.media:80
-      - hostname: bookshelf.rupan.dev
-        service: http://bookshelf.media:80
       - hostname: pod.rupan.dev
         service: http://pod-agent-dashboard.pod-agent:80
       - hostname: git.rupan.dev
@@ -125,4 +123,19 @@ data:
         service: http://questarr.media:80
       - hostname: games.rupan.dev
         service: http://gameyfin.media:80
+      - hostname: karakeep.rupan.dev
+        service: http://karakeep.karakeep:80
+      - hostname: romm.rupan.dev
+        service: http://romm.romm:80
+      - hostname: vault.rupan.dev
+        path: ^/admin
+        service: http_status:404
+      - hostname: vault.rupan.dev
+        service: http://vaultwarden.vaultwarden:80
+      - hostname: uptime.rupan.dev
+        service: http://uptime.cloudflare:2203
+      - hostname: audiobooks.rupan.dev
+        service: http://audiobookshelf.media:80
+      - hostname: binder.rupan.dev
+        service: http://bindery.media:8787
       - service: http_status:404

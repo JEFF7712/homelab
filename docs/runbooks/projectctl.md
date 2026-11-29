@@ -6,7 +6,8 @@ approval-context, doctor, and cancel. Every command returns a versioned JSON
 envelope. Request journals intent without executing infrastructure writes.
 Status and doctor are read-only. A request in a preapproved routine scope is
 queued for automatic execution. Other scopes require signed operator approval.
-See the [original protocol design](../superpowers/specs/2026-10-15-projectctl-protocol-design.md).
+The original protocol design was removed from the tree; read it with
+`git show 2a740f57:docs/superpowers/specs/2026-10-15-projectctl-protocol-design.md`.
 
 Implementation lives in scripts/projectctl/. The worker uses supported Forgejo
 and Woodpecker APIs, rechecks authorization on protected main before every write,
@@ -296,7 +297,7 @@ For a routine scope, the worker proceeds automatically. When a request waits at
 policy, export its enrollment artifact (below), apply only the target entry to
 current main's config/ci/projects.json (the artifact is a whole catalog at an
 older base revision), and ship it with `just ship --deploy
-deploy-ci-host-dry-run,deploy-ci-host`. Scope changes in config/projectctl/ route
+deploy-ci-host`. Scope changes in config/projectctl/ route
 to the same deployment. The policy service only accepts a deployment against the
 current main tip, so when main is busy, retry from the newest main pipeline that
 contains the merge rather than an older one. No operator signature is needed.

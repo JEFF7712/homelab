@@ -33,7 +33,7 @@ qBittorrent restart behind the VPN tunnel, so it stays a manual step):
 1. qBittorrent WebUI (torrent.rupan.dev) -> Tools -> Options -> Web UI ->
    change password, Apply.
 2. Update the `QBITTORRENT_PASSWORD` SOPS property (same value).
-3. After ESO refresh, the next sync job pushes it to Radarr/Sonarr/Lidarr.
+3. After ESO refresh, the next sync job pushes it to Radarr/Sonarr/Lidarr. Update Bindery’s ebook and audiobook download clients in Bindery after a rotation.
    Verify: `kubectl -n media logs -l job-name --tail=20` shows
    `OK: all credentials in sync`, or check the *arr UIs' download clients.
 

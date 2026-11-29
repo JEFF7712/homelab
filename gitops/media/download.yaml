@@ -30,8 +30,8 @@ spec:
         # the read-only rootfs blocks the PUID remap, so game folders stay
         # world-writable like the other download folders.
         - name: fix-permissions
-          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616  # yamllint disable-line rule:line-length
-          command: ["sh", "-c", "chown -R 1000:1000 /config-qbit && mkdir -p /data/downloads /data/downloads/games /data/games/pc && chown 1000:1000 /data/downloads /data/downloads/games /data/games /data/games/pc && chmod 0777 /data/downloads/games /data/games/pc"]  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4  # yamllint disable-line rule:line-length
+          command: ["sh", "-c", "chown -R 1000:1000 /config-qbit && mkdir -p /data/downloads /data/downloads/games /data/games/pc && chown 1000:1000 /data/downloads /data/downloads/games /data/games /data/games/pc && chmod 0777 /data/downloads/games && chmod 2777 /data/games/pc && mkdir -p /data/downloads/books/bindery /data/books/handoff && chown 911:1001 /data/downloads/books /data/downloads/books/bindery /data/books/handoff && chmod 0777 /data/books/handoff && mkdir -p /data/downloads/audiobooks /data/audiobooks && chown 911:1001 /data/downloads/audiobooks && chown 1000:1000 /data/audiobooks"]  # yamllint disable-line rule:line-length
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -41,7 +41,7 @@ spec:
             - name: media
               mountPath: /data
         - name: configure-qbittorrent
-          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:dc2d74b28e4cf8984fa52af1f39bc7c3d9c73760b41a74d629f5d11b1ab28616  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4  # yamllint disable-line rule:line-length
           command: ["sh", "-c"]
           securityContext:
             allowPrivilegeEscalation: false
@@ -68,6 +68,15 @@ spec:
               sed -i '/^\[BitTorrent\]$/a Session\\GlobalMaxSeedingMinutes=-1' "$CONF"
               sed -i '/^\[BitTorrent\]$/a Session\\GlobalMaxRatio=-1' "$CONF"
               sed -i '/^\[BitTorrent\]$/a Session\\DiskIOType=SimplePreadPwrite' "$CONF"
+              # Books download outside Calibre's ingest folder and are copied
+              # there on completion (gitops/media/books-handoff/).
+              CATS="/config-qbit/qBittorrent/categories.json"
+              if [ -f "$CATS" ]; then
+                sed -i 's|"save_path": "/data/books/ingest"|"save_path": "/data/downloads/books"|' "$CATS"
+              fi
+              sed -i '/^\[AutoRun\]$/,/^\[/{/^\[AutoRun\]$/d;/^\[/!d}' "$CONF"
+              HOOK='/bin/sh /books-handoff/qbit-finished.sh \"%L\" \"%F\"'
+              printf '\n[AutoRun]\nenabled=true\nprogram=%s\n' "$HOOK" >> "$CONF"
           volumeMounts:
             - name: qbit-config
               mountPath: /config-qbit
@@ -146,7 +155,7 @@ spec:
             - name: tmp
               mountPath: /tmp
         - name: qbittorrent
-          image: registry.rupan.dev/upstream/lscr.io/linuxserver/qbittorrent@sha256:3d4c4545d51a690a0df15a2ff99038823a88a9822df8e794526447b9afbd7384  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/lscr.io/linuxserver/qbittorrent@sha256:1fa2f9692501f27ce51c4fffd771d63ec38f1163cb648941c324344b7c5a3915  # yamllint disable-line rule:line-length
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -168,6 +177,9 @@ spec:
               mountPath: /tmp
             - name: run
               mountPath: /run
+            - name: books-handoff
+              mountPath: /books-handoff
+              readOnly: true
           readinessProbe:
             tcpSocket:
               port: 8080
@@ -192,6 +204,9 @@ spec:
         - name: qbit-config
           persistentVolumeClaim:
             claimName: download-config
+        - name: books-handoff
+          configMap:
+            name: books-handoff
         - name: gluetun-config
           emptyDir: {}
         - name: tmp
