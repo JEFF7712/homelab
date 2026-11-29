@@ -85,6 +85,26 @@ global.fetch = () => {
 };
 global.WebSocket = FakeWebSocket;
 
+let now = 1790194504000;
+const timers = new Map();
+let nextTimer = 0;
+Date.now = () => now;
+global.setTimeout = (callback, delay) => {
+  const id = ++nextTimer;
+  timers.set(id, { callback, deadline: now + delay });
+  return id;
+};
+global.clearTimeout = (id) => timers.delete(id);
+function advanceTime(ms) {
+  now += ms;
+  for (const [id, timer] of timers) {
+    if (timer.deadline <= now) {
+      timers.delete(id);
+      timer.callback();
+    }
+  }
+}
+
 eval(fs.readFileSync(appPath, 'utf8'));
 
 // Subscribing before config.json loads would follow app.js defaults and
@@ -242,14 +262,41 @@ function runChecks() {
     assert.strictEqual(global.Jarvis.getState(), 'idle');
   });
 
-  check('response is displayed as safe text and retained across idle', () => {
-    T.handleEntityEvent({a: {[cfg.responseEntity]: {s: 'turn-1', a: {text: '<b>Done.</b>'}}}});
+  const reply = cfg.responseEntity;
+  check('reply survives idle, then clears and stays hidden on reconnect', () => {
+    const snapshot = { a: { [reply]: { s: 'turn-1', a: { text: '<b>Done.</b>' }, lc: now / 1000 } } };
+    T.handleEntityEvent(snapshot);
     assert.strictEqual(responseEl.textContent, '<b>Done.</b>');
     assert.strictEqual(responseEl.hidden, false);
-    T.handleEntityEvent({c: {[SAT]: {'+': {s: 'idle'}}}});
+    advanceTime(10000);
+    T.handleEntityEvent({ c: { [SAT]: { '+': { s: 'idle' } } } });
+    T.handleEntityEvent(snapshot);
+    advanceTime(9999);
     assert.strictEqual(responseEl.textContent, '<b>Done.</b>');
+    advanceTime(1);
+    assert.strictEqual(responseEl.hidden, true);
+    assert.strictEqual(responseEl.textContent, '');
+    T.handleEntityEvent(snapshot);
+    assert.strictEqual(responseEl.hidden, true);
   });
 
+  check('a new reply replaces the old deadline even if its text matches', () => {
+    T.handleEntityEvent({ c: { [reply]: { '+': { s: 'turn-2', lc: now / 1000 } } } });
+    assert.strictEqual(responseEl.hidden, false);
+    advanceTime(15000);
+    T.handleEntityEvent({ c: { [reply]: { '+': { s: 'turn-3', lc: now / 1000 } } } });
+    advanceTime(5000);
+    assert.strictEqual(responseEl.hidden, false);
+    advanceTime(15000);
+    assert.strictEqual(responseEl.hidden, true);
+  });
+
+  check('removing a reply clears the display immediately', () => {
+    T.handleEntityEvent({ c: { [reply]: { '+': { s: 'turn-4', lc: now / 1000 } } } });
+    assert.strictEqual(responseEl.hidden, false);
+    T.handleEntityEvent({ r: [reply] });
+    assert.strictEqual(responseEl.hidden, true);
+  });
 
   if (process.exitCode) {
     console.error('face harness failed');

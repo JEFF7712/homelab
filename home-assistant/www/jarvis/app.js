@@ -19,6 +19,8 @@
   let reconnectTimer = null;
   let reconnectAttempts = 0;
   let lastEntityStates = {};
+  const RESPONSE_VISIBLE_MS = 20000;
+  let responseTimer = null;
 
   // Bounded connection supervision: heartbeat ping every 30 s, reconnect
   // when nothing (events or pongs) arrives for 90 s, backoff capped at
@@ -34,6 +36,7 @@
   // DOM Elements
   const appEl = document.getElementById('app');
   const statusLabel = document.getElementById('status-text');
+  const responsePanel = document.getElementById('response-text');
   const connectionBadge = document.getElementById('connection-badge');
   const promptModal = document.getElementById('token-prompt');
   const tokenInput = document.getElementById('token-input');
@@ -937,18 +940,40 @@
     for (const entityId of Object.keys(lastEntityStates)) {
       if (!isTracked(entityId)) delete lastEntityStates[entityId];
     }
-    if (changed) evaluateEntities();
+    if (changed) {
+      const responseId = config.responseEntity;
+      if (ev.a?.[responseId] || ev.c?.[responseId] || ev.r?.includes(responseId)) {
+        updateResponse();
+      }
+      evaluateEntities();
+    }
+  }
+
+  function clearResponse() {
+    responsePanel.textContent = '';
+    responsePanel.hidden = true;
+    responseTimer = null;
+  }
+
+  function updateResponse() {
+    if (!responsePanel) return;
+    clearTimeout(responseTimer);
+    const response = lastEntityStates[config.responseEntity];
+    const text = response?.attributes.text;
+    // Use the published time so a reconnect snapshot keeps the original deadline.
+    const publishedAt = response?.last_changed;
+    const remaining = Math.min(RESPONSE_VISIBLE_MS, publishedAt * 1000 + RESPONSE_VISIBLE_MS - Date.now());
+    if (typeof text !== 'string' || !text || !Number.isFinite(remaining) || remaining <= 0) {
+      clearResponse();
+      return;
+    }
+    if (responsePanel.textContent !== text) responsePanel.textContent = text;
+    responsePanel.hidden = false;
+    responseTimer = setTimeout(clearResponse, remaining);
   }
 
   // --- Evaluate Entities to State ---
   function evaluateEntities() {
-    const response = lastEntityStates[config.responseEntity];
-    const responsePanel = document.getElementById('response-text');
-    if (responsePanel) {
-      const text = response && response.attributes && response.attributes.text;
-      responsePanel.textContent = typeof text === 'string' ? text : '';
-      responsePanel.hidden = !responsePanel.textContent;
-    }
     const muteState = lastEntityStates[config.muteEntity];
     const satelliteState = lastEntityStates[config.satelliteEntity];
     const mediaState = lastEntityStates[config.mediaPlayerEntity];
