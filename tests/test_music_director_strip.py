@@ -21,6 +21,7 @@ PACKAGE_DIR = ROOT / "home-assistant" / "custom_components" / "music_director"
 
 ENABLED = "input_boolean.shared_music_mode"
 STRIP = "input_boolean.music_mode_led_strip"
+KITCHEN = "input_boolean.music_mode_kitchen_counter_strip"
 
 
 class State:
@@ -157,26 +158,28 @@ class LedFx:
         self.owner = owner
         self.log: list[str] = []
         self.calls: list[tuple[str, Any]] = []
+        self.targets: list[tuple[str, str]] = []
         self.hold: asyncio.Event | None = None
         self.fail_with: str | None = None
 
-    async def __call__(self, method: str, payload: Any = None) -> bool:
+    async def __call__(self, virtual: str, method: str, payload: Any = None) -> bool:
         self.calls.append((method, payload))
+        self.targets.append((virtual, method))
         self.log.append(f"{method} start")
         if self.hold is not None:
             await self.hold.wait()
         self.log.append(f"{method} end")
         if self.fail_with is not None:
-            self.owner._set_ledfx_status(self.fail_with)
+            self.owner._set_output_status(virtual, self.fail_with)
             return False
-        self.owner._set_ledfx_status("ok")
+        self.owner._set_output_status(virtual, "ok")
         return True
 
     def methods(self) -> list[str]:
         return [method for method, _ in self.calls]
 
 
-def make_director() -> tuple[Any, Hass, LedFx]:
+def make_director(*, kitchen: bool = False) -> tuple[Any, Hass, LedFx]:
     hass = Hass()
     hass.states.async_set(ENABLED, "on")
     hass.states.async_set(STRIP, "on")
@@ -184,9 +187,8 @@ def make_director() -> tuple[Any, Hass, LedFx]:
         player="media_player.speaker",
         spotify="media_player.spotify",
         enabled=ENABLED,
-        strip=STRIP,
+        strips={STRIP: "strip", **({KITCHEN: "kitchen"} if kitchen else {})},
         ledfx_url="http://ledfx",
-        ledfx_virtual="strip",
         library_url="http://library",
         areas=("kitchen", "lounge"),
         effect_select="select.music_mode_effect",
@@ -261,21 +263,67 @@ class TestStripUpdates(unittest.IsolatedAsyncioTestCase):
         ledfx.hold = asyncio.Event()
         update = hass.async_create_task(music._apply(song(music)))
         await asyncio.sleep(0)
-        clear = hass.async_create_task(music._clear_strip())
+        clear = hass.async_create_task(music._clear_strip("strip"))
         await asyncio.sleep(0)
         ledfx.hold.set()
         await asyncio.gather(update, clear)
         self.assertEqual(
             ledfx.log, ["POST start", "POST end", "DELETE start", "DELETE end"]
         )
-        self.assertIsNone(music._sent)
+        self.assertEqual(music._sent, {})
 
     async def test_strip_on_starts_the_current_effect(self) -> None:
         music, hass, ledfx = make_director()
         await music._apply(song(music))
-        await music._clear_strip()
-        await music._strip_on()
+        await music._clear_strip("strip")
+        await music._strip_on(STRIP, "strip")
         self.assertEqual(ledfx.methods(), ["POST", "DELETE", "POST"])
+
+
+class TestStripParticipation(unittest.IsolatedAsyncioTestCase):
+    async def test_each_strip_starts_updates_and_stops_independently(self) -> None:
+        music, hass, ledfx = make_director(kitchen=True)
+        await music._apply(song(music))
+
+        hass.states.async_set(KITCHEN, "on")
+        music._on_change(
+            types.SimpleNamespace(
+                data={"entity_id": KITCHEN, "new_state": hass.states.get(KITCHEN)}
+            )
+        )
+        await hass.settle()
+        music.brightness_pct = 40
+        await music._apply(music._recompose(music._decision))
+
+        hass.states.async_set(STRIP, "off")
+        music._on_change(
+            types.SimpleNamespace(
+                data={"entity_id": STRIP, "new_state": hass.states.get(STRIP)}
+            )
+        )
+        await hass.settle()
+        await music._apply(song(music, "Next"))
+
+        self.assertEqual(
+            ledfx.targets,
+            [
+                ("strip", "POST"),
+                ("kitchen", "POST"),
+                ("strip", "PUT"),
+                ("kitchen", "PUT"),
+                ("strip", "DELETE"),
+                ("kitchen", "POST"),
+            ],
+        )
+        self.assertEqual(set(music._sent), {"kitchen"})
+
+    async def test_successful_output_does_not_hide_other_output_error(self) -> None:
+        music, _, _ = make_director(kitchen=True)
+        music._set_output_status("strip", "error")
+        music._set_output_status("kitchen", "ok")
+        self.assertEqual(music.ledfx_status, "error")
+        music._set_output_status("strip", "ok")
+        self.assertEqual(music.ledfx_status, "ok")
 
 
 class TestAfterMusicModeEnds(unittest.IsolatedAsyncioTestCase):
@@ -344,7 +392,7 @@ class TestDropFlash(unittest.IsolatedAsyncioTestCase):
             director.FLASH_STEPS = original
         self.assertEqual(ledfx.methods(), ["POST", "PUT", "POST"])
         self.assertEqual(ledfx.calls[-1][1]["type"], "power")
-        self.assertIs(music._sent, changed)
+        self.assertIs(music._sent["strip"], changed)
 
 
 if __name__ == "__main__":

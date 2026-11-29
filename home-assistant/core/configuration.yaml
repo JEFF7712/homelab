@@ -340,9 +340,10 @@ music_director:
   player: media_player.homelab_05_speaker
   spotify: media_player.spotify_rupan
   enabled: input_boolean.shared_music_mode
-  strip: input_boolean.music_mode_led_strip
   ledfx_url: http://10.0.30.15:8888
-  ledfx_virtual: living-room-led-strip
+  strips:
+    input_boolean.music_mode_led_strip: living-room-led-strip
+    input_boolean.music_mode_kitchen_counter_strip: kitchen-counter-led-strip
   # Spotify Connect reaches the soundbar this long after the title changes
   # (measured with a pause test, docs/runbooks/shared-music-mode.md).
   audio_delay: 1.0
@@ -450,6 +451,7 @@ light:
   - platform: group
     name: Kitchen Lights
     entities:
+      - light.kitchen_counter_led_strip
       - light.kitchen_ceiling_light_1
       - light.kitchen_ceiling_light_2
       - light.kitchen_mushroom_lamp
@@ -478,6 +480,7 @@ light:
   - platform: group
     name: Downstairs Lights
     entities:
+      - light.kitchen_counter_led_strip
       - light.kitchen_ceiling_light_1
       - light.kitchen_ceiling_light_2
       - light.kitchen_mushroom_lamp

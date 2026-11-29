@@ -117,6 +117,10 @@
   icon: mdi:ceiling-light
   labels: []
   name: 'Music Mode: Kitchen Ceiling'
+- entity_id: input_boolean.music_mode_kitchen_counter_strip
+  icon: mdi:led-strip-variant
+  labels: []
+  name: 'Music Mode: Kitchen Counter LED Strip'
 - entity_id: input_boolean.music_mode_led_strip
   icon: mdi:led-strip-variant
   labels: []
@@ -189,6 +193,11 @@
   entity_id: light.kitchen_kitchen_led_strip
   labels: []
   name: 8-Light LED Strip
+- area_id: kitchen
+  entity_id: light.kitchen_counter_led_strip
+  labels:
+    - shared_space
+  name: Kitchen Counter LED Strip
 - area_id: kitchen
   entity_id: light.kitchen_mushroom_lamp
   labels: []
@@ -505,6 +514,12 @@
   entity_id: sensor.sm_s948u1_audio_mode
   labels: []
 - disabled_by: integration
+  entity_id: sensor.sm_s948u1_awake_duration
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.sm_s948u1_awake_in_bed_duration
+  labels: []
+- disabled_by: integration
   entity_id: sensor.sm_s948u1_basal_body_temperature
   labels: []
 - disabled_by: integration
@@ -601,6 +616,9 @@
   entity_id: sensor.sm_s948u1_data_network_type_sim_2
   labels: []
 - disabled_by: integration
+  entity_id: sensor.sm_s948u1_deep_sleep_duration
+  labels: []
+- disabled_by: integration
   entity_id: sensor.sm_s948u1_detected_activity
   labels: []
 - disabled_by: integration
@@ -655,6 +673,9 @@
   entity_id: sensor.sm_s948u1_light_sensor
   labels: []
 - disabled_by: integration
+  entity_id: sensor.sm_s948u1_light_sleep_duration
+  labels: []
+- disabled_by: integration
   entity_id: sensor.sm_s948u1_media_session
   labels: []
 - disabled_by: integration
@@ -670,6 +691,9 @@
   entity_id: sensor.sm_s948u1_os_version
   labels: []
 - disabled_by: integration
+  entity_id: sensor.sm_s948u1_out_of_bed_duration
+  labels: []
+- disabled_by: integration
   entity_id: sensor.sm_s948u1_oxygen_saturation
   labels: []
 - disabled_by: integration
@@ -683,6 +707,9 @@
   labels: []
 - disabled_by: integration
   entity_id: sensor.sm_s948u1_public_ip_address
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.sm_s948u1_rem_sleep_duration
   labels: []
 - disabled_by: integration
   entity_id: sensor.sm_s948u1_remaining_charge_time
@@ -730,7 +757,13 @@
   entity_id: sensor.sm_s948u1_sleep_duration
   labels: []
 - disabled_by: integration
+  entity_id: sensor.sm_s948u1_sleep_end
+  labels: []
+- disabled_by: integration
   entity_id: sensor.sm_s948u1_sleep_segment
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.sm_s948u1_sleep_start
   labels: []
 - disabled_by: integration
   entity_id: sensor.sm_s948u1_steps_sensor
@@ -749,6 +782,12 @@
   labels: []
 - disabled_by: integration
   entity_id: sensor.sm_s948u1_total_tx_gb
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.sm_s948u1_unknown_sleep_stage_duration
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.sm_s948u1_unspecified_sleep_duration
   labels: []
 - disabled_by: integration
   entity_id: sensor.sm_s948u1_vo2_max
@@ -847,19 +886,37 @@
   entity_id: sensor.wled_gledopto_free_memory
   labels: []
 - disabled_by: integration
+  entity_id: sensor.wled_gledopto_free_memory_2
+  labels: []
+- disabled_by: integration
   entity_id: sensor.wled_gledopto_uptime
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.wled_gledopto_uptime_2
   labels: []
 - disabled_by: integration
   entity_id: sensor.wled_gledopto_wi_fi_bssid
   labels: []
 - disabled_by: integration
+  entity_id: sensor.wled_gledopto_wi_fi_bssid_2
+  labels: []
+- disabled_by: integration
   entity_id: sensor.wled_gledopto_wi_fi_channel
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.wled_gledopto_wi_fi_channel_2
   labels: []
 - disabled_by: integration
   entity_id: sensor.wled_gledopto_wi_fi_rssi
   labels: []
 - disabled_by: integration
+  entity_id: sensor.wled_gledopto_wi_fi_rssi_2
+  labels: []
+- disabled_by: integration
   entity_id: sensor.wled_gledopto_wi_fi_signal
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.wled_gledopto_wi_fi_signal_2
   labels: []
 - disabled_by: integration
   entity_id: sensor.zigbee2mqtt_bridge_coordinator_version

@@ -14,6 +14,7 @@ dashboard. The toggles keep their last values between sessions.
 | Toggle | Lights | While taking part |
 | --- | --- | --- |
 | `input_boolean.music_mode_led_strip` | living room WLED strip | LedFx effect and colours |
+| `input_boolean.music_mode_kitchen_counter_strip` | kitchen counter WLED strip | LedFx effect and colours |
 | `input_boolean.music_mode_kitchen_ceiling` | kitchen ceiling 1, 2 | one shade |
 | `input_boolean.music_mode_dining_table` | dining table 1, 2 | one shade |
 | `input_boolean.music_mode_floor_lamp` | floor lamp | one shade |
@@ -25,18 +26,29 @@ off on entry (snapshot `scene.pre_music_mushroom_lamp`) and restores it on
 exit. Switching it on by hand during Music Mode sticks.
 
 While Music Mode is on, only selected lights are lit. Starting it snapshots
-every area to `scene.pre_music_<area>` and the WLED strip
-(`light.living_room_led_strip`) to `scene.pre_music_led_strip`, and locks
-Adaptive Lighting for every area's lights. Selected areas are painted
-(`script.shared_music_area` step `join`); the rest are switched off
-(`standby`) with no fade, since the Zigbee bulbs fade to off slowly and
-unreliably, and so is the strip when its toggle is off. Toggling an area or
-the strip mid-session paints it or switches it off (`paint` / `off`) and
-keeps the snapshot. Turning Music Mode off restores every area and the strip
+every area to `scene.pre_music_<area>` and both WLED strips to
+`scene.pre_music_led_strip`, then locks Adaptive Lighting for every area's
+lights. Selected areas are painted (`script.shared_music_area` step
+`join`). The other areas are switched off (`standby`) with no fade because
+the Zigbee bulbs fade to off slowly and unreliably. Each WLED strip also
+switches off when its toggle is off. Toggling an area or strip mid-session
+updates it immediately and keeps the snapshot. Turning Music Mode off
+restores every area and both strips
 and hands the areas back to Adaptive Lighting (`leave`). Bulbs change once
 per track, and on colour or brightness changes, at
 `number.music_mode_brightness` (default 70%), scaled by the song section
 (see Song sections).
+
+The kitchen controller has a DHCP reservation at `10.0.20.113`
+(`wled-kitchen-counter`) and uses the native Home Assistant WLED light
+`light.kitchen_counter_led_strip` in the Kitchen area with the
+`shared_space` label. Its single segment covers LEDs 0–165. The LedFx WLED
+device and virtual both use ID `kitchen-counter-led-strip`, with DDP and one
+virtual segment `["kitchen-counter-led-strip", 0, 165, false]`. LedFx stores
+the device and virtual on its `ledfx-data` volume. WLED has one 166-LED
+output on GPIO 16, realtime gamma correction, and UDP state sync receive
+disabled. Each strip has its own
+virtual so either can leave Music Mode while the other continues.
 
 ### Ending a session
 
@@ -61,8 +73,8 @@ trigger through only when `area_colors`, `brightness_pct` or
 ## Components
 
 - `home-assistant/custom_components/music_director/`: watches the player,
-  gathers metadata, decides the palette and effect, sets the strip through
-  `POST /api/virtuals/living-room-led-strip/effects` and publishes
+  gathers metadata, decides the palette and effect, sets each participating strip through its
+  `POST /api/virtuals/<id>/effects` endpoint and publishes
   `sensor.music_director`. Configured under `music_director:` in
   `home-assistant/core/configuration.yaml`. Service `music_director.refresh`
   re-decides the current track.
@@ -359,10 +371,10 @@ tracks (`palette.led_native`); `area_colors` and the preview card show
 exactly what is sent. Colours picked on the Colour or Pin wheels, and
 `#RRGGBB` overrides, are sent exactly as picked.
 
-WLED scales LedFx's DDP stream by its own brightness. When the strip takes
-part, Music Mode switches `light.living_room_led_strip` on at full
-brightness, so `number.music_mode_brightness` alone sets the strip's level;
-the WLED snapshot restores its own brightness afterwards.
+WLED scales LedFx's DDP stream by its own brightness. Music Mode switches
+each participating strip on at full WLED brightness, so
+`number.music_mode_brightness` sets the output level. The snapshot restores
+each strip's original brightness when Music Mode ends.
 
 WLED (`10.0.20.181`, Gledopto) must apply gamma correction to realtime data
 (Config → Sync Interfaces → Realtime, "Skip gamma correction" unticked;
@@ -467,8 +479,8 @@ until it is set back to Auto, which restores that track's automatic effect.
 `music_mode_device_alert` notifies `notify.rupan_phone` while Music Mode is
 on when LedFx stops answering (`sensor.music_director` `ledfx_status` is
 `unreachable` or `error` for a minute; set by the effect API calls and the
-audio feed), or a light of an area taking part (or the WLED strip, with the
-strip toggle on) is unavailable for a minute. It checks again a minute
+audio feed), or a participating light or WLED strip is unavailable for a
+minute. It checks again a minute
 after Music Mode starts, so devices already offline are reported. Lights of
 areas not taking part are ignored. A test keeps its light list in step with
 `scripts/shared_music_area.yaml`.
@@ -478,8 +490,12 @@ areas not taking part are ignored. A test keeps its light list in step with
 1. Turn on Music Mode and play a track on the soundbar. Read
    `sensor.music_director`: its state is the effect, and `metadata_sources`
    should list `reccobeats`, `library:*` or `lastfm`.
-2. Check the strip with `GET http://10.0.30.15:8888/api/virtuals/living-room-led-strip`
-   from the Home Assistant pod (the agent VM has no route to LedFx).
+2. Read `GET /api/virtuals/living-room-led-strip` and
+   `GET /api/virtuals/kitchen-counter-led-strip` on LedFx at
+   `http://10.0.30.15:8888`. From an agent VM use a localhost port-forward
+   to `service/ledfx` in the `music-assistant` namespace. Toggle the kitchen
+   strip off and back on while both are participating. Its virtual should
+   follow its toggle while the living-room virtual stays active.
 3. Home Assistant logs one `music_director` line per track with the family,
    effect, palette source and metadata sources. Set
    `custom_components.music_director` to debug for per-source failures.
