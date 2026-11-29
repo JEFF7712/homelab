@@ -3199,6 +3199,45 @@
       ],
       "destination_repository": "upstream/ghcr.io/gameyfin/gameyfin",
       "destination_tags": [
+        "2.8.0",
+        "retention-deployed-145c20555a2afd0d"
+      ],
+      "digest": "sha256:145c20555a2afd0d92fc88c6db03ebbfa8c22ce0691e099c848b8154034126b5",
+      "id": "upstream-gameyfin-gameyfin-618bdb8ed8f8",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:145c20555a2afd0d92fc88c6db03ebbfa8c22ce0691e099c848b8154034126b5",
+        "reference": "ghcr.io/gameyfin/gameyfin:2.8.0@sha256:145c20555a2afd0d92fc88c6db03ebbfa8c22ce0691e099c848b8154034126b5",
+        "registry": "ghcr.io",
+        "repository": "gameyfin/gameyfin",
+        "tag": "2.8.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:26"
+      ],
+      "destination_repository": "upstream/ghcr.io/gameyfin/gameyfin",
+      "destination_tags": [
         "2.6.2",
         "retention-deployed-1042f8c7ccce1ce9"
       ],
