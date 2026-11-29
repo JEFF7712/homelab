@@ -105,7 +105,7 @@ class TestSharedMusicMode(unittest.TestCase):
         dashboard = (
             REPO_ROOT / "home-assistant" / "dashboards" / "shared-spaces.yaml"
         ).read_text(encoding="utf-8")
-        for area in ("led_strip", *AREAS):
+        for area in ("led_strip", "kitchen_counter_strip", *AREAS):
             entity = f"input_boolean.music_mode_{area}"
             helper = yaml.safe_load(
                 (
@@ -135,7 +135,13 @@ class TestSharedMusicMode(unittest.TestCase):
         director = core["music_director"]
         self.assertEqual(tuple(director["areas"]), AREAS)
         self.assertEqual(director["enabled"], "input_boolean.shared_music_mode")
-        self.assertEqual(director["strip"], "input_boolean.music_mode_led_strip")
+        self.assertEqual(
+            director["strips"],
+            {
+                "input_boolean.music_mode_led_strip": "living-room-led-strip",
+                "input_boolean.music_mode_kitchen_counter_strip": "kitchen-counter-led-strip",
+            },
+        )
 
     def test_area_script_covers_every_shared_light(self) -> None:
         areas = self._area_script()["sequence"][0]["variables"]["areas"]
@@ -235,7 +241,10 @@ class TestSharedMusicMode(unittest.TestCase):
     def test_device_alert_covers_every_music_mode_light(self) -> None:
         script = self._area_script()
         areas = script["sequence"][0]["variables"]["areas"]
-        expected = {"light.living_room_led_strip": "input_boolean.music_mode_led_strip"}
+        expected = {
+            "light.living_room_led_strip": "input_boolean.music_mode_led_strip",
+            "light.kitchen_counter_led_strip": "input_boolean.music_mode_kitchen_counter_strip",
+        }
         for area, config in areas.items():
             for light in config["lights"]:
                 expected[light] = f"input_boolean.music_mode_{area}"
@@ -358,7 +367,11 @@ class TestSharedMusicMode(unittest.TestCase):
         # The director owns the strip's effects; here it is only switched.
         self.assertNotIn("rest_command.ledfx", raw)
         self.assertEqual(
-            triggers["strip"]["entity_id"], "input_boolean.music_mode_led_strip"
+            set(triggers["strip"]["entity_id"]),
+            {
+                "input_boolean.music_mode_led_strip",
+                "input_boolean.music_mode_kitchen_counter_strip",
+            },
         )
         # Brightness-only changes repaint too.
         self.assertIn("brightness_pct", raw)
@@ -381,13 +394,22 @@ class TestSharedMusicMode(unittest.TestCase):
         self.assertIn('"for_each": "{{ areas }}"', mode_on)
         self.assertIn("'join' if repeat.item in taking_part else 'standby'", mode_on)
         self.assertIn('"scene_id": "pre_music_led_strip"', mode_on)
-        self.assertIn("is_state('input_boolean.music_mode_led_strip', 'on')", mode_on)
+        self.assertIn("strips.values() | list", mode_on)
+        self.assertIn("is_state(repeat.item, 'on')", mode_on)
+        self.assertEqual(
+            automation["actions"][0]["variables"]["strips"],
+            {
+                "input_boolean.music_mode_led_strip": "light.living_room_led_strip",
+                "input_boolean.music_mode_kitchen_counter_strip": "light.kitchen_counter_led_strip",
+            },
+        )
         # Mid-session toggles paint or switch off, keeping the snapshot.
         area = branch("area")
         self.assertIn("'relight' if trigger.to_state.state == 'on' else 'off'", area)
         self.assertNotIn("scene.create", area)
         strip = branch("strip")
         self.assertIn("trigger.to_state.state == 'on'", strip)
+        self.assertIn("strips[trigger.entity_id]", strip)
         # WLED brightness scales LedFx's stream, so the strip joins at full.
         self.assertIn('"brightness": 255', strip)
         self.assertIn('"brightness": 255', mode_on)
@@ -504,7 +526,7 @@ class TestSharedMusicMode(unittest.TestCase):
         )
         for attribute in ("area_colors", "gradient", "palette_spread", "intensity"):
             self.assertIn(f"state_attr(d, '{attribute}')", preview["content"])
-        for area in ("led_strip", *AREAS):
+        for area in ("led_strip", "kitchen_counter_strip", *AREAS):
             entity = f"input_boolean.music_mode_{area}"
             card = music[entities.index(entity)]
             self.assertEqual(card["tap_action"]["action"], "toggle")

@@ -3,7 +3,7 @@ alias: "Lighting: Shared Music Mode"
 description: >-
   While Music Mode is on, only the lights whose input_boolean.music_mode_<area>
   toggle is on are lit. Starting Music Mode snapshots every shared area and
-  the living room LED strip, switches both Adaptive Lighting entries off
+  both WLED strips, switches both Adaptive Lighting entries off
   (restored to their prior state when Music Mode ends) and takes the areas
   off Adaptive Lighting (script.shared_music_area); taking-part areas are painted with their shade
   of the track's palette from sensor.music_director, repainted on every new
@@ -44,7 +44,9 @@ triggers:
       - "off"
     id: "area"
   - trigger: state
-    entity_id: input_boolean.music_mode_led_strip
+    entity_id:
+      - input_boolean.music_mode_led_strip
+      - input_boolean.music_mode_kitchen_counter_strip
     to:
       - "on"
       - "off"
@@ -85,6 +87,9 @@ actions:
         - floor_lamp
         - tulip_lamp
         - ceiling_strip
+      strips:
+        input_boolean.music_mode_led_strip: light.living_room_led_strip
+        input_boolean.music_mode_kitchen_counter_strip: light.kitchen_counter_led_strip
       taking_part: >-
         {% set ns = namespace(on=[]) %}
         {% for area in areas if is_state('input_boolean.music_mode_' ~ area, 'on') %}
@@ -120,23 +125,24 @@ actions:
           - action: scene.create
             data:
               scene_id: pre_music_led_strip
-              snapshot_entities:
-                - light.living_room_led_strip
-          - if:
-              - condition: template
-                value_template: "{{ is_state('input_boolean.music_mode_led_strip', 'on') }}"
-            then:
-              # Full WLED brightness: WLED scales LedFx's stream by its own
-              # brightness, so Music Mode Brightness alone sets the level.
-              - action: light.turn_on
-                target:
-                  entity_id: light.living_room_led_strip
-                data:
-                  brightness: 255
-            else:
-              - action: light.turn_off
-                target:
-                  entity_id: light.living_room_led_strip
+              snapshot_entities: "{{ strips.values() | list }}"
+          - repeat:
+              for_each: "{{ strips.keys() | list }}"
+              sequence:
+                - if:
+                    - condition: template
+                      value_template: "{{ is_state(repeat.item, 'on') }}"
+                  then:
+                    # WLED scales the LedFx stream by its own brightness.
+                    - action: light.turn_on
+                      target:
+                        entity_id: "{{ strips[repeat.item] }}"
+                      data:
+                        brightness: 255
+                  else:
+                    - action: light.turn_off
+                      target:
+                        entity_id: "{{ strips[repeat.item] }}"
           - repeat:
               for_each: "{{ areas }}"
               sequence:
@@ -202,13 +208,13 @@ actions:
               # brightness, so Music Mode Brightness alone sets the level.
               - action: light.turn_on
                 target:
-                  entity_id: light.living_room_led_strip
+                  entity_id: "{{ strips[trigger.entity_id] }}"
                 data:
                   brightness: 255
             else:
               - action: light.turn_off
                 target:
-                  entity_id: light.living_room_led_strip
+                  entity_id: "{{ strips[trigger.entity_id] }}"
       - conditions:
           - condition: trigger
             id: "palette"

@@ -2,7 +2,7 @@ id: music_mode_device_alert
 alias: "Music: Device Offline Alert"
 description: >-
   While shared Music Mode is on, notify the phone when something it drives
-  stops responding: LedFx (homelab-05, which drives the strip), the WLED
+  stops responding: LedFx (homelab-05, which drives the strips), a WLED
   strip, or a bulb in an area taking part. Checked again a minute after
   Music Mode starts, so a device already offline is reported too. Lights
   of areas not taking part are ignored.
@@ -10,6 +10,7 @@ triggers:
   - trigger: state
     entity_id:
       - light.living_room_led_strip
+      - light.kitchen_counter_led_strip
       - light.kitchen_ceiling_light_1
       - light.kitchen_ceiling_light_2
       - light.kitchen_dining_table_ceiling_light_2
@@ -38,6 +39,7 @@ actions:
       # Which Music Mode toggle each light belongs to.
       owners:
         light.living_room_led_strip: input_boolean.music_mode_led_strip
+        light.kitchen_counter_led_strip: input_boolean.music_mode_kitchen_counter_strip
         light.kitchen_ceiling_light_1: input_boolean.music_mode_kitchen_ceiling
         light.kitchen_ceiling_light_2: input_boolean.music_mode_kitchen_ceiling
         light.kitchen_dining_table_ceiling_light_2: input_boolean.music_mode_dining_table
@@ -68,7 +70,7 @@ actions:
       title: "Music Mode: device offline"
       message: >-
         {% set status = state_attr('sensor.music_director', 'ledfx_status') %}
-        {% if ledfx %}LedFx is {{ status }}, so the LED strip is not reacting to the music. {% endif %}
+        {% if ledfx %}LedFx is {{ status }}, so an LED strip is not reacting to the music. {% endif %}
         {% if lights | count == 1 %}{{ lights[0] }} is not responding.
         {% elif lights | count %}{{ lights | join(', ') }} are not responding.{% endif %}
 mode: queued

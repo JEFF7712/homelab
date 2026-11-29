@@ -59,9 +59,10 @@ CONFIG_SCHEMA = vol.Schema(
                 vol.Required("player"): cv.entity_id,
                 vol.Required("spotify"): cv.entity_id,
                 vol.Required("enabled"): cv.entity_id,
-                vol.Required("strip"): cv.entity_id,
+                vol.Required("strips"): vol.All(
+                    {cv.entity_id: cv.string}, vol.Length(min=1)
+                ),
                 vol.Required("ledfx_url"): cv.url,
-                vol.Required("ledfx_virtual"): cv.string,
                 vol.Required("library_url"): cv.url,
                 vol.Required("areas"): vol.All(cv.ensure_list, [cv.slug]),
                 vol.Required("effect_select"): cv.entity_id,
@@ -89,9 +90,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             player=conf["player"],
             spotify=conf["spotify"],
             enabled=conf["enabled"],
-            strip=conf["strip"],
+            strips=conf["strips"],
             ledfx_url=conf["ledfx_url"].rstrip("/"),
-            ledfx_virtual=conf["ledfx_virtual"],
             library_url=conf["library_url"].rstrip("/"),
             areas=tuple(conf["areas"]),
             effect_select=conf["effect_select"],

@@ -147,9 +147,8 @@ class DirectorConfig:
     player: str
     spotify: str
     enabled: str
-    strip: str
+    strips: dict[str, str]
     ledfx_url: str
-    ledfx_virtual: str
     library_url: str
     areas: tuple[str, ...]
     effect_select: str
@@ -275,15 +274,17 @@ class Director:
         # The decision LedFx last accepted, so updates PUT in place only
         # while that effect is running and skip LedFx when nothing changed.
         # Every strip request holds the lock, so they land in order.
-        self._sent: Decision | None = None
+        self._sent: dict[str, Decision] = {}
         self._strip_lock = asyncio.Lock()
-        self._transition_set = False
+        self._transition_set: set[str] = set()
         self._spotify_refreshed = 0.0
         # Why the last track had no Spotify ID, for the dashboard.
         self.spotify_status = "ok"
         # ok, unreachable or error: LedFx's API and audio feed, for the
         # Music Mode device alert.
         self.ledfx_status = "ok"
+        self._ledfx_errors: dict[str, str] = {}
+        self._audio_connected = True
         # Chosen colour (Music Mode Colour light on), or None for Auto.
         self.manual_rgb: tuple[int, int, int] | None = None
         self.brightness_pct = DEFAULT_BRIGHTNESS
@@ -306,7 +307,7 @@ class Director:
             [
                 self.config.player,
                 self.config.enabled,
-                self.config.strip,
+                *self.config.strips,
                 self.config.effect_select,
             ],
             self._on_change,
@@ -333,7 +334,7 @@ class Director:
         while True:
             try:
                 async with self._session.ws_connect(url, heartbeat=30) as ws:
-                    self._set_ledfx_status("ok")
+                    self._set_audio_connected(True)
                     await ws.send_json(
                         {
                             "id": 1,
@@ -359,12 +360,12 @@ class Director:
                         if self.drops.add(level, now):
                             self._flash()
                 # LedFx closed the feed (it restarts this way).
-                self._set_ledfx_status("unreachable")
+                self._set_audio_connected(False)
             except asyncio.CancelledError:
                 raise
             except Exception as error:  # noqa: BLE001 - keep listening
                 _LOGGER.debug("LedFx audio feed: %s", type(error).__name__)
-                self._set_ledfx_status("unreachable")
+                self._set_audio_connected(False)
             await asyncio.sleep(10)
 
     @callback
@@ -380,8 +381,9 @@ class Director:
             or decision is None
             or not decision.title
             or not self._is_on(self.config.enabled)
-            or not self._is_on(self.config.strip)
-            or not self._running(decision)
+            or not any(
+                self._running(virtual, decision) for virtual in self._active_strips()
+            )
             or (self._flash_task is not None and not self._flash_task.done())
         ):
             return
@@ -399,45 +401,74 @@ class Director:
                     decision = self._decision
                     # Stop when the song or effect changed or the strip was
                     # cleared: a PUT would land on the wrong effect.
-                    if (
-                        decision is None
-                        or decision.title != start.title
-                        or not self._running(decision)
-                    ):
+                    if decision is None or decision.title != start.title:
                         break
-                    await self._ledfx(
-                        "PUT",
-                        {
-                            "type": decision.effect,
-                            "config": {
-                                **decision.config,
-                                "brightness": 1.0,
-                                "background_color": colour,
-                                "background_brightness": share,
-                            },
-                        },
-                    )
-                await asyncio.sleep(seconds)
-        finally:
-            self._flash_task = None
-            if self._is_on(self.config.enabled) and self._is_on(self.config.strip):
-                async with self._strip_lock:
-                    decision = self._decision
-                    if decision is not None and self._running(decision):
-                        # Clear the background, with any change made meanwhile.
-                        if await self._ledfx(
+                    running = [
+                        virtual
+                        for virtual in self._active_strips()
+                        if self._running(virtual, decision)
+                    ]
+                    if not running:
+                        break
+                    for virtual in running:
+                        await self._ledfx(
+                            virtual,
                             "PUT",
                             {
                                 "type": decision.effect,
                                 "config": {
                                     **decision.config,
-                                    "background_color": NO_BACKGROUND,
+                                    "brightness": 1.0,
+                                    "background_color": colour,
+                                    "background_brightness": share,
                                 },
                             },
-                        ):
-                            self._sent = decision
-                    elif decision is not None:
-                        await self._send(decision)
+                        )
+                await asyncio.sleep(seconds)
+        finally:
+            self._flash_task = None
+            if self._is_on(self.config.enabled):
+                async with self._strip_lock:
+                    decision = self._decision
+                    if decision is not None:
+                        for virtual in self._active_strips():
+                            if not self._running(virtual, decision):
+                                await self._send(virtual, decision)
+                            elif await self._ledfx(
+                                virtual,
+                                "PUT",
+                                {
+                                    "type": decision.effect,
+                                    "config": {
+                                        **decision.config,
+                                        "background_color": NO_BACKGROUND,
+                                    },
+                                },
+                            ):
+                                self._sent[virtual] = decision
+
+    @callback
+    def _set_audio_connected(self, connected: bool) -> None:
+        self._audio_connected = connected
+        if connected:
+            # The API could have restarted while the feed was down.
+            self._ledfx_errors.clear()
+        self._update_ledfx_status()
+
+    @callback
+    def _set_output_status(self, virtual: str, status: str) -> None:
+        if status == "ok":
+            self._ledfx_errors.pop(virtual, None)
+        else:
+            self._ledfx_errors[virtual] = status
+        self._update_ledfx_status()
+
+    @callback
+    def _update_ledfx_status(self) -> None:
+        if not self._audio_connected or "unreachable" in self._ledfx_errors.values():
+            self._set_ledfx_status("unreachable")
+        else:
+            self._set_ledfx_status("error" if self._ledfx_errors else "ok")
 
     @callback
     def _set_ledfx_status(self, status: str) -> None:
@@ -453,7 +484,7 @@ class Director:
             return
         if status == "ok" and not was_reachable:
             # A restarted LedFx runs no effect: start it again.
-            self._sent = None
+            self._sent.clear()
             self._reapply()
         else:
             self._publish(self._decision)
@@ -490,11 +521,12 @@ class Director:
         if entity_id == self.config.effect_select:
             self._reapply()
             return
-        if entity_id == self.config.strip:
+        if entity_id in self.config.strips:
+            virtual = self.config.strips[entity_id]
             if new_state is not None and new_state.state == STATE_ON:
-                self.hass.async_create_task(self._strip_on())
+                self.hass.async_create_task(self._strip_on(entity_id, virtual))
             else:
-                self.hass.async_create_task(self._clear_strip())
+                self.hass.async_create_task(self._clear_strip(virtual))
             return
         key = _track_key(new_state)
         if key is not None and key != self._track_key:
@@ -683,8 +715,6 @@ class Director:
         if self._flash_task is not None:
             # The flash sends the latest decision when it ends.
             return
-        if not self._is_on(self.config.strip):
-            return
         # One strip update at a time, newest last: slider drags and the
         # colour light's brightness-then-colour calls overlap otherwise, and
         # an older request landing last left the strip on stale settings.
@@ -692,49 +722,61 @@ class Director:
             if self._decision is not decision:
                 # A newer decision is queued behind this one.
                 return
-            await self._send(decision)
+            if self._is_on(self.config.enabled):
+                for virtual in self._active_strips():
+                    await self._send(virtual, decision)
 
-    def _running(self, decision: Decision) -> bool:
+    def _active_strips(self) -> list[str]:
+        return [
+            virtual
+            for toggle, virtual in self.config.strips.items()
+            if self._is_on(toggle)
+        ]
+
+    def _running(self, virtual: str, decision: Decision) -> bool:
         """Whether LedFx runs decision's effect for its track."""
-        sent = self._sent
+        sent = self._sent.get(virtual)
         return (
             sent is not None
             and sent.effect == decision.effect
             and sent.title == decision.title
         )
 
-    async def _send(self, decision: Decision) -> None:
+    async def _send(self, virtual: str, decision: Decision) -> None:
         """Bring the strip to decision. Call with the strip lock held."""
-        sent = self._sent
-        if sent is not None and self._running(decision):
+        sent = self._sent.get(virtual)
+        if sent is not None and self._running(virtual, decision):
             if sent.config == decision.config:
                 # A pin, the dropdown or a control set to what it already was.
                 return
             # Same effect, new colours or brightness: update in place
             # instead of restarting the effect.
             if await self._ledfx(
-                "PUT", {"type": decision.effect, "config": decision.config}
+                virtual, "PUT", {"type": decision.effect, "config": decision.config}
             ):
-                self._sent = decision
+                self._sent[virtual] = decision
                 return
-            if self.ledfx_status != "error":
+            if self._ledfx_errors.get(virtual) != "error":
                 return
             # LedFx answered but runs no such effect (it restarted): start it.
         started = await self._ledfx(
-            "POST", {"type": decision.effect, "config": decision.config}
+            virtual, "POST", {"type": decision.effect, "config": decision.config}
         )
-        self._sent = decision if started else None
+        if started:
+            self._sent[virtual] = decision
+        else:
+            self._sent.pop(virtual, None)
 
-    async def _strip_on(self) -> None:
+    async def _strip_on(self, toggle: str, virtual: str) -> None:
         async with self._strip_lock:
             decision = self._decision
             if (
                 decision is not None
                 and self._flash_task is None
                 and self._is_on(self.config.enabled)
-                and self._is_on(self.config.strip)
+                and self._is_on(toggle)
             ):
-                await self._send(decision)
+                await self._send(virtual, decision)
 
     async def _run(self, force: bool) -> None:
         # The player's title changes when the next song starts decoding; the
@@ -774,10 +816,13 @@ class Director:
         # Repeat avoidance follows the automatic choice, not the override.
         self._last_effect = decision.natural_effect
         await self._apply(decision)
-        if not self._transition_set:
+        for virtual in self.config.strips.values():
             # After the first look is out: the crossfade only matters from
             # the next effect on, and LedFx being down must not delay it.
-            self._transition_set = await self._ensure_transition()
+            if virtual not in self._transition_set and await self._ensure_transition(
+                virtual
+            ):
+                self._transition_set.add(virtual)
         if key is not None and decision.natural.source != "cover":
             self._cancel_recheck()
             self._recheck_task = self.hass.async_create_task(self._recheck_cover(key))
@@ -1382,37 +1427,37 @@ class Director:
             },
         )
 
-    async def _ledfx(self, method: str, payload: dict[str, Any] | None = None) -> bool:
+    async def _ledfx(
+        self, virtual: str, method: str, payload: dict[str, Any] | None = None
+    ) -> bool:
         """Call the strip virtual's effects API. True when LedFx accepted it."""
-        url = (
-            f"{self.config.ledfx_url}/api/virtuals/{self.config.ledfx_virtual}/effects"
-        )
+        url = f"{self.config.ledfx_url}/api/virtuals/{virtual}/effects"
         try:
             async with self._session.request(
                 method, url, json=payload, timeout=LEDFX_TIMEOUT
             ) as response:
                 if response.status >= 400:
                     _LOGGER.warning(
-                        "LedFx %s returned HTTP %s: %s",
+                        "LedFx %s %s returned HTTP %s: %s",
+                        virtual,
                         method,
                         response.status,
                         (await response.text())[:200],
                     )
-                    self._set_ledfx_status("error")
+                    self._set_output_status(virtual, "error")
                     return False
-                self._set_ledfx_status("ok")
+                self._set_output_status(virtual, "ok")
                 return True
         except (aiohttp.ClientError, TimeoutError) as error:
-            _LOGGER.warning("LedFx %s failed: %s", method, error)
-            self._set_ledfx_status("unreachable")
+            _LOGGER.warning("LedFx %s %s failed: %s", virtual, method, error)
+            self._set_output_status(virtual, "unreachable")
             return False
 
-    async def _ensure_transition(self) -> bool:
+    async def _ensure_transition(self, virtual: str) -> bool:
         """Set the strip's crossfade between effects. LedFx keeps virtual
         config on POST /api/virtuals with an id, so send the full config back
         with only transition_time changed. Returns True once it is in place."""
         base = f"{self.config.ledfx_url}/api/virtuals"
-        virtual = self.config.ledfx_virtual
         try:
             async with self._session.get(
                 f"{base}/{virtual}", timeout=LEDFX_TIMEOUT
@@ -1441,10 +1486,10 @@ class Director:
             _LOGGER.warning("LedFx transition update failed: %s", type(error).__name__)
             return False
 
-    async def _clear_strip(self) -> None:
+    async def _clear_strip(self, virtual: str) -> None:
         async with self._strip_lock:
-            self._sent = None
-            await self._ledfx("DELETE")
+            self._sent.pop(virtual, None)
+            await self._ledfx(virtual, "DELETE")
 
     async def _stop(self) -> None:
         self._track_key = None
@@ -1452,4 +1497,5 @@ class Director:
         self.hass.states.async_set(
             SENSOR, "off", {"friendly_name": "Music Director", "icon": "mdi:palette"}
         )
-        await self._clear_strip()
+        for virtual in self.config.strips.values():
+            await self._clear_strip(virtual)
