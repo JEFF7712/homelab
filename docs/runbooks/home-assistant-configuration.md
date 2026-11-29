@@ -198,3 +198,12 @@ and HomeKit, Matter, and Govee device behavior.
 4. Restore `/config/.storage/auth` if migrating credentials, or complete onboarding to create an administrative user.
 5. Deploy desired configuration from `home-assistant/` using `HOMELAB_AUTHORIZED=1 just ha-apply` after reviewing the full `just ha-plan` output. `apply` has no `--all` option; omit `--select` for the full scope.
 6. Verify operational status with `just ha-verify`.
+
+## 8. Apartment Away Automation
+
+Shared lights and switches that report on after reconnecting are switched off
+when nobody is home and Guest Mode is off. Every five minutes Home Assistant
+also retries the shutoff for devices still reporting on with the `shared_space`
+entity label. The living-room AC uses HVAC mode `off` on the same occupancy
+and Guest Mode conditions. The Logbook shows when each automation triggered.
+Check device history to confirm which devices actually changed state.
