@@ -23,7 +23,7 @@ items:
   # qBittorrent downloads)
   - image: ghcr.io/doezer/questarr:v1.6.0@sha256:495a1648f1ad8dddd4c7f96b4bf817d9d061bfd5608ef520522f0d891415e972  # yamllint disable-line rule:line-length
   # Gameyfin (web library for /tank/media/games with per-user downloads)
-  - image: ghcr.io/gameyfin/gameyfin:2.7.1@sha256:6a51db59870df7ce1b6efbd56a93008e580334591edeac3cf4a55754a8dc2407  # yamllint disable-line rule:line-length
+  - image: ghcr.io/gameyfin/gameyfin:2.8.0@sha256:145c20555a2afd0d92fc88c6db03ebbfa8c22ce0691e099c848b8154034126b5  # yamllint disable-line rule:line-length
   # Sonarr (arr.yaml)
   - image: lscr.io/linuxserver/sonarr:4.0.20.3014-ls329@sha256:44b06045a98bc1f237b9ffefc4b28dab64cb29305e4a2a94875ae93b5224e4cc  # yamllint disable-line rule:line-length
   # Radarr (arr.yaml)
@@ -39,7 +39,7 @@ items:
   # Navidrome (music.yaml)
   - image: docker.io/deluan/navidrome:0.64.2@sha256:38dc2727bfcfd5ede290f8ada114fc90368146f265ae4701ddddbcbe2a44ee52
   # beets (music.yaml)
-  - image: lscr.io/linuxserver/beets:2.14.1-ls361@sha256:94c3689c43f4ef99ccfe6b117c62c4d779734f8f773b53736b1223cc5c36901e  # yamllint disable-line rule:line-length
+  - image: lscr.io/linuxserver/beets:2.14.1-ls362@sha256:83c8d4ca229bca37714dd67b6c8bf3adfa7dc1763fc0c97de51bb84162dbe8d7  # yamllint disable-line rule:line-length
   # File Browser (frontend.yaml)
   - image: docker.io/filebrowser/filebrowser:v2.63.23@sha256:a469ea076d4a1b4b1d86a41d130f2f536cd9da996a2b1fb39c0d7635f9d89b9a  # yamllint disable-line rule:line-length
   # Seerr (frontend.yaml)

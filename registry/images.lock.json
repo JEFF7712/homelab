@@ -973,10 +973,10 @@
       ],
       "destination_repository": "apps/rupan-dev",
       "destination_tags": [
-        "0.0.1000105",
-        "retention-deployed-eb7cad1848ddac71"
+        "0.0.1000113",
+        "retention-deployed-a5dcaa9609412ec8"
       ],
-      "digest": "sha256:eb7cad1848ddac71ba5c909e5c724820d75c193cd6e6937e2ce2886b3e37cf58",
+      "digest": "sha256:a5dcaa9609412ec87dcf6bc95de75df476cccbd9cf2723cd02352fd6182e29e5",
       "id": "first-party-jeff7712-rupan-dev-157d71f1966e",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -996,11 +996,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:eb7cad1848ddac71ba5c909e5c724820d75c193cd6e6937e2ce2886b3e37cf58",
-        "reference": "registry.rupan.dev/apps/rupan-dev:0.0.1000105@sha256:eb7cad1848ddac71ba5c909e5c724820d75c193cd6e6937e2ce2886b3e37cf58",
+        "digest": "sha256:a5dcaa9609412ec87dcf6bc95de75df476cccbd9cf2723cd02352fd6182e29e5",
+        "reference": "registry.rupan.dev/apps/rupan-dev:0.0.1000113@sha256:a5dcaa9609412ec87dcf6bc95de75df476cccbd9cf2723cd02352fd6182e29e5",
         "registry": "registry.rupan.dev",
         "repository": "apps/rupan-dev",
-        "tag": "0.0.1000105"
+        "tag": "0.0.1000113"
       }
     },
     {
@@ -3187,6 +3187,45 @@
         "registry": "ghcr.io",
         "repository": "gameyfin/gameyfin",
         "tag": "2.5.2"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:26"
+      ],
+      "destination_repository": "upstream/ghcr.io/gameyfin/gameyfin",
+      "destination_tags": [
+        "2.8.0",
+        "retention-deployed-145c20555a2afd0d"
+      ],
+      "digest": "sha256:145c20555a2afd0d92fc88c6db03ebbfa8c22ce0691e099c848b8154034126b5",
+      "id": "upstream-gameyfin-gameyfin-618bdb8ed8f8",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:145c20555a2afd0d92fc88c6db03ebbfa8c22ce0691e099c848b8154034126b5",
+        "reference": "ghcr.io/gameyfin/gameyfin:2.8.0@sha256:145c20555a2afd0d92fc88c6db03ebbfa8c22ce0691e099c848b8154034126b5",
+        "registry": "ghcr.io",
+        "repository": "gameyfin/gameyfin",
+        "tag": "2.8.0"
       }
     },
     {
@@ -8124,6 +8163,45 @@
         "registry": "lscr.io",
         "repository": "linuxserver/beets",
         "tag": "2.13.1-ls348"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:42"
+      ],
+      "destination_repository": "upstream/lscr.io/linuxserver/beets",
+      "destination_tags": [
+        "2.14.1-ls362",
+        "retention-deployed-83c8d4ca229bca37"
+      ],
+      "digest": "sha256:83c8d4ca229bca37714dd67b6c8bf3adfa7dc1763fc0c97de51bb84162dbe8d7",
+      "id": "upstream-linuxserver-beets-4a52a34855b8",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:83c8d4ca229bca37714dd67b6c8bf3adfa7dc1763fc0c97de51bb84162dbe8d7",
+        "reference": "lscr.io/linuxserver/beets:2.14.1-ls362@sha256:83c8d4ca229bca37714dd67b6c8bf3adfa7dc1763fc0c97de51bb84162dbe8d7",
+        "registry": "lscr.io",
+        "repository": "linuxserver/beets",
+        "tag": "2.14.1-ls362"
       }
     },
     {
