@@ -27,7 +27,7 @@ FAMILIES: dict[str, tuple[str, ...]] = {
 # dropdown offers exactly these.
 EFFECTS: tuple[str, ...] = tuple(
     dict.fromkeys(effect for effects in FAMILIES.values() for effect in effects)
-)
+) + ("blade_power_plus", "gradient")
 
 # BPM mapped onto each effect's speed range: 70 BPM is slowest, 160 fastest.
 SLOW_BPM = 70.0
@@ -85,7 +85,16 @@ GENRE_FAMILIES: tuple[tuple[tuple[str, ...], str], ...] = (
 )
 
 GRADIENT_EFFECTS = frozenset(
-    {"melt", "lava_lamp", "power", "bands", "wavelength", "strobe"}
+    {
+        "melt",
+        "lava_lamp",
+        "power",
+        "bands",
+        "wavelength",
+        "strobe",
+        "blade_power_plus",
+        "gradient",
+    }
 )
 TRIAD_EFFECTS = frozenset({"energy", "scroll"})
 

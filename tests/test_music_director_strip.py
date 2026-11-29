@@ -22,6 +22,8 @@ PACKAGE_DIR = ROOT / "home-assistant" / "custom_components" / "music_director"
 ENABLED = "input_boolean.shared_music_mode"
 STRIP = "input_boolean.music_mode_led_strip"
 KITCHEN = "input_boolean.music_mode_kitchen_counter_strip"
+WINDOW_EFFECT = "select.music_mode_effect"
+COUNTER_EFFECT = "input_select.music_mode_kitchen_counter_effect"
 
 
 class State:
@@ -159,10 +161,16 @@ class LedFx:
         self.log: list[str] = []
         self.calls: list[tuple[str, Any]] = []
         self.targets: list[tuple[str, str]] = []
+        self.tools: list[tuple[str, Any]] = []
         self.hold: asyncio.Event | None = None
         self.fail_with: str | None = None
 
-    async def __call__(self, virtual: str, method: str, payload: Any = None) -> bool:
+    async def __call__(
+        self, virtual: str, method: str, payload: Any = None, *, tool: bool = False
+    ) -> bool:
+        if tool:
+            self.tools.append((virtual, payload))
+            return self.fail_with is None
         self.calls.append((method, payload))
         self.targets.append((virtual, method))
         self.log.append(f"{method} start")
@@ -179,7 +187,9 @@ class LedFx:
         return [method for method, _ in self.calls]
 
 
-def make_director(*, kitchen: bool = False) -> tuple[Any, Hass, LedFx]:
+def make_director(
+    *, kitchen: bool = False, profiles: bool = False
+) -> tuple[Any, Hass, LedFx]:
     hass = Hass()
     hass.states.async_set(ENABLED, "on")
     hass.states.async_set(STRIP, "on")
@@ -191,7 +201,13 @@ def make_director(*, kitchen: bool = False) -> tuple[Any, Hass, LedFx]:
         ledfx_url="http://ledfx",
         library_url="http://library",
         areas=("kitchen", "lounge"),
-        effect_select="select.music_mode_effect",
+        effect_select=WINDOW_EFFECT,
+        profiles={
+            "strip": director.StripProfile(WINDOW_EFFECT, "blade_power_plus"),
+            "kitchen": director.StripProfile(COUNTER_EFFECT, "gradient", 0.55),
+        }
+        if profiles
+        else {},
         transition_time=1.5,
     )
     music = director.Director(hass, config)  # type: ignore[arg-type]
@@ -354,45 +370,84 @@ class TestAfterMusicModeEnds(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ledfx.methods(), ["POST"])
 
 
+class TestStripEffects(unittest.IsolatedAsyncioTestCase):
+    async def test_auto_selects_geometry_and_an_override_only_updates_its_strip(
+        self,
+    ) -> None:
+        music, hass, ledfx = make_director(kitchen=True, profiles=True)
+        hass.states.async_set(KITCHEN, "on")
+        await music._apply(song(music))
+
+        windows, counter = (payload for _, payload in ledfx.calls)
+        self.assertEqual(windows["type"], "blade_power_plus")
+        self.assertEqual(windows["config"]["frequency_range"], "Beat")
+        self.assertFalse(windows["config"]["mirror"])
+        self.assertEqual(counter["type"], "gradient")
+        self.assertGreater(counter["config"]["gradient_roll"], 0)
+        self.assertAlmostEqual(
+            counter["config"]["brightness"],
+            0.55 * windows["config"]["brightness"],
+            places=3,
+        )
+
+        hass.states.async_set(COUNTER_EFFECT, "Melt")
+        music._on_change(
+            types.SimpleNamespace(
+                data={
+                    "entity_id": COUNTER_EFFECT,
+                    "new_state": hass.states.get(COUNTER_EFFECT),
+                }
+            )
+        )
+        await hass.settle()
+        self.assertEqual(
+            ledfx.targets, [("strip", "POST"), ("kitchen", "POST"), ("kitchen", "POST")]
+        )
+        self.assertEqual(ledfx.calls[-1][1]["type"], "melt")
+
+        hass.states.async_set(COUNTER_EFFECT, "Track Auto")
+        await music._apply(music._recompose(music._decision))
+        self.assertEqual(ledfx.calls[-1][1]["type"], "energy")
+
+
 class TestDropFlash(unittest.IsolatedAsyncioTestCase):
     async def test_no_flash_on_an_effect_ledfx_does_not_run(self) -> None:
         music, hass, ledfx = make_director()
         ledfx.fail_with = "unreachable"
         await music._apply(song(music))
-        music._flash()
+        self.assertFalse(music._flash())
         await hass.settle()
-        self.assertIsNone(music._flash_task)
-        self.assertEqual(ledfx.methods(), ["POST"])
+        self.assertEqual(ledfx.tools, [])
 
-    async def test_flash_stops_when_the_effect_changes(self) -> None:
-        music, hass, ledfx = make_director()
-        original = director.FLASH_STEPS
-        director.FLASH_STEPS = ((1.0, 0.0), (0.5, 0.0))
-        try:
-            await music._apply(song(music))
-            ledfx.hold = asyncio.Event()
-            music._flash()
-            while len(ledfx.calls) < 2:
-                await asyncio.sleep(0)
-            # The first flash step is out; the dropdown picks another effect.
-            changed = music._compose(
-                "Song",
-                "Artist",
-                "Album",
-                metadata.TrackInfo(),
-                palette.vibe_palette(),
-                "default",
-                "power",
-                0.5,
-            )
-            music._decision = changed
-            ledfx.hold.set()
-            await hass.settle()
-        finally:
-            director.FLASH_STEPS = original
-        self.assertEqual(ledfx.methods(), ["POST", "PUT", "POST"])
-        self.assertEqual(ledfx.calls[-1][1]["type"], "power")
-        self.assertIs(music._sent["strip"], changed)
+    async def test_drop_overlays_running_outputs_without_touching_their_effects(
+        self,
+    ) -> None:
+        music, hass, ledfx = make_director(kitchen=True, profiles=True)
+        hass.states.async_set(KITCHEN, "on")
+        await music._apply(song(music))
+
+        self.assertTrue(music._flash())
+        self.assertFalse(music._flash())
+        await hass.settle()
+
+        self.assertEqual(ledfx.methods(), ["POST", "POST"])
+        self.assertEqual([target for target, _ in ledfx.tools], ["strip", "kitchen"])
+        windows, counter = [payload for _, payload in ledfx.tools]
+        self.assertEqual(windows["tool"], "oneshot")
+        self.assertEqual(windows["color"], counter["color"])
+        self.assertGreater(windows["brightness"], counter["brightness"])
+        self.assertGreater(counter["fade"], windows["fade"])
+        self.assertEqual(music.drop_flash_count, 1)
+
+    async def test_preview_uses_the_same_overlay_without_a_track(self) -> None:
+        music, _, ledfx = make_director()
+        await music._apply(song(music, title=""))
+        self.assertFalse(music._flash())
+        self.assertTrue(await music.preview_drop())
+        self.assertEqual(len(ledfx.tools), 1)
+        self.assertEqual(music.drop_flash_count, 0)
+        music.set_drop_flash(False)
+        self.assertFalse(await music.preview_drop())
 
 
 if __name__ == "__main__":

@@ -107,8 +107,8 @@ class SectionTracker:
 # seconds and above the song's baseline, and stay there briefly, so single
 # kicks and the return after a gap between phrases do not count.
 PUNCH_SECONDS = 1.0
-DROP_JUMP = 1.5
-DROP_ABOVE_BASELINE = 1.25
+DROP_JUMP = 1.4
+DROP_ABOVE_BASELINE = 1.2
 DROP_HOLD_SECONDS = 0.6
 DROP_COOLDOWN_SECONDS = 45.0
 # Music coming back after near-silence (a pause, a gap between songs) is not

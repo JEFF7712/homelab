@@ -328,14 +328,10 @@ template:
               entity_id:
                 - switch.adaptive_lighting_all_dimmable_lights_adapt_color
                 - switch.adaptive_lighting_govee_dining_bulbs_adapt_color
-# Shared music mode: per-track album-art palette and LedFx effect for the
-# living room strip; the shared_music_mode automation paints bulb areas from
-# sensor.music_director. Area order sets which shade each area gets.
-# input_select.music_mode_effect overrides the automatic effect until set
-# back to Auto; the integration's light.music_mode_colour (on = chosen colour,
-# off = Auto) and number.music_mode_brightness set colour and brightness;
-# transition_time is the strip's crossfade in seconds. overrides pin a colour and/or effect for
-# matching tracks (artist/album by prefix, title exactly, case ignored).
+# Shared music mode keeps one track palette and an effect per LedFx output.
+# The shared_music_mode automation paints bulb areas from sensor.music_director.
+# Area order sets which shade each area gets. The effect selectors can override
+# each output independently. Album pins still apply in Auto.
 music_director:
   player: media_player.homelab_05_speaker
   spotify: media_player.spotify_rupan
@@ -355,6 +351,14 @@ music_director:
     - tulip_lamp
     - ceiling_strip
   effect_select: input_select.music_mode_effect
+  profiles:
+    living-room-led-strip:
+      effect_select: input_select.music_mode_effect
+      default_effect: blade_power_plus
+    kitchen-counter-led-strip:
+      effect_select: input_select.music_mode_kitchen_counter_effect
+      default_effect: gradient
+      gain: 0.55
   transition_time: 1.5
   overrides:
     - artist: The Weeknd
@@ -410,6 +414,7 @@ input_select:
     icon: mdi:auto-fix
     options:
       - Auto
+      - Track Auto
       - Energy
       - Power
       - Melt
@@ -418,6 +423,24 @@ input_select:
       - Bands
       - Wavelength
       - Strobe
+      - Blade Power Plus
+      - Gradient
+  music_mode_kitchen_counter_effect:
+    name: "Music Mode: Kitchen Counter Effect"
+    icon: mdi:auto-fix
+    options:
+      - Auto
+      - Track Auto
+      - Energy
+      - Power
+      - Melt
+      - Lava Lamp
+      - Scroll
+      - Bands
+      - Wavelength
+      - Strobe
+      - Blade Power Plus
+      - Gradient
   bedroom_matrix_mode:
     name: Bedroom Matrix Mode
     icon: mdi:view-dashboard-outline

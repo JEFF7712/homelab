@@ -424,7 +424,7 @@ views:
               {% if not is_state('input_boolean.shared_music_mode', 'on') %}
                 Off · tap to light the room to the music
               {% elif state_attr(d, 'title') %}
-                {{ state_attr(d, 'title') }} · {{ states(d) | replace('_', ' ') }}
+                {{ state_attr(d, 'title') }}
                 {%- set g = state_attr(d, 'genres') or [] %}
                 {%- if g %} · {{ g[0] }}{% endif %}
               {% else %}
@@ -467,7 +467,12 @@ views:
               {%- for c in strip -%}
               {% set hex = '#%02x%02x%02x' | format(c[0] | int, c[1] | int, c[2] | int) -%}
               <font color="{{ hex }}">▇▇▇</font>
-              {%- endfor %} LED strip · {{ states(d) | replace('_', ' ') }}<br>
+              {%- endfor %} Shared palette<br>
+              {% set effects = state_attr(d, 'strip_effects') or {} %}
+              {% if effects %}
+              **Windows** {{ effects.get('living-room-led-strip', '') | replace('_', ' ') | title }} ·
+              **Counter** {{ effects.get('kitchen-counter-led-strip', '') | replace('_', ' ') | title }}<br>
+              {%- endif %}
               {%- for area, c in areas.items() %}
               {% set hex = '#%02x%02x%02x' | format(c[0], c[1], c[2]) -%}
               <font color="{{ hex }}">▇▇▇▇▇▇▇▇▇▇▇▇</font> {{ names.get(area, area) }}<br>
@@ -490,7 +495,13 @@ views:
               Waiting for music…
               {% endif %}
           - entity: input_select.music_mode_effect
-            name: LED Strip Effect
+            name: Windows Effect
+            icon: mdi:auto-fix
+            features:
+              - type: select-options
+            type: tile
+          - entity: input_select.music_mode_kitchen_counter_effect
+            name: Counter Effect
             icon: mdi:auto-fix
             features:
               - type: select-options
@@ -505,6 +516,19 @@ views:
             name: Flash on drops
             icon: mdi:flash
             type: tile
+          - type: button
+            name: Test drop flash
+            icon: mdi:flash-outline
+            visibility:
+              - condition: state
+                entity: input_boolean.shared_music_mode
+                state: "on"
+              - condition: state
+                entity: switch.music_mode_drop_flash
+                state: "on"
+            tap_action:
+              action: perform-action
+              perform_action: music_director.preview_drop
           - type: custom:mushroom-light-card
             entity: light.music_mode_colour
             name: Colour

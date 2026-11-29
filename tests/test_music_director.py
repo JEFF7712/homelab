@@ -656,15 +656,20 @@ class TestDynamics(unittest.TestCase):
             (ROOT / "home-assistant" / "core" / "configuration.yaml").read_text(),
             Loader=DuplicateKeySafeLoader,
         )
-        options = core["input_select"]["music_mode_effect"]["options"]
-        self.assertEqual(options[0], "Auto")
+        profiles = core["music_director"]["profiles"]
+        self.assertEqual(set(profiles), set(core["music_director"]["strips"].values()))
         self.assertEqual(
-            {option.lower().replace(" ", "_") for option in options[1:]},
-            set(rules.EFFECTS),
+            len({profile["effect_select"] for profile in profiles.values()}), 2
         )
-        self.assertEqual(
-            core["music_director"]["effect_select"], "input_select.music_mode_effect"
-        )
+        for profile in profiles.values():
+            helper = profile["effect_select"].split(".", 1)[1]
+            options = core["input_select"][helper]["options"]
+            self.assertEqual(options[:2], ["Auto", "Track Auto"])
+            self.assertEqual(
+                {option.lower().replace(" ", "_") for option in options[2:]},
+                set(rules.EFFECTS),
+            )
+            self.assertIn(profile["default_effect"], rules.EFFECTS)
 
 
 class TestIntensity(unittest.TestCase):
@@ -883,6 +888,11 @@ class TestDrops(unittest.TestCase):
         drops = self.play([(40, 1.0), (10, 0.5), (20, 2.5)])
         self.assertEqual(len(drops), 1, drops)
         self.assertTrue(50 < drops[0] < 52, drops)
+
+    def test_a_moderate_sustained_chorus_can_flash(self) -> None:
+        drops = self.play([(40, 1.0), (6, 0.82), (8, 1.7)])
+        self.assertEqual(len(drops), 1)
+        self.assertTrue(46 < drops[0] < 49)
 
     def test_kicks_and_gaps_between_phrases_do_not_flash(self) -> None:
         verse = [(0.3, 2.5), (0.7, 0.8)] * 30 + [(0.5, 0.0), (1.5, 1.0)] * 10

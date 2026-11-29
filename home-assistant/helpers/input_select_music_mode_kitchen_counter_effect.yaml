@@ -1,0 +1,3 @@
+name: 'Music Mode: Kitchen Counter Effect'
+icon: null
+entity_id: input_select.music_mode_kitchen_counter_effect
