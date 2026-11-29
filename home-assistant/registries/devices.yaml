@@ -44,6 +44,9 @@
   name_by_user: Bedroom Window Light
 - area_id: living_room
   id: bdcb71dd19e662d59efa0bac03c9d368
+- area_id: kitchen
+  id: cdbd7f4268e2001a0f97f6f2c859865e
+  name_by_user: Kitchen Counter LED Strip
 - area_id: living_room
   id: cecfd0c383c76c96602dd80303616c98
   name_by_user: Apollo Light Strip

@@ -193,11 +193,9 @@
   entity_id: light.kitchen_kitchen_led_strip
   labels: []
   name: 8-Light LED Strip
-- area_id: kitchen
-  entity_id: light.kitchen_counter_led_strip
+- entity_id: light.kitchen_counter_led_strip
   labels:
     - shared_space
-  name: Kitchen Counter LED Strip
 - area_id: kitchen
   entity_id: light.kitchen_mushroom_lamp
   labels: []
