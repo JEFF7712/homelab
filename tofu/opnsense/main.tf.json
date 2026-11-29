@@ -43,6 +43,13 @@
         "mac_address": "d4:13:68:01:94:b3",
         "subnet_id": "542fde27-1972-42e1-9376-057b5cae2f5e"
       },
+      "kitchen_counter_wled": {
+        "description": "Kitchen counter WLED controller (Gledopto)",
+        "hostname": "wled-kitchen-counter",
+        "ip_address": "10.0.20.113",
+        "mac_address": "4c:c3:82:e4:6a:b8",
+        "subnet_id": "542fde27-1972-42e1-9376-057b5cae2f5e"
+      },
       "laptop_nixos": {
         "description": "Rupan's NixOS laptop",
         "hostname": "laptop-nixos",
@@ -1156,6 +1163,32 @@
           ]
         },
         "sequence": 330
+      },
+      "infrastructure-allow-kitchen-counter-wled": {
+        "description": "Allow infrastructure and LedFx to kitchen counter WLED strip",
+        "enabled": true,
+        "filter": {
+          "action": "pass",
+          "destination": {
+            "net": "10.0.20.113/32",
+            "port": "wled_ports"
+          },
+          "direction": "in",
+          "ip_protocol": "inet",
+          "log": false,
+          "protocol": "TCP/UDP",
+          "quick": true,
+          "source": {
+            "net": "10.0.30.0/24",
+            "port": ""
+          }
+        },
+        "interface": {
+          "interface": [
+            "opt3"
+          ]
+        },
+        "sequence": 321
       },
       "infrastructure-allow-living-room-wled": {
         "description": "Allow infrastructure and LedFx to living room WLED strip",

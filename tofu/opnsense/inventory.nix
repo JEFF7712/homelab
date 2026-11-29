@@ -97,6 +97,13 @@
         mac = "4c:c3:82:e6:88:c8";
         network = "clients";
       };
+      kitchen_counter_wled = {
+        description = "Kitchen counter WLED controller (Gledopto)";
+        hostname = "wled-kitchen-counter";
+        address = "10.0.20.113";
+        mac = "4c:c3:82:e4:6a:b8";
+        network = "clients";
+      };
       sams_pc = {
         description = "Sam's gaming PC (Sunshine streaming host)";
         hostname = "wabungus";
@@ -1164,6 +1171,30 @@
           };
           destination = {
             net = "${config.homelab.devices.living_room_wled.address}/32";
+            port = "wled_ports";
+          };
+        };
+      };
+      infrastructure-allow-kitchen-counter-wled = {
+        description = "Allow infrastructure and LedFx to kitchen counter WLED strip";
+        enabled = true;
+        sequence = 321;
+        interface = {
+          interface = [ "opt3" ];
+        };
+        filter = {
+          action = "pass";
+          direction = "in";
+          ip_protocol = "inet";
+          protocol = "TCP/UDP";
+          quick = true;
+          log = false;
+          source = {
+            net = config.homelab.networks.infrastructure.cidr;
+            port = "";
+          };
+          destination = {
+            net = "${config.homelab.devices.kitchen_counter_wled.address}/32";
             port = "wled_ports";
           };
         };
