@@ -184,7 +184,7 @@ def is_academic(course: dict[str, Any]) -> bool:
 
 
 def course_keys(course: dict[str, Any]) -> set[str]:
-    """Normalized names a course answers to exactly: 'chem562', 'cs354', ..."""
+    """Normalized names a course answers to exactly: 'chem343', 'cs252', ..."""
     keys = {_norm(course.get("course_code") or "")}
     match = COURSE_CODE.match(course.get("course_code") or "")
     if match:
@@ -195,7 +195,7 @@ def course_keys(course: dict[str, Any]) -> set[str]:
 
 
 def short_code(course: dict[str, Any]) -> str:
-    """'FA26 COMPSCI 354 002' -> 'COMPSCI 354' for compact messages."""
+    """'FA26 COMPSCI 252 002' -> 'COMPSCI 252' for compact messages."""
     code = course.get("course_code") or course.get("name") or ""
     match = COURSE_CODE.match(code)
     return f"{match.group(1)} {match.group(2)}" if match else code

@@ -11,13 +11,32 @@ client makes only GET requests, and no write tools exist.
 
 | Item | Value |
 | --- | --- |
-| Source | `gitops/canvas/app/` (`canvas_client.py` HTTP, `canvas_sync.py` worker, `canvas_data.py` pure reads and grade projection, `canvas_mcp.py` stdio MCP) |
+| Source | [`JEFF7712/canvas-mcp`](https://github.com/JEFF7712/canvas-mcp) (public; Forgejo is authoritative and push-mirrors to GitHub). `gitops/canvas/app/` and `vendor/` are an exact copy of the release in `gitops/canvas/SOURCE.json` |
 | Workload | Deployment `canvas/canvas` on the shared `python:3.14.7` image; code ships as ConfigMap `canvas-code` |
 | Storage | PVC `canvas-data` (NFS, 10 GiB): `snapshot.json`, `status.json`, `files/<course>/<file>` |
 | Token | Secret `canvas/canvas-api-token` (`token`, `expires`) from `gitops/secrets/canvas-api-token.sops.yaml` |
 | Network | Ingress only from `observability` to metrics port 9464; egress DNS and public HTTPS |
 | Alerts | `gitops/canvas/monitoring.yaml` (`canvas.rules`), routed to ntfy |
-| Tests | `python -m unittest tests.test_canvas -v` |
+| Tests | App tests in canvas-mcp (`python -m unittest discover -s tests`); homelab `python -m unittest tests.test_canvas -v` covers the token helper, manifests and the vendored copy |
+
+### Changing the code
+
+The application lives in `JEFF7712/canvas-mcp`; homelab carries a vendored
+copy because the pod runs it from ConfigMaps.
+
+1. Change, test and commit in canvas-mcp, then tag a release (`vX.Y.Z`) and
+   push to Forgejo. Its push mirror updates GitHub, and GitHub Actions runs
+   the tests on the public copy.
+2. In homelab, run `just canvas-vendor vX.Y.Z`. It clones the tag from
+   the public GitHub mirror (`--source` overrides), runs the upstream tests,
+   replaces `gitops/canvas/app/` and `vendor/`, and records the commit and
+   file hashes in `SOURCE.json`. Update the ConfigMap file lists in
+   `kustomization.yaml` if files were added or removed.
+3. Ship. `tests/test_canvas.py` fails if the vendored files differ from
+   `SOURCE.json`, so do not edit them in homelab.
+
+Move to a released container image (`python-service-v1`) when the app needs
+native dependencies. That path needs a provisioned registry publisher first.
 
 Files over 50 MiB, locked files and anything beyond an 8 GiB total are listed
 but not downloaded (`CANVAS_MAX_FILE_MB`, `CANVAS_FILES_BUDGET_GB`). A course
@@ -36,11 +55,11 @@ resolves.
 The worker extracts text from cached PDFs and text files into
 `text/<file id>.json`, one entry per page, once per file version. Search
 uses this text, and `read_course_file(as_text=true)` returns it. PDFs are
-parsed with `pypdf`, a pure-Python wheel vendored in `gitops/canvas/vendor/`
-and pinned by SHA-256 in `manifest.json`. `canvas_sync.py` refuses a wheel
-whose digest does not match, and `tests/test_canvas.py` checks the manifest.
-To upgrade it, download the new wheel and verify its PyPI digest, then update
-the manifest and the `canvas-dependencies` generator. An unreadable PDF
+parsed with `pypdf`, a pure-Python wheel in canvas-mcp's `vendor/`, copied to
+`gitops/canvas/vendor/` and pinned by SHA-256 in `manifest.json`.
+`canvas_sync.py` refuses a wheel whose digest does not match, and
+`tests/test_canvas.py` checks the manifest. To upgrade it, update the wheel and
+manifest in canvas-mcp (verify the PyPI digest), release, and vendor. An unreadable PDF
 records its error in its text file and is not retried until it changes.
 
 The namespace is excluded from orchestrator evidence

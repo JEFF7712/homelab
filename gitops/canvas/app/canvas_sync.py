@@ -116,9 +116,8 @@ class Config:
         self.metrics_port = int(env("CANVAS_METRICS_PORT", "9464"))
         self.announcement_days = int(env("CANVAS_ANNOUNCEMENT_DAYS", "120"))
         self.deps = Path(env("CANVAS_DEPS", "/deps"))
-        self.ntfy_url = env(
-            "CANVAS_NTFY_URL", "http://ntfy-ntfy.observability.svc.cluster.local/canvas"
-        )
+        # Notifications are opt-in: an ntfy topic URL and a token file.
+        self.ntfy_url = env("CANVAS_NTFY_URL", "")
         self.ntfy_token = Path(env("CANVAS_NTFY_TOKEN_FILE", "/ntfy/token"))
         self.model = Path(env("CANVAS_MODEL", "/data/models/potion-base-8M"))
         # Local (emptyDir) so the serve loop and a manual `once` share it.

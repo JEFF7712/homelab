@@ -231,6 +231,8 @@ def run(
     url: str,
     token_file: Path,
 ) -> int:
+    if not url:
+        return 0  # notifications not configured
     try:
         token = token_file.read_text().strip()
     except FileNotFoundError:
