@@ -2,7 +2,8 @@
   "schema_version": 1,
   "comment": "Public hostnames home-pc-01 probes from outside the LAN (Gatus). tests/test_uptime_monitor.py requires every hostname in gitops/cloudflare/ingress-config.yaml to be listed here or in excluded.",
   "excluded": {
-    "flux-wh-33b0c8004348.rupan.dev": "Flux webhook receiver: POST-only, nothing to load"
+    "flux-wh-33b0c8004348.rupan.dev": "Flux webhook receiver: POST-only, nothing to load",
+    "canvas-mcp.rupan.dev": "MCP endpoint behind Access managed OAuth: Cloudflare's edge answers 401 even when the pod is down, so a probe proves nothing; CanvasCacheDown covers the pod"
   },
   "public_comment": "Shown on the public page at uptime.rupan.dev: only hosts anyone can already open (no Cloudflare Access login), one entry per site (no www. aliases). Admin and private tools stay on the NetBird-only page, which still probes the aliases.",
   "public": [
