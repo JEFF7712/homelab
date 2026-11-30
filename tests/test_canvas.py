@@ -90,7 +90,8 @@ def assignment(
 COURSE = {
     "id": 101,
     "name": "Physical Chemistry",
-    "course_code": "CHEM 562",
+    "course_code": "FA26 CHEM 562 001",
+    "term": "Fall 2026-2027",
     "apply_group_weights": True,
     "score": {"current_score": 85.0},
     "assignment_groups": [
@@ -241,6 +242,44 @@ class SyncTests(unittest.TestCase):
         self.assertEqual(by_id[101]["pages"][0]["body"], "<p>fresh</p>")
         self.assertNotIn("bio", snapshot["profile"])
 
+    def test_module_items_reach_files_and_pages_behind_hidden_tabs(self) -> None:
+        routes = self.routes()
+        routes["/api/v1/courses/101/pages"] = 403
+        routes["/api/v1/courses/101/modules"] = [
+            {
+                "id": 1,
+                "name": "Week 1",
+                "items": [
+                    {"title": "Notes", "type": "Page", "page_url": "notes"},
+                    {"title": "Slides", "type": "File", "content_id": 9},
+                    {"title": "Locked", "type": "File", "content_id": 10},
+                ],
+            }
+        ]
+        routes["/api/v1/courses/101/pages/notes"] = {
+            "url": "notes",
+            "title": "Notes",
+            "body": "<p>caches</p>",
+        }
+        routes["/api/v1/courses/101/files/9"] = {
+            "id": 9,
+            "display_name": "slides.pdf",
+            "content-type": "application/pdf",
+            "size": 4,
+            "url": "https://canvas.example.edu/files/9/download",
+        }
+        routes["/api/v1/courses/101/files/10"] = 403
+        routes["/files/9/download"] = Response(b"%PDF")
+        api, _ = client(routes)
+        course = canvas_sync.Syncer(api, self.config, NOW).run(None)["courses"][0]
+        self.assertEqual([p["url"] for p in course["pages"]], ["notes"])
+        [slides] = course["files"]
+        self.assertEqual(slides["folder"], "module: Week 1")
+        self.assertEqual(
+            (self.config.data / slides["local_path"]).read_bytes(), b"%PDF"
+        )
+        self.assertEqual(course["errors"]["module items"], "1 not accessible")
+
     def test_unchanged_pages_are_not_refetched(self) -> None:
         routes = self.routes()
         del routes["/api/v1/courses/101/pages/entropy"]
@@ -340,12 +379,44 @@ class DataTests(unittest.TestCase):
         )
 
     def test_course_lookup_by_code_and_ambiguity(self) -> None:
-        other = {**COURSE, "id": 102, "course_code": "CHEM 563", "name": "Lab"}
+        other = {**COURSE, "id": 102, "course_code": "FA26 CHEM 563 001", "name": "Lab"}
         snapshot = {"courses": [COURSE, other]}
         self.assertEqual(canvas_data.find_course(snapshot, "chem562")["id"], 101)
+        self.assertEqual(canvas_data.find_course(snapshot, "CHEM 562")["id"], 101)
         self.assertEqual(canvas_data.find_course(snapshot, "102")["id"], 102)
         with self.assertRaises(canvas_data.CanvasLookupError):
             canvas_data.find_course(snapshot, "CHEM")
+
+    def test_subject_aliases(self) -> None:
+        cs = {**COURSE, "id": 201, "course_code": "FA26 COMPSCI 354 002", "name": "MI"}
+        phil = {**COURSE, "id": 202, "course_code": "FA26 PHILOS 551 002", "name": "Z"}
+        snapshot = {"courses": [COURSE, cs, phil]}
+        self.assertEqual(canvas_data.find_course(snapshot, "CS 354")["id"], 201)
+        self.assertEqual(canvas_data.find_course(snapshot, "cs354")["id"], 201)
+        self.assertEqual(canvas_data.find_course(snapshot, "Phil 551")["id"], 202)
+        self.assertEqual(canvas_data.find_course(snapshot, "354")["id"], 201)
+
+    def test_current_term_wins_over_an_archived_copy(self) -> None:
+        old = {**COURSE, "id": 50, "course_code": "SP26 CHEM 562 001", "archived": True}
+        snapshot = {"courses": [old, COURSE]}
+        self.assertEqual(canvas_data.find_course(snapshot, "CHEM 562")["id"], 101)
+
+    def test_non_credit_shells_are_hidden_unless_asked(self) -> None:
+        training = {
+            "id": 300,
+            "name": "Chemical Safety Training",
+            "course_code": "Chemical Safety  Training",
+            "term": "Ongoing",
+        }
+        snapshot = {"courses": [COURSE, training]}
+        self.assertEqual([c["id"] for c in canvas_data.course_summary(snapshot)], [101])
+        self.assertEqual(
+            [c["id"] for c in canvas_data.course_summary(snapshot, True)], [101, 300]
+        )
+        # Named explicitly, a shell still resolves.
+        self.assertEqual(
+            canvas_data.find_course(snapshot, "chemical safety")["id"], 300
+        )
 
     def test_upcoming_and_announcements_respect_the_window(self) -> None:
         upcoming = canvas_data.upcoming_assignments(self.snapshot, NOW, 7)

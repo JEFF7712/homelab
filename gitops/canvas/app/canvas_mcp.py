@@ -28,7 +28,12 @@ TEXT_TYPES = ("text/", "application/json", "application/xml")
 
 COURSE = {
     "type": "string",
-    "description": "Course id, code (e.g. 'CHEM 562') or part of its name",
+    "description": "Course id, code (e.g. 'CHEM 562', 'CS 354') or part of its name",
+}
+INCLUDE_OTHER = {
+    "type": "boolean",
+    "default": False,
+    "description": "Also include non-credit shells (trainings, advising)",
 }
 
 
@@ -46,8 +51,11 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "list_courses",
-        "description": "Courses in the cache with their current Canvas score; archived courses are from past terms.",
-        "inputSchema": _schema({}),
+        "description": (
+            "Credit courses in the cache with their current Canvas score; archived "
+            "courses are from past terms."
+        ),
+        "inputSchema": _schema({"include_other": INCLUDE_OTHER}),
     },
     {
         "name": "get_upcoming_assignments",
@@ -56,6 +64,7 @@ TOOLS: list[dict[str, Any]] = [
             {
                 "days": {"type": "integer", "minimum": 1, "maximum": 120, "default": 7},
                 "course": COURSE,
+                "include_other": INCLUDE_OTHER,
             }
         ),
     },
@@ -67,7 +76,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "get_grades",
         "description": "Canvas current scores for every course, or graded work for one course.",
-        "inputSchema": _schema({"course": COURSE}),
+        "inputSchema": _schema({"course": COURSE, "include_other": INCLUDE_OTHER}),
     },
     {
         "name": "project_grade",
@@ -99,6 +108,7 @@ TOOLS: list[dict[str, Any]] = [
                     "default": 14,
                 },
                 "course": COURSE,
+                "include_other": INCLUDE_OTHER,
             }
         ),
     },
@@ -144,6 +154,7 @@ TOOLS: list[dict[str, Any]] = [
                     "maximum": 50,
                     "default": 20,
                 },
+                "include_other": INCLUDE_OTHER,
             },
             ("query",),
         ),
@@ -185,11 +196,12 @@ class Server:
         snapshot = self.snapshot()
         now = self.clock()
         course = args.get("course") or None
+        other = bool(args.get("include_other"))
         if name == "list_courses":
-            result: Any = data.course_summary(snapshot)
+            result: Any = data.course_summary(snapshot, other)
         elif name == "get_upcoming_assignments":
             result = data.upcoming_assignments(
-                snapshot, now, int(args.get("days", 7)), course
+                snapshot, now, int(args.get("days", 7)), course, other
             )
         elif name == "get_missing_assignments":
             result = data.missing_assignments(snapshot)
@@ -197,7 +209,7 @@ class Server:
             result = (
                 data.course_grades(data.find_course(snapshot, course))
                 if course
-                else data.course_summary(snapshot)
+                else data.course_summary(snapshot, other)
             )
         elif name == "project_grade":
             targets = args.get("targets") or None
@@ -207,7 +219,7 @@ class Server:
             )
         elif name == "get_recent_announcements":
             result = data.recent_announcements(
-                snapshot, now, int(args.get("days", 14)), course
+                snapshot, now, int(args.get("days", 14)), course, other
             )
         elif name == "get_course_modules":
             result = data.course_modules(data.find_course(snapshot, args["course"]))
@@ -232,7 +244,7 @@ class Server:
             )
         elif name == "search_course_materials":
             result = data.search_materials(
-                snapshot, args["query"], course, int(args.get("limit", 20))
+                snapshot, args["query"], course, int(args.get("limit", 20)), other
             )
         else:
             raise ToolError(f"unknown tool {name!r}")

@@ -84,6 +84,43 @@ def _norm(value: str) -> str:
     return re.sub(r"[^a-z0-9]", "", value.lower())
 
 
+# Short subject names people type for UW subject codes (normalized).
+SUBJECT_ALIASES = {
+    "compsci": ("cs", "compsci", "computerscience"),
+    "philos": ("phil", "philosophy"),
+    "chem": ("chemistry",),
+    "math": ("maths",),
+    "ece": ("ece", "electricalengineering"),
+    "stat": ("stats", "statistics"),
+    "econ": ("economics",),
+    "psych": ("psychology",),
+    "biology": ("bio",),
+    "physics": ("phys",),
+    "english": ("eng",),
+}
+COURSE_CODE = re.compile(r"^(?:(?:FA|SP|SU)\d{2}\s+)?(.+?)\s+(\d{3})\b")
+ACADEMIC_TERM = re.compile(r"^(Fall|Spring|Summer)\b")
+
+
+def is_academic(course: dict[str, Any]) -> bool:
+    """Credit courses; trainings and advising shells sit in 'Ongoing' terms."""
+    return bool(
+        ACADEMIC_TERM.match(course.get("term") or "")
+        or re.match(r"^(FA|SP|SU)\d{2}\s", course.get("course_code") or "")
+    )
+
+
+def course_keys(course: dict[str, Any]) -> set[str]:
+    """Normalized names a course answers to exactly: 'chem562', 'cs354', ..."""
+    keys = {_norm(course.get("course_code") or "")}
+    match = COURSE_CODE.match(course.get("course_code") or "")
+    if match:
+        subject, number = _norm(match.group(1)), match.group(2)
+        keys.add(subject + number)
+        keys.update(alias + number for alias in SUBJECT_ALIASES.get(subject, ()))
+    return keys - {""}
+
+
 def find_course(snapshot: dict[str, Any], query: str | int) -> dict[str, Any]:
     courses = snapshot.get("courses", [])
     text = str(query).strip()
@@ -94,27 +131,40 @@ def find_course(snapshot: dict[str, Any], query: str | int) -> dict[str, Any]:
     wanted = _norm(text)
     if not wanted:
         raise CanvasLookupError("name a course by id, code or part of its name")
-    exact = [c for c in courses if _norm(c.get("course_code") or "") == wanted]
-    if len(exact) == 1:
-        return exact[0]
-    matches = [
-        c
-        for c in courses
-        if wanted in _norm(c.get("course_code") or "") or wanted in _norm(c["name"])
-    ]
-    if len(matches) == 1:
-        return matches[0]
-    names = ", ".join(f"{c['course_code']} ({c['id']})" for c in matches or courses)
-    if not matches:
-        raise CanvasLookupError(f"no course matches {text!r}; courses: {names}")
-    raise CanvasLookupError(f"{text!r} matches several courses: {names}")
+    for candidates in (
+        [c for c in courses if wanted in course_keys(c)],
+        [
+            c
+            for c in courses
+            if wanted in _norm(c.get("course_code") or "") or wanted in _norm(c["name"])
+        ],
+    ):
+        # Prefer the current term when an old copy of the course is archived.
+        current = [c for c in candidates if not c.get("archived")]
+        for group in (candidates, current):
+            if len(group) == 1:
+                return group[0]
+        if candidates:
+            names = ", ".join(f"{c['course_code']} ({c['id']})" for c in candidates)
+            raise CanvasLookupError(f"{text!r} matches several courses: {names}")
+    names = ", ".join(
+        f"{c['course_code']} ({c['id']})" for c in courses if is_academic(c)
+    )
+    raise CanvasLookupError(f"no course matches {text!r}; courses: {names}")
 
 
-def _courses(snapshot: dict[str, Any], course: str | None) -> list[dict[str, Any]]:
-    return [find_course(snapshot, course)] if course else snapshot.get("courses", [])
+def _courses(
+    snapshot: dict[str, Any], course: str | None, include_other: bool = False
+) -> list[dict[str, Any]]:
+    if course:
+        return [find_course(snapshot, course)]
+    courses = snapshot.get("courses", [])
+    return courses if include_other else [c for c in courses if is_academic(c)]
 
 
-def course_summary(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+def course_summary(
+    snapshot: dict[str, Any], include_other: bool = False
+) -> list[dict[str, Any]]:
     return [
         {
             "id": c["id"],
@@ -123,8 +173,9 @@ def course_summary(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
             "term": c.get("term"),
             "current_score": (c.get("score") or {}).get("current_score"),
             "current_grade": (c.get("score") or {}).get("current_grade"),
+            "archived": bool(c.get("archived")),
         }
-        for c in snapshot.get("courses", [])
+        for c in _courses(snapshot, None, include_other)
     ]
 
 
@@ -147,11 +198,15 @@ def _submitted(submission: dict[str, Any] | None) -> bool:
 
 
 def upcoming_assignments(
-    snapshot: dict[str, Any], now: dt.datetime, days: int, course: str | None = None
+    snapshot: dict[str, Any],
+    now: dt.datetime,
+    days: int,
+    course: str | None = None,
+    include_other: bool = False,
 ) -> list[dict[str, Any]]:
     end = now + dt.timedelta(days=days)
     rows = []
-    for c in _courses(snapshot, course):
+    for c in _courses(snapshot, course, include_other):
         for group, assignment in _assignments(c):
             due = parse_time(assignment.get("due_at"))
             if due is None or not now <= due <= end:
@@ -310,11 +365,15 @@ def project_grade(
 
 
 def recent_announcements(
-    snapshot: dict[str, Any], now: dt.datetime, days: int, course: str | None = None
+    snapshot: dict[str, Any],
+    now: dt.datetime,
+    days: int,
+    course: str | None = None,
+    include_other: bool = False,
 ) -> list[dict[str, Any]]:
     start = now - dt.timedelta(days=days)
     rows = []
-    for c in _courses(snapshot, course):
+    for c in _courses(snapshot, course, include_other):
         for item in c.get("announcements", []):
             posted = parse_time(item.get("posted_at"))
             if posted is None or posted < start:
@@ -420,13 +479,17 @@ def _documents(course: dict[str, Any]) -> list[tuple[str, str, str]]:
 
 
 def search_materials(
-    snapshot: dict[str, Any], query: str, course: str | None = None, limit: int = 20
+    snapshot: dict[str, Any],
+    query: str,
+    course: str | None = None,
+    limit: int = 20,
+    include_other: bool = False,
 ) -> list[dict[str, Any]]:
     terms = [t for t in re.findall(r"\w+", query.lower()) if len(t) > 1]
     if not terms:
         raise CanvasLookupError("search needs at least one word")
     hits = []
-    for c in _courses(snapshot, course):
+    for c in _courses(snapshot, course, include_other):
         for kind, title, text in _documents(c):
             haystack_title = title.lower()
             haystack = text.lower()
