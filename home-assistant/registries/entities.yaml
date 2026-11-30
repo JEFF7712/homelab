@@ -113,6 +113,10 @@
   icon: mdi:floor-lamp
   labels: []
   name: 'Music Mode: Floor Lamp'
+- entity_id: input_boolean.music_mode_good_vibes_sign
+  icon: mdi:sign-text
+  labels: []
+  name: 'Music Mode: Good Vibes Sign'
 - entity_id: input_boolean.music_mode_kitchen_ceiling
   icon: mdi:ceiling-light
   labels: []

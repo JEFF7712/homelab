@@ -20,10 +20,32 @@ dashboard. The toggles keep their last values between sessions.
 | `input_boolean.music_mode_floor_lamp` | floor lamp | one shade |
 | `input_boolean.music_mode_tulip_lamp` | tulip lamp | one shade |
 | `input_boolean.music_mode_ceiling_strip` | Apollo ceiling strip | one shade |
+| `input_boolean.music_mode_good_vibes_sign` | Good Vibes sign (neon pink) | on for blue, purple and pink songs |
 
 The mushroom lamp (on/off only) has no toggle: Music Mode always switches it
 off on entry (snapshot `scene.pre_music_mushroom_lamp`) and restores it on
 exit. Switching it on by hand during Music Mode sticks.
+
+### Good Vibes sign
+
+The Good Vibes sign is neon pink on a smart plug
+(`switch.living_room_good_vibes_sign`), so it takes part by colour, not
+shade. While `input_boolean.music_mode_good_vibes_sign` is on and Guest Mode
+is off, `script.shared_music_sign` lights it for songs whose strip colour
+(`palette.solid_colour`) has an OKLCH hue from 200° to 360°: light blue,
+deep blue, violet, purple, magenta and hot pink (`palette.NEON_SIGN_HUES`).
+Teals, greens, yellows, oranges, reds and white switch it off.
+`sensor.music_director` publishes the choice as `neon_sign`, decided on the
+colour actually shown, so steering (sky blue into deep blue on intense
+tracks), pins and the manual colour all count. The plug is switched only
+when its state has to change.
+
+Music Mode snapshots the sign to `scene.pre_music_good_vibes_sign` when it
+starts and restores it when it ends. Turning the toggle off mid-session
+restores the snapshot at once. The Lighting Director's sunset and arrival
+switch-on can still land during a session; the next song puts the sign
+back under Music Mode, and the end of the session restores the earlier
+snapshot.
 
 While Music Mode is on, only selected lights are lit. Starting it snapshots
 every area to `scene.pre_music_<area>` and both WLED strips to

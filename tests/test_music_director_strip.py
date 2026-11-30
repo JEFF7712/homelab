@@ -440,6 +440,18 @@ class TestLedFxManual(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ledfx.methods(), ["POST"])
 
 
+class TestNeonSign(unittest.IsolatedAsyncioTestCase):
+    async def test_sensor_says_whether_the_sign_suits_the_colour_shown(self) -> None:
+        music, hass, _ = make_director()
+        music.manual_rgb = (255, 0, 200)
+        await music._apply(music._recompose(song(music)))
+        self.assertTrue(hass.states.get(director.SENSOR).attributes["neon_sign"])
+
+        music.manual_rgb = (255, 120, 0)
+        await music._apply(music._recompose(music._decision))
+        self.assertFalse(hass.states.get(director.SENSOR).attributes["neon_sign"])
+
+
 class TestDropFlash(unittest.IsolatedAsyncioTestCase):
     async def test_no_flash_on_an_effect_ledfx_does_not_run(self) -> None:
         music, hass, ledfx = make_director()

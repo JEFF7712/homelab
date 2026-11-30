@@ -31,6 +31,7 @@ actions:
         - scene.pre_music_tulip_lamp
         - scene.pre_music_ceiling_strip
         - scene.pre_music_mushroom_lamp
+        - scene.pre_music_good_vibes_sign
         - scene.pre_music_led_strip
         - scene.pre_music_adaptive_lighting
   - variables:

@@ -799,6 +799,33 @@ views:
               action: more-info
             grid_options:
               columns: 6
+          - type: custom:mushroom-template-card
+            entity: input_boolean.music_mode_good_vibes_sign
+            primary: Good Vibes Sign
+            secondary: >-
+              {% if is_state('input_boolean.music_mode_good_vibes_sign', 'on') %}
+                Joins: blue, purple and pink songs
+              {% else %}
+                Not in music mode
+              {% endif %}
+            icon: mdi:sign-text
+            icon_color: >-
+              {% if is_state('input_boolean.music_mode_good_vibes_sign', 'on') %}
+                pink
+              {% else %}
+                disabled
+              {% endif %}
+            badge_icon: >-
+              {% if is_state('input_boolean.music_mode_good_vibes_sign', 'on') %}
+                mdi:music-note
+              {% endif %}
+            badge_color: pink
+            tap_action:
+              action: toggle
+            hold_action:
+              action: more-info
+            grid_options:
+              columns: 6
       - cards:
           - type: markdown
             content: |

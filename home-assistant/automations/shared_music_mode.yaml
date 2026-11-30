@@ -19,7 +19,10 @@ description: >-
   integration through LedFx; here it is only switched on (at full WLED
   brightness, which scales the LedFx stream) or off. Loud and quiet song
   sections move lit bulbs still at the Music Mode level to the section's
-  level (area_brightness_pct); a level set by hand holds. Music Mode ends itself after
+  level (area_brightness_pct); a level set by hand holds. The neon pink Good
+  Vibes sign is snapshotted too and, while its toggle is on, lit only for
+  blue, purple and pink songs (script.shared_music_sign); ending Music Mode
+  restores it. Music Mode ends itself after
   the soundbar has not played for 15 minutes.
 mode: queued
 max: 10
@@ -52,6 +55,12 @@ triggers:
       - "off"
     id: "strip"
   - trigger: state
+    entity_id: input_boolean.music_mode_good_vibes_sign
+    to:
+      - "on"
+      - "off"
+    id: "sign"
+  - trigger: state
     entity_id: sensor.music_director
     id: "palette"
   # Nothing playing for a while: end the session so the room goes back to
@@ -77,7 +86,8 @@ conditions:
            and new.area_colors is defined
            and (old.get('area_colors') != new.area_colors
                 or old.get('brightness_pct') != new.get('brightness_pct')
-                or old.get('area_brightness_pct') != new.get('area_brightness_pct')) }}
+                or old.get('area_brightness_pct') != new.get('area_brightness_pct')
+                or old.get('neon_sign') != new.get('neon_sign')) }}
       {% endif %}
 actions:
   - variables:
@@ -122,6 +132,14 @@ actions:
           - action: light.turn_off
             target:
               entity_id: light.kitchen_mushroom_lamp
+          - action: scene.create
+            data:
+              scene_id: pre_music_good_vibes_sign
+              snapshot_entities:
+                - switch.living_room_good_vibes_sign
+          - action: script.shared_music_sign
+            data:
+              step: follow
           - action: scene.create
             data:
               scene_id: pre_music_led_strip
@@ -170,6 +188,9 @@ actions:
                   data:
                     area: "{{ repeat.item }}"
                     step: leave
+          - action: script.shared_music_sign
+            data:
+              step: leave
           - repeat:
               for_each:
                 - scene.pre_music_mushroom_lamp
@@ -217,8 +238,22 @@ actions:
                   entity_id: "{{ strips[trigger.entity_id] }}"
       - conditions:
           - condition: trigger
+            id: "sign"
+          - condition: state
+            entity_id: input_boolean.shared_music_mode
+            state: "on"
+        sequence:
+          # Off puts the sign back as it was before Music Mode.
+          - action: script.shared_music_sign
+            data:
+              step: follow
+      - conditions:
+          - condition: trigger
             id: "palette"
         sequence:
+          - action: script.shared_music_sign
+            data:
+              step: follow
           # Brightness moved: relight at the new level. Section changed:
           # bulbs at the old level move to the new one and levels set by
           # hand hold. Otherwise only the colour changes.

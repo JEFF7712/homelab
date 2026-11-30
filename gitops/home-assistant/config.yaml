@@ -2773,6 +2773,7 @@ data:
         extract_palette,
         gradient,
         named_palette,
+        neon_sign,
         solid_colour,
         spread_label,
         to_hex,
@@ -4206,6 +4207,7 @@ data:
                         for area, colour in zip(self.config.areas, colours, strict=True)
                     },
                     "ledfx_manual": self.ledfx_manual,
+                    "neon_sign": neon_sign(decision.palette),
                     "gradient": gradient(decision.palette),
                 },
             )
@@ -5409,6 +5411,21 @@ data:
     def solid_colour(palette: Palette) -> RGB:
         """The one colour the strip shows when set to solid."""
         return _strip(palette, palette.hue)
+
+
+    # The Good Vibes sign is neon pink, so it joins Music Mode for songs shown
+    # in light blue through deep blue and purple to hot pink (OKLCH hue of the
+    # strip colour sent); teals, greens, yellows, oranges and reds leave it off.
+    NEON_SIGN_HUES = (200.0, 360.0)
+
+
+    def neon_sign(palette: Palette) -> bool:
+        """Whether the neon pink sign suits the colour the strip shows."""
+        lab = rgb_to_oklab(solid_colour(palette))
+        return (
+            _chroma(lab) >= VIVID_CHROMA
+            and NEON_SIGN_HUES[0] <= _hue(lab) < NEON_SIGN_HUES[1]
+        )
 
 
     def _css(stops: list[tuple[RGB, int]]) -> str:

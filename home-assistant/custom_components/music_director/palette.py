@@ -602,6 +602,21 @@ def solid_colour(palette: Palette) -> RGB:
     return _strip(palette, palette.hue)
 
 
+# The Good Vibes sign is neon pink, so it joins Music Mode for songs shown
+# in light blue through deep blue and purple to hot pink (OKLCH hue of the
+# strip colour sent); teals, greens, yellows, oranges and reds leave it off.
+NEON_SIGN_HUES = (200.0, 360.0)
+
+
+def neon_sign(palette: Palette) -> bool:
+    """Whether the neon pink sign suits the colour the strip shows."""
+    lab = rgb_to_oklab(solid_colour(palette))
+    return (
+        _chroma(lab) >= VIVID_CHROMA
+        and NEON_SIGN_HUES[0] <= _hue(lab) < NEON_SIGN_HUES[1]
+    )
+
+
 def _css(stops: list[tuple[RGB, int]]) -> str:
     parts = ", ".join(f"rgb({r}, {g}, {b}) {pos}%" for (r, g, b), pos in stops)
     return f"linear-gradient(90deg, {parts})"
