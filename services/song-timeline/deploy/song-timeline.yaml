@@ -8,6 +8,9 @@ kind: PersistentVolumeClaim
 metadata:
   name: song-timeline-data
   namespace: media
+  annotations:
+    # Timelines take nights of GPU time to rebuild: never prune them.
+    kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   accessModes:
     - ReadWriteOnce
@@ -49,7 +52,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: song-timeline
-          image: __IMAGE__
+          image: __IMAGE__  # yamllint disable-line rule:line-length
           env:
             - name: NVIDIA_VISIBLE_DEVICES
               value: all
