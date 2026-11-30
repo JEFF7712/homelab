@@ -440,7 +440,12 @@
           enabled = true;
           allow_any_on_localhost = false;
           allow_any_on_loopback = false;
-          allowed_uris = [ "https://chatgpt.com/connector_platform_oauth_redirect" ];
+          # Access does not advertise RFC 9207 issuer identification, so
+          # ChatGPT uses its per-connection callback, not the stable one.
+          allowed_uris = [
+            "https://chatgpt.com/connector_platform_oauth_redirect"
+            "https://chatgpt.com/connector/oauth/*"
+          ];
         };
         grant = {
           access_token_lifetime = "15m";
