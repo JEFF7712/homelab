@@ -70,16 +70,11 @@ publisher exists.
 1. Deploy the access policy that reserves `apps/song-timeline` for
    `publisher-song-timeline` (`RESERVED_FIRST_PARTY`):
    `just ship --resume <merge-sha> --deploy deploy-registry-platform`.
-2. The operator installs the updated operation catalog (CI platform
-   procedure) and provisions the publisher from a machine with sudo SSH to
-   the registry host and an admin Woodpecker token:
-
-   ```sh
-   just registry-provision-publisher apps/song-timeline
-   ```
-
-   This creates the Woodpecker secret
-   `registry_song_timeline_publisher_auth_file`.
+2. Provision the builder-held publisher:
+   `just ship --resume <main-sha> --deploy registry-provision-publishers`.
+   It installs the `publisher-song-timeline` credential on homelab-04 for
+   the release worker; no Woodpecker secret or operator step is involved
+   ([local registry](local-registry.md)).
 3. Publish: `just ship --resume <main-sha> --deploy song-timeline-publish`.
    The first promotion patch renders `gitops/media/song-timeline.yaml` from
    the template, lists it in `gitops/media/kustomization.yaml` and inserts the
