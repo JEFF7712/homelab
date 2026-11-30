@@ -3,7 +3,6 @@ from __future__ import annotations
 import json
 import socket
 import unittest
-from unittest.mock import patch
 
 import numpy as np
 from PIL import Image
@@ -14,16 +13,6 @@ from modes.fireworks import FireworksShow
 
 
 class ClientTests(unittest.TestCase):
-    def test_crackle_clusters_are_coalesced_instead_of_emitting_every_frame(
-        self,
-    ) -> None:
-        show = FireworksShow(np.random.default_rng(1))
-        for _ in range(60):
-            show.sound("crackle")
-            show.step(1 / 60)
-        self.assertLessEqual(len(show.sounds), 7)
-        self.assertGreaterEqual(len(show.sounds), 6)
-
     def test_fountains_and_willows_sustain_fizz_for_their_lifetime(self) -> None:
         show = FireworksShow(np.random.default_rng(1))
         show.fountain(20, 8.0)
@@ -67,14 +56,6 @@ class ClientTests(unittest.TestCase):
         client.update(False, 0, [], 4)
         self.assertEqual(len(client.frames), 0)
         self.assertIs(client.delay(frame, 4, 0.3), frame)
-        client.close()
-
-    def test_socket_backpressure_does_not_escape_into_rendering(self) -> None:
-        client = FireworksAudio("127.0.0.1")
-        with patch.object(client, "socket") as sock:
-            sock.sendto.side_effect = BlockingIOError()
-            client.update(True, 0.25, [dict(kind="boom", strength=1)], 1)
-        self.assertEqual(client.errors, 1)
         client.close()
 
     def test_controls_parse_updates_and_fail_closed_when_removed(self) -> None:

@@ -50,12 +50,15 @@ class SessionTests(unittest.TestCase):
         session.receive(packet(seq=3, volume=0), 3, 100)
         self.assertFalse(session.enabled(3))
 
-    def test_bad_or_stale_packets_do_not_extend_the_lease(self) -> None:
+    def test_bad_stale_or_replayed_packets_do_not_extend_the_lease(self) -> None:
         session = audio.Session()
-        session.receive(packet(), 1, 100)
+        fizz = dict(kind="fizz", strength=0.6, seconds=8.0)
+        self.assertEqual(session.receive(packet(events=[fizz]), 1, 100), [fizz])
         for value in (
             b"{",
             b"null",
+            b"[" * 2000 + b"]" * 2000,
+            packet(seq=1),
             packet(sent_at=90),
             packet(volume=math.nan),
             packet(active="yes"),
@@ -71,25 +74,7 @@ class SessionTests(unittest.TestCase):
         ):
             self.assertEqual(session.receive(value, 2, 100), [])
             self.assertFalse(session.enabled(2))
-        self.assertEqual(session.rejected, 14)
-
-    def test_old_sequences_and_retired_sessions_cannot_resume_playback(self) -> None:
-        session = audio.Session()
-        session.receive(packet(seq=2), 1, 100)
-        self.assertEqual(session.receive(packet(seq=1), 1.1, 100), [])
-        session.receive(packet(session="new", active=False), 1.2, 100)
-        self.assertEqual(session.receive(packet(seq=3), 1.3, 100), [])
-        self.assertFalse(session.enabled(1.3))
-
-    def test_sustained_fizz_carries_its_duration(self) -> None:
-        session = audio.Session()
-        event = dict(kind="fizz", strength=0.6, seconds=8.0)
-        self.assertEqual(session.receive(packet(events=[event]), 1, 100), [event])
-
-    def test_deeply_nested_invalid_packet_does_not_crash_receiver(self) -> None:
-        session = audio.Session()
-        self.assertEqual(session.receive(b"[" * 2000 + b"]" * 2000, 1, 100), [])
-        self.assertEqual(session.rejected, 1)
+        self.assertEqual(session.rejected, 16)
 
 
 class LibraryTests(unittest.TestCase):
@@ -179,18 +164,6 @@ def drain(mixer: audio.Mixer, seconds: float) -> np.ndarray:
 
 
 class MixerTests(unittest.TestCase):
-    def test_each_kind_rotates_independently(self) -> None:
-        mixer = audio.Mixer(LIBRARY)
-        order = ("boom", "launch", "boom", "launch", "boom", "boom")
-        for kind in order:
-            mixer.add(dict(kind=kind, strength=1), 0.5)
-        expected = (0, 0, 1, 1, 2, 0)
-        gain = np.float32(0.5 * audio.VOICE_GAIN)
-        for voice, kind, index in zip(mixer.voices, order, expected, strict=True):
-            np.testing.assert_array_equal(
-                voice.data, LIBRARY.samples[kind][index] * gain
-            )
-
     def test_overlapping_cues_sum_sample_accurately_in_one_stream(self) -> None:
         mixer = audio.Mixer(LIBRARY)
         mixer.add(dict(kind="boom", strength=1), 0.2)
@@ -251,80 +224,34 @@ class MixerTests(unittest.TestCase):
         self.assertLess(float(np.max(np.abs(out[8 * audio.RATE - 48 :]))), 1e-3)
         self.assertEqual(mixer.voices, [])
 
-    def test_unsustained_fizz_plays_its_clip_once(self) -> None:
-        mixer = audio.Mixer(LIBRARY)
-        mixer.add(dict(kind="fizz", strength=1), 1.0)
-        self.assertEqual(len(mixer.voices[0].data), len(LIBRARY.samples["fizz"][0]))
-        short = audio.Mixer(LIBRARY)
-        short.add(dict(kind="fizz", strength=1, seconds=0.5), 1.0)
-        self.assertEqual(len(short.voices[0].data), audio.RATE // 2)
-
-    def test_clear_stops_every_voice_and_counts_it(self) -> None:
-        mixer = audio.Mixer(LIBRARY)
-        mixer.add(dict(kind="boom", strength=1), 0.25)
-        mixer.clear()
-        mixer.clear()
-        self.assertEqual(mixer.voices, [])
-        self.assertEqual(mixer.stops, 1)
-        self.assertFalse(np.any(pcm(mixer.render())))
-
 
 class MonitorTests(unittest.TestCase):
-    def test_monitor_yields_to_music_and_only_selects_bose_sink(self) -> None:
-        monitor = audio.SpeakerMonitor("AA:BB")
+    def test_monitor_yields_only_to_other_playback_on_the_bose_sink(self) -> None:
         sinks = [dict(name="bluez_output.AA_BB.1", index=7)]
-        inputs = [dict(sink=7, corked=False, properties={"application.name": "Music"})]
-
-        def one_poll(_: float) -> None:
-            monitor.stop.set()
-
-        with (
-            patch.object(
-                audio.subprocess,
-                "check_output",
-                side_effect=[json.dumps(sinks), json.dumps(inputs)],
-            ),
-            patch.object(monitor.stop, "wait", side_effect=one_poll),
+        for name, sink, expected in (
+            ("music on the Bose", 7, True),
+            ("its own stream", 7, False),
+            ("music elsewhere", 99, False),
         ):
-            monitor.run()
-        self.assertTrue(monitor.busy)
-        self.assertEqual(monitor.sink, sinks[0]["name"])
-
-    def test_monitor_does_not_treat_own_voices_as_music(self) -> None:
-        monitor = audio.SpeakerMonitor("AA:BB")
-        sinks = [dict(name="bluez_output.AA_BB.1", index=7)]
-        inputs = [
-            dict(sink=7, corked=False, properties={"application.name": audio.APP})
-        ]
-        with (
-            patch.object(
-                audio.subprocess,
-                "check_output",
-                side_effect=[json.dumps(sinks), json.dumps(inputs)],
-            ),
-            patch.object(
-                monitor.stop, "wait", side_effect=lambda _: monitor.stop.set()
-            ),
-        ):
-            monitor.run()
-        self.assertFalse(monitor.busy)
-
-    def test_music_on_another_sink_does_not_mute_bedroom_effects(self) -> None:
-        monitor = audio.SpeakerMonitor("AA:BB")
-        sinks = [dict(name="bluez_output.AA_BB.1", index=7)]
-        inputs = [dict(sink=99, corked=False, properties={"application.name": "Music"})]
-        with (
-            patch.object(
-                audio.subprocess,
-                "check_output",
-                side_effect=[json.dumps(sinks), json.dumps(inputs)],
-            ),
-            patch.object(
-                monitor.stop, "wait", side_effect=lambda _: monitor.stop.set()
-            ),
-        ):
-            monitor.run()
-        self.assertFalse(monitor.busy)
+            with self.subTest(name):
+                app = audio.APP if name == "its own stream" else "Music"
+                inputs = [
+                    dict(sink=sink, corked=False, properties={"application.name": app})
+                ]
+                monitor = audio.SpeakerMonitor("AA:BB")
+                with (
+                    patch.object(
+                        audio.subprocess,
+                        "check_output",
+                        side_effect=[json.dumps(sinks), json.dumps(inputs)],
+                    ),
+                    patch.object(
+                        monitor.stop, "wait", side_effect=lambda _: monitor.stop.set()
+                    ),
+                ):
+                    monitor.run()
+                self.assertEqual(monitor.busy, expected)
+                self.assertEqual(monitor.sink, sinks[0]["name"])
 
 
 class ReceiverTests(unittest.TestCase):

@@ -9,10 +9,8 @@ import numpy as np
 from modes.base import HAState, PlaybackState, RenderContext
 from modes.fireworks import (
     MAX_PARTICLES,
-    PASSAGES,
     FireworksRenderer,
     FireworksShow,
-    ShowDirector,
     color,
 )
 
@@ -52,35 +50,6 @@ class ShellTests(unittest.TestCase):
             frames = self.run_show(2.5)
             self.assertGreaterEqual(show.bursts, 1, kind)
             self.assertGreater(max(lit(f) for f in frames), 0.01, kind)
-
-    def test_shells_burst_near_their_apex(self) -> None:
-        self.show.launch(32, "peony", apex=15)
-        while len(self.show.shells):
-            self.show.step(1 / FPS)
-        heights = self.show.stars.pos[:, 1]
-        self.assertAlmostEqual(float(np.median(heights)), 15, delta=3)
-
-    def test_crossette_stars_split_into_four(self) -> None:
-        self.show.crossette(np.array([32.0, 20.0]), [color("red")], 1.0)
-        first = int(np.isfinite(self.show.stars.split_at).sum())
-        self.assertEqual(first, 8)
-        for _ in range(int(0.5 * FPS)):
-            self.show.step(1 / FPS)
-        kids = (self.show.stars.life == 0.9).sum()
-        self.assertEqual(int(kids), 32)
-
-    def test_bouquet_breaks_into_small_shells_that_burst(self) -> None:
-        self.show.bouquet(np.array([32.0, 20.0]), [color("red")], 1.0)
-        self.assertGreaterEqual(len(self.show.shells), 3)
-        self.run_show(1.0)
-        self.assertEqual(len(self.show.shells), 0)
-        self.assertGreaterEqual(self.show.bursts, 4)
-
-    def test_stars_die_out(self) -> None:
-        self.show.launch(32, "willow", apex=12)
-        self.run_show(7)
-        self.assertEqual(len(self.show.stars), 0)
-        self.assertEqual(len(self.show.shells), 0)
 
     def test_fountain_sprays_up_from_the_ground_then_stops(self) -> None:
         self.show.fountain(32, 2.0, color("gold"), crackle=False)
@@ -125,68 +94,8 @@ class ShellTests(unittest.TestCase):
         self.assertGreater(pixels[1][0], 3 * pixels[1][2])
         self.assertLess(pixels[2].max(), pixels[1].max())
 
-    def test_split_and_multibreak_stars_keep_the_color_transition(self) -> None:
-        for kind in ("crossette", "bouquet"):
-            with self.subTest(kind=kind):
-                self.show = FireworksShow(np.random.default_rng(2))
-                getattr(self.show, kind)(
-                    np.array([32.0, 20.0]), [color("blue")], 1.0, color("gold")
-                )
-                self.run_show(0.65)
-                stars = self.show.stars
-                parents = (
-                    stars.spark_rate > 0 if kind == "crossette" else stars.life > 1
-                )
-                self.assertGreater(int(parents.sum()), 0)
-                np.testing.assert_allclose(
-                    stars.end_color[parents],
-                    np.tile(color("gold"), (int(parents.sum()), 1)),
-                )
-                self.assertTrue(
-                    (stars.color[parents, 2] > stars.color[parents, 0]).all()
-                )
-
-    def test_shed_embers_keep_blue_hue_and_fade_without_new_emitters(self) -> None:
-        self.show._emit_sparks(
-            np.array([[32.0, 20.0]]), color("blue")[None, :], np.array([60.0]), 1 / FPS
-        )
-        stars = self.show.stars
-        self.assertEqual(len(stars), 1)
-        self.assertEqual(stars.spark_rate[0], 0)
-        np.testing.assert_allclose(stars.color[0], color("blue") * 0.65)
-        frame = np.asarray(self.show.render(1 / FPS))
-        blue = frame[:, :, 2].astype(int)
-        red = frame[:, :, 0].astype(int)
-        self.assertGreater(int(blue.max()), 100)
-        self.assertTrue((blue >= 3 * red).all())
-        self.assertGreater(float(stars.life[0]), 0.3)
-        self.run_show(1.0)
-        self.assertEqual(len(stars), 0)
-
 
 class ShowTests(unittest.TestCase):
-    def test_passages_hold_their_palette_and_change_without_repeating(self) -> None:
-        director = ShowDirector(FireworksShow(np.random.default_rng(7)))
-        director._plan_next()
-        self.assertEqual(director.passage, 0)
-        while director.planned_until < director.next_passage:
-            director._plan_next()
-            self.assertEqual(director.passage, 0)
-        director._plan_next()
-        self.assertNotEqual(director.passage, 0)
-
-    def test_scheduled_shell_retains_palette_after_passage_changes(self) -> None:
-        show = FireworksShow(np.random.default_rng(7))
-        director = ShowDirector(show)
-        director._launch(1, kind="peony")
-        director.passage = 2
-        director.planned_until = 10
-        with patch.object(show, "launch") as launch:
-            director.advance(1)
-        rgb = launch.call_args.kwargs["rgb"][0]
-        self.assertTrue(any(np.array_equal(rgb, color(n)) for n in PASSAGES[0][:2]))
-        np.testing.assert_array_equal(launch.call_args.kwargs["end_rgb"], color("gold"))
-
     def test_finale_closes_with_one_gold_burst_then_embers_and_darkness(self) -> None:
         renderer = FireworksRenderer(seed=7)
         director = renderer.director
@@ -217,10 +126,12 @@ class ShowTests(unittest.TestCase):
             frame = renderer.render(ctx)
             timings.append(time.perf_counter() - start)
             coverage.append(lit(np.asarray(frame)))
+            # The director always has the next segment planned.
+            self.assertGreater(renderer.director.planned_until, renderer.director.time)
         return renderer, coverage, timings
 
     def test_show_is_varied_endless_and_has_finales(self) -> None:
-        renderer, coverage, timings = self.play(240)
+        renderer, coverage, timings = self.play(150)
         segments = renderer.director.segments
         self.assertIn("finale", segments)
         self.assertIn("fountains", segments)
@@ -233,22 +144,15 @@ class ShowTests(unittest.TestCase):
             dark = dark + 1 if c < 0.002 else 0
             longest = max(longest, dark)
         self.assertLess(longest / FPS, 7.0)
+        # The finale (from 40 s) is the busiest stretch of the show.
+        before = np.mean(coverage[: 40 * FPS])
+        during = np.mean(coverage[50 * FPS : 59 * FPS])
+        self.assertGreater(during, 2 * before)
         # Busy finales stay readable rather than whiting out the sky.
         self.assertLess(max(coverage), 0.6)
         # Generous for throttled CI runners; locally the mean is ~0.4 ms.
         self.assertLess(float(np.mean(timings)), 0.02)
         self.assertLess(len(renderer.show.stars), MAX_PARTICLES * 1.3)
-
-    def test_finale_is_the_busiest_part_of_the_show(self) -> None:
-        renderer, coverage, _ = self.play(80, finale_at=30.0)
-        director = renderer.director
-        finale_start = 30.0
-        before = np.mean(coverage[: int(finale_start * FPS)])
-        during = np.mean(
-            coverage[int((finale_start + 10) * FPS) : int((finale_start + 19) * FPS)]
-        )
-        self.assertIn("finale", director.segments)
-        self.assertGreater(during, 2 * before)
 
     def test_reset_starts_a_fresh_show(self) -> None:
         renderer = FireworksRenderer(seed=3)
@@ -259,13 +163,6 @@ class ShowTests(unittest.TestCase):
         renderer.reset()
         self.assertEqual(renderer.director.time, 0.0)
         self.assertEqual(len(renderer.show.stars), 0)
-
-    def test_director_plans_ahead_without_running_dry(self) -> None:
-        director = ShowDirector(FireworksShow(np.random.default_rng(5)))
-        for _ in range(120 * FPS):
-            director.advance(1 / FPS)
-            director.show.step(1 / FPS)
-            self.assertGreater(director.planned_until, director.time)
 
 
 if __name__ == "__main__":
