@@ -1,0 +1,68 @@
+{
+  "firmware": {
+    "version": "16.0.1",
+    "asset": "WLED_16.0.1_ESP32.bin",
+    "url": "https://github.com/wled/WLED/releases/download/v16.0.1/WLED_16.0.1_ESP32.bin",
+    "sha256": "628917b0753edcfc9a8408e6387c6d1ace6a360d315441e9563d60299fef8594"
+  },
+  "baseline": {
+    "def.on": false,
+    "hw.led.fps": 42,
+    "light.gc.bri": 1,
+    "light.gc.col": 2.8,
+    "if.live.en": true,
+    "if.live.no-gc": false,
+    "if.sync.recv.bri": false,
+    "if.sync.recv.col": false,
+    "if.sync.recv.fx": false,
+    "if.sync.recv.pal": false,
+    "if.sync.recv.seg": false,
+    "if.sync.recv.sb": false,
+    "if.sync.send.en": false,
+    "if.hue.en": false,
+    "if.mqtt.en": false,
+    "if.va.alexa": false,
+    "if.ntp.en": true,
+    "if.ntp.host": "0.wled.pool.ntp.org",
+    "if.ntp.tz": 5,
+    "nw.dns": [10, 0, 20, 1],
+    "wifi.sleep": false,
+    "ota.lock": true,
+    "ota.aota": false,
+    "ota.same-subnet": true
+  },
+  "controllers": {
+    "living-room": {
+      "device": "living_room_wled",
+      "secret": "wled-living-room",
+      "settings": {
+        "id.name": "Living Room LED Strip",
+        "id.mdns": "wled-living-room",
+        "def.ps": 1,
+        "hw.led.total": 103,
+        "hw.led.maxpwr": 4000,
+        "hw.led.ins.0.type": 22,
+        "hw.led.ins.0.pin": [16],
+        "hw.led.ins.0.len": 103,
+        "hw.led.ins.0.ledma": 55,
+        "hw.led.ins.0.maxpwr": 4000
+      }
+    },
+    "kitchen-counter": {
+      "device": "kitchen_counter_wled",
+      "secret": "wled-kitchen-counter",
+      "settings": {
+        "id.name": "Kitchen Counter LED Strip",
+        "id.mdns": "wled-kitchen-counter",
+        "def.ps": 0,
+        "hw.led.total": 166,
+        "hw.led.maxpwr": 5000,
+        "hw.led.ins.0.type": 22,
+        "hw.led.ins.0.pin": [16],
+        "hw.led.ins.0.len": 166,
+        "hw.led.ins.0.ledma": 255,
+        "hw.led.ins.0.maxpwr": 5000
+      }
+    }
+  }
+}
