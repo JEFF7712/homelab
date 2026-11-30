@@ -11,6 +11,7 @@ import datetime as dt
 import html
 import json
 import re
+from collections.abc import Callable
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,12 @@ from typing import Any
 SCHEMA = 1
 # UW–Madison letter scale; individual syllabi may set their own cutoffs.
 DEFAULT_TARGETS = {"A": 93.0, "AB": 88.0, "B": 83.0, "BC": 78.0, "C": 70.0}
+DEFAULT_BASE_URL = "https://canvas.wisc.edu"
+FILE_LINK = re.compile(r"/files/(\d+)")
+# Submission types that mean nothing is handed in through Canvas.
+NO_SUBMISSION = {"none", "not_graded", "on_paper", "external_tool"}
+# (file entry) -> extracted text per page, or None when not extracted.
+FileText = Callable[[dict[str, Any]], list[str] | None]
 
 
 class CanvasLookupError(Exception):
@@ -43,6 +50,9 @@ class _Text(HTMLParser):
         super().__init__(convert_charrefs=True)
         self.parts: list[str] = []
         self.skip = 0
+        self.links: list[dict[str, Any]] = []
+        self.href: str | None = None
+        self.anchor: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: Any) -> None:
         if tag in {"script", "style"}:
@@ -51,33 +61,65 @@ class _Text(HTMLParser):
             self.parts.append("\n")
         if tag == "li":
             self.parts.append("- ")
+        if tag == "a":
+            self.href = dict(attrs).get("href")
+            self.anchor = []
 
     def handle_endtag(self, tag: str) -> None:
         if tag in {"script", "style"} and self.skip:
             self.skip -= 1
         elif tag in self.BLOCK:
             self.parts.append("\n")
+        if tag == "a" and self.href:
+            # Keep the target in the text so a reader can follow the link.
+            self.parts.append(f" ({self.href})")
+            match = FILE_LINK.search(self.href)
+            self.links.append(
+                {
+                    "text": "".join(self.anchor).strip(),
+                    "url": self.href,
+                    "file_id": int(match.group(1)) if match else None,
+                }
+            )
+            self.href = None
 
     def handle_data(self, data: str) -> None:
         if not self.skip:
             self.parts.append(data)
+            if self.href:
+                self.anchor.append(data)
+
+
+def _parse(markup: str | None) -> _Text:
+    parser = _Text()
+    parser.feed(markup or "")
+    parser.close()
+    return parser
 
 
 def html_to_text(markup: str | None) -> str:
     if not markup:
         return ""
-    parser = _Text()
-    parser.feed(markup)
-    parser.close()
-    text = html.unescape("".join(parser.parts))
+    text = html.unescape("".join(_parse(markup).parts))
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
     return re.sub(r"\n\s*\n+", "\n\n", text).strip()
+
+
+def html_links(markup: str | None) -> list[dict[str, Any]]:
+    """Links in HTML; file_id is set for links to Canvas files."""
+    return _parse(markup).links
+
+
+def linked_file_ids(markup: str | None) -> list[int]:
+    return [int(m) for m in FILE_LINK.findall(markup or "")]
 
 
 def parse_time(value: str | None) -> dt.datetime | None:
     if not value:
         return None
-    return dt.datetime.fromisoformat(value)
+    moment = dt.datetime.fromisoformat(value)
+    # Canvas sends UTC; a bare date or naive time is read as UTC too.
+    return moment if moment.tzinfo else moment.replace(tzinfo=dt.UTC)
 
 
 def _norm(value: str) -> str:
@@ -197,6 +239,17 @@ def _submitted(submission: dict[str, Any] | None) -> bool:
     }
 
 
+def requires_submission(assignment: dict[str, Any]) -> bool:
+    """False for reminders and in-class or external work with no Canvas upload."""
+    types = set(assignment.get("submission_types") or [])
+    return bool(types) and not types <= NO_SUBMISSION
+
+
+def is_graded(assignment: dict[str, Any]) -> bool:
+    types = set(assignment.get("submission_types") or [])
+    return (assignment.get("points_possible") or 0) > 0 and "not_graded" not in types
+
+
 def upcoming_assignments(
     snapshot: dict[str, Any],
     now: dt.datetime,
@@ -219,11 +272,89 @@ def upcoming_assignments(
                     "group": group.get("name"),
                     "due_at": assignment["due_at"],
                     "points_possible": assignment.get("points_possible"),
+                    "id": assignment.get("id"),
+                    "graded": is_graded(assignment),
+                    "requires_submission": requires_submission(assignment),
                     "submitted": _submitted(submission),
                     "url": assignment.get("html_url"),
                 }
             )
     return sorted(rows, key=lambda row: row["due_at"])
+
+
+def find_assignment(course: dict[str, Any], query: str | int) -> dict[str, Any]:
+    text = str(query).strip()
+    assignments = _assignments(course)
+    if text.isdigit():
+        for _, assignment in assignments:
+            if assignment.get("id") == int(text):
+                return assignment
+    wanted = _norm(text)
+    exact = [a for _, a in assignments if _norm(a["name"]) == wanted]
+    matches = exact or [
+        a for _, a in assignments if wanted and wanted in _norm(a["name"])
+    ]
+    if len(matches) == 1:
+        return matches[0]
+    names = ", ".join(f"{a['name']} ({a.get('id')})" for a in matches)
+    if not matches:
+        raise CanvasLookupError(
+            f"no assignment matches {text!r} in {course.get('course_code')}"
+        )
+    raise CanvasLookupError(f"{text!r} matches several assignments: {names}")
+
+
+def assignment_detail(
+    course: dict[str, Any], assignment: dict[str, Any]
+) -> dict[str, Any]:
+    group = next(
+        (g.get("name") for g, a in _assignments(course) if a is assignment), None
+    )
+    submission = assignment.get("submission") or {}
+    rubric = [
+        {
+            "criterion": criterion.get("description"),
+            "details": criterion.get("long_description"),
+            "points": criterion.get("points"),
+            "ratings": [
+                {"rating": r.get("description"), "points": r.get("points")}
+                for r in criterion.get("ratings") or []
+            ],
+        }
+        for criterion in assignment.get("rubric") or []
+    ]
+    return {
+        "course": course.get("course_code"),
+        "id": assignment.get("id"),
+        "name": assignment["name"],
+        "group": group,
+        "due_at": assignment.get("due_at"),
+        "unlock_at": assignment.get("unlock_at"),
+        "lock_at": assignment.get("lock_at"),
+        "points_possible": assignment.get("points_possible"),
+        "graded": is_graded(assignment),
+        "requires_submission": requires_submission(assignment),
+        "submission_types": assignment.get("submission_types"),
+        "allowed_attempts": assignment.get("allowed_attempts"),
+        "instructions": html_to_text(assignment.get("description")),
+        "links": html_links(assignment.get("description")),
+        "rubric": rubric,
+        "submission": {
+            "submitted": _submitted(submission),
+            **{
+                k: submission.get(k)
+                for k in (
+                    "submitted_at",
+                    "score",
+                    "grade",
+                    "late",
+                    "missing",
+                    "excused",
+                )
+            },
+        },
+        "url": assignment.get("html_url"),
+    }
 
 
 def missing_assignments(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
@@ -274,13 +405,20 @@ def course_grades(course: dict[str, Any]) -> dict[str, Any]:
 
 
 def project_grade(
-    course: dict[str, Any], targets: dict[str, float] | None = None
+    course: dict[str, Any],
+    targets: dict[str, float] | None = None,
+    future_work: list[dict[str, Any]] | None = None,
 ) -> dict[str, Any]:
     """Current percentage and the average needed on ungraded work.
 
     Assumes every remaining counted assignment earns the same fraction of
-    its points. Drop-lowest rules and extra credit are not modelled; the
-    result says so when the course uses them.
+    its points. A weighted group with no counted assignments yet (a final
+    exam not published in Canvas) is remaining work too: it earns that same
+    fraction of its weight. future_work adds work Canvas does not list yet,
+    read from the syllabus: {"name", "points"} in an unweighted course or
+    {"name", "weight"} (percent) in a weighted one. Drop-lowest rules and
+    extra credit are not modelled; the result says so when the course uses
+    them.
     """
     weighted = bool(course.get("apply_group_weights"))
     groups = []
@@ -307,8 +445,45 @@ def project_grade(
                 "possible": possible,
                 "remaining": remaining,
                 "rules": bool(group.get("rules")),
+                # Weight with nothing to score yet: future work of unknown size.
+                "unpublished": weighted and weight > 0 and possible + remaining == 0,
             }
         )
+    for item in future_work or []:
+        name = str(item.get("name") or "future work")
+        if weighted:
+            if not item.get("weight"):
+                raise CanvasLookupError(
+                    f"{name}: a weighted course needs a weight (percent)"
+                )
+            weight = float(item["weight"])
+            groups.append(
+                {
+                    "name": name,
+                    "weight": weight,
+                    "earned": 0.0,
+                    "possible": 0.0,
+                    "remaining": 0.0,
+                    "rules": False,
+                    "unpublished": True,
+                    "added": True,
+                }
+            )
+        else:
+            if not item.get("points"):
+                raise CanvasLookupError(f"{name}: an unweighted course needs points")
+            groups.append(
+                {
+                    "name": name,
+                    "weight": 1.0,
+                    "earned": 0.0,
+                    "possible": 0.0,
+                    "remaining": float(item["points"]),
+                    "rules": False,
+                    "unpublished": False,
+                    "added": True,
+                }
+            )
 
     def percent(fraction: float | None) -> float | None:
         # fraction None scores graded work only (Canvas's "current" score);
@@ -323,6 +498,11 @@ def project_grade(
         if weighted:
             total = value = 0.0
             for g in groups:
+                if g["unpublished"]:
+                    if fraction is not None:
+                        total += g["weight"]
+                        value += g["weight"] * fraction
+                    continue
                 numerator, denominator = part(g)
                 if denominator > 0 and g["weight"] > 0:
                     total += g["weight"]
@@ -349,7 +529,32 @@ def project_grade(
     notes = []
     if any(g["rules"] for g in groups):
         notes.append("Some groups drop scores; the projection ignores drop rules.")
-    if not any(g["remaining"] for g in groups):
+    unpublished = [g for g in groups if g["unpublished"] and not g.get("added")]
+    if unpublished:
+        listed = ", ".join(f"{g['name']} ({g['weight']:g}%)" for g in unpublished)
+        notes.append(
+            f"No assignments are published yet in {listed}; the projection counts "
+            "that weight as remaining work at the same average."
+        )
+    added = [g["name"] for g in groups if g.get("added")]
+    if added:
+        notes.append(f"Includes future work you supplied: {', '.join(added)}.")
+    if not weighted:
+        empty = [g["name"] for g in groups if g["possible"] + g["remaining"] == 0]
+        if empty:
+            notes.append(
+                "Groups with no points yet cannot be sized in an unweighted course "
+                f"and are left out: {', '.join(map(str, empty))}. Check the syllabus."
+            )
+        total = sum(g["possible"] + g["remaining"] for g in groups)
+        left = sum(g["remaining"] for g in groups)
+        if total and left / total < 0.15 and not added:
+            notes.append(
+                f"Only {left:g} of {total:g} points remain in Canvas. If the syllabus "
+                "has an exam Canvas does not list yet, pass it as future_work "
+                '({"name": "Final", "points": N}) for a realistic projection.'
+            )
+    if not any(g["remaining"] for g in groups) and not unpublished and not added:
         notes.append("No ungraded counted work remains in Canvas.")
     return {
         "course": course.get("course_code"),
@@ -451,30 +656,184 @@ def find_page(course: dict[str, Any], page: str) -> dict[str, Any]:
     )
 
 
-def _documents(course: dict[str, Any]) -> list[tuple[str, str, str]]:
-    """(kind, title, text) for everything searchable in one course."""
-    docs = [("syllabus", "Syllabus", html_to_text(course.get("syllabus_html")))]
+def page_url(snapshot: dict[str, Any], course: dict[str, Any], slug: str) -> str:
+    base = snapshot.get("base_url") or DEFAULT_BASE_URL
+    return f"{base}/courses/{course['id']}/pages/{slug}"
+
+
+def file_url(snapshot: dict[str, Any], course: dict[str, Any], file_id: int) -> str:
+    base = snapshot.get("base_url") or DEFAULT_BASE_URL
+    return f"{base}/courses/{course['id']}/files/{file_id}"
+
+
+def syllabus_detail(snapshot: dict[str, Any], course: dict[str, Any]) -> dict[str, Any]:
+    """Syllabus text plus its links; linked Canvas files carry cache status."""
+    files = {f["id"]: f for f in course.get("files", [])}
+    links = []
+    for link in html_links(course.get("syllabus_html")):
+        entry = files.get(link["file_id"]) if link["file_id"] else None
+        links.append(
+            {
+                **link,
+                "file_name": entry.get("display_name") if entry else None,
+                "cached": bool(entry and entry.get("local_path")),
+            }
+        )
+    linked = {link["file_id"] for link in links if link["file_id"]}
+    # A syllabus is often only a PDF in Files; offer those by name too.
+    named = [
+        {
+            "file_id": f["id"],
+            "file_name": f.get("display_name"),
+            "cached": bool(f.get("local_path")),
+        }
+        for f in course.get("files", [])
+        if "syllab" in (f.get("display_name") or "").lower() and f["id"] not in linked
+    ]
+    return {
+        "course": course.get("course_code"),
+        "text": html_to_text(course.get("syllabus_html")),
+        "links": links,
+        "syllabus_files": named,
+        "hint": "Read a linked or named syllabus file with read_course_file(file_id).",
+    }
+
+
+def recent_changes(
+    snapshot: dict[str, Any],
+    now: dt.datetime,
+    days: int,
+    course: str | None = None,
+    include_other: bool = False,
+) -> list[dict[str, Any]]:
+    """Everything in the cache created, edited, posted or graded recently."""
+    start = now - dt.timedelta(days=days)
+    rows: list[dict[str, Any]] = []
+
+    def add(c: dict[str, Any], kind: str, when: str | None, **fields: Any) -> None:
+        moment = parse_time(when)
+        if moment is not None and start <= moment <= now + dt.timedelta(days=1):
+            rows.append(
+                {"course": c.get("course_code"), "kind": kind, "at": when, **fields}
+            )
+
+    for c in _courses(snapshot, course, include_other):
+        for p in c.get("pages", []):
+            add(
+                c,
+                "page updated",
+                p.get("updated_at"),
+                title=p.get("title"),
+                page=p.get("url"),
+                url=page_url(snapshot, c, p.get("url", "")),
+            )
+        for f in c.get("files", []):
+            add(
+                c,
+                "file updated",
+                f.get("updated_at"),
+                title=f.get("display_name"),
+                file_id=f["id"],
+                url=file_url(snapshot, c, f["id"]),
+            )
+        for group, a in _assignments(c):
+            kind = (
+                "assignment updated"
+                if a.get("created_at") != a.get("updated_at")
+                else "assignment posted"
+            )
+            add(
+                c,
+                kind,
+                a.get("updated_at"),
+                title=a["name"],
+                assignment_id=a.get("id"),
+                due_at=a.get("due_at"),
+                url=a.get("html_url"),
+            )
+            submission = a.get("submission") or {}
+            add(
+                c,
+                "graded",
+                submission.get("graded_at"),
+                title=a["name"],
+                score=submission.get("score"),
+                points_possible=a.get("points_possible"),
+                url=a.get("html_url"),
+            )
+        for item in c.get("announcements", []):
+            add(
+                c,
+                "announcement",
+                item.get("posted_at"),
+                title=item.get("title"),
+                url=item.get("html_url"),
+            )
+    return sorted(rows, key=lambda r: r["at"], reverse=True)
+
+
+def _documents(
+    snapshot: dict[str, Any], course: dict[str, Any], file_text: FileText | None
+) -> list[tuple[str, str, str, dict[str, Any]]]:
+    """(kind, title, text, reference) for everything searchable in one course."""
+    docs: list[tuple[str, str, str, dict[str, Any]]] = [
+        ("syllabus", "Syllabus", html_to_text(course.get("syllabus_html")), {})
+    ]
     docs += [
-        ("page", p.get("title") or p.get("url", ""), html_to_text(p.get("body")))
+        (
+            "page",
+            p.get("title") or p.get("url", ""),
+            html_to_text(p.get("body")),
+            {"page": p.get("url"), "url": page_url(snapshot, course, p.get("url", ""))},
+        )
         for p in course.get("pages", [])
     ]
     docs += [
-        ("assignment", a["name"], html_to_text(a.get("description")))
+        (
+            "assignment",
+            a["name"],
+            html_to_text(a.get("description")),
+            {"assignment_id": a.get("id"), "url": a.get("html_url")},
+        )
         for _, a in _assignments(course)
     ]
     docs += [
-        ("announcement", a.get("title") or "", html_to_text(a.get("message")))
+        (
+            "announcement",
+            a.get("title") or "",
+            html_to_text(a.get("message")),
+            {"url": a.get("html_url")},
+        )
         for a in course.get("announcements", [])
     ]
     docs += [
-        ("module item", f"{m.get('name')}: {i.get('title')}", "")
+        (
+            "module item",
+            f"{m.get('name')}: {i.get('title')}",
+            "",
+            {
+                k: i[k]
+                for k in ("type", "content_id", "page_url", "html_url")
+                if i.get(k)
+            },
+        )
         for m in course.get("modules", [])
         for i in m.get("items", [])
     ]
-    docs += [
-        ("file", f.get("display_name") or "", f.get("folder") or "")
-        for f in course.get("files", [])
-    ]
+    for f in course.get("files", []):
+        reference = {"file_id": f["id"], "url": file_url(snapshot, course, f["id"])}
+        name = f.get("display_name") or ""
+        docs.append(("file", name, f.get("folder") or "", reference))
+        # Extracted document text, one entry per page so hits cite a page.
+        for number, text in enumerate((file_text(f) if file_text else None) or [], 1):
+            docs.append(
+                (
+                    "file text",
+                    f"{name} p.{number}",
+                    text,
+                    {**reference, "page_number": number},
+                )
+            )
     return docs
 
 
@@ -484,13 +843,14 @@ def search_materials(
     course: str | None = None,
     limit: int = 20,
     include_other: bool = False,
+    file_text: FileText | None = None,
 ) -> list[dict[str, Any]]:
     terms = [t for t in re.findall(r"\w+", query.lower()) if len(t) > 1]
     if not terms:
         raise CanvasLookupError("search needs at least one word")
     hits = []
     for c in _courses(snapshot, course, include_other):
-        for kind, title, text in _documents(c):
+        for kind, title, text, reference in _documents(snapshot, c, file_text):
             haystack_title = title.lower()
             haystack = text.lower()
             score = 0
@@ -511,6 +871,7 @@ def search_materials(
                         "title": title,
                         "score": score,
                         "excerpt": excerpt.strip(),
+                        **reference,
                     }
                 )
     return sorted(hits, key=lambda h: h["score"], reverse=True)[:limit]

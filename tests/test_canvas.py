@@ -194,6 +194,7 @@ class SyncTests(unittest.TestCase):
         self.config = canvas_sync.Config()
         self.config.credentials = self.root / "credentials"
         self.config.data = self.root / "data"
+        self.config.deps = ROOT / "gitops/canvas/vendor"
 
     def routes(self) -> dict[str, Any]:
         return {
@@ -372,6 +373,120 @@ class SyncTests(unittest.TestCase):
         self.assertIsNone(syncer.cached_file(101, raw, None))
         self.assertEqual(opener.requests, [])
 
+    def test_syllabus_link_reaches_a_file_behind_a_hidden_tab(self) -> None:
+        routes = self.routes()
+        routes["/api/v1/courses"] = [
+            {
+                **routes["/api/v1/courses"][0],
+                "syllabus_body": '<p><a href="/courses/101/files/77?wrap=1">Syllabus</a></p>',
+            }
+        ]
+        routes["/api/v1/courses/101/files/77"] = {
+            "id": 77,
+            "display_name": "syllabus.txt",
+            "content-type": "text/plain",
+            "size": 9,
+            "updated_at": "2026-09-01T00:00:00Z",
+            "url": "https://canvas.example.edu/files/77/download",
+        }
+        routes["/files/77/download"] = Response(b"Final 21%")
+        api, _ = client(routes)
+        syncer = canvas_sync.Syncer(api, self.config, NOW)
+        course = syncer.run(None)["courses"][0]
+        [syllabus] = course["files"]
+        self.assertEqual(
+            (syllabus["source"], syllabus["folder"]), ("linked", "linked from syllabus")
+        )
+        # Text files are indexed for search on the same pass.
+        text = json.loads((self.config.data / "text/77.json").read_text())
+        self.assertEqual(text["pages"], ["Final 21%"])
+        self.assertEqual(syncer.extracted, 1)
+
+    def test_text_is_extracted_once_per_file_version(self) -> None:
+        api, _ = client({})
+        syncer = canvas_sync.Syncer(api, self.config, NOW)
+        local = self.config.data / "files/101/5-notes.txt"
+        local.parent.mkdir(parents=True)
+        local.write_text("entropy")
+        entry = {
+            "id": 5,
+            "content_type": "text/plain",
+            "local_path": "files/101/5-notes.txt",
+            "updated_at": "v1",
+        }
+        syncer.ensure_text(entry)
+        syncer.ensure_text(entry)
+        self.assertEqual(syncer.extracted, 1)
+        syncer.ensure_text({**entry, "updated_at": "v2"})
+        self.assertEqual(syncer.extracted, 2)
+
+    def test_pdf_text_comes_from_the_vendored_pypdf(self) -> None:
+        pdf = self.config.data / "lecture.pdf"
+        pdf.parent.mkdir(parents=True)
+        pdf.write_bytes(minimal_pdf("Molecular orbital theory"))
+        pages = canvas_sync.extract_text(pdf, "application/pdf", self.config.deps)
+        self.assertEqual(len(pages), 1)
+        self.assertIn("Molecular orbital theory", pages[0])
+
+    def test_unreadable_pdf_is_recorded_not_retried(self) -> None:
+        api, _ = client({})
+        syncer = canvas_sync.Syncer(api, self.config, NOW)
+        broken = self.config.data / "files/101/6-broken.pdf"
+        broken.parent.mkdir(parents=True)
+        broken.write_bytes(b"%PDF-1.4 not really")
+        entry = {
+            "id": 6,
+            "content_type": "application/pdf",
+            "local_path": "files/101/6-broken.pdf",
+            "updated_at": "v1",
+        }
+        syncer.ensure_text(entry)
+        record = json.loads((self.config.data / "text/6.json").read_text())
+        self.assertIn("error", record)
+        syncer.ensure_text(entry)
+        self.assertEqual(syncer.extracted, 1)
+
+    def test_vendored_wheel_digest_is_enforced(self) -> None:
+        deps = self.root / "deps"
+        deps.mkdir()
+        (deps / "fake.whl").write_bytes(b"tampered")
+        (deps / "manifest.json").write_text(
+            json.dumps([{"filename": "fake.whl", "sha256": "0" * 64}])
+        )
+        saved = canvas_sync._pypdf
+        canvas_sync._pypdf = None
+        self.addCleanup(setattr, canvas_sync, "_pypdf", saved)
+        with self.assertRaisesRegex(RuntimeError, "digest mismatch"):
+            canvas_sync.load_pypdf(deps)
+
+
+def minimal_pdf(text: str) -> bytes:
+    """A one-page PDF with a single line of Helvetica text."""
+    stream = f"BT /F1 12 Tf 72 720 Td ({text}) Tj ET".encode()
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        (
+            b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] "
+            b"/Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>"
+        ),
+        b"<< /Length %d >>\nstream\n" % len(stream) + stream + b"\nendstream",
+        b"<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
+    ]
+    out = bytearray(b"%PDF-1.4\n")
+    offsets = []
+    for number, body in enumerate(objects, 1):
+        offsets.append(len(out))
+        out += b"%d 0 obj\n" % number + body + b"\nendobj\n"
+    xref = len(out)
+    out += b"xref\n0 %d\n0000000000 65535 f \n" % (len(objects) + 1)
+    out += b"".join(b"%010d 00000 n \n" % offset for offset in offsets)
+    out += b"trailer\n<< /Size %d /Root 1 0 R >>\nstartxref\n%d\n%%%%EOF\n" % (
+        len(objects) + 1,
+        xref,
+    )
+    return bytes(out)
+
 
 class DataTests(unittest.TestCase):
     snapshot: ClassVar[dict[str, Any]] = {
@@ -460,6 +575,223 @@ class DataTests(unittest.TestCase):
             canvas_data.html_to_text(COURSE["syllabus_html"]),
             "Grading\n\n- Homework 40%",
         )
+
+    def test_links_survive_text_extraction(self) -> None:
+        markup = '<p>See <a href="/courses/1/files/55/download">the syllabus</a>.</p>'
+        self.assertEqual(
+            canvas_data.html_to_text(markup),
+            "See the syllabus (/courses/1/files/55/download).",
+        )
+        self.assertEqual(
+            canvas_data.html_links(markup),
+            [
+                {
+                    "text": "the syllabus",
+                    "url": "/courses/1/files/55/download",
+                    "file_id": 55,
+                }
+            ],
+        )
+
+    def test_unpublished_weighted_group_counts_as_remaining_work(self) -> None:
+        course = {
+            **COURSE,
+            "assignment_groups": [
+                {
+                    "name": "Homework",
+                    "group_weight": 50,
+                    "assignments": [assignment("HW1", 10, 9)],
+                },
+                {"name": "Final Exam", "group_weight": 50, "assignments": []},
+            ],
+        }
+        result = canvas_data.project_grade(course)
+        # Graded work only: 90%. The final's 50% is open: 45% if zero, 95% if perfect.
+        self.assertEqual(result["current_percent"], 90.0)
+        self.assertEqual(result["if_zero_on_remaining"], 45.0)
+        self.assertEqual(result["if_perfect_on_remaining"], 95.0)
+        self.assertEqual(result["needed_average_on_remaining_percent"]["B"], 76.0)
+        self.assertTrue(any("Final Exam (50%)" in note for note in result["notes"]))
+        self.assertFalse(any("No ungraded" in note for note in result["notes"]))
+
+    def test_unweighted_empty_group_is_flagged(self) -> None:
+        course = {
+            **COURSE,
+            "apply_group_weights": False,
+            "assignment_groups": [
+                {"name": "Homework", "assignments": [assignment("HW1", 10, 9)]},
+                {"name": "Final", "assignments": []},
+            ],
+        }
+        notes = canvas_data.project_grade(course)["notes"]
+        self.assertTrue(any("left out: Final" in note for note in notes))
+        self.assertTrue(any("future_work" in note for note in notes))
+
+    def test_future_work_from_the_syllabus(self) -> None:
+        unweighted = {
+            **COURSE,
+            "apply_group_weights": False,
+            "assignment_groups": [
+                {"name": "HW", "assignments": [assignment("HW1", 10, 9)]}
+            ],
+        }
+        result = canvas_data.project_grade(
+            unweighted, future_work=[{"name": "Final", "points": 90}]
+        )
+        # 9/10 graded; 0..90 of 90 more points: 9% if zero, 99% if perfect.
+        self.assertEqual(result["current_percent"], 90.0)
+        self.assertEqual(
+            (result["if_zero_on_remaining"], result["if_perfect_on_remaining"]),
+            (9.0, 99.0),
+        )
+        weighted = {
+            **COURSE,
+            "assignment_groups": [
+                {
+                    "name": "HW",
+                    "group_weight": 70,
+                    "assignments": [assignment("HW1", 10, 9)],
+                }
+            ],
+        }
+        result = canvas_data.project_grade(
+            weighted, future_work=[{"name": "Final", "weight": 30}]
+        )
+        self.assertEqual(result["if_perfect_on_remaining"], 93.0)
+        with self.assertRaises(canvas_data.CanvasLookupError):
+            canvas_data.project_grade(
+                weighted, future_work=[{"name": "Final", "points": 5}]
+            )
+
+    def test_assignment_detail_and_reminders(self) -> None:
+        reminder = assignment(
+            "Integration reminder",
+            0,
+            None,
+            "2026-12-01T05:59:00Z",
+            submission_types=["none"],
+        )
+        quiz = assignment(
+            "Q13 Tries",
+            10,
+            None,
+            "2026-12-02T05:59:00Z",
+            id=4242,
+            submission_types=["online_quiz"],
+            description='<p>Read <a href="https://example.org/tries">notes</a></p>',
+            rubric=[
+                {
+                    "description": "Correct",
+                    "points": 10,
+                    "ratings": [{"description": "Full", "points": 10}],
+                }
+            ],
+        )
+        course = {
+            **COURSE,
+            "assignment_groups": [
+                {"name": "Quizzes", "group_weight": 10, "assignments": [reminder, quiz]}
+            ],
+        }
+        found = canvas_data.find_assignment(course, "q13")
+        self.assertIs(found, canvas_data.find_assignment(course, "4242"))
+        detail = canvas_data.assignment_detail(course, found)
+        self.assertEqual(detail["group"], "Quizzes")
+        self.assertEqual(detail["links"][0]["url"], "https://example.org/tries")
+        self.assertEqual(
+            detail["rubric"][0]["ratings"], [{"rating": "Full", "points": 10}]
+        )
+        self.assertTrue(detail["requires_submission"])
+        snapshot = {"courses": [course]}
+        rows = {
+            r["assignment"]: r
+            for r in canvas_data.upcoming_assignments(snapshot, NOW, 7)
+        }
+        self.assertFalse(rows["Integration reminder"]["requires_submission"])
+        self.assertFalse(rows["Integration reminder"]["graded"])
+        self.assertTrue(rows["Q13 Tries"]["graded"])
+
+    def test_syllabus_resolves_linked_and_named_files(self) -> None:
+        course = {
+            **COURSE,
+            "syllabus_html": '<a href="/courses/101/files/9/download">CHEM562_F2026.pdf</a>',
+            "files": [
+                {
+                    "id": 9,
+                    "display_name": "CHEM562_F2026.pdf",
+                    "local_path": "files/101/9-x",
+                },
+                {"id": 10, "display_name": "Syllabus_v2.pdf", "local_path": None},
+            ],
+        }
+        detail = canvas_data.syllabus_detail(
+            {"base_url": "https://canvas.example.edu"}, course
+        )
+        [link] = detail["links"]
+        self.assertEqual((link["file_id"], link["cached"]), (9, True))
+        self.assertEqual(
+            detail["syllabus_files"],
+            [{"file_id": 10, "file_name": "Syllabus_v2.pdf", "cached": False}],
+        )
+
+    def test_recent_changes_cover_pages_files_grades_and_posts(self) -> None:
+        recent = NOW - dt.timedelta(days=2)
+        stale = NOW - dt.timedelta(days=30)
+        graded = assignment("PS9", 10, 8)
+        graded["submission"]["graded_at"] = recent.isoformat()
+        graded["created_at"] = graded["updated_at"] = stale.isoformat()
+        posted = assignment("PS10", 10, None)
+        posted["created_at"] = posted["updated_at"] = recent.isoformat()
+        course = {
+            **COURSE,
+            "pages": [
+                {
+                    "url": "week-14",
+                    "title": "Week 14",
+                    "updated_at": recent.isoformat(),
+                },
+                {"url": "week-1", "title": "Week 1", "updated_at": stale.isoformat()},
+            ],
+            "files": [
+                {"id": 3, "display_name": "L25.pdf", "updated_at": recent.isoformat()}
+            ],
+            "assignment_groups": [{"name": "PS", "assignments": [graded, posted]}],
+            "announcements": [],
+        }
+        rows = canvas_data.recent_changes({"courses": [course]}, NOW, 7)
+        kinds = sorted((r["kind"], r["title"]) for r in rows)
+        self.assertEqual(
+            kinds,
+            [
+                ("assignment posted", "PS10"),
+                ("file updated", "L25.pdf"),
+                ("graded", "PS9"),
+                ("page updated", "Week 14"),
+            ],
+        )
+        page = next(r for r in rows if r["kind"] == "page updated")
+        self.assertEqual(
+            page["url"], "https://canvas.wisc.edu/courses/101/pages/week-14"
+        )
+
+    def test_search_reaches_pdf_text_and_cites_the_page(self) -> None:
+        course = {**COURSE, "files": [{"id": 25, "display_name": "CHEM562_L25.pdf"}]}
+
+        def file_text(entry: dict[str, Any]) -> list[str] | None:
+            return (
+                ["Intro", "Molecular orbital theory for diatomics"]
+                if entry["id"] == 25
+                else None
+            )
+
+        hits = canvas_data.search_materials(
+            {"courses": [course]}, "orbital theory", file_text=file_text
+        )
+        [hit] = hits
+        self.assertEqual(
+            (hit["kind"], hit["file_id"], hit["page_number"]), ("file text", 25, 2)
+        )
+        self.assertTrue(hit["url"].endswith("/courses/101/files/25"))
 
 
 class McpTests(unittest.TestCase):
@@ -552,6 +884,32 @@ class McpTests(unittest.TestCase):
         )
         self.assertTrue(self.call("read_course_file", file_id=2)["isError"])
 
+    def test_read_file_as_text_pages_and_header(self) -> None:
+        (self.data / "text").mkdir()
+        (self.data / "text/1.json").write_text(
+            json.dumps({"pages": ["one", "two", "three"]})
+        )
+        result = self.call(
+            "read_course_file", file_id=1, as_text=True, first_page=2, last_page=3
+        )
+        header = json.loads(result["content"][0]["text"])
+        self.assertEqual((header["synced_at"], header["pages"]), (NOW.isoformat(), 3))
+        self.assertEqual(
+            result["content"][1]["text"], "--- page 2 ---\ntwo\n--- page 3 ---\nthree"
+        )
+        # Without extracted text the tool says so instead of guessing.
+        (self.data / "text/1.json").unlink()
+        self.assertTrue(
+            self.call("read_course_file", file_id=1, as_text=True)["isError"]
+        )
+
+    def test_new_tools_are_listed_and_answer(self) -> None:
+        result = self.call("get_assignment", course="CHEM 562", assignment="HW2")
+        detail = json.loads(result["content"][0]["text"])["result"]
+        self.assertEqual(detail["name"], "HW2")
+        changes = self.call("get_recent_changes", days=7)
+        self.assertFalse(changes.get("isError"))
+
     def test_no_snapshot_points_at_status(self) -> None:
         (self.data / "snapshot.json").unlink()
         result = self.call("list_courses")
@@ -589,9 +947,17 @@ class ManifestTests(unittest.TestCase):
         kustomization = yaml.safe_load(
             (ROOT / "gitops/canvas/kustomization.yaml").read_text()
         )
-        [generator] = kustomization["configMapGenerator"]
-        shipped = {Path(f).name for f in generator["files"]}
+        generators = {g["name"]: g for g in kustomization["configMapGenerator"]}
+        shipped = {Path(f).name for f in generators["canvas-code"]["files"]}
         self.assertEqual(shipped, {p.name for p in APP.glob("*.py")})
+        # Every vendored wheel is listed in the manifest with its digest.
+        vendor = ROOT / "gitops/canvas/vendor"
+        manifest = json.loads((vendor / "manifest.json").read_text())
+        deps = {Path(f).name for f in generators["canvas-dependencies"]["files"]}
+        self.assertEqual(deps, {"manifest.json"} | {d["filename"] for d in manifest})
+        for dependency in manifest:
+            digest = hashlib.sha256((vendor / dependency["filename"]).read_bytes())
+            self.assertEqual(digest.hexdigest(), dependency["sha256"])
 
     def test_pod_has_no_api_access_and_only_metrics_ingress(self) -> None:
         docs = list(

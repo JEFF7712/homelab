@@ -13,3 +13,8 @@ configMapGenerator:
       - app/canvas_data.py
       - app/canvas_mcp.py
       - app/canvas_sync.py
+  # PDF text extraction; canvas_sync.py checks the pinned digest on import.
+  - name: canvas-dependencies
+    files:
+      - vendor/manifest.json
+      - vendor/pypdf-7.1.0-py3-none-any.whl

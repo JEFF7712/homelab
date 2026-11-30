@@ -28,7 +28,20 @@ Some instructors hide the Files and Pages tabs but link the same items from
 modules. When a module links a file or page that the tab listing does not
 include, the worker fetches it directly. Those files appear under the folder
 `module: <module name>`. Items Canvas refuses are counted in the course's
-`errors["module items"]`.
+`errors["module items"]`. Canvas file links in the syllabus, pages and
+assignment instructions are fetched the same way, under the folder
+`linked from <source>`. A syllabus that is only a link to a PDF still
+resolves.
+
+The worker extracts text from cached PDFs and text files into
+`text/<file id>.json`, one entry per page, once per file version. Search
+uses this text, and `read_course_file(as_text=true)` returns it. PDFs are
+parsed with `pypdf`, a pure-Python wheel vendored in `gitops/canvas/vendor/`
+and pinned by SHA-256 in `manifest.json`. `canvas_sync.py` refuses a wheel
+whose digest does not match, and `tests/test_canvas.py` checks the manifest.
+To upgrade it, download the new wheel and verify its PyPI digest, then update
+the manifest and the `canvas-dependencies` generator. An unreadable PDF
+records its error in its text file and is not retried until it changes.
 
 The namespace is excluded from orchestrator evidence
 (`config/orchestrator/evidence-namespaces.json`) because its logs and data
@@ -52,9 +65,16 @@ claude mcp add --scope user canvas -- kubectl -n canvas exec -i deploy/canvas -c
 
 Tools: `canvas_status`, `list_courses`, `get_upcoming_assignments`,
 `get_missing_assignments`, `get_grades`, `project_grade`,
-`get_recent_announcements`, `get_course_modules`, `get_page`, `get_syllabus`,
-`list_course_files`, `read_course_file`, `search_course_materials`. Every
-result carries `synced_at`.
+`get_recent_announcements`, `get_recent_changes`, `get_course_modules`,
+`get_page`, `get_syllabus`, `get_assignment`, `list_course_files`,
+`read_course_file`, `search_course_materials`. Every result carries
+`synced_at`. Results that point at Canvas content include its URL and the id
+that other tools take: `file_id`, `page` or `assignment_id`.
+`get_upcoming_assignments` marks each item `graded` and
+`requires_submission`, which separates reminders and in-class work from real
+hand-ins. `get_recent_changes` lists pages and files updated, assignments
+posted or edited, grades entered and announcements. It catches news that
+instructors post on pages rather than as announcements.
 
 A course can be named by its Canvas id, its full code, or subject and number.
 Common short forms work: `CS 354` for COMPSCI and `Phil 551` for PHILOS
@@ -66,8 +86,14 @@ shell named explicitly still resolves.
 `project_grade` takes group weights and graded points from Canvas and solves
 for the average needed on the remaining ungraded work to reach each cutoff.
 The default cutoffs are the UW scale: A 93, AB 88, B 83, BC 78, C 70. Pass
-`targets` when a syllabus uses other cutoffs. The projection ignores
-drop-lowest rules and says so in its notes.
+`targets` when a syllabus uses other cutoffs. In a weighted course, a group
+that has a weight but no posted assignments, such as a final exam not yet in
+Canvas, counts as remaining work at the same average. An unweighted course
+cannot know about an unposted exam. When little work remains, the notes say
+so, and the caller passes it from the syllabus as
+`future_work: [{"name": "Final", "points": 100}]`, or `{"weight": 30}` in a
+weighted course. The projection ignores drop-lowest rules and says so in its
+notes.
 
 ## ChatGPT (remote MCP)
 
