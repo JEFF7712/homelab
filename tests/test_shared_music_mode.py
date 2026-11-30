@@ -105,7 +105,7 @@ class TestSharedMusicMode(unittest.TestCase):
         dashboard = (
             REPO_ROOT / "home-assistant" / "dashboards" / "shared-spaces.yaml"
         ).read_text(encoding="utf-8")
-        for area in ("led_strip", "kitchen_counter_strip", *AREAS):
+        for area in ("led_strip", "kitchen_counter_strip", "good_vibes_sign", *AREAS):
             entity = f"input_boolean.music_mode_{area}"
             helper = yaml.safe_load(
                 (
@@ -351,7 +351,8 @@ class TestSharedMusicMode(unittest.TestCase):
         self.assertNotIn("initial_state", automation)
         triggers = {t["id"]: t for t in automation["triggers"]}
         self.assertEqual(
-            set(triggers), {"mode_on", "mode_off", "area", "strip", "palette", "idle"}
+            set(triggers),
+            {"mode_on", "mode_off", "area", "strip", "sign", "palette", "idle"},
         )
         self.assertEqual(
             triggers["area"]["entity_id"],
@@ -439,7 +440,13 @@ class TestSharedMusicMode(unittest.TestCase):
             / "automations"
             / "watchman_missing_report.yaml"
         ).read_text(encoding="utf-8")
-        for area in (*AREAS, "mushroom_lamp", "led_strip", "adaptive_lighting"):
+        for area in (
+            *AREAS,
+            "mushroom_lamp",
+            "good_vibes_sign",
+            "led_strip",
+            "adaptive_lighting",
+        ):
             self.assertIn(f"scene.pre_music_{area}", raw)
 
     def test_voice_automation(self) -> None:
@@ -527,7 +534,7 @@ class TestSharedMusicMode(unittest.TestCase):
         )
         for attribute in ("area_colors", "gradient", "palette_spread", "intensity"):
             self.assertIn(f"state_attr(d, '{attribute}')", preview["content"])
-        for area in ("led_strip", "kitchen_counter_strip", *AREAS):
+        for area in ("led_strip", "kitchen_counter_strip", "good_vibes_sign", *AREAS):
             entity = f"input_boolean.music_mode_{area}"
             card = music[entities.index(entity)]
             self.assertEqual(card["tap_action"]["action"], "toggle")
@@ -829,6 +836,158 @@ class TestMusicModeEndsBeforeSharedLightChanges(unittest.TestCase):
                     if {"condition": "trigger", "id": trigger_id} in b["conditions"]
                 )
                 self.assertEqual(self._first_actions(branch)[0], self.END)
+
+
+SIGN = "switch.living_room_good_vibes_sign"
+
+
+@unittest.skipUnless(HAS_JINJA2, "jinja2 is in the nix devShell")
+class TestGoodVibesSign(unittest.TestCase):
+    """The neon pink sign follows blue, purple and pink songs while its
+    toggle is on and Guest Mode is off, and is restored otherwise."""
+
+    def setUp(self) -> None:
+        self.script = yaml.safe_load(
+            (
+                REPO_ROOT / "home-assistant" / "scripts" / "shared_music_sign.yaml"
+            ).read_text(encoding="utf-8")
+        )
+        self.automation = yaml.safe_load(
+            (
+                REPO_ROOT / "home-assistant" / "automations" / "shared_music_mode.yaml"
+            ).read_text(encoding="utf-8")
+        )
+
+    def _run(
+        self,
+        step: str,
+        *,
+        neon: object,
+        sign: str = "off",
+        toggle: str = "on",
+        guest: str = "off",
+        snapshot: bool = True,
+    ) -> list[tuple[str, str]]:
+        """Walk the script's steps with rendered templates; return the
+        (action, entity) calls it makes."""
+        states = {
+            SIGN: sign,
+            "input_boolean.music_mode_good_vibes_sign": toggle,
+            "input_boolean.guest_mode": guest,
+        }
+        attributes = {
+            ("sensor.music_director", "neon_sign"): neon,
+            ("scene.pre_music_good_vibes_sign", "entity_id"): [SIGN]
+            if snapshot
+            else None,
+        }
+        context: dict[str, object] = {
+            "step": step,
+            "is_state": lambda entity, state: states.get(entity) == state,
+            "state_attr": lambda entity, name: attributes.get((entity, name)),
+        }
+        calls: list[tuple[str, str]] = []
+
+        def holds(conditions: list) -> bool:
+            return all(_render(c["value_template"], **context) for c in conditions)
+
+        def walk(steps: list) -> bool:
+            for item in steps:
+                if "variables" in item:
+                    for name, template in item["variables"].items():
+                        context[name] = _render(template, **context)
+                elif "condition" in item:
+                    if not holds([item]):
+                        return False
+                elif "if" in item:
+                    branch = item["then"] if holds(item["if"]) else item.get("else", [])
+                    if not walk(branch):
+                        return False
+                else:
+                    entity = _render(item["target"]["entity_id"], **context)
+                    calls.append((item["action"], str(entity)))
+            return True
+
+        walk(self.script["sequence"])
+        return calls
+
+    def test_sign_lights_for_neon_songs_and_goes_dark_for_the_rest(self) -> None:
+        self.assertEqual(self._run("follow", neon=True), [("switch.turn_on", SIGN)])
+        self.assertEqual(
+            self._run("follow", neon=False, sign="on"), [("switch.turn_off", SIGN)]
+        )
+
+    def test_plug_is_only_switched_when_its_state_must_change(self) -> None:
+        self.assertEqual(self._run("follow", neon=True, sign="on"), [])
+        self.assertEqual(self._run("follow", neon=False, sign="off"), [])
+        # No decision yet: leave the sign alone.
+        self.assertEqual(self._run("follow", neon=None, sign="on"), [])
+
+    def test_toggle_off_guest_mode_and_leaving_restore_the_snapshot(self) -> None:
+        restore = [("scene.turn_on", "scene.pre_music_good_vibes_sign")]
+        self.assertEqual(self._run("follow", neon=True, toggle="off"), restore)
+        self.assertEqual(self._run("follow", neon=True, guest="on"), restore)
+        self.assertEqual(self._run("leave", neon=True), restore)
+        self.assertEqual(self._run("leave", neon=True, snapshot=False), [])
+
+    def test_music_mode_snapshots_follows_and_restores_the_sign(self) -> None:
+        branches = self.automation["actions"][1]["choose"]
+
+        def branch(trigger_id: str) -> list:
+            return next(
+                b["sequence"]
+                for b in branches
+                if {"condition": "trigger", "id": trigger_id} in b["conditions"]
+            )
+
+        def sign_steps(trigger_id: str) -> list:
+            return [
+                s["data"]["step"]
+                for s in branch(trigger_id)
+                if s.get("action") == "script.shared_music_sign"
+            ]
+
+        mode_on = branch("mode_on")
+        snapshot = next(
+            i
+            for i, s in enumerate(mode_on)
+            if s.get("data", {}).get("scene_id") == "pre_music_good_vibes_sign"
+        )
+        self.assertEqual(mode_on[snapshot]["data"]["snapshot_entities"], [SIGN])
+        follow = next(
+            i
+            for i, s in enumerate(mode_on)
+            if s.get("action") == "script.shared_music_sign"
+        )
+        self.assertLess(snapshot, follow)
+        self.assertEqual(sign_steps("mode_on"), ["follow"])
+        self.assertEqual(sign_steps("mode_off"), ["leave"])
+        self.assertEqual(sign_steps("palette"), ["follow"])
+        self.assertEqual(sign_steps("sign"), ["follow"])
+        trigger = next(t for t in self.automation["triggers"] if t["id"] == "sign")
+        self.assertEqual(
+            trigger["entity_id"], "input_boolean.music_mode_good_vibes_sign"
+        )
+
+    def test_a_new_sign_choice_alone_reaches_the_automation(self) -> None:
+        template = self.automation["conditions"][0]["value_template"]
+        state = {
+            "area_colors": {"floor_lamp": [0, 0, 255]},
+            "brightness_pct": 70,
+            "area_brightness_pct": 70,
+            "neon_sign": False,
+        }
+        self.assertTrue(
+            _render(
+                template,
+                trigger={
+                    "id": "palette",
+                    "from_state": _State(**state),
+                    "to_state": _State(**{**state, "neon_sign": True}),
+                },
+                is_state=lambda entity, state: state == "on",
+            )
+        )
 
 
 if __name__ == "__main__":

@@ -539,6 +539,46 @@ class TestStripColours(unittest.TestCase):
         self.assertNotEqual(coral.hue, palette.PINK_HUE)
 
 
+class TestNeonSign(unittest.TestCase):
+    def test_sign_joins_blue_purple_and_pink_songs(self) -> None:
+        # The neon pink sign suits light blue through purple to hot pink, at
+        # any intensity, and stays off for teal, green, yellow, orange and red.
+        for intensity in (0.1, 0.5, 0.95):
+            for name, wanted in (
+                ("blue", True),
+                ("deep blue", True),
+                ("violet", True),
+                ("purple", True),
+                ("magenta", True),
+                ("pink", True),
+                ("teal", False),
+                ("green", False),
+                ("amber", False),
+                ("orange", False),
+                ("red", False),
+            ):
+                colour = palette.Palette(
+                    hue=palette.NAMED_HUES[name],
+                    chroma=0.15,
+                    source="cover",
+                    intensity=intensity,
+                )
+                self.assertEqual(palette.neon_sign(colour), wanted, (name, intensity))
+
+    def test_sign_follows_the_colour_shown_after_steering(self) -> None:
+        # Intense tracks steer sky blue into deep blue (still on) and orange
+        # into red (still off).
+        sky = palette.Palette(hue=215.0, chroma=0.12, source="cover", intensity=0.9)
+        self.assertTrue(palette.neon_sign(sky))
+        orange = palette.Palette(hue=60.0, chroma=0.15, source="cover", intensity=0.9)
+        self.assertFalse(palette.neon_sign(orange))
+
+    def test_picked_colours_decide_the_sign_and_white_leaves_it_off(self) -> None:
+        self.assertTrue(palette.neon_sign(palette.chosen_palette((255, 0, 200))))
+        self.assertFalse(palette.neon_sign(palette.chosen_palette((255, 140, 0))))
+        self.assertFalse(palette.neon_sign(palette.chosen_palette((255, 255, 255))))
+
+
 class TestDynamics(unittest.TestCase):
     BASE = palette.Palette(hue=120.0, chroma=0.12, source="cover")
     # LedFx schema ranges for the keys the director sets.

@@ -1,0 +1,60 @@
+alias: "Lighting: Shared Music Sign"
+description: >-
+  Switch the neon pink Good Vibes sign for shared Music Mode. Follow lights
+  it for songs shown in light blue through purple to pink
+  (sensor.music_director attribute neon_sign) and switches it off for the
+  rest, while input_boolean.music_mode_good_vibes_sign is on and Guest Mode
+  is off; otherwise it puts the sign back as it was before Music Mode.
+  Leave restores the snapshot scene.pre_music_good_vibes_sign that Music
+  Mode takes when it starts. The sign is a smart plug, so it is switched
+  only when its state has to change.
+mode: queued
+max: 5
+fields:
+  step:
+    description: follow or leave.
+    required: true
+    example: follow
+    selector:
+      select:
+        options:
+          - follow
+          - leave
+sequence:
+  - variables:
+      sign: switch.living_room_good_vibes_sign
+      snapshot: scene.pre_music_good_vibes_sign
+      taking_part: >-
+        {{ step == 'follow'
+           and is_state('input_boolean.music_mode_good_vibes_sign', 'on')
+           and is_state('input_boolean.guest_mode', 'off') }}
+      wanted: "{{ state_attr('sensor.music_director', 'neon_sign') }}"
+  - if:
+      - condition: template
+        value_template: "{{ taking_part }}"
+    then:
+      # No decision yet (no song since Home Assistant started): wait for one.
+      - condition: template
+        value_template: "{{ wanted is boolean }}"
+      - if:
+          - condition: template
+            value_template: "{{ wanted and not is_state(sign, 'on') }}"
+        then:
+          - action: switch.turn_on
+            target:
+              entity_id: "{{ sign }}"
+      - if:
+          - condition: template
+            value_template: "{{ not wanted and is_state(sign, 'on') }}"
+        then:
+          - action: switch.turn_off
+            target:
+              entity_id: "{{ sign }}"
+    else:
+      - if:
+          - condition: template
+            value_template: "{{ state_attr(snapshot, 'entity_id') is not none }}"
+        then:
+          - action: scene.turn_on
+            target:
+              entity_id: "{{ snapshot }}"

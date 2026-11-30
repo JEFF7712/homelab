@@ -61,6 +61,7 @@ from .palette import (
     extract_palette,
     gradient,
     named_palette,
+    neon_sign,
     solid_colour,
     spread_label,
     to_hex,
@@ -1494,6 +1495,7 @@ class Director:
                     for area, colour in zip(self.config.areas, colours, strict=True)
                 },
                 "ledfx_manual": self.ledfx_manual,
+                "neon_sign": neon_sign(decision.palette),
                 "gradient": gradient(decision.palette),
             },
         )
