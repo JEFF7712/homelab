@@ -5,13 +5,17 @@ dotted /json/cfg paths (a number selects a list element). Addresses come from
 the OPNsense DHCP reservations in tofu/opnsense/main.tf.json. The OTA passcode
 and fallback AP password live in a SOPS Secret per controller
 (home-assistant/<secret>, keys ota-passcode and ap-password); WLED reports
-only their lengths, so those are what the check compares.
+only their lengths, so those are what the check compares. A controller's
+`presets` must be contained in its presets.json (keys not listed are free),
+so a boot preset survives a factory reset.
 
 The agent VM has no route to the IoT VLAN, so every request runs inside the
 Home Assistant pod (host networking) through kubectl exec. Secrets travel on
-stdin and are never printed.
+stdin and are never printed. CI runs `check --direct` from the infrastructure
+VLAN, which reaches the controllers itself but cannot read the Secrets, so it
+skips the password lengths.
 
-  python -m scripts.wled check [name ...]
+  python -m scripts.wled check [name ...] [--direct] [--report PATH]
   python -m scripts.wled apply <name> [--reboot]
   python -m scripts.wled flash <name>
   python -m scripts.wled secret <name>
@@ -28,6 +32,7 @@ import string
 import subprocess
 import sys
 import time
+import urllib.request
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -66,6 +71,7 @@ class Controller:
     device: str
     secret: str
     settings: dict[str, Any]
+    presets: dict[str, dict[str, Any]]
 
 
 @dataclass(frozen=True)
@@ -103,6 +109,7 @@ def controller(config: dict[str, Any], name: str) -> Controller:
         device=entry["device"],
         secret=entry["secret"],
         settings={**config["baseline"], **entry["settings"]},
+        presets=entry.get("presets", {}),
     )
 
 
@@ -148,6 +155,34 @@ def drift(cfg: dict[str, Any], want: dict[str, Any]) -> list[Drift]:
         if current != value:
             found.append(Drift(path, None if current is _MISSING else current, value))
     return found
+
+
+def contains(actual: Any, want: Any) -> bool:
+    """Whether actual holds every key and list element that want lists."""
+    if isinstance(want, dict):
+        return isinstance(actual, dict) and all(
+            key in actual and contains(actual[key], value)
+            for key, value in want.items()
+        )
+    if isinstance(want, list):
+        return (
+            isinstance(actual, list)
+            and len(actual) >= len(want)
+            and all(contains(a, w) for a, w in zip(actual, want, strict=False))
+        )
+    return actual == want
+
+
+def preset_drift(presets: dict[str, Any], want: dict[str, dict[str, Any]]) -> list[str]:
+    drifting = [
+        pid for pid, body in want.items() if not contains(presets.get(pid), body)
+    ]
+    return sorted(drifting, key=int)
+
+
+def preset_save_body(pid: str, body: dict[str, Any]) -> dict[str, Any]:
+    # "o" makes WLED store this object as the preset instead of the live state.
+    return {"psave": int(pid), "o": True, **body}
 
 
 def _set(target: dict[str, Any], cfg: dict[str, Any], path: str, value: Any) -> None:
@@ -253,6 +288,29 @@ print(json.dumps(out))
 """
 
 
+class Direct:
+    """Plain HTTP from this host, for CI on the infrastructure VLAN."""
+
+    def __init__(self, host: str) -> None:
+        self.host = host
+
+    def _call(self, path: str, body: dict[str, Any] | None = None) -> Any:
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(
+            f"http://{self.host}/{path}",
+            data=data,
+            headers={"Content-Type": "application/json"},
+        )
+        with urllib.request.urlopen(request, timeout=15) as response:
+            return json.load(response)
+
+    def get(self, path: str) -> Any:
+        return self._call(path)
+
+    def post(self, path: str, body: dict[str, Any]) -> Any:
+        return self._call(path, body)
+
+
 class Pod:
     def __init__(self, host: str) -> None:
         self.host = host
@@ -317,30 +375,53 @@ def read_secret(name: str) -> dict[str, str] | None:
     return values
 
 
-def check(config: dict[str, Any], names: list[str]) -> int:
-    status = 0
+def inspect(
+    config: dict[str, Any],
+    ctrl: Controller,
+    client: Direct | Pod,
+    secrets_readable: bool,
+) -> dict[str, Any]:
+    """One controller's report entry: status ok, drift or error, and why."""
+    result: dict[str, Any] = {"name": ctrl.name, "address": client.host}
+    try:
+        secret = read_secret(ctrl.secret) if secrets_readable else None
+        info = client.get("json/info")
+        drifts = drift(client.get("json/cfg"), desired(ctrl, secret))
+        presets = preset_drift(client.get("presets.json"), ctrl.presets)
+    except (OSError, RuntimeError, ValueError) as error:
+        return {**result, "status": "error", "problems": [f"unreachable: {error}"]}
+    problems = [f"{d.path}: {d.current!r} -> {d.want!r}" for d in drifts]
+    problems += [f"preset {pid} missing or different" for pid in presets]
+    if info["ver"] != config["firmware"]["version"]:
+        problems.insert(0, f"firmware {info['ver']} -> {config['firmware']['version']}")
+    if secrets_readable and secret is None:
+        problems.append(
+            f"Secret {NAMESPACE}/{ctrl.secret} not found; passwords unchecked"
+        )
+    status = "drift" if problems else "ok"
+    return {**result, "status": status, "firmware": info["ver"], "problems": problems}
+
+
+def check(
+    config: dict[str, Any], names: list[str], direct: bool, report: Path | None
+) -> int:
+    results = []
     for name in names or sorted(config["controllers"]):
         ctrl = controller(config, name)
-        pod = Pod(address(ctrl.device))
-        secret = read_secret(ctrl.secret)
-        info = pod.get("json/info")
-        drifts = drift(pod.get("json/cfg"), desired(ctrl, secret))
-        problems = [f"{d.path}: {d.current!r} -> {d.want!r}" for d in drifts]
-        if info["ver"] != config["firmware"]["version"]:
-            problems.insert(
-                0, f"firmware {info['ver']} -> {config['firmware']['version']}"
-            )
-        if secret is None:
-            problems.append(
-                f"Secret {NAMESPACE}/{ctrl.secret} not found; passwords unchecked"
-            )
-        print(
-            f"{name} ({pod.host}, WLED {info['ver']}): {'ok' if not problems else 'drift'}"
-        )
-        for line in problems:
+        host = address(ctrl.device)
+        client = Direct(host) if direct else Pod(host)
+        result = inspect(config, ctrl, client, secrets_readable=not direct)
+        results.append(result)
+        firmware = f", WLED {result['firmware']}" if "firmware" in result else ""
+        print(f"{name} ({host}{firmware}): {result['status']}")
+        for line in result["problems"]:
             print(f"  {line}")
-        status |= bool(problems)
-    return status
+    if direct:
+        print("passwords unchecked: --direct cannot read the Secrets")
+    if report is not None:
+        report.parent.mkdir(parents=True, exist_ok=True)
+        report.write_text(json.dumps({"controllers": results}, indent=2) + "\n")
+    return int(any(r["status"] != "ok" for r in results))
 
 
 def _reboot_preserving_state(pod: Pod) -> None:
@@ -362,10 +443,13 @@ def apply(config: dict[str, Any], name: str, reboot: bool) -> int:
         print(
             f"Secret {NAMESPACE}/{ctrl.secret} not found: leaving OTA and AP passwords alone"
         )
+    for pid in preset_drift(pod.get("presets.json"), ctrl.presets):
+        print(f"{name}: saving preset {pid}")
+        pod.post("json/state", preset_save_body(pid, ctrl.presets[pid]))
     drifts = drift(cfg, want)
     if not drifts:
-        print(f"{name}: nothing to change")
-        return 0
+        print(f"{name}: settings match")
+        return int(bool(preset_drift(pod.get("presets.json"), ctrl.presets)))
     patch = build_patch(cfg, drifts, secret)
     print(f"{name}: posting {json.dumps(redact(patch), sort_keys=True)}")
     pod.post("json/cfg", patch)
@@ -381,7 +465,10 @@ def apply(config: dict[str, Any], name: str, reboot: bool) -> int:
     left = drift(pod.get("json/cfg"), want)
     for item in left:
         print(f"  still drifting {item.path}: {item.current!r} -> {item.want!r}")
-    return 1 if left else 0
+    presets_left = preset_drift(pod.get("presets.json"), ctrl.presets)
+    for pid in presets_left:
+        print(f"  preset {pid} still missing or different")
+    return 1 if left or presets_left else 0
 
 
 def flash(config: dict[str, Any], name: str) -> int:
@@ -474,7 +561,10 @@ def main(argv: list[str] | None = None) -> int:
         description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
     )
     sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("check").add_argument("names", nargs="*")
+    check_cmd = sub.add_parser("check")
+    check_cmd.add_argument("names", nargs="*")
+    check_cmd.add_argument("--direct", action="store_true")
+    check_cmd.add_argument("--report", type=Path)
     apply_cmd = sub.add_parser("apply")
     apply_cmd.add_argument("name")
     apply_cmd.add_argument("--reboot", action="store_true")
@@ -483,7 +573,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     config = load_config()
     if args.command == "check":
-        return check(config, args.names)
+        return check(config, args.names, args.direct, args.report)
     if args.command == "apply":
         return apply(config, args.name, args.reboot)
     if args.command == "flash":

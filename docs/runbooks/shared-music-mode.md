@@ -414,6 +414,8 @@ name, hostname, LED output, power limit and boot preset.
 `python -m scripts.wled check` compares every controller with it (through the
 Home Assistant pod, since the agent VM has no route to the IoT VLAN), `apply
 <name> --reboot` fixes drift and `flash <name>` installs the pinned firmware.
+CI's weekly schedule runs the same check (`wled-drift-weekly`, read-only) and
+posts drift or an unreachable controller to ntfy.
 Procedure for a new or replaced controller: `skills/wled-controller/SKILL.md`.
 
 Settings that matter for Music Mode and why:
@@ -424,7 +426,8 @@ Settings that matter for Music Mode and why:
 - UDP sync receive off, so other WLED devices cannot change a strip.
 - Stays off at power-on (`def.on: false`); Home Assistant turns it on.
 - OTA lock on with a passcode, Arduino OTA off, uploads only from the same
-  subnet, and a fallback AP (`WLED-AP`) password. Both passwords are in
+  subnet, Wi-Fi settings locked with it (the page answers 401), and a
+  fallback AP (`WLED-AP`) password. Both passwords are in
   `gitops/secrets/<secret>.sops.yaml` (Secret `home-assistant/<secret>`, keys
   `ota-passcode`, `ap-password`); `check` compares their lengths.
 - DNS `10.0.20.1` (OPNsense), NTP on (US Central), Wi-Fi sleep off, 42 fps.
@@ -440,7 +443,8 @@ Living room (`10.0.20.181`, `wled-living-room`, Secret `wled-living-room`):
 - Boot preset 1 "Default 51-52" restores the two WLED segments matching the
   strip's sections, 0-51 and 51-103, saved with segment bounds and without
   brightness or power, so it does not turn the strip on. WLED forgets
-  segments on reboot without it. LedFx's stream ignores WLED segments. HA's
+  segments on reboot without it. The preset is in the config file too, so
+  `apply` recreates it after a factory reset. LedFx's stream ignores WLED segments. HA's
   WLED integration makes one light per segment, so
   `light.living_room_led_strip` is a light group of
   `light.living_room_wled_gledopto_segment_0` and `_segment_1`
