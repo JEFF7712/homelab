@@ -69,7 +69,14 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_upcoming_assignments",
-        "description": "Assignments due in the next N days, with submission status.",
+        "description": (
+            "Assignments due in the next N days. Each has state (graded, "
+            "graded_hidden, submitted_ungraded, missing, past_due_unknown, upcoming), "
+            "requires_student_action (true/false/null = unknown), "
+            "requires_canvas_submission, submission_platform (canvas, gradescope, "
+            "prairielearn, google form, ...) and completion (done/not_done/unknown). "
+            "Work outside Canvas has completion 'unknown': do not drop it from to-do lists."
+        ),
         "inputSchema": _schema(
             {
                 "days": {"type": "integer", "minimum": 1, "maximum": 120, "default": 7},
@@ -91,35 +98,70 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "project_grade",
         "description": (
-            "Current percentage for a course and the average needed on remaining "
-            "ungraded work to reach each letter cutoff (UW scale by default). "
-            "Weighted groups with nothing posted yet count as remaining work. Add "
-            "exams the syllabus lists but Canvas does not with future_work. Present "
-            "letters as definitive only when projection_complete is true; if "
-            "requires_future_work is true, read the syllabus and call again."
+            "Current percentage and the average needed to reach each letter cutoff "
+            "(UW scale by default). Work is graded, remaining, or unknown (done or "
+            "past due but score hidden/ungraded/missing; never counted as remaining). "
+            "Canvas drop rules apply; weighted groups with nothing posted count as "
+            "remaining. Supply syllabus policy Canvas lacks with future_work, "
+            "group_weights and group_rules; duplicates of Canvas work are rejected. "
+            "Present letters as definitive only when projection_complete is true; "
+            "with unknown scores, needed_average_on_unscored_percent replaces "
+            "needed_average_on_remaining_percent."
         ),
         "inputSchema": _schema(
             {
                 "course": COURSE,
                 "targets": {
                     "type": "object",
-                    "additionalProperties": {"type": "number"},
+                    "additionalProperties": {
+                        "type": "number",
+                        "exclusiveMinimum": 0,
+                        "maximum": 100,
+                    },
                     "description": 'Optional letter -> cutoff percent, e.g. {"A": 92}',
                 },
                 "future_work": {
                     "type": "array",
                     "description": (
-                        "Work not in Canvas yet: {name, points} for unweighted "
-                        "courses, {name, weight} (percent) for weighted ones"
+                        "Work not in Canvas yet. {name, points, group} adds an "
+                        "assignment to an existing group (drop rules then apply); "
+                        "{name, points} a new group in unweighted courses; "
+                        "{name, weight} a new weighted group (percent)."
                     ),
                     "items": {
                         "type": "object",
                         "properties": {
                             "name": {"type": "string"},
-                            "points": {"type": "number"},
-                            "weight": {"type": "number"},
+                            "points": {"type": "number", "exclusiveMinimum": 0},
+                            "weight": {
+                                "type": "number",
+                                "exclusiveMinimum": 0,
+                                "maximum": 100,
+                            },
+                            "group": {"type": "string"},
+                        },
+                        "required": ["name"],
+                    },
+                },
+                "group_weights": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 100,
+                    },
+                    "description": 'Syllabus weights per group, e.g. {"Exams": 75, "Assignments": 25}',
+                },
+                "group_rules": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "object",
+                        "properties": {
+                            "drop_lowest": {"type": "integer", "minimum": 0},
+                            "drop_highest": {"type": "integer", "minimum": 0},
                         },
                     },
+                    "description": 'Syllabus drop rules, e.g. {"Assignments": {"drop_lowest": 1}}',
                 },
             },
             ("course",),
@@ -143,8 +185,23 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_course_modules",
-        "description": "A course's modules and their items, in order (weekly structure, readings).",
-        "inputSchema": _schema({"course": COURSE}, ("course",)),
+        "description": (
+            "A course's modules and their items, in order. Filter with module (name "
+            "or week number, e.g. '14'); detail='summary' lists modules with item "
+            "counts only, to save context."
+        ),
+        "inputSchema": _schema(
+            {
+                "course": COURSE,
+                "module": {"type": "string"},
+                "detail": {
+                    "type": "string",
+                    "enum": ["full", "summary"],
+                    "default": "full",
+                },
+            },
+            ("course",),
+        ),
     },
     {
         "name": "get_page",
@@ -183,11 +240,13 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "What changed in the last N days: pages and files updated, assignments "
             "posted or edited, grades entered and announcements. Catches updates "
-            "instructors post on pages instead of announcements."
+            "instructors post on pages instead of announcements. Each event has a "
+            "stable id; poll with since (an ISO timestamp) instead of days."
         ),
         "inputSchema": _schema(
             {
                 "days": {"type": "integer", "minimum": 1, "maximum": 120, "default": 7},
+                "since": {"type": "string", "description": "ISO 8601 timestamp"},
                 "course": COURSE,
                 "include_other": INCLUDE_OTHER,
             }
@@ -225,7 +284,10 @@ TOOLS: list[dict[str, Any]] = [
             "and page_number. mode=hybrid (default) fuses keyword matches (every "
             "term present) with semantic matches by meaning, so 'how electrons "
             "bond in molecules' finds molecular-orbital lectures; keyword or "
-            "semantic alone are available. Each hit says how it matched."
+            "semantic alone are available. Each hit says how it matched; semantic "
+            "hits carry a confidence (high/medium/low), and queries made only of "
+            "words the model does not know return no semantic hits. Identical "
+            "text in several files is one hit listing the others in also_in."
         ),
         "inputSchema": _schema(
             {
@@ -253,7 +315,10 @@ TOOLS: list[dict[str, Any]] = [
             "Upcoming exams across courses (or one course): from the Canvas "
             "calendar and exam assignments (confidence 'canvas') and from dates "
             "in syllabi, syllabus PDFs and course pages (confidence 'syllabus "
-            "text': confirm before relying on them). Each lists its sources."
+            "text': confirm before relying on them). Exams carry kind (exam or "
+            "makeup exam), start_at/end_at in Central time when the text gives a "
+            "time, and structured sources (file_id, page_number, url). coverage "
+            "says what was searched per course: no exams found is not no exams."
         ),
         "inputSchema": _schema(
             {
@@ -366,18 +431,24 @@ class Server:
                 else data.course_summary(snapshot, other)
             )
         elif name == "project_grade":
-            targets = args.get("targets") or None
             result = data.project_grade(
                 data.find_course(snapshot, args["course"]),
-                {str(k): float(v) for k, v in targets.items()} if targets else None,
+                args.get("targets") or None,
                 args.get("future_work") or None,
+                args.get("group_weights") or None,
+                args.get("group_rules") or None,
+                now,
             )
         elif name == "get_recent_announcements":
             result = data.recent_announcements(
                 snapshot, now, int(args.get("days", 14)), course, other
             )
         elif name == "get_course_modules":
-            result = data.course_modules(data.find_course(snapshot, args["course"]))
+            result = data.course_modules(
+                data.find_course(snapshot, args["course"]),
+                args.get("module") or None,
+                args.get("detail") or "full",
+            )
         elif name == "get_page":
             found = data.find_course(snapshot, args["course"])
             page = data.find_page(found, args["page"])
@@ -396,11 +467,16 @@ class Server:
         elif name == "get_assignment":
             found = data.find_course(snapshot, args["course"])
             result = data.assignment_detail(
-                found, data.find_assignment(found, args["assignment"])
+                found, data.find_assignment(found, args["assignment"]), now
             )
         elif name == "get_recent_changes":
             result = data.recent_changes(
-                snapshot, now, int(args.get("days", 7)), course, other
+                snapshot,
+                now,
+                int(args.get("days", 7)),
+                course,
+                other,
+                args.get("since") or None,
             )
         elif name == "list_course_files":
             result = data.course_files(
@@ -468,18 +544,28 @@ class Server:
                     f"no extracted text for {entry.get('display_name')} (not a PDF or "
                     "text file, or not processed yet); read it without as_text"
                 )
-            first = max(first_page or 1, 1)
-            last = min(last_page or len(pages), len(pages))
-            chunks, size = [], 0
+            total = len(pages)
+            first = first_page if first_page is not None else 1
+            last = last_page if last_page is not None else total
+            if not 1 <= first <= last <= total:
+                raise ToolError(
+                    f"page range {first}-{last} is outside {entry.get('display_name')} "
+                    f"(pages 1-{total}); first_page <= last_page <= {total}"
+                )
+            returned, chunks, size = [], [], 0
             for number in range(first, last + 1):
                 chunk = f"--- page {number} ---\n{pages[number - 1]}"
                 if size + len(chunk) > MAX_TEXT_CHARS:
                     info["truncated_after_page"] = number - 1
                     break
+                returned.append({"page_number": number, "text": pages[number - 1]})
                 chunks.append(chunk)
                 size += len(chunk)
-            info["pages"] = len(pages)
-            return [_text(info), {"type": "text", "text": "\n".join(chunks)}]
+            info["total_pages"] = total
+            return [
+                _text(info, {**info, "returned_pages": returned}),
+                {"type": "text", "text": "\n".join(chunks)},
+            ]
         header = _text(info)
         if mime.startswith(TEXT_TYPES):
             text = path.read_text(errors="replace")
@@ -501,8 +587,14 @@ class Server:
         ]
 
 
-def _text(value: Any) -> dict[str, Any]:
-    return {"type": "text", "text": json.dumps(value, indent=1, default=str)}
+def _text(value: Any, structured: dict[str, Any] | None = None) -> dict[str, Any]:
+    """JSON text for language models; the same data (or `structured`) is also
+    returned as MCP structuredContent for programmatic clients."""
+    content = {"type": "text", "text": json.dumps(value, indent=1, default=str)}
+    payload = structured if structured is not None else value
+    if isinstance(payload, dict):
+        content["_structured"] = json.loads(json.dumps(payload, default=str))
+    return content
 
 
 def handle(server: Server, message: dict[str, Any]) -> dict[str, Any] | None:
@@ -531,7 +623,10 @@ def handle(server: Server, message: dict[str, Any]) -> dict[str, Any] | None:
     elif method == "tools/call":
         try:
             content = server.call(params.get("name", ""), params.get("arguments") or {})
+            structured = [c.pop("_structured") for c in content if "_structured" in c]
             reply["result"] = {"content": content}
+            if structured:
+                reply["result"]["structuredContent"] = structured[0]
         except (
             ToolError,
             data.CanvasLookupError,

@@ -749,21 +749,83 @@ class DataTests(unittest.TestCase):
         }
         found = canvas_data.find_assignment(course, "q13")
         self.assertIs(found, canvas_data.find_assignment(course, "4242"))
-        detail = canvas_data.assignment_detail(course, found)
+        detail = canvas_data.assignment_detail(course, found, NOW)
         self.assertEqual(detail["group"], "Quizzes")
         self.assertEqual(detail["links"][0]["url"], "https://example.org/tries")
         self.assertEqual(
             detail["rubric"][0]["ratings"], [{"rating": "Full", "points": 10}]
         )
-        self.assertTrue(detail["requires_submission"])
+        self.assertTrue(detail["requires_canvas_submission"])
+        self.assertEqual(detail["completion"], "not_done")
         snapshot = {"courses": [course]}
         rows = {
             r["assignment"]: r
             for r in canvas_data.upcoming_assignments(snapshot, NOW, 7)
         }
-        self.assertFalse(rows["Integration reminder"]["requires_submission"])
-        self.assertFalse(rows["Integration reminder"]["graded"])
-        self.assertTrue(rows["Q13 Tries"]["graded"])
+        reminder_row = rows["Integration reminder"]
+        self.assertIs(reminder_row["requires_student_action"], False)
+        self.assertFalse(reminder_row["counts_toward_grade"])
+        self.assertTrue(rows["Q13 Tries"]["counts_toward_grade"])
+
+    def test_work_outside_canvas_is_never_reported_as_no_action(self) -> None:
+        # The review's cases: PrairieLearn, Gradescope-style external tool,
+        # a Google Form, none of them a Canvas upload.
+        prairie = assignment(
+            "Q13.Tries",
+            2,
+            None,
+            "2026-12-03T05:59:59Z",
+            submission_types=["none"],
+            description="<p>Complete the quiz on PrairieLearn.</p>",
+        )
+        external = assignment(
+            "HW10", 10, None, "2026-12-07T05:59:59Z", submission_types=["external_tool"]
+        )
+        form = assignment(
+            "A12",
+            0,
+            None,
+            "2026-12-06T05:59:59Z",
+            submission_types=["none"],
+            description='<p>Fill out <a href="https://forms.gle/abc">this form</a> and upload a screenshot.</p>',
+        )
+        unclear = assignment(
+            "Lab prep",
+            0,
+            None,
+            "2026-12-04T05:59:59Z",
+            submission_types=["none"],
+            description="<p>Please submit before lab.</p>",
+        )
+        statuses = {
+            a["name"]: canvas_data.work_status(a, NOW)
+            for a in (prairie, external, form, unclear)
+        }
+        self.assertEqual(statuses["Q13.Tries"]["submission_platform"], "prairielearn")
+        self.assertEqual(statuses["HW10"]["submission_platform"], "external tool")
+        self.assertEqual(statuses["A12"]["submission_platform"], "google form")
+        for name in ("Q13.Tries", "HW10", "A12"):
+            self.assertIs(statuses[name]["requires_student_action"], True, name)
+            self.assertFalse(statuses[name]["requires_canvas_submission"], name)
+            self.assertEqual(statuses[name]["completion"], "unknown", name)
+        # Action words with no platform or points: unknown, not "no".
+        self.assertIsNone(statuses["Lab prep"]["requires_student_action"])
+
+    def test_assignment_states(self) -> None:
+        def state(**submission: Any) -> str:
+            item = assignment("X", 10, None, "2026-11-20T00:00:00Z")
+            item["submission"] = submission
+            return canvas_data.assignment_state(item, NOW)
+
+        self.assertEqual(state(score=8), "graded")
+        self.assertEqual(state(workflow_state="graded"), "graded_hidden")
+        self.assertEqual(state(workflow_state="pending_review"), "submitted_ungraded")
+        self.assertEqual(state(missing=True), "missing")
+        self.assertEqual(state(excused=True), "excused")
+        self.assertEqual(state(workflow_state="unsubmitted"), "past_due_unknown")
+        future = assignment("Y", 10, None, "2026-12-20T00:00:00Z")
+        future["submission"] = {"workflow_state": "unsubmitted"}
+        self.assertEqual(canvas_data.assignment_state(future, NOW), "upcoming")
 
     def test_syllabus_resolves_linked_and_named_files(self) -> None:
         course = {
@@ -947,15 +1009,39 @@ class McpTests(unittest.TestCase):
             "read_course_file", file_id=1, as_text=True, first_page=2, last_page=3
         )
         header = json.loads(result["content"][0]["text"])
-        self.assertEqual((header["synced_at"], header["pages"]), (NOW.isoformat(), 3))
+        self.assertEqual(
+            (header["synced_at"], header["total_pages"]), (NOW.isoformat(), 3)
+        )
         self.assertEqual(
             result["content"][1]["text"], "--- page 2 ---\ntwo\n--- page 3 ---\nthree"
         )
+        # Programmatic clients get the pages as structured content.
+        self.assertEqual(
+            result["structuredContent"]["returned_pages"],
+            [{"page_number": 2, "text": "two"}, {"page_number": 3, "text": "three"}],
+        )
+        for first, last in ((99, 100), (4, 2), (0, 1), (2, 4)):
+            bad = self.call(
+                "read_course_file",
+                file_id=1,
+                as_text=True,
+                first_page=first,
+                last_page=last,
+            )
+            self.assertTrue(bad["isError"], (first, last))
+            self.assertIn("pages 1-3", bad["content"][0]["text"])
         # Without extracted text the tool says so instead of guessing.
         (self.data / "text/1.json").unlink()
         self.assertTrue(
             self.call("read_course_file", file_id=1, as_text=True)["isError"]
         )
+
+    def test_every_json_result_is_also_structured(self) -> None:
+        result = self.call("list_courses")
+        self.assertEqual(
+            result["structuredContent"], json.loads(result["content"][0]["text"])
+        )
+        self.assertNotIn("_structured", result["content"][0])
 
     def test_new_tools_are_listed_and_answer(self) -> None:
         result = self.call("get_assignment", course="CHEM 562", assignment="HW2")
@@ -972,6 +1058,245 @@ class McpTests(unittest.TestCase):
 
 
 TERM = {"start_at": "2026-09-02T05:00:00Z", "end_at": "2026-12-23T05:00:00Z"}
+
+
+class ReviewRegressionTests(unittest.TestCase):
+    """One test per finding of the 2026-11-30 black-box review."""
+
+    def weighted(self) -> dict[str, Any]:
+        return {
+            **COURSE,
+            "assignment_groups": [
+                {
+                    "name": "Homework",
+                    "group_weight": 79,
+                    "assignments": [assignment("HW1", 10, 8)],
+                },
+                {"name": "Final Exam", "group_weight": 21, "assignments": []},
+            ],
+        }
+
+    def test_invalid_numbers_are_rejected(self) -> None:
+        for bad in (-100, 0, float("nan"), float("inf"), "ten"):
+            with self.assertRaises(canvas_data.CanvasLookupError):
+                canvas_data.project_grade(
+                    COURSE, future_work=[{"name": "bad", "points": bad}], now=NOW
+                )
+        with self.assertRaises(canvas_data.CanvasLookupError):
+            canvas_data.project_grade(COURSE, targets={"A": 150}, now=NOW)
+        with self.assertRaises(canvas_data.CanvasLookupError):
+            canvas_data.project_grade(
+                COURSE,
+                future_work=[{"name": "x", "points": 5}, {"name": "X", "points": 5}],
+                now=NOW,
+            )
+
+    def test_future_work_reconciles_with_an_unposted_group(self) -> None:
+        plain = canvas_data.project_grade(self.weighted(), now=NOW)
+        same = canvas_data.project_grade(
+            self.weighted(), future_work=[{"name": "Final Exam", "weight": 21}], now=NOW
+        )
+        self.assertEqual(
+            same["if_perfect_on_remaining"], plain["if_perfect_on_remaining"]
+        )
+        self.assertEqual(sum(g["weight"] for g in same["groups"]), 100)
+        with self.assertRaisesRegex(canvas_data.CanvasLookupError, "group_weights"):
+            canvas_data.project_grade(
+                self.weighted(),
+                future_work=[{"name": "Final Exam", "weight": 30}],
+                now=NOW,
+            )
+        with self.assertRaisesRegex(canvas_data.CanvasLookupError, "already in Canvas"):
+            canvas_data.project_grade(
+                self.weighted(), future_work=[{"name": "HW1", "weight": 5}], now=NOW
+            )
+        with self.assertRaisesRegex(canvas_data.CanvasLookupError, "total"):
+            canvas_data.project_grade(
+                self.weighted(), future_work=[{"name": "Bonus", "weight": 10}], now=NOW
+            )
+
+    def test_hidden_scores_are_unknown_not_remaining(self) -> None:
+        midterm = assignment("Midterm 1", 60, None)
+        midterm["submission"] = {"workflow_state": "graded"}  # graded, score hidden
+        final = assignment("Final", 100, None)
+        course = {
+            **COURSE,
+            "assignment_groups": [
+                {"name": "Midterm", "group_weight": 50, "assignments": [midterm]},
+                {"name": "Final", "group_weight": 50, "assignments": [final]},
+            ],
+        }
+        result = canvas_data.project_grade(course, now=NOW)
+        self.assertFalse(result["projection_complete"])
+        self.assertTrue(result["has_unknown_scores"])
+        self.assertIsNone(result["needed_average_on_remaining_percent"])
+        self.assertEqual(
+            result["unknown_work"],
+            [
+                {
+                    "name": "Midterm 1",
+                    "group": "Midterm",
+                    "points": 60.0,
+                    "state": "graded_hidden",
+                }
+            ],
+        )
+        self.assertIsNone(result["current_percent"])
+
+    def test_drop_rules_and_syllabus_policy(self) -> None:
+        # Unweighted in Canvas; the syllabus says exams 75%, problem sets 25%
+        # with the lowest of 3 dropped (the review's CHEM 562 case).
+        sets = [assignment("PS1", 10, 5), assignment("PS2", 10, 10)]
+        exams = [assignment("Exam 1", 100, 80)]
+        course = {
+            **COURSE,
+            "apply_group_weights": False,
+            "assignment_groups": [
+                {"name": "Exams", "assignments": exams},
+                {"name": "Assignments", "assignments": sets},
+            ],
+        }
+        result = canvas_data.project_grade(
+            course,
+            group_weights={"Exams": 75, "Assignments": 25},
+            group_rules={"Assignments": {"drop_lowest": 1}},
+            future_work=[
+                {"name": "Exam 2", "points": 100, "group": "Exams"},
+                {"name": "PS3", "points": 10, "group": "Assignments"},
+            ],
+            now=NOW,
+        )
+        # Perfect on what is left: exams (80+100)/200, sets drop PS1 -> 20/20.
+        self.assertEqual(result["if_perfect_on_remaining"], 92.5)
+        self.assertTrue(any("drop lowest 1" in note for note in result["notes"]))
+        # Without the drop the ceiling is lower: drops are applied, not ignored.
+        undropped = canvas_data.project_grade(
+            course,
+            group_weights={"Exams": 75, "Assignments": 25},
+            future_work=[
+                {"name": "Exam 2", "points": 100, "group": "Exams"},
+                {"name": "PS3", "points": 10, "group": "Assignments"},
+            ],
+            now=NOW,
+        )
+        self.assertLess(undropped["if_perfect_on_remaining"], 92.5)
+        with self.assertRaisesRegex(canvas_data.CanvasLookupError, "must also weight"):
+            canvas_data.project_grade(course, group_weights={"Exams": 100}, now=NOW)
+
+    def test_minimum_never_exceeds_maximum(self) -> None:
+        for course in (
+            COURSE,
+            self.weighted(),
+            {**COURSE, "apply_group_weights": False},
+        ):
+            result = canvas_data.project_grade(course, now=NOW)
+            self.assertLessEqual(
+                result["if_zero_on_remaining"], result["if_perfect_on_remaining"]
+            )
+
+    def test_archived_year_and_weekday_checks(self) -> None:
+        course = {**COURSE, **TERM}
+        # A 2025 page reused in 2026: its dates stay in 2025.
+        [old] = canvas_data.exam_dates_in_text(
+            course, "Midterm 1 will be on Oct 22 from 7:30-9:00.", NOW, year_hint=2025
+        )
+        self.assertEqual(old["date"], "2025-10-22")
+        # Oct 22, 2026 is a Thursday: a "Wednesday" line is the old year, so it is dropped.
+        self.assertEqual(
+            canvas_data.exam_dates_in_text(course, "Midterm 1: Wednesday, Oct 22", NOW),
+            [],
+        )
+        # Lines about other work that mention an exam are not exam events.
+        self.assertEqual(
+            canvas_data.exam_dates_in_text(
+                course, "Homework 5 is due Oct 30 because of the midterm.", NOW
+            ),
+            [],
+        )
+        [makeup] = canvas_data.exam_dates_in_text(
+            course, "Make-up midterm: Thursday, Oct 15, 6:00 PM", NOW
+        )
+        self.assertEqual(makeup["kind"], "makeup exam")
+
+    def test_exam_times_become_central_timestamps(self) -> None:
+        course = {**COURSE, **TERM}
+        [found] = canvas_data.exam_dates_in_text(
+            course, "Final Exam: Thursday, December 17, 5:05 PM - 7:05 PM", NOW
+        )
+        self.assertEqual(found["start_at"], "2026-12-17T17:05:00-06:00")
+        self.assertEqual(found["end_at"], "2026-12-17T19:05:00-06:00")
+        [range_found] = canvas_data.exam_dates_in_text(
+            course, "Final: Saturday, Dec 12, 7:25-9:25 PM", NOW
+        )
+        self.assertEqual(range_found["start_at"], "2026-12-12T19:25:00-06:00")
+
+    def test_exam_schedule_reports_coverage_and_structured_sources(self) -> None:
+        course = {
+            **COURSE,
+            **TERM,
+            "files": [{"id": 8, "display_name": "Syllabus.pdf"}],
+            "syllabus_html": "",
+            "assignment_groups": [],
+        }
+        result = canvas_data.exam_schedule(
+            {"courses": [course]},
+            NOW,
+            file_text=lambda f: ["intro", "Final Exam: Dec 15, 2:45 PM"],
+        )
+        [exam] = result["exams"]
+        self.assertEqual(exam["sources"][0]["file_id"], 8)
+        self.assertEqual(exam["sources"][0]["page_number"], 2)
+        [coverage] = result["coverage"]
+        self.assertEqual(
+            (coverage["searched"]["syllabus_files"], coverage["exams_found"]), (1, 1)
+        )
+        self.assertIn("does not mean", result["note"])
+
+    def test_verifier_tokens_are_stripped_from_links(self) -> None:
+        markup = '<a href="https://canvas.wisc.edu/files/5/download?verifier=SECRET&wrap=1&x=1">notes</a>'
+        [link] = canvas_data.html_links(markup)
+        self.assertEqual(link["url"], "https://canvas.wisc.edu/files/5/download?x=1")
+        self.assertNotIn("SECRET", canvas_data.html_to_text(markup))
+
+    def test_module_filter_and_summary(self) -> None:
+        course = {
+            **COURSE,
+            "modules": [
+                {"name": "Week 13", "position": 13, "items": [{"title": "a"}]},
+                {
+                    "name": "Week 14",
+                    "position": 14,
+                    "items": [{"title": "b"}, {"title": "c"}],
+                },
+            ],
+        }
+        self.assertEqual(
+            canvas_data.course_modules(course, "14", "summary"),
+            [{"module": "Week 14", "items": 2}],
+        )
+        with self.assertRaises(canvas_data.CanvasLookupError):
+            canvas_data.course_modules(course, "Week 99")
+
+    def test_recent_changes_poll_with_since_and_stable_ids(self) -> None:
+        course = {
+            **COURSE,
+            "pages": [
+                {"url": "w14", "title": "Week 14", "updated_at": "2026-11-29T12:00:00Z"}
+            ],
+            "files": [],
+            "announcements": [],
+            "assignment_groups": [],
+        }
+        snapshot = {"courses": [course]}
+        [first] = canvas_data.recent_changes(snapshot, NOW, 7)
+        [again] = canvas_data.recent_changes(
+            snapshot, NOW, 7, since="2026-11-28T00:00:00Z"
+        )
+        self.assertEqual(first["id"], again["id"])
+        self.assertEqual(
+            canvas_data.recent_changes(snapshot, NOW, 7, since="2026-11-29T12:00:00Z"),
+            [],
+        )
 
 
 class ScheduleTests(unittest.TestCase):
@@ -1021,10 +1346,12 @@ class ScheduleTests(unittest.TestCase):
             ],
             "assignment_groups": [],
         }
-        [exam] = canvas_data.exam_schedule({"courses": [course]}, NOW)
+        [exam] = canvas_data.exam_schedule({"courses": [course]}, NOW)["exams"]
         self.assertEqual(exam["confidence"], "canvas")
         self.assertEqual(exam["location"], "Room 1")
-        self.assertEqual(sorted(exam["sources"]), ["calendar", "page Home", "syllabus"])
+        self.assertEqual(
+            sorted(s["kind"] for s in exam["sources"]), ["calendar", "page", "syllabus"]
+        )
 
     def test_syllabus_pdf_text_is_read(self) -> None:
         course = {
@@ -1039,7 +1366,7 @@ class ScheduleTests(unittest.TestCase):
         )
         # COURSE's own "Final" assignment (Dec 15) is a Canvas-dated exam too.
         self.assertEqual(
-            [(e["date"], e["confidence"], e.get("time")) for e in exams],
+            [(e["date"], e["confidence"], e.get("time")) for e in exams["exams"]],
             [
                 ("2026-12-12", "syllabus text", "7:25 - 9:25 PM"),
                 ("2026-12-15", "canvas", None),
@@ -1085,7 +1412,7 @@ class ScheduleTests(unittest.TestCase):
         [row] = canvas_data.recent_feedback({"courses": [course]}, NOW, 7)
         self.assertEqual(row["comments"][0]["comment"], "Show units")
         self.assertEqual(row["rubric_notes"], ["missing units"])
-        detail = canvas_data.assignment_detail(course, homework)
+        detail = canvas_data.assignment_detail(course, homework, NOW)
         self.assertEqual(
             (detail["rubric"][0]["earned"], detail["rubric"][0]["grader_comment"]),
             (2, "missing units"),
@@ -1213,6 +1540,26 @@ class NotifyTests(unittest.TestCase):
         )
         self.assertEqual([m["title"] for m in state["pending"]], ["b", "c"])
 
+    def test_digest_keeps_work_done_outside_canvas(self) -> None:
+        quiz = assignment(
+            "Q13.Tries",
+            2,
+            None,
+            "2026-12-01T05:59:59Z",
+            submission_types=["none"],
+            description="<p>Complete it on PrairieLearn.</p>",
+        )
+        course = {
+            **COURSE,
+            **TERM,
+            "assignment_groups": [{"name": "Q", "assignments": [quiz]}],
+        }
+        messages, _ = canvas_notify.plan(
+            {"courses": [course]}, {"initialized": True}, self.MORNING, []
+        )
+        [digest] = messages
+        self.assertIn("Q13.Tries (prairielearn; check it is done)", digest["message"])
+
     def test_non_latin_titles_are_rfc2047_encoded(self) -> None:
         self.assertEqual(canvas_notify.header_text("Missing: Lab"), "Missing: Lab")
         encoded = canvas_notify.header_text("Missing: Résumé ✓")
@@ -1321,7 +1668,7 @@ class SemanticTests(unittest.TestCase):
             canvas_semantic.build(data_dir, snapshot, self.model_dir), 0
         )  # unchanged
         index = canvas_semantic.Index(data_dir, self.model_dir)
-        [(similarity, info)] = index.search("orbitals", {101}, 1)
+        [(similarity, info)] = index.search("orbital", {101}, 1)
         self.assertEqual((info["file_id"], info["page_number"]), (7, 1))
         self.assertGreater(similarity, 0.9)
         hits = canvas_data.search_materials(
@@ -1330,6 +1677,33 @@ class SemanticTests(unittest.TestCase):
         self.assertEqual(hits[0]["page_number"], 2)
         self.assertEqual(hits[0]["match"], "semantic")  # no keyword text loader given
         self.assertEqual(index.search("orbital", {999}, 5), [])  # other course
+
+    def test_abstains_on_unknown_words_and_collapses_duplicates(self) -> None:
+        data_dir = self.root / "data"
+        (data_dir / "text").mkdir(parents=True)
+        same = "electron orbital electron"
+        (data_dir / "text/7.json").write_text(json.dumps({"pages": [same]}))
+        (data_dir / "text/8.json").write_text(json.dumps({"pages": ["signal", same]}))
+        course = {
+            **COURSE,
+            "files": [
+                {"id": 7, "display_name": "L21.pdf", "updated_at": "v1"},
+                {"id": 8, "display_name": "L16-L29.pdf", "updated_at": "v1"},
+            ],
+            "pages": [],
+            "announcements": [],
+            "assignment_groups": [],
+        }
+        canvas_semantic.build(data_dir, {"courses": [course]}, self.model_dir)
+        index = canvas_semantic.Index(data_dir, self.model_dir)
+        self.assertEqual(index.search("zzzxqv qqq", {101}, 5), [])
+        hits = index.search("orbital", {101}, 5)
+        self.assertEqual(len(hits), 1)
+        _, info = hits[0]
+        self.assertEqual(info["confidence"], "high")
+        self.assertEqual(
+            [d["file_id"] for d in info["also_in"]], [8 if info["file_id"] == 7 else 7]
+        )
 
     def test_model_with_another_digest_is_refused(self) -> None:
         canvas_semantic.FILES = {"tokenizer.json": "0" * 64}

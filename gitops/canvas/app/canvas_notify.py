@@ -75,18 +75,26 @@ def plan(
         for c in courses:
             for _, a in data._assignments(c):
                 when = data.parse_time(a.get("due_at"))
+                status = data.work_status(a, now)
+                # Work outside Canvas stays in the digest: Canvas cannot see
+                # whether it is done, so hiding it would hide real deadlines.
                 if (
                     when
                     and now <= when <= now + DIGEST_WINDOW
-                    and data.requires_submission(a)
-                    and not data._submitted(a.get("submission"))
+                    and status["requires_student_action"] is not False
+                    and status["completion"] != "done"
                 ):
-                    due.append((when, c, a))
+                    due.append((when, c, a, status))
         if due:
-            lines = [
-                f"{_when(a['due_at'])} · {data.short_code(c)} · {a['name']}"
-                for _, c, a in sorted(due, key=lambda item: item[0])
-            ]
+            lines = []
+            for _, c, a, status in sorted(due, key=lambda item: item[0]):
+                where = ""
+                if status["completion"] == "unknown":
+                    platform = status["submission_platform"] or "outside Canvas"
+                    where = f" ({platform}; check it is done)"
+                lines.append(
+                    f"{_when(a['due_at'])} · {data.short_code(c)} · {a['name']}{where}"
+                )
             messages.append(
                 {
                     "title": f"{len(due)} due in the next 48 hours",
@@ -232,7 +240,9 @@ def run(
         state = json.loads(path.read_text())
     except (FileNotFoundError, ValueError):
         state = {}
-    exams = data.exam_schedule(snapshot, now, file_text=data.file_text_loader(data_dir))
+    exams = data.exam_schedule(
+        snapshot, now, file_text=data.file_text_loader(data_dir)
+    )["exams"]
     for exam in exams:
         course = next(
             (

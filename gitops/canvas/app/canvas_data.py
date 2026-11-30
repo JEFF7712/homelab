@@ -8,9 +8,12 @@ tests share one implementation and never touch the network.
 from __future__ import annotations
 
 import datetime as dt
+import hashlib
 import html
 import json
+import math
 import re
+import urllib.parse
 import zoneinfo
 from collections.abc import Callable
 from html.parser import HTMLParser
@@ -27,7 +30,6 @@ except zoneinfo.ZoneInfoNotFoundError:  # image without tzdata
     CENTRAL = dt.timezone(dt.timedelta(hours=-6), "CST")
 FILE_LINK = re.compile(r"/files/(\d+)")
 # Submission types that mean nothing is handed in through Canvas.
-NO_SUBMISSION = {"none", "not_graded", "on_paper", "external_tool"}
 # (file entry) -> extracted text per page, or None when not extracted.
 FileText = Callable[[dict[str, Any]], list[str] | None]
 
@@ -44,6 +46,23 @@ def load_snapshot(path: Path) -> dict[str, Any] | None:
     if data.get("schema") != SCHEMA:
         return None
     return data
+
+
+# Query parameters that grant access (verifier) or only steer the browser.
+UNSAFE_PARAMS = {"verifier", "wrap", "download_frd", "access_token"}
+
+
+def clean_url(url: str) -> str:
+    """Drop access-granting and cosmetic parameters from a link."""
+    parts = urllib.parse.urlsplit(url)
+    if not parts.query:
+        return url
+    kept = [
+        (k, v)
+        for k, v in urllib.parse.parse_qsl(parts.query, keep_blank_values=True)
+        if k.lower() not in UNSAFE_PARAMS
+    ]
+    return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(kept)))
 
 
 class _Text(HTMLParser):
@@ -67,7 +86,8 @@ class _Text(HTMLParser):
         if tag == "li":
             self.parts.append("- ")
         if tag == "a":
-            self.href = dict(attrs).get("href")
+            href = dict(attrs).get("href")
+            self.href = clean_url(href) if href else None
             self.anchor = []
 
     def handle_endtag(self, tag: str) -> None:
@@ -125,6 +145,12 @@ def parse_time(value: str | None) -> dt.datetime | None:
     moment = dt.datetime.fromisoformat(value)
     # Canvas sends UTC; a bare date or naive time is read as UTC too.
     return moment if moment.tzinfo else moment.replace(tzinfo=dt.UTC)
+
+
+def _central(value: str | None) -> str | None:
+    """A Canvas timestamp as ISO 8601 in the course time zone (Central)."""
+    moment = parse_time(value)
+    return moment.astimezone(CENTRAL).isoformat() if moment else None
 
 
 def _norm(value: str) -> str:
@@ -266,15 +292,103 @@ def _submitted(submission: dict[str, Any] | None) -> bool:
     }
 
 
-def requires_submission(assignment: dict[str, Any]) -> bool:
-    """False for reminders and in-class or external work with no Canvas upload."""
-    types = set(assignment.get("submission_types") or [])
-    return bool(types) and not types <= NO_SUBMISSION
+CANVAS_SUBMISSION = {
+    "online_upload",
+    "online_text_entry",
+    "online_url",
+    "online_quiz",
+    "discussion_topic",
+    "media_recording",
+    "student_annotation",
+}
+# Where work goes when Canvas does not take it, read from the instructions.
+PLATFORMS = (
+    ("gradescope", re.compile(r"gradescope", re.IGNORECASE)),
+    ("prairielearn", re.compile(r"prairie\s*learn", re.IGNORECASE)),
+    (
+        "google form",
+        re.compile(r"docs\.google\.com/forms|forms\.gle|google form", re.IGNORECASE),
+    ),
+    ("github", re.compile(r"github\.com|github classroom", re.IGNORECASE)),
+)
+ACTION_WORDS = re.compile(
+    r"\b(submit|upload|turn in|hand in|complete|take the|fill out|screenshot|present|attend)\b",
+    re.IGNORECASE,
+)
+# Work whose score Canvas cannot show yet: its outcome is unknown, not remaining.
+UNKNOWN_STATES = {"graded_hidden", "submitted_ungraded", "past_due_unknown", "missing"}
 
 
-def is_graded(assignment: dict[str, Any]) -> bool:
+def assignment_state(assignment: dict[str, Any], now: dt.datetime) -> str:
+    """graded, graded_hidden, submitted_ungraded, missing, past_due_unknown,
+    upcoming, excused or unpublished."""
+    submission = assignment.get("submission") or {}
+    if not assignment.get("published", True):
+        return "unpublished"
+    if submission.get("excused"):
+        return "excused"
+    if submission.get("score") is not None:
+        return "graded"
+    if submission.get("missing"):
+        return "missing"
+    workflow = submission.get("workflow_state")
+    if workflow == "graded":
+        # Graded but no score visible: unposted, or synced from an external tool.
+        return "graded_hidden"
+    if workflow in {"submitted", "pending_review"} or submission.get("submitted_at"):
+        return "submitted_ungraded"
+    due = parse_time(assignment.get("due_at"))
+    if due is not None and due < now:
+        return "past_due_unknown"
+    return "upcoming"
+
+
+def work_status(assignment: dict[str, Any], now: dt.datetime) -> dict[str, Any]:
+    """What the assignment asks of you, kept apart from what Canvas can see.
+
+    requires_student_action is True, False or None (unknown); completion is
+    "done", "not_done" or "unknown" (work outside Canvas Canvas cannot see).
+    """
     types = set(assignment.get("submission_types") or [])
-    return (assignment.get("points_possible") or 0) > 0 and "not_graded" not in types
+    instructions = html_to_text(assignment.get("description"))
+    links = " ".join(link["url"] for link in html_links(assignment.get("description")))
+    canvas = bool(types & CANVAS_SUBMISSION)
+    platform = "canvas" if canvas else None
+    if not canvas:
+        haystack = f"{assignment.get('name', '')} {instructions} {links}"
+        platform = next(
+            (name for name, pattern in PLATFORMS if pattern.search(haystack)), None
+        )
+        if platform is None and "external_tool" in types:
+            platform = "external tool"
+        elif platform is None and "on_paper" in types:
+            platform = "in person"
+    counts = (
+        (assignment.get("points_possible") or 0) > 0
+        and "not_graded" not in types
+        and not assignment.get("omit_from_final_grade")
+    )
+    if canvas or platform or counts:
+        action: bool | None = True
+    elif ACTION_WORDS.search(instructions):
+        action = None
+    else:
+        action = False
+    state = assignment_state(assignment, now)
+    if state in {"graded", "graded_hidden", "submitted_ungraded", "excused"}:
+        completion = "done"
+    elif canvas or state == "missing":
+        completion = "not_done"
+    else:
+        completion = "unknown" if action is not False else "not_done"
+    return {
+        "state": state,
+        "counts_toward_grade": counts,
+        "requires_canvas_submission": canvas,
+        "requires_student_action": action,
+        "submission_platform": platform,
+        "completion": completion,
+    }
 
 
 def upcoming_assignments(
@@ -291,7 +405,6 @@ def upcoming_assignments(
             due = parse_time(assignment.get("due_at"))
             if due is None or not now <= due <= end:
                 continue
-            submission = assignment.get("submission") or {}
             rows.append(
                 {
                     "course": c.get("course_code"),
@@ -300,9 +413,7 @@ def upcoming_assignments(
                     "due_at": assignment["due_at"],
                     "points_possible": assignment.get("points_possible"),
                     "id": assignment.get("id"),
-                    "graded": is_graded(assignment),
-                    "requires_submission": requires_submission(assignment),
-                    "submitted": _submitted(submission),
+                    **work_status(assignment, now),
                     "url": assignment.get("html_url"),
                 }
             )
@@ -332,7 +443,7 @@ def find_assignment(course: dict[str, Any], query: str | int) -> dict[str, Any]:
 
 
 def assignment_detail(
-    course: dict[str, Any], assignment: dict[str, Any]
+    course: dict[str, Any], assignment: dict[str, Any], now: dt.datetime
 ) -> dict[str, Any]:
     group = next(
         (g.get("name") for g, a in _assignments(course) if a is assignment), None
@@ -367,15 +478,14 @@ def assignment_detail(
         "unlock_at": assignment.get("unlock_at"),
         "lock_at": assignment.get("lock_at"),
         "points_possible": assignment.get("points_possible"),
-        "graded": is_graded(assignment),
-        "requires_submission": requires_submission(assignment),
+        **work_status(assignment, now),
         "submission_types": assignment.get("submission_types"),
         "allowed_attempts": assignment.get("allowed_attempts"),
         "instructions": html_to_text(assignment.get("description")),
         "links": html_links(assignment.get("description")),
         "rubric": rubric,
         "submission": {
-            "submitted": _submitted(submission),
+            "submitted_in_canvas": _submitted(submission),
             **{
                 k: submission.get(k)
                 for k in (
@@ -481,6 +591,54 @@ EXAM = re.compile(
 )
 
 
+WEEKDAY = re.compile(
+    r"\b(mon|tue|wed|thu|fri|sat|sun)(?:day|sday|nesday|rsday|urday|s|\.)?\b",
+    re.IGNORECASE,
+)
+WEEKDAYS = ["mon", "tue", "wed", "thu", "fri", "sat", "sun"]
+YEAR = re.compile(r"\b(20\d{2})\b")
+# Lines about other work that merely mention an exam ("homework is due the
+# Friday after the midterm", "midterm solutions posted").
+NOT_EXAM_EVENT = re.compile(
+    r"\b(homework|hw\s*\d*|problem sets?|due|deadlines?|extensions?|office hours"
+    r"|regrades?|solutions?|grades? (?:posted|released))\b",
+    re.IGNORECASE,
+)
+MAKEUP = re.compile(r"\b(make-?\s?up|conflict|alternate)\b", re.IGNORECASE)
+CLOCK = re.compile(r"(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?m?\.?", re.IGNORECASE)
+
+
+def _clock(text: str, meridiem: str | None) -> tuple[int, int] | None:
+    match = CLOCK.fullmatch(text.strip())
+    if not match:
+        return None
+    hour, minute = int(match.group(1)), int(match.group(2) or 0)
+    half = (match.group(3) or meridiem or "").lower()
+    if not half or not (1 <= hour <= 12) or minute > 59:
+        return None
+    return (hour % 12 + (12 if half == "p" else 0), minute)
+
+
+def _times(date: dt.date, text: str | None) -> tuple[str | None, str | None]:
+    """'5:05 PM - 7:05 PM' or '7:25-9:25 PM' on a date -> ISO start/end in Central."""
+    if not text:
+        return None, None
+    parts = re.split(r"\s*[-–]\s*", text.strip())
+    meridiem = re.search(r"([ap])\.?m\.?\s*$", parts[-1], re.IGNORECASE)
+    fallback = meridiem.group(1) if meridiem else None
+    clocks = [_clock(part, fallback) for part in parts[:2]]
+    if not clocks or clocks[0] is None:
+        return None, None
+
+    def at(clock: tuple[int, int]) -> str:
+        return dt.datetime(
+            date.year, date.month, date.day, *clock, tzinfo=CENTRAL
+        ).isoformat()
+
+    end = at(clocks[1]) if len(clocks) > 1 and clocks[1] is not None else None
+    return at(clocks[0]), end
+
+
 def _term_year(course: dict[str, Any], month: int, day: int, now: dt.datetime) -> int:
     """Year for a date written without one: the one inside the course's term."""
     start = parse_time(course.get("start_at"))
@@ -507,12 +665,22 @@ def _term_year(course: dict[str, Any], month: int, day: int, now: dt.datetime) -
 
 
 def exam_dates_in_text(
-    course: dict[str, Any], text: str, now: dt.datetime
+    course: dict[str, Any],
+    text: str,
+    now: dt.datetime,
+    year_hint: int | None = None,
 ) -> list[dict[str, Any]]:
-    """Lines that name an exam and a date, e.g. 'Final exam: Thu Dec 17, 5:05-7:05 PM'."""
+    """Exam events in text, e.g. 'Final exam: Thu Dec 17, 5:05-7:05 PM'.
+
+    The year comes from the date itself, else the line, else year_hint (a
+    year in the page or file title: an archived '..., 2025' page stays in
+    2025), else the course's term. A weekday named on the line must match
+    the date or the date is rejected. Lines about homework, deadlines,
+    extensions or solutions that merely mention an exam are skipped.
+    """
     found = []
     for line in re.split(r"\n|(?<=[.;])\s+", text):
-        if not EXAM.search(line):
+        if not EXAM.search(line) or NOT_EXAM_EVENT.search(line):
             continue
         dates = []
         for match in MONTH_DATE.finditer(line):
@@ -520,27 +688,47 @@ def exam_dates_in_text(
             dates.append((month, int(match.group(2)), match.group(3)))
         for match in NUMERIC_DATE.finditer(line):
             dates.append((int(match.group(1)), int(match.group(2)), match.group(3)))
-        for month, day, year in dates[:2]:
-            if not (1 <= month <= 12 and 1 <= day <= 31):
-                continue
-            full_year = (
-                int(year) + (2000 if year and len(year) == 2 else 0)
-                if year
-                else _term_year(course, month, day, now)
-            )
-            try:
-                date = dt.date(full_year, month, day)
-            except ValueError:
-                continue
-            time = TIME.search(line)
-            found.append(
-                {
-                    "date": date.isoformat(),
-                    "time": time.group(1).strip() if time else None,
-                    "text": " ".join(line.split())[:200],
-                }
-            )
+        if len(dates) != 1:
+            # Several dates on one line are a list or a range, not one exam.
+            continue
+        month, day, explicit = dates[0]
+        if not (1 <= month <= 12 and 1 <= day <= 31):
+            continue
+        line_years = YEAR.findall(line)
+        if explicit:
+            year = int(explicit) + (2000 if len(explicit) == 2 else 0)
+        elif len(set(line_years)) == 1:
+            year = int(line_years[0])
+        elif year_hint:
+            year = year_hint
+        else:
+            year = _term_year(course, month, day, now)
+        try:
+            date = dt.date(year, month, day)
+        except ValueError:
+            continue
+        weekday = WEEKDAY.search(line)
+        if weekday and WEEKDAYS.index(weekday.group(1).lower()) != date.weekday():
+            continue
+        time = TIME.search(line)
+        time_text = time.group(1).strip() if time else None
+        start_at, end_at = _times(date, time_text)
+        found.append(
+            {
+                "date": date.isoformat(),
+                "time": time_text,
+                "start_at": start_at,
+                "end_at": end_at,
+                "kind": "makeup exam" if MAKEUP.search(line) else "exam",
+                "text": " ".join(line.split())[:200],
+            }
+        )
     return found
+
+
+def _title_year(title: str | None) -> int | None:
+    years = set(YEAR.findall(title or ""))
+    return int(years.pop()) if len(years) == 1 else None
 
 
 def exam_schedule(
@@ -549,23 +737,27 @@ def exam_schedule(
     course: str | None = None,
     include_past: bool = False,
     file_text: FileText | None = None,
-) -> list[dict[str, Any]]:
+) -> dict[str, Any]:
     """Exams from the course calendar, exam assignments and syllabus or page text.
 
     Calendar events and assignments are Canvas's own dates (confidence
     "canvas"); dates read from text are "syllabus text" and worth confirming.
+    coverage says what was searched per course: an empty list means none
+    were found there, not that a course has no exams.
     """
-    today = now.date()
-    # One exam per course and day: the syllabus, a page and the calendar
-    # describing the same final merge into one entry listing every source.
-    entries: dict[tuple[Any, str], dict[str, Any]] = {}
+    today = now.astimezone(CENTRAL).date()
+    # One exam per course, day and kind: the syllabus, a page and the
+    # calendar describing the same final merge into one entry.
+    entries: dict[tuple[Any, str, str], dict[str, Any]] = {}
+    coverage = []
 
     def add(
         c: dict[str, Any],
         title: str,
         when: str,
-        source: str,
+        source: dict[str, Any],
         confidence: str,
+        kind: str = "exam",
         **extra: Any,
     ) -> None:
         moment = parse_time(when)
@@ -574,69 +766,135 @@ def exam_schedule(
         day = moment.astimezone(CENTRAL).date() if "T" in when else moment.date()
         if day < today and not include_past:
             return
-        key = (c["id"], day.isoformat())
+        key = (c["id"], day.isoformat(), kind)
         existing = entries.get(key)
         if existing and (existing["confidence"] == "canvas" or confidence != "canvas"):
             existing["sources"].append(source)
-            if not existing.get("time") and extra.get("time"):
-                existing["time"] = extra["time"]
+            for field in ("time", "start_at", "end_at"):
+                if not existing.get(field) and extra.get(field):
+                    existing[field] = extra[field]
             return
-        sources = existing["sources"] if existing else []
+        # An exam assignment's due date is when it closes, not when it starts.
+        timed = "T" in when and source["kind"] != "assignment"
         entries[key] = {
             "course": c.get("course_code"),
+            "kind": kind,
             "title": title,
             "date": day.isoformat(),
-            "start_at": when if "T" in when else None,
+            "start_at": moment.astimezone(CENTRAL).isoformat() if timed else None,
+            "end_at": None,
+            "time": None,
             "confidence": confidence,
-            "sources": [source, *sources],
-            **extra,
+            **{k: v for k, v in extra.items() if v is not None},
+            "sources": [source, *(existing["sources"] if existing else [])],
         }
 
     for c in _courses(snapshot, course):
+        scanned = {
+            "calendar_events": 0,
+            "exam_assignments": 0,
+            "syllabus": False,
+            "pages": 0,
+            "syllabus_files": 0,
+        }
         for event in c.get("calendar", []):
+            scanned["calendar_events"] += 1
             if EXAM.search(event.get("title") or "") and event.get("start_at"):
                 add(
                     c,
                     event["title"],
                     event["start_at"],
-                    "calendar",
+                    {
+                        "kind": "calendar",
+                        "title": event.get("title"),
+                        "url": event.get("html_url"),
+                    },
                     "canvas",
-                    end_at=event.get("end_at"),
+                    "makeup exam"
+                    if MAKEUP.search(event.get("title") or "")
+                    else "exam",
+                    end_at=_central(event.get("end_at")),
                     location=event.get("location_name"),
                     url=event.get("html_url"),
                 )
         for group, a in _assignments(c):
             named = EXAM.search(a["name"]) or EXAM.search(group.get("name") or "")
             if named and a.get("due_at"):
+                scanned["exam_assignments"] += 1
                 add(
                     c,
                     a["name"],
                     a["due_at"],
-                    "assignment",
+                    {
+                        "kind": "assignment",
+                        "title": a["name"],
+                        "assignment_id": a.get("id"),
+                        "url": a.get("html_url"),
+                    },
                     "canvas",
+                    "makeup exam" if MAKEUP.search(a["name"]) else "exam",
+                    due_at=_central(a["due_at"]),
                     url=a.get("html_url"),
                 )
-        texts = [("syllabus", html_to_text(c.get("syllabus_html")))]
-        texts += [
-            (f"page {p.get('title')}", html_to_text(p.get("body")))
-            for p in c.get("pages", [])
-        ]
+        texts: list[tuple[dict[str, Any], str, int | None]] = []
+        syllabus = html_to_text(c.get("syllabus_html"))
+        if syllabus:
+            scanned["syllabus"] = True
+            texts.append(({"kind": "syllabus", "title": "Syllabus"}, syllabus, None))
+        for p in c.get("pages", []):
+            scanned["pages"] += 1
+            source = {
+                "kind": "page",
+                "title": p.get("title"),
+                "page": p.get("url"),
+                "url": page_url(snapshot, c, p.get("url", "")),
+            }
+            texts.append(
+                (source, html_to_text(p.get("body")), _title_year(p.get("title")))
+            )
         for f in c.get("files", []):
             if "syllab" in (f.get("display_name") or "").lower() and file_text:
-                texts.append(
-                    (f"file {f.get('display_name')}", "\n".join(file_text(f) or []))
-                )
-        for source, text in texts:
-            for found in exam_dates_in_text(c, text, now):
+                scanned["syllabus_files"] += 1
+                for number, page in enumerate(file_text(f) or [], 1):
+                    source = {
+                        "kind": "file",
+                        "title": f.get("display_name"),
+                        "file_id": f["id"],
+                        "page_number": number,
+                        "url": file_url(snapshot, c, f["id"]),
+                    }
+                    texts.append((source, page, _title_year(f.get("display_name"))))
+        for source, text, hint in texts:
+            for found in exam_dates_in_text(c, text, now, hint):
                 add(
                     c,
                     found["text"],
                     found["date"],
                     source,
                     "syllabus text",
+                    found["kind"],
                     time=found["time"],
+                    start_at=found["start_at"],
+                    end_at=found["end_at"],
                 )
-    return sorted(entries.values(), key=lambda e: (e["date"], e["course"] or ""))
+        found_here = sum(1 for key in entries if key[0] == c["id"])
+        coverage.append(
+            {
+                "course": c.get("course_code"),
+                "searched": scanned,
+                "exams_found": found_here,
+            }
+        )
+    exams = sorted(entries.values(), key=lambda e: (e["date"], e["course"] or ""))
+    return {
+        "exams": exams,
+        "coverage": coverage,
+        "note": (
+            "Dates with confidence 'syllabus text' were read from text; confirm them. "
+            "A course with no exams listed had none in the sources searched, which "
+            "does not mean it has none."
+        ),
+    }
 
 
 def schedule(
@@ -672,20 +930,29 @@ def schedule(
                         "kind": "due",
                         "title": a["name"],
                         "at": a["due_at"],
-                        "requires_submission": requires_submission(a),
-                        "submitted": _submitted(a.get("submission")),
+                        **{
+                            k: v
+                            for k, v in work_status(a, now).items()
+                            if k
+                            in {
+                                "requires_student_action",
+                                "submission_platform",
+                                "completion",
+                            }
+                        },
                         "url": a.get("html_url"),
                     }
                 )
-    for exam in exam_schedule(snapshot, now, course, file_text=file_text):
+    for exam in exam_schedule(snapshot, now, course, file_text=file_text)["exams"]:
         if exam["confidence"] != "canvas" and exam["date"] <= end.date().isoformat():
             # Canvas-dated exams are already listed as events or deadlines.
             rows.append(
                 {
                     "course": exam["course"],
-                    "kind": "exam (from syllabus text)",
+                    "kind": f"{exam['kind']} (from syllabus text)",
                     "title": exam["title"],
-                    "at": exam["date"],
+                    "at": exam.get("start_at") or exam["date"],
+                    "end_at": exam.get("end_at"),
                     "time": exam.get("time"),
                 }
             )
@@ -739,151 +1006,352 @@ def course_grades(course: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _number(value: Any, what: str, low: float, high: float) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        raise CanvasLookupError(f"{what} must be a number") from None
+    if not math.isfinite(number) or not low < number <= high:
+        raise CanvasLookupError(
+            f"{what} must be greater than {low:g} and at most {high:g}"
+        )
+    return number
+
+
+def _match_group(groups: list[dict[str, Any]], name: str) -> dict[str, Any] | None:
+    wanted = _norm(name)
+    return next((g for g in groups if _norm(str(g["name"])) == wanted), None)
+
+
+def _group_score(
+    group: dict[str, Any], upcoming: float | None, unknown: float | None
+) -> tuple[float, float]:
+    """(earned, possible) after drop rules. upcoming/unknown None leave that
+    work out (Canvas's current score); a number scores it at that fraction."""
+    scored: list[tuple[float, float, bool]] = []
+    for item in group["items"]:
+        if item["kind"] == "graded":
+            scored.append((item["score"], item["points"], item["never_drop"]))
+        elif item["kind"] == "remaining" and upcoming is not None:
+            scored.append(
+                (upcoming * item["points"], item["points"], item["never_drop"])
+            )
+        elif item["kind"] == "unknown" and unknown is not None:
+            scored.append(
+                (unknown * item["points"], item["points"], item["never_drop"])
+            )
+    # Lowest share of points first; never_drop items and the last item stay.
+    order = sorted(
+        (i for i, (_, points, keep) in enumerate(scored) if not keep and points > 0),
+        key=lambda i: scored[i][0] / scored[i][1],
+    )
+    budget = max(len(scored) - 1, 0)
+    lowest = order[: min(group["drop_lowest"], budget)]
+    budget -= len(lowest)
+    rest = order[len(lowest) :]
+    highest = (
+        rest[len(rest) - min(group["drop_highest"], budget, len(rest)) :]
+        if group["drop_highest"]
+        else []
+    )
+    dropped = set(lowest) | set(highest)
+    kept = [entry for i, entry in enumerate(scored) if i not in dropped]
+    return sum(e for e, _, _ in kept), sum(p for _, p, _ in kept)
+
+
 def project_grade(
     course: dict[str, Any],
     targets: dict[str, float] | None = None,
     future_work: list[dict[str, Any]] | None = None,
+    group_weights: dict[str, float] | None = None,
+    group_rules: dict[str, dict[str, int]] | None = None,
+    now: dt.datetime | None = None,
 ) -> dict[str, Any]:
-    """Current percentage and the average needed on ungraded work.
+    """Current percentage and the average needed on work not yet scored.
 
-    Assumes every remaining counted assignment earns the same fraction of
-    its points. A weighted group with no counted assignments yet (a final
-    exam not published in Canvas) is remaining work too: it earns that same
-    fraction of its weight. future_work adds work Canvas does not list yet,
-    read from the syllabus: {"name", "points"} in an unweighted course or
-    {"name", "weight"} (percent) in a weighted one. Drop-lowest rules and
-    extra credit are not modelled; the result says so when the course uses
-    them.
+    Every counted assignment is graded (score known), remaining (can still
+    be done) or unknown (done or past due, but its score is hidden, ungraded
+    or missing). Remaining work earns one common fraction of its points;
+    unknown work is never treated as still to come. A weighted group with
+    nothing posted (a final exam not in Canvas) is remaining work at that
+    fraction of its weight.
+
+    Syllabus policy Canvas lacks can be supplied: future_work items
+    {"name", "points"[, "group"]} or {"name", "weight"} (weighted courses),
+    group_weights {"Exams": 75, ...} and group_rules
+    {"Assignments": {"drop_lowest": 1}}. Canvas's own drop rules apply.
     """
-    weighted = bool(course.get("apply_group_weights"))
-    groups = []
+    now = now or dt.datetime.now(dt.UTC)
+    cutoffs = {
+        str(letter): _number(value, f"target {letter}", 0, 100)
+        for letter, value in (targets or DEFAULT_TARGETS).items()
+    }
+    weighted = bool(course.get("apply_group_weights")) or bool(group_weights)
+    groups: list[dict[str, Any]] = []
+    existing: dict[str, tuple[dict[str, Any], str]] = {}
     for group in course.get("assignment_groups", []):
-        earned = possible = remaining = 0.0
+        rules = group.get("rules") or {}
+        never = set(rules.get("never_drop") or [])
+        items = []
         for assignment in group.get("assignments", []):
+            existing[_norm(assignment["name"])] = (assignment, str(group.get("name")))
             if not _counted(assignment):
                 continue
-            points = float(assignment["points_possible"])
-            submission = assignment.get("submission") or {}
-            if submission.get("excused"):
+            state = assignment_state(assignment, now)
+            if state in {"excused", "unpublished"}:
                 continue
-            if submission.get("score") is not None:
-                earned += float(submission["score"])
-                possible += points
+            score = (assignment.get("submission") or {}).get("score")
+            if state == "graded":
+                kind = "graded"
+            elif state in UNKNOWN_STATES:
+                kind = "unknown"
             else:
-                remaining += points
-        weight = float(group.get("group_weight") or 0) if weighted else 1.0
+                kind = "remaining"
+            items.append(
+                {
+                    "name": assignment["name"],
+                    "points": float(assignment["points_possible"]),
+                    "score": float(score) if score is not None else None,
+                    "kind": kind,
+                    "state": state,
+                    "never_drop": assignment.get("id") in never,
+                }
+            )
         groups.append(
             {
                 "name": group.get("name"),
-                "weight": weight,
-                "earned": earned,
-                "possible": possible,
-                "remaining": remaining,
-                "rules": bool(group.get("rules")),
-                # Weight with nothing to score yet: future work of unknown size.
-                "unpublished": weighted and weight > 0 and possible + remaining == 0,
+                "weight": float(group.get("group_weight") or 0) if weighted else 1.0,
+                "items": items,
+                "drop_lowest": int(rules.get("drop_lowest") or 0),
+                "drop_highest": int(rules.get("drop_highest") or 0),
+                "added": False,
+                "added_items": [],
             }
         )
-    for item in future_work or []:
-        name = str(item.get("name") or "future work")
+
+    def future_item(name: str, points: float) -> dict[str, Any]:
+        return {
+            "name": name,
+            "points": points,
+            "score": None,
+            "kind": "remaining",
+            "state": "future_work",
+            "never_drop": False,
+        }
+
+    seen: set[str] = set()
+    for raw in future_work or []:
+        name = str(raw.get("name") or "").strip()
+        if not name:
+            raise CanvasLookupError("every future_work item needs a name")
+        key = _norm(name)
+        if key in seen:
+            raise CanvasLookupError(f"future_work lists {name!r} twice")
+        seen.add(key)
+        if key in existing:
+            assignment, group_name = existing[key]
+            raise CanvasLookupError(
+                f"{name!r} is already in Canvas ({group_name}, "
+                f"{assignment_state(assignment, now)}) and is counted; do not add it again"
+            )
+        target = raw.get("group")
+        if target is not None:
+            group = _match_group(groups, str(target))
+            if group is None:
+                raise CanvasLookupError(f"no assignment group {target!r} for {name!r}")
+            points = _number(raw.get("points"), f"{name} points", 0, 10_000)
+            group["items"].append(future_item(name, points))
+            group["added_items"].append(name)
+            continue
+        same = _match_group(groups, name)
+        if same is not None and same["items"]:
+            raise CanvasLookupError(
+                f"{same['name']!r} already has {len(same['items'])} assignments in "
+                f"Canvas; to add one, pass group: {same['name']!r}"
+            )
         if weighted:
-            if not item.get("weight"):
-                raise CanvasLookupError(
-                    f"{name}: a weighted course needs a weight (percent)"
-                )
-            weight = float(item["weight"])
+            weight = _number(raw.get("weight"), f"{name} weight (percent)", 0, 100)
+            if same is not None:
+                # The group exists with nothing posted: it is already counted.
+                if abs(same["weight"] - weight) > 1e-6:
+                    raise CanvasLookupError(
+                        f"{same['name']!r} is already in Canvas at {same['weight']:g}%, "
+                        f"not {weight:g}%; to change it, use group_weights"
+                    )
+                continue
             groups.append(
                 {
                     "name": name,
                     "weight": weight,
-                    "earned": 0.0,
-                    "possible": 0.0,
-                    "remaining": 0.0,
-                    "rules": False,
-                    "unpublished": True,
+                    "items": [],
+                    "drop_lowest": 0,
+                    "drop_highest": 0,
                     "added": True,
+                    "added_items": [],
                 }
             )
         else:
-            if not item.get("points"):
-                raise CanvasLookupError(f"{name}: an unweighted course needs points")
-            groups.append(
-                {
-                    "name": name,
-                    "weight": 1.0,
-                    "earned": 0.0,
-                    "possible": 0.0,
-                    "remaining": float(item["points"]),
-                    "rules": False,
-                    "unpublished": False,
-                    "added": True,
-                }
+            points = _number(raw.get("points"), f"{name} points", 0, 10_000)
+            if same is not None:
+                same["items"].append(future_item(name, points))
+                same["added_items"].append(name)
+            else:
+                groups.append(
+                    {
+                        "name": name,
+                        "weight": 1.0,
+                        "items": [future_item(name, points)],
+                        "drop_lowest": 0,
+                        "drop_highest": 0,
+                        "added": True,
+                        "added_items": [],
+                    }
+                )
+
+    if group_weights:
+        named = set()
+        for name, value in group_weights.items():
+            group = _match_group(groups, name)
+            if group is None:
+                raise CanvasLookupError(
+                    f"group_weights names no assignment group {name!r}"
+                )
+            group["weight"] = (
+                0.0 if value == 0 else _number(value, f"weight of {name}", 0, 100)
             )
+            named.add(id(group))
+        missing = [str(g["name"]) for g in groups if g["items"] and id(g) not in named]
+        if missing:
+            raise CanvasLookupError(
+                f"group_weights must also weight {', '.join(missing)}"
+            )
+    for name, rule in (group_rules or {}).items():
+        group = _match_group(groups, name)
+        if group is None:
+            raise CanvasLookupError(f"group_rules names no assignment group {name!r}")
+        for field in ("drop_lowest", "drop_highest"):
+            if field in rule:
+                count = rule[field]
+                if not isinstance(count, int) or isinstance(count, bool) or count < 0:
+                    raise CanvasLookupError(
+                        f"{field} for {name} must be a whole number >= 0"
+                    )
+                group[field] = count
 
-    def percent(fraction: float | None) -> float | None:
-        # fraction None scores graded work only (Canvas's "current" score);
-        # otherwise every remaining point earns that fraction.
-        def part(g: dict[str, Any]) -> tuple[float, float]:
-            if fraction is None:
-                return g["earned"], g["possible"]
-            return g["earned"] + fraction * g["remaining"], g["possible"] + g[
-                "remaining"
-            ]
+    total_weight = sum(g["weight"] for g in groups) if weighted else 0.0
+    if weighted and total_weight > 100.5:
+        raise CanvasLookupError(
+            f"group weights total {total_weight:g}%; check future_work and group_weights "
+            "(extra-credit weight above 100% is not modelled)"
+        )
 
+    def percent(upcoming: float | None, unknown: float | None) -> float | None:
         if weighted:
             total = value = 0.0
             for g in groups:
-                if g["unpublished"]:
-                    if fraction is not None:
-                        total += g["weight"]
-                        value += g["weight"] * fraction
+                if g["weight"] <= 0:
                     continue
-                numerator, denominator = part(g)
-                if denominator > 0 and g["weight"] > 0:
+                if not g["items"]:
+                    if upcoming is not None:  # weight with nothing posted yet
+                        total += g["weight"]
+                        value += g["weight"] * upcoming
+                    continue
+                earned, possible = _group_score(g, upcoming, unknown)
+                if possible > 0:
                     total += g["weight"]
-                    value += g["weight"] * numerator / denominator
+                    value += g["weight"] * earned / possible
             return 100 * value / total if total else None
-        parts = [part(g) for g in groups]
-        possible = sum(d for _, d in parts)
-        return 100 * sum(n for n, _ in parts) / possible if possible else None
+        earned = possible = 0.0
+        for g in groups:
+            e, p = _group_score(g, upcoming, unknown)
+            earned, possible = earned + e, possible + p
+        return 100 * earned / possible if possible else None
 
-    current = percent(None)
-    floor = percent(0.0)
-    ceiling = percent(1.0)
-    needed: dict[str, Any] = {}
-    for letter, cutoff in (targets or DEFAULT_TARGETS).items():
+    unknown_work = [
+        {
+            "name": i["name"],
+            "group": g["name"],
+            "points": i["points"],
+            "state": i["state"],
+        }
+        for g in groups
+        for i in g["items"]
+        if i["kind"] == "unknown"
+    ]
+    has_unknown = bool(unknown_work)
+    current = percent(None, None)
+    floor = percent(0.0, 0.0)
+    ceiling = percent(1.0, 1.0)
+    if floor is not None and ceiling is not None and floor > ceiling + 1e-9:
+        raise CanvasLookupError("internal check failed: minimum above maximum")
+
+    def solve(cutoff: float) -> Any:
         if floor is None or ceiling is None:
-            needed[letter] = None
-        elif floor >= cutoff:
-            needed[letter] = "secured"
-        elif ceiling < cutoff:
-            needed[letter] = "out of reach"
-        else:
-            # percent(x) is linear in x between floor and ceiling.
-            needed[letter] = round(100 * (cutoff - floor) / (ceiling - floor), 1)
+            return None
+        if floor >= cutoff:
+            return "secured"
+        if ceiling < cutoff:
+            return "out of reach"
+        low, high = 0.0, 1.0
+        for _ in range(50):  # monotonic in the fraction; drops make it piecewise
+            middle = (low + high) / 2
+            value = percent(middle, middle if has_unknown else 0.0)
+            if value is not None and value >= cutoff:
+                high = middle
+            else:
+                low = middle
+        return round(100 * high, 1)
+
+    needed = {letter: solve(cutoff) for letter, cutoff in cutoffs.items()}
     notes = []
-    if any(g["rules"] for g in groups):
-        notes.append("Some groups drop scores; the projection ignores drop rules.")
-    unpublished = [g for g in groups if g["unpublished"] and not g.get("added")]
+    drops = [
+        f"{g['name']}: drop lowest {g['drop_lowest']}"
+        + (f", highest {g['drop_highest']}" if g["drop_highest"] else "")
+        for g in groups
+        if g["drop_lowest"] or g["drop_highest"]
+    ]
+    if drops:
+        notes.append("Drop rules applied: " + "; ".join(drops) + ".")
+    unpublished = [
+        g
+        for g in groups
+        if weighted and not g["items"] and g["weight"] > 0 and not g["added"]
+    ]
     if unpublished:
         listed = ", ".join(f"{g['name']} ({g['weight']:g}%)" for g in unpublished)
         notes.append(
             f"No assignments are published yet in {listed}; the projection counts "
             "that weight as remaining work at the same average."
         )
-    added = [g["name"] for g in groups if g.get("added")]
+    added = [str(g["name"]) for g in groups if g["added"]]
+    added += [name for g in groups for name in g["added_items"]]
     if added:
         notes.append(f"Includes future work you supplied: {', '.join(added)}.")
+    if has_unknown:
+        share = sum(i["points"] for i in unknown_work)
+        notes.append(
+            f"{len(unknown_work)} assignments ({share:g} points) are done or past due "
+            "but their scores are not visible (hidden, ungraded or missing). They are "
+            "not remaining work: needed_average_on_remaining_percent is null, and "
+            "needed_average_on_unscored_percent covers them with the remaining work."
+        )
     requires_future_work = False
+    if weighted and total_weight < 99.5 and not group_weights:
+        notes.append(
+            f"Canvas group weights total {total_weight:g}%; check the syllabus for the rest."
+        )
+        requires_future_work = True
     if not weighted:
-        empty = [g["name"] for g in groups if g["possible"] + g["remaining"] == 0]
+        empty = [str(g["name"]) for g in groups if not g["items"]]
         if empty:
             notes.append(
                 "Groups with no points yet cannot be sized in an unweighted course "
-                f"and are left out: {', '.join(map(str, empty))}. Check the syllabus."
+                f"and are left out: {', '.join(empty)}. Check the syllabus."
             )
-        total = sum(g["possible"] + g["remaining"] for g in groups)
-        left = sum(g["remaining"] for g in groups)
+        total = sum(i["points"] for g in groups for i in g["items"])
+        left = sum(
+            i["points"] for g in groups for i in g["items"] if i["kind"] == "remaining"
+        )
         low = bool(total) and left / total < 0.15
         if low and not added:
             notes.append(
@@ -891,29 +1359,47 @@ def project_grade(
                 "has an exam Canvas does not list yet, pass it as future_work "
                 '({"name": "Final", "points": N}) for a realistic projection.'
             )
-        # Unsized work, or too little left to be the whole term: the caller
-        # must confirm against the syllabus before trusting the letters.
         requires_future_work = not added and (bool(empty) or low)
-    if not any(g["remaining"] for g in groups) and not unpublished and not added:
+    remaining_any = any(i["kind"] == "remaining" for g in groups for i in g["items"])
+    if not remaining_any and not unpublished and not added:
         notes.append("No ungraded counted work remains in Canvas.")
-    drop_rules = any(g["rules"] for g in groups)
+
+    def rounded(value: float | None) -> float | None:
+        return None if value is None else round(value, 2)
+
+    def kind_total(g: dict[str, Any], kind: str, field: str) -> float:
+        return sum(i[field] for i in g["items"] if i["kind"] == kind)
+
     return {
         "course": course.get("course_code"),
-        # Machine-readable trust: present the letters as definitive only when
-        # projection_complete is true; otherwise read the notes first.
-        "projection_complete": not requires_future_work and not drop_rules,
+        # Present letters as definitive only when projection_complete is true.
+        "projection_complete": not requires_future_work and not has_unknown,
         "requires_future_work": requires_future_work,
-        "ignores_drop_rules": drop_rules,
-        "estimated_unpublished_weight": sum(
-            g["weight"] for g in groups if g["unpublished"]
-        ),
+        "has_unknown_scores": has_unknown,
         "weighted_groups": weighted,
-        "current_percent": None if current is None else round(current, 2),
-        "if_zero_on_remaining": None if floor is None else round(floor, 2),
-        "if_perfect_on_remaining": None if ceiling is None else round(ceiling, 2),
-        "needed_average_on_remaining_percent": needed,
+        "current_percent": rounded(current),
+        "if_zero_on_remaining": rounded(floor),
+        "if_perfect_on_remaining": rounded(ceiling),
+        "needed_average_on_remaining_percent": None if has_unknown else needed,
+        "needed_average_on_unscored_percent": needed if has_unknown else None,
+        "unknown_work": unknown_work,
+        "estimated_unpublished_weight": sum(g["weight"] for g in unpublished),
         "canvas_current_score": (course.get("score") or {}).get("current_score"),
-        "groups": groups,
+        "groups": [
+            {
+                "name": g["name"],
+                "weight": g["weight"],
+                "earned": kind_total(g, "graded", "score"),
+                "possible": kind_total(g, "graded", "points"),
+                "remaining": kind_total(g, "remaining", "points"),
+                "unknown": kind_total(g, "unknown", "points"),
+                "drop_lowest": g["drop_lowest"],
+                "drop_highest": g["drop_highest"],
+                "unpublished": weighted and not g["items"] and g["weight"] > 0,
+                "added": g["added"] or bool(g["added_items"]),
+            }
+            for g in groups
+        ],
         "notes": notes,
     }
 
@@ -945,22 +1431,47 @@ def recent_announcements(
     return sorted(rows, key=lambda r: r["posted_at"], reverse=True)
 
 
-def course_modules(course: dict[str, Any]) -> list[dict[str, Any]]:
+def course_modules(
+    course: dict[str, Any], module: str | None = None, detail: str = "full"
+) -> list[dict[str, Any]]:
+    """Modules in order. module filters by name (or a week number such as
+    '14'); detail="summary" lists modules with item counts but no items."""
+    if detail not in {"full", "summary"}:
+        raise CanvasLookupError('detail must be "full" or "summary"')
+    modules = sorted(course.get("modules", []), key=lambda m: m.get("position") or 0)
+    if module:
+        wanted = _norm(module)
+        number = module.strip().isdigit() and int(module.strip())
+        modules = [
+            m
+            for m in modules
+            if wanted in _norm(m.get("name") or "")
+            or (
+                number
+                and number in [int(n) for n in re.findall(r"\d+", m.get("name") or "")]
+            )
+        ]
+        if not modules:
+            raise CanvasLookupError(
+                f"no module matches {module!r} in {course.get('course_code')}"
+            )
+    if detail == "summary":
+        return [
+            {"module": m.get("name"), "items": len(m.get("items", []))} for m in modules
+        ]
     return [
         {
-            "module": module.get("name"),
+            "module": m.get("name"),
             "items": [
                 {
                     key: item.get(key)
                     for key in ("title", "type", "page_url", "content_id", "html_url")
                     if item.get(key) is not None
                 }
-                for item in module.get("items", [])
+                for item in m.get("items", [])
             ],
         }
-        for module in sorted(
-            course.get("modules", []), key=lambda m: m.get("position") or 0
-        )
+        for m in modules
     ]
 
 
@@ -1054,16 +1565,31 @@ def recent_changes(
     days: int,
     course: str | None = None,
     include_other: bool = False,
+    since: str | None = None,
 ) -> list[dict[str, Any]]:
-    """Everything in the cache created, edited, posted or graded recently."""
+    """Everything in the cache created, edited, posted or graded recently:
+    in the last `days`, or after `since` (an ISO timestamp) for polling."""
     start = now - dt.timedelta(days=days)
+    if since:
+        moment = parse_time(since)
+        if moment is None:
+            raise CanvasLookupError("since must be an ISO 8601 timestamp")
+        start = moment
     rows: list[dict[str, Any]] = []
 
     def add(c: dict[str, Any], kind: str, when: str | None, **fields: Any) -> None:
         moment = parse_time(when)
-        if moment is not None and start <= moment <= now + dt.timedelta(days=1):
+        if moment is not None and start < moment <= now + dt.timedelta(days=1):
+            # Stable per event: the same change has the same id on every poll.
+            event = f"{c['id']}|{kind}|{fields.get('title')}|{when}"
             rows.append(
-                {"course": c.get("course_code"), "kind": kind, "at": when, **fields}
+                {
+                    "id": hashlib.sha1(event.encode()).hexdigest()[:12],
+                    "course": c.get("course_code"),
+                    "kind": kind,
+                    "at": when,
+                    **fields,
+                }
             )
 
     for c in _courses(snapshot, course, include_other):
@@ -1192,13 +1718,9 @@ RRF_K = 60
 
 
 def _hit_key(hit: dict[str, Any]) -> tuple[Any, ...]:
-    return (
-        hit["course"],
-        hit["kind"],
-        hit["title"],
-        hit.get("file_id"),
-        hit.get("page_number"),
-    )
+    # No file_id: one PDF cached twice (Files tab and a module link) has the
+    # same name and pages, so its hits merge and the copy goes to also_in.
+    return (hit["course"], hit["kind"], hit["title"], hit.get("page_number"))
 
 
 def search_materials(
@@ -1222,7 +1744,7 @@ def search_materials(
     keyword = (
         []
         if mode == "semantic" and semantic
-        else _keyword_hits(courses, snapshot, query, file_text)
+        else _distinct(_keyword_hits(courses, snapshot, query, file_text))
     )
     if semantic is None or mode == "keyword":
         return keyword[:limit]
@@ -1235,10 +1757,18 @@ def search_materials(
             "kind": info["kind"],
             "title": info["title"],
             "similarity": round(similarity, 3),
+            "confidence": info.get("confidence"),
             "excerpt": info.get("excerpt", ""),
             **{
                 k: info[k]
-                for k in ("file_id", "page_number", "page", "assignment_id", "url")
+                for k in (
+                    "file_id",
+                    "page_number",
+                    "page",
+                    "assignment_id",
+                    "url",
+                    "also_in",
+                )
                 if info.get(k) is not None
             },
         }
@@ -1251,16 +1781,52 @@ def search_materials(
     for source, hits in (("keyword", keyword), ("semantic", meaning)):
         for rank, hit in enumerate(hits):
             entry = fused.setdefault(_hit_key(hit), {**hit, "rrf": 0.0, "matched": []})
+            if source in entry["matched"]:
+                if hit.get("file_id") != entry.get("file_id"):
+                    copies = entry.setdefault("also_in", [])
+                    copy = {
+                        k: hit[k]
+                        for k in ("title", "file_id", "page_number", "url")
+                        if hit.get(k) is not None
+                    }
+                    if copy not in copies:
+                        copies.append(copy)
+                continue  # a lower-ranked copy adds no rank of its own
             entry["rrf"] += 1 / (RRF_K + rank + 1)
             entry["matched"].append(source)
             if source == "semantic":
                 entry["similarity"] = hit["similarity"]
-    ranked = sorted(fused.values(), key=lambda h: h["rrf"], reverse=True)[:limit]
+                entry["confidence"] = hit.get("confidence")
+    ranked = _distinct(sorted(fused.values(), key=lambda h: h["rrf"], reverse=True))[
+        :limit
+    ]
     for hit in ranked:
         matched = hit.pop("matched")
         hit["match"] = "both" if len(set(matched)) == 2 else matched[0]
         hit["rrf"] = round(hit["rrf"], 4)
     return ranked
+
+
+def _distinct(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Collapse hits showing the same text (a lecture and the combined deck
+    that contains it) into the best-ranked one, listing the rest in also_in."""
+    kept: dict[str, dict[str, Any]] = {}
+    out = []
+    for hit in hits:
+        key = " ".join(hit.get("excerpt", "").lower().split())[:240]
+        if key and key in kept:
+            kept[key].setdefault("also_in", []).append(
+                {
+                    k: hit[k]
+                    for k in ("title", "file_id", "page_number", "page", "url")
+                    if hit.get(k) is not None
+                }
+            )
+            continue
+        if key:
+            kept[key] = hit
+        out.append(hit)
+    return out
 
 
 def _keyword_hits(

@@ -71,11 +71,31 @@ Tools: `canvas_status`, `list_courses`, `get_upcoming_assignments`,
 `read_course_file`, `search_course_materials`. Every result carries
 `synced_at`. Results that point at Canvas content include its URL and the id
 that other tools take: `file_id`, `page` or `assignment_id`.
-`get_upcoming_assignments` marks each item `graded` and
-`requires_submission`, which separates reminders and in-class work from real
-hand-ins. `get_recent_changes` lists pages and files updated, assignments
-posted or edited, grades entered and announcements. It catches news that
-instructors post on pages rather than as announcements.
+Assignments carry separate facts rather than one flag:
+
+- `state`: graded, graded_hidden (Canvas says graded but shows no score),
+  submitted_ungraded, missing, past_due_unknown, upcoming, excused or
+  unpublished.
+- `counts_toward_grade`.
+- `requires_canvas_submission`.
+- `submission_platform`: canvas, gradescope, prairielearn, google form,
+  github, external tool or in person, read from the submission types and the
+  instructions.
+- `requires_student_action`: true, false or null for unknown.
+- `completion`: done, not_done or unknown.
+
+Work done outside Canvas is `completion: unknown`, never "no action needed",
+so to-do lists and the digest keep it.
+
+`get_recent_changes` lists pages and files updated, assignments posted or
+edited, grades entered and announcements. Each event has a stable `id`, and
+`since` takes an ISO timestamp for polling. It catches news that instructors
+post on pages rather than as announcements. `get_course_modules` filters by
+module name or week number, and `detail: summary` returns item counts only.
+Every tool also returns its JSON as MCP `structuredContent`.
+`read_course_file(as_text)` returns pages as `returned_pages` and rejects page
+ranges outside the document. Links have `verifier`, `wrap` and similar
+parameters stripped, because a verifier can grant access without a login.
 
 `get_exam_schedule` merges three sources into one entry per course and day,
 listing every source:
@@ -85,8 +105,23 @@ listing every source:
 - Exam lines with a date in the syllabus, course pages and syllabus PDFs.
 
 The first two have confidence `canvas`. Dates read from text have confidence
-`syllabus text`, should be confirmed, and take their year from the course's
-term. "Final project", "final essay" and similar do not count as exams.
+`syllabus text` and should be confirmed. The year comes from the date itself,
+else the line, else a year in the page or file title, else the course's term.
+An archived "Midterm 1 information, 2025" page therefore stays in 2025. A
+weekday named on the line must match the date, or the date is dropped.
+
+These lines do not count as exams:
+
+- "Final project", "final essay" and similar.
+- Lines about homework, deadlines, extensions or solutions that merely
+  mention an exam.
+- Lines with several dates.
+
+Exams carry `kind` (exam or makeup exam). They have `start_at` and `end_at`
+in Central time when the text gives a time, and an exam assignment's due date
+as `due_at`. Each exam lists structured sources with `file_id`,
+`page_number` and `url`. `coverage` says what was searched per course, and an
+empty result does not mean a course has no exams.
 `get_calendar` puts events, deadlines and text-only exams on one timeline.
 `get_feedback` lists recent instructor comments and rubric notes, and
 `get_assignment` scores each rubric criterion. The sync fetches comments and
@@ -108,9 +143,18 @@ The index lives in `/data/vectors`. Each extracted file is chunked into about
 160 words, once per file version (`files/<id>.{json,f32}`). Syllabi, pages,
 assignments and announcements share `snapshot.{json,f32}` and reuse
 unchanged vectors by content hash. The first build over about 300 files took
-12 s; later builds take under a second. Queries take about 0.1 s, and hits
-below a cosine similarity of 0.25 are dropped. Without the index, search
-falls back to keywords.
+12 s; later builds take under a second. Queries take about 0.1 s.
+
+Semantic hits below a cosine similarity of 0.40 are dropped, and each hit
+carries `confidence` (high at 0.6 or more, medium at 0.5, low below). A
+similarity floor alone cannot reject nonsense, because subword noise gives
+random strings up to 0.55 on this corpus. Search therefore abstains from
+semantic hits when no query word is a whole vocabulary token. Text that
+appears in several files collapses into one hit, with the copies in
+`also_in`. Examples are a lecture PDF and the combined deck that contains it,
+or one PDF cached from both the Files tab and a module. Chunks carry a
+content hash, and `INDEX_FORMAT` forces a rebuild when the index layout
+changes. Without the index, search falls back to keywords.
 
 ### Notifications
 
@@ -118,7 +162,8 @@ The sync posts to ntfy topic `canvas`, subscribed in the ntfy app, only for
 things Canvas does not notify about itself:
 
 - After 8:00 Central, once a day, a digest of work due within 48 hours that
-  needs a Canvas submission and is not submitted.
+  needs (or may need) action and is not known to be done. Work outside Canvas
+  is listed with its platform and "check it is done".
 - Work newly marked missing.
 - A course's current score crossing a UW letter cutoff (A 93, AB 88, B 83,
   BC 78, C 70, D 60).
@@ -144,21 +189,47 @@ course skip non-credit shells such as trainings and advising, whose term is
 not Fall, Spring or Summer. Pass `include_other: true` to include them. A
 shell named explicitly still resolves.
 
-`project_grade` takes group weights and graded points from Canvas and solves
-for the average needed on the remaining ungraded work to reach each cutoff.
-The default cutoffs are the UW scale: A 93, AB 88, B 83, BC 78, C 70. Pass
-`targets` when a syllabus uses other cutoffs. In a weighted course, a group
-that has a weight but no posted assignments, such as a final exam not yet in
-Canvas, counts as remaining work at the same average. An unweighted course
-cannot know about an unposted exam. When little work remains, the notes say
-so, and the caller passes it from the syllabus as
-`future_work: [{"name": "Final", "points": 100}]`, or `{"weight": 30}` in a
-weighted course. The projection ignores drop-lowest rules and says so in its
-notes. The result carries machine-readable flags for agents:
-`projection_complete` is true only when nothing needs checking against the
-syllabus and no drop rule applies. `requires_future_work` marks the unweighted
-cases above. `estimated_unpublished_weight` is the weight assumed for groups
-with nothing posted.
+`project_grade` sorts every counted assignment into one of three buckets:
+
+- **Graded:** the score is known.
+- **Remaining:** the work can still be done.
+- **Unknown:** done or past due, but the score is hidden, ungraded or
+  missing. MATH 431's external-tool scores are an example.
+
+Unknown work is never treated as still to come. When it exists,
+`needed_average_on_remaining_percent` is null and
+`needed_average_on_unscored_percent` covers unknown and remaining work
+together. The default cutoffs are the UW scale: A 93, AB 88, B 83, BC 78,
+C 70. Pass `targets` (0-100) when a syllabus uses other cutoffs.
+
+Canvas drop rules (drop lowest, drop highest, never drop) apply. Because drops
+make the grade nonlinear, the needed average is found by bisection. In a
+weighted course, a group that has a weight but no posted assignments counts as
+remaining work at the same average.
+
+Callers supply syllabus policy that Canvas lacks:
+
+- `future_work`: `{name, points, group}` adds an assignment to an existing
+  group, so its drop rules apply. `{name, points}` adds a new group in an
+  unweighted course, and `{name, weight}` a new weighted group.
+- `group_weights`: syllabus weights that must cover every group with work.
+- `group_rules`: for example `{"Assignments": {"drop_lowest": 1}}`.
+
+Inputs are validated. Points and weights must be positive and finite,
+duplicate names are refused, and work that matches a Canvas assignment by name
+is refused as already counted. Naming an unposted weighted group with its own
+weight reconciles with it instead of adding a duplicate; a different weight
+points to `group_weights`. Totals over 100% are refused, and the projection
+raises an error if its minimum ever exceeds its maximum.
+
+CHEM 562's syllabus policy gives a maximum of 90.12%, matching an independent
+hand calculation: `group_weights {"Exams": 75, "Assignments": 25}`, the lowest
+problem set dropped, and Exam 3 and PS11 added.
+
+`projection_complete` is true only when no score is unknown and nothing needs
+checking against the syllabus. `requires_future_work` marks unweighted
+courses with too little posted work, and weighted courses whose Canvas weights
+total under 100%.
 
 ## ChatGPT (remote MCP)
 
