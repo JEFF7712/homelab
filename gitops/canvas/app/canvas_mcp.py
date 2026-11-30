@@ -26,6 +26,7 @@ from pathlib import Path
 from typing import Any, TextIO
 
 import canvas_data as data
+import canvas_semantic as semantic
 from canvas_access import AccessDenied, AccessVerifier
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
@@ -219,14 +220,22 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "search_course_materials",
         "description": (
-            "Keyword search over syllabi, pages, assignment instructions, "
-            "announcements, module items, file names and the text inside cached "
-            "PDFs (hits cite file_id and page_number). Every term must appear."
+            "Search syllabi, pages, assignment instructions, announcements, module "
+            "items, file names and the text inside cached PDFs; hits cite file_id "
+            "and page_number. mode=hybrid (default) fuses keyword matches (every "
+            "term present) with semantic matches by meaning, so 'how electrons "
+            "bond in molecules' finds molecular-orbital lectures; keyword or "
+            "semantic alone are available. Each hit says how it matched."
         ),
         "inputSchema": _schema(
             {
                 "query": {"type": "string"},
                 "course": COURSE,
+                "mode": {
+                    "type": "string",
+                    "enum": ["hybrid", "keyword", "semantic"],
+                    "default": "hybrid",
+                },
                 "limit": {
                     "type": "integer",
                     "minimum": 1,
@@ -236,6 +245,58 @@ TOOLS: list[dict[str, Any]] = [
                 "include_other": INCLUDE_OTHER,
             },
             ("query",),
+        ),
+    },
+    {
+        "name": "get_exam_schedule",
+        "description": (
+            "Upcoming exams across courses (or one course): from the Canvas "
+            "calendar and exam assignments (confidence 'canvas') and from dates "
+            "in syllabi, syllabus PDFs and course pages (confidence 'syllabus "
+            "text': confirm before relying on them). Each lists its sources."
+        ),
+        "inputSchema": _schema(
+            {
+                "course": COURSE,
+                "include_past": {"type": "boolean", "default": False},
+            }
+        ),
+    },
+    {
+        "name": "get_calendar",
+        "description": (
+            "One timeline for the next N days: Canvas calendar events, assignment "
+            "deadlines (with submission status) and exams found in syllabus text."
+        ),
+        "inputSchema": _schema(
+            {
+                "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 120,
+                    "default": 14,
+                },
+                "course": COURSE,
+            }
+        ),
+    },
+    {
+        "name": "get_feedback",
+        "description": (
+            "Instructor comments and rubric notes on your submissions from the "
+            "last N days, newest first. get_assignment shows one assignment's "
+            "feedback with per-criterion scores."
+        ),
+        "inputSchema": _schema(
+            {
+                "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 365,
+                    "default": 30,
+                },
+                "course": COURSE,
+            }
         ),
     },
 ]
@@ -251,6 +312,15 @@ class Server:
     ) -> None:
         self.data_dir = data_dir
         self.clock = clock or (lambda: dt.datetime.now(dt.UTC))
+        self.file_text = data.file_text_loader(data_dir)
+        self.semantic_index = semantic.Index(
+            data_dir,
+            Path(
+                os.environ.get(
+                    "CANVAS_MODEL", str(data_dir / "models" / "potion-base-8M")
+                )
+            ),
+        )
 
     def snapshot(self) -> dict[str, Any]:
         snapshot = data.load_snapshot(self.data_dir / "snapshot.json")
@@ -266,16 +336,6 @@ class Server:
         except (FileNotFoundError, ValueError):
             status = {"state": "never synced"}
         return status
-
-    def file_text(self, entry: dict[str, Any]) -> list[str] | None:
-        """Text the sync worker extracted for a file, one string per page."""
-        try:
-            record = json.loads(
-                (self.data_dir / "text" / f"{int(entry['id'])}.json").read_text()
-            )
-        except (FileNotFoundError, ValueError):
-            return None
-        return record.get("pages")
 
     def call(self, name: str, args: dict[str, Any]) -> list[dict[str, Any]]:
         if name == "canvas_status":
@@ -347,6 +407,7 @@ class Server:
                 data.find_course(snapshot, args["course"]), args.get("query")
             )
         elif name == "search_course_materials":
+            index = self.semantic_index if self.semantic_index.available() else None
             result = data.search_materials(
                 snapshot,
                 args["query"],
@@ -354,6 +415,20 @@ class Server:
                 int(args.get("limit", 20)),
                 other,
                 self.file_text,
+                index.search if index else None,
+                args.get("mode") or "hybrid",
+            )
+        elif name == "get_exam_schedule":
+            result = data.exam_schedule(
+                snapshot, now, course, bool(args.get("include_past")), self.file_text
+            )
+        elif name == "get_calendar":
+            result = data.schedule(
+                snapshot, now, int(args.get("days", 14)), course, self.file_text
+            )
+        elif name == "get_feedback":
+            result = data.recent_feedback(
+                snapshot, now, int(args.get("days", 30)), course
             )
         else:
             raise ToolError(f"unknown tool {name!r}")

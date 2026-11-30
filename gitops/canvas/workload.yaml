@@ -53,6 +53,9 @@ spec:
             - {name: CANVAS_MAX_FILE_MB, value: '50'}
             - {name: CANVAS_FILES_BUDGET_GB, value: '8'}
             - {name: CANVAS_DEPS, value: /deps}
+            - {name: CANVAS_NTFY_URL, value: 'http://ntfy-ntfy.observability.svc.cluster.local/canvas'}
+            - {name: CANVAS_NTFY_TOKEN_FILE, value: /ntfy/token}
+            - {name: CANVAS_MODEL, value: /data/models/potion-base-8M}
             - {name: PYTHONDONTWRITEBYTECODE, value: '1'}
             - {name: TZ, value: America/Chicago}
           ports:
@@ -74,6 +77,7 @@ spec:
             - {name: code, mountPath: /app, readOnly: true}
             - {name: dependencies, mountPath: /deps, readOnly: true}
             - {name: credentials, mountPath: /credentials, readOnly: true}
+            - {name: ntfy, mountPath: /ntfy, readOnly: true}
             - {name: data, mountPath: /data}
             - {name: tmp, mountPath: /tmp}
         # Streamable-HTTP MCP for remote clients (ChatGPT) behind Cloudflare
@@ -112,6 +116,9 @@ spec:
         # Optional so the workload runs (and alerts) before the first token.
         - name: credentials
           secret: {secretName: canvas-api-token, defaultMode: 0440, optional: true}
+        # Write-only publisher for ntfy topic `canvas`; without it nothing is sent.
+        - name: ntfy
+          secret: {secretName: canvas-ntfy, defaultMode: 0440, optional: true}
         - name: data
           persistentVolumeClaim: {claimName: canvas-data}
         - name: tmp

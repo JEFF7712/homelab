@@ -27,6 +27,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import canvas_notify
+import canvas_semantic as semantic_index
 from canvas_client import CanvasAuthError, CanvasClient, CanvasHTTPError
 from canvas_data import SCHEMA, html_to_text, linked_file_ids
 
@@ -114,6 +116,11 @@ class Config:
         self.metrics_port = int(env("CANVAS_METRICS_PORT", "9464"))
         self.announcement_days = int(env("CANVAS_ANNOUNCEMENT_DAYS", "120"))
         self.deps = Path(env("CANVAS_DEPS", "/deps"))
+        self.ntfy_url = env(
+            "CANVAS_NTFY_URL", "http://ntfy-ntfy.observability.svc.cluster.local/canvas"
+        )
+        self.ntfy_token = Path(env("CANVAS_NTFY_TOKEN_FILE", "/ntfy/token"))
+        self.model = Path(env("CANVAS_MODEL", "/data/models/potion-base-8M"))
         # Local (emptyDir) so the serve loop and a manual `once` share it.
         self.lock = Path(env("CANVAS_LOCK", "/tmp/canvas-sync.lock"))
 
@@ -298,7 +305,79 @@ class Syncer:
         self.linked_files(course, base, old or {})
         for entry in course["files"]:
             self.ensure_text(entry)
+        course["calendar"] = self.calendar(course, course_id)
+        self.feedback(course, base)
         return course
+
+    def calendar(self, course: dict[str, Any], course_id: int) -> list[dict[str, Any]]:
+        """Course calendar events (exams, review sessions) for the term."""
+        start = self.now - dt.timedelta(days=self.config.announcement_days)
+        events = _section(
+            course,
+            "calendar",
+            lambda: list(
+                self.client.paginate(
+                    "/calendar_events",
+                    {
+                        "type": "event",
+                        "context_codes[]": f"course_{course_id}",
+                        "start_date": start.date().isoformat(),
+                        "end_date": (self.now + dt.timedelta(days=200))
+                        .date()
+                        .isoformat(),
+                    },
+                )
+            ),
+        )
+        return [
+            pick(
+                e,
+                (
+                    "id",
+                    "title",
+                    "start_at",
+                    "end_at",
+                    "all_day",
+                    "location_name",
+                    "description",
+                    "html_url",
+                ),
+            )
+            for e in events or []
+        ]
+
+    def feedback(self, course: dict[str, Any], base: str) -> None:
+        """Attach submission comments and rubric scores to each assignment."""
+        submissions = _section(
+            course,
+            "feedback",
+            lambda: list(
+                self.client.paginate(
+                    f"{base}/students/submissions",
+                    {
+                        "student_ids[]": "self",
+                        "include[]": ["submission_comments", "rubric_assessment"],
+                    },
+                )
+            ),
+        )
+        by_assignment = {s.get("assignment_id"): s for s in submissions or []}
+        for group in course["assignment_groups"]:
+            for assignment in group["assignments"]:
+                submission = by_assignment.get(assignment.get("id"))
+                if not submission:
+                    continue
+                comments = [
+                    {
+                        "author": c.get("author_name"),
+                        "comment": c.get("comment"),
+                        "created_at": c.get("created_at"),
+                    }
+                    for c in submission.get("submission_comments") or []
+                ]
+                rubric = submission.get("rubric_assessment") or {}
+                if comments or rubric:
+                    assignment["feedback"] = {"comments": comments, "rubric": rubric}
 
     def pages(
         self, course: dict[str, Any], base: str, old: list[dict[str, Any]]
@@ -618,6 +697,22 @@ def sync_once(config: Config, state: State, now: dt.datetime | None = None) -> b
         print(f"Sync failed: {error}", flush=True)
         return False
     write_json(snapshot_path, snapshot)
+    try:
+        notified = canvas_notify.run(
+            config.data,
+            snapshot,
+            syncer.now,
+            config.ntfy_url,
+            config.ntfy_token,
+        )
+        if notified:
+            print(f"Sent {notified} notifications", flush=True)
+    except Exception:  # noqa: BLE001 - notifications must never fail a sync
+        traceback.print_exc()
+    try:
+        semantic_index.build(config.data, snapshot, config.model)
+    except Exception:  # noqa: BLE001 - search falls back to keywords
+        traceback.print_exc()
     finished = time.time()
     status.update(
         state="ok",

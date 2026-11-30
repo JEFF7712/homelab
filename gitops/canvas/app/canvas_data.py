@@ -11,6 +11,7 @@ import datetime as dt
 import html
 import json
 import re
+import zoneinfo
 from collections.abc import Callable
 from html.parser import HTMLParser
 from pathlib import Path
@@ -20,6 +21,10 @@ SCHEMA = 1
 # UW–Madison letter scale; individual syllabi may set their own cutoffs.
 DEFAULT_TARGETS = {"A": 93.0, "AB": 88.0, "B": 83.0, "BC": 78.0, "C": 70.0}
 DEFAULT_BASE_URL = "https://canvas.wisc.edu"
+try:
+    CENTRAL: dt.tzinfo = zoneinfo.ZoneInfo("America/Chicago")
+except zoneinfo.ZoneInfoNotFoundError:  # image without tzdata
+    CENTRAL = dt.timezone(dt.timedelta(hours=-6), "CST")
 FILE_LINK = re.compile(r"/files/(\d+)")
 # Submission types that mean nothing is handed in through Canvas.
 NO_SUBMISSION = {"none", "not_graded", "on_paper", "external_tool"}
@@ -161,6 +166,28 @@ def course_keys(course: dict[str, Any]) -> set[str]:
         keys.add(subject + number)
         keys.update(alias + number for alias in SUBJECT_ALIASES.get(subject, ()))
     return keys - {""}
+
+
+def short_code(course: dict[str, Any]) -> str:
+    """'FA26 COMPSCI 354 002' -> 'COMPSCI 354' for compact messages."""
+    code = course.get("course_code") or course.get("name") or ""
+    match = COURSE_CODE.match(code)
+    return f"{match.group(1)} {match.group(2)}" if match else code
+
+
+def file_text_loader(data_dir: Path) -> FileText:
+    """Reads the per-page text the sync worker extracted into text/<id>.json."""
+
+    def load(entry: dict[str, Any]) -> list[str] | None:
+        try:
+            record = json.loads(
+                (data_dir / "text" / f"{int(entry['id'])}.json").read_text()
+            )
+        except (FileNotFoundError, ValueError):
+            return None
+        return record.get("pages")
+
+    return load
 
 
 def find_course(snapshot: dict[str, Any], query: str | int) -> dict[str, Any]:
@@ -311,6 +338,8 @@ def assignment_detail(
         (g.get("name") for g, a in _assignments(course) if a is assignment), None
     )
     submission = assignment.get("submission") or {}
+    feedback = assignment.get("feedback") or {}
+    assessed = feedback.get("rubric") or {}
     rubric = [
         {
             "criterion": criterion.get("description"),
@@ -320,6 +349,12 @@ def assignment_detail(
                 {"rating": r.get("description"), "points": r.get("points")}
                 for r in criterion.get("ratings") or []
             ],
+            # Your score and the grader's note on this criterion, if graded.
+            "earned": (assessed.get(str(criterion.get("id"))) or {}).get("points"),
+            "grader_comment": (assessed.get(str(criterion.get("id"))) or {}).get(
+                "comments"
+            )
+            or None,
         }
         for criterion in assignment.get("rubric") or []
     ]
@@ -353,8 +388,308 @@ def assignment_detail(
                 )
             },
         },
+        "comments": feedback.get("comments") or [],
         "url": assignment.get("html_url"),
     }
+
+
+def recent_feedback(
+    snapshot: dict[str, Any],
+    now: dt.datetime,
+    days: int,
+    course: str | None = None,
+) -> list[dict[str, Any]]:
+    """Instructor comments and rubric notes on your submissions, newest first."""
+    start = now - dt.timedelta(days=days)
+    rows = []
+    for c in _courses(snapshot, course):
+        for _, a in _assignments(c):
+            feedback = a.get("feedback") or {}
+            submission = a.get("submission") or {}
+            comments = [
+                comment
+                for comment in feedback.get("comments") or []
+                if (parse_time(comment.get("created_at")) or start) >= start
+            ]
+            graded = parse_time(submission.get("graded_at"))
+            rubric_notes = [
+                note.get("comments")
+                for note in (feedback.get("rubric") or {}).values()
+                if note.get("comments")
+            ]
+            recent_grade = graded is not None and graded >= start
+            if not comments and not (rubric_notes and recent_grade):
+                continue
+            rows.append(
+                {
+                    "course": c.get("course_code"),
+                    "assignment": a["name"],
+                    "assignment_id": a.get("id"),
+                    "score": submission.get("score"),
+                    "points_possible": a.get("points_possible"),
+                    "graded_at": submission.get("graded_at"),
+                    "comments": comments,
+                    "rubric_notes": rubric_notes if recent_grade else [],
+                    "url": a.get("html_url"),
+                }
+            )
+    return sorted(
+        rows,
+        key=lambda r: max(
+            [r["graded_at"] or ""] + [c.get("created_at") or "" for c in r["comments"]]
+        ),
+        reverse=True,
+    )
+
+
+MONTHS = {
+    name: number
+    for number, name in enumerate(
+        [
+            "jan",
+            "feb",
+            "mar",
+            "apr",
+            "may",
+            "jun",
+            "jul",
+            "aug",
+            "sep",
+            "oct",
+            "nov",
+            "dec",
+        ],
+        1,
+    )
+}
+MONTH_DATE = re.compile(
+    r"\b(jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?"
+    r"|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\.?\s+(\d{1,2})(?:st|nd|rd|th)?"
+    r"(?:,?\s+(\d{4}))?\b",
+    re.IGNORECASE,
+)
+NUMERIC_DATE = re.compile(r"\b(\d{1,2})/(\d{1,2})(?:/(\d{2,4}))?\b")
+TIME = re.compile(
+    # "5:05 PM", "7:25-9:25 PM" and "5:05 PM - 7:05 PM".
+    r"\b(\d{1,2}(?::\d{2})?\s*(?:[ap]\.?m\.?\s*)?(?:[-–]\s*\d{1,2}(?::\d{2})?\s*)?[ap]\.?m\.?)",
+    re.IGNORECASE,
+)
+# "final" alone is an exam; "final project/essay/grade" is not.
+EXAM = re.compile(
+    r"\b(exams?|midterms?|final(?!\s+(?:project|essay|paper|report|presentation|grade|draft|version)s?\b))\b",
+    re.IGNORECASE,
+)
+
+
+def _term_year(course: dict[str, Any], month: int, day: int, now: dt.datetime) -> int:
+    """Year for a date written without one: the one inside the course's term."""
+    start = parse_time(course.get("start_at"))
+    end = parse_time(course.get("end_at"))
+    candidates = sorted({now.year - 1, now.year, now.year + 1})
+    for year in candidates:
+        try:
+            moment = dt.datetime(year, month, day, tzinfo=dt.UTC)
+        except ValueError:
+            continue
+        if (
+            start
+            and end
+            and start - dt.timedelta(days=30) <= moment <= end + dt.timedelta(days=30)
+        ):
+            return year
+    # No term dates: the occurrence closest to now.
+    return min(
+        candidates,
+        key=lambda y: abs(
+            (dt.datetime(y, month, min(day, 28), tzinfo=dt.UTC) - now).days
+        ),
+    )
+
+
+def exam_dates_in_text(
+    course: dict[str, Any], text: str, now: dt.datetime
+) -> list[dict[str, Any]]:
+    """Lines that name an exam and a date, e.g. 'Final exam: Thu Dec 17, 5:05-7:05 PM'."""
+    found = []
+    for line in re.split(r"\n|(?<=[.;])\s+", text):
+        if not EXAM.search(line):
+            continue
+        dates = []
+        for match in MONTH_DATE.finditer(line):
+            month = MONTHS[match.group(1).lower()[:3]]
+            dates.append((month, int(match.group(2)), match.group(3)))
+        for match in NUMERIC_DATE.finditer(line):
+            dates.append((int(match.group(1)), int(match.group(2)), match.group(3)))
+        for month, day, year in dates[:2]:
+            if not (1 <= month <= 12 and 1 <= day <= 31):
+                continue
+            full_year = (
+                int(year) + (2000 if year and len(year) == 2 else 0)
+                if year
+                else _term_year(course, month, day, now)
+            )
+            try:
+                date = dt.date(full_year, month, day)
+            except ValueError:
+                continue
+            time = TIME.search(line)
+            found.append(
+                {
+                    "date": date.isoformat(),
+                    "time": time.group(1).strip() if time else None,
+                    "text": " ".join(line.split())[:200],
+                }
+            )
+    return found
+
+
+def exam_schedule(
+    snapshot: dict[str, Any],
+    now: dt.datetime,
+    course: str | None = None,
+    include_past: bool = False,
+    file_text: FileText | None = None,
+) -> list[dict[str, Any]]:
+    """Exams from the course calendar, exam assignments and syllabus or page text.
+
+    Calendar events and assignments are Canvas's own dates (confidence
+    "canvas"); dates read from text are "syllabus text" and worth confirming.
+    """
+    today = now.date()
+    # One exam per course and day: the syllabus, a page and the calendar
+    # describing the same final merge into one entry listing every source.
+    entries: dict[tuple[Any, str], dict[str, Any]] = {}
+
+    def add(
+        c: dict[str, Any],
+        title: str,
+        when: str,
+        source: str,
+        confidence: str,
+        **extra: Any,
+    ) -> None:
+        moment = parse_time(when)
+        if moment is None:
+            return
+        day = moment.astimezone(CENTRAL).date() if "T" in when else moment.date()
+        if day < today and not include_past:
+            return
+        key = (c["id"], day.isoformat())
+        existing = entries.get(key)
+        if existing and (existing["confidence"] == "canvas" or confidence != "canvas"):
+            existing["sources"].append(source)
+            if not existing.get("time") and extra.get("time"):
+                existing["time"] = extra["time"]
+            return
+        sources = existing["sources"] if existing else []
+        entries[key] = {
+            "course": c.get("course_code"),
+            "title": title,
+            "date": day.isoformat(),
+            "start_at": when if "T" in when else None,
+            "confidence": confidence,
+            "sources": [source, *sources],
+            **extra,
+        }
+
+    for c in _courses(snapshot, course):
+        for event in c.get("calendar", []):
+            if EXAM.search(event.get("title") or "") and event.get("start_at"):
+                add(
+                    c,
+                    event["title"],
+                    event["start_at"],
+                    "calendar",
+                    "canvas",
+                    end_at=event.get("end_at"),
+                    location=event.get("location_name"),
+                    url=event.get("html_url"),
+                )
+        for group, a in _assignments(c):
+            named = EXAM.search(a["name"]) or EXAM.search(group.get("name") or "")
+            if named and a.get("due_at"):
+                add(
+                    c,
+                    a["name"],
+                    a["due_at"],
+                    "assignment",
+                    "canvas",
+                    url=a.get("html_url"),
+                )
+        texts = [("syllabus", html_to_text(c.get("syllabus_html")))]
+        texts += [
+            (f"page {p.get('title')}", html_to_text(p.get("body")))
+            for p in c.get("pages", [])
+        ]
+        for f in c.get("files", []):
+            if "syllab" in (f.get("display_name") or "").lower() and file_text:
+                texts.append(
+                    (f"file {f.get('display_name')}", "\n".join(file_text(f) or []))
+                )
+        for source, text in texts:
+            for found in exam_dates_in_text(c, text, now):
+                add(
+                    c,
+                    found["text"],
+                    found["date"],
+                    source,
+                    "syllabus text",
+                    time=found["time"],
+                )
+    return sorted(entries.values(), key=lambda e: (e["date"], e["course"] or ""))
+
+
+def schedule(
+    snapshot: dict[str, Any],
+    now: dt.datetime,
+    days: int,
+    course: str | None = None,
+    file_text: FileText | None = None,
+) -> list[dict[str, Any]]:
+    """One timeline: calendar events, assignment deadlines and exams."""
+    end = now + dt.timedelta(days=days)
+    rows = []
+    for c in _courses(snapshot, course):
+        for event in c.get("calendar", []):
+            start = parse_time(event.get("start_at"))
+            if start and now <= start <= end:
+                rows.append(
+                    {
+                        "course": c.get("course_code"),
+                        "kind": "event",
+                        "title": event.get("title"),
+                        "at": event["start_at"],
+                        "location": event.get("location_name"),
+                        "url": event.get("html_url"),
+                    }
+                )
+        for _, a in _assignments(c):
+            due = parse_time(a.get("due_at"))
+            if due and now <= due <= end:
+                rows.append(
+                    {
+                        "course": c.get("course_code"),
+                        "kind": "due",
+                        "title": a["name"],
+                        "at": a["due_at"],
+                        "requires_submission": requires_submission(a),
+                        "submitted": _submitted(a.get("submission")),
+                        "url": a.get("html_url"),
+                    }
+                )
+    for exam in exam_schedule(snapshot, now, course, file_text=file_text):
+        if exam["confidence"] != "canvas" and exam["date"] <= end.date().isoformat():
+            # Canvas-dated exams are already listed as events or deadlines.
+            rows.append(
+                {
+                    "course": exam["course"],
+                    "kind": "exam (from syllabus text)",
+                    "title": exam["title"],
+                    "at": exam["date"],
+                    "time": exam.get("time"),
+                }
+            )
+    return sorted(rows, key=lambda r: r["at"])
 
 
 def missing_assignments(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
@@ -786,7 +1121,7 @@ def recent_changes(
     return sorted(rows, key=lambda r: r["at"], reverse=True)
 
 
-def _documents(
+def documents(
     snapshot: dict[str, Any], course: dict[str, Any], file_text: FileText | None
 ) -> list[tuple[str, str, str, dict[str, Any]]]:
     """(kind, title, text, reference) for everything searchable in one course."""
@@ -851,6 +1186,21 @@ def _documents(
     return docs
 
 
+# (query, course ids, limit) -> [(similarity, chunk info)], best first.
+SemanticSearch = Callable[[str, set[int], int], list[tuple[float, dict[str, Any]]]]
+RRF_K = 60
+
+
+def _hit_key(hit: dict[str, Any]) -> tuple[Any, ...]:
+    return (
+        hit["course"],
+        hit["kind"],
+        hit["title"],
+        hit.get("file_id"),
+        hit.get("page_number"),
+    )
+
+
 def search_materials(
     snapshot: dict[str, Any],
     query: str,
@@ -858,13 +1208,73 @@ def search_materials(
     limit: int = 20,
     include_other: bool = False,
     file_text: FileText | None = None,
+    semantic: SemanticSearch | None = None,
+    mode: str = "hybrid",
+) -> list[dict[str, Any]]:
+    """Keyword, semantic or hybrid (reciprocal-rank fusion of both) search.
+
+    Without a semantic index every mode falls back to keywords; each hit
+    says how it matched.
+    """
+    if mode not in {"hybrid", "keyword", "semantic"}:
+        raise CanvasLookupError("mode must be hybrid, keyword or semantic")
+    courses = _courses(snapshot, course, include_other)
+    keyword = (
+        []
+        if mode == "semantic" and semantic
+        else _keyword_hits(courses, snapshot, query, file_text)
+    )
+    if semantic is None or mode == "keyword":
+        return keyword[:limit]
+    by_id = {c["id"]: c for c in courses}
+    meaning = []
+    for similarity, info in semantic(query, set(by_id), max(limit, 50)):
+        c = by_id[info["course_id"]]
+        hit = {
+            "course": c.get("course_code"),
+            "kind": info["kind"],
+            "title": info["title"],
+            "similarity": round(similarity, 3),
+            "excerpt": info.get("excerpt", ""),
+            **{
+                k: info[k]
+                for k in ("file_id", "page_number", "page", "assignment_id", "url")
+                if info.get(k) is not None
+            },
+        }
+        if hit.get("file_id") and not hit.get("url"):
+            hit["url"] = file_url(snapshot, c, hit["file_id"])
+        meaning.append(hit)
+    if mode == "semantic":
+        return [{**h, "match": "semantic"} for h in meaning[:limit]]
+    fused: dict[tuple[Any, ...], dict[str, Any]] = {}
+    for source, hits in (("keyword", keyword), ("semantic", meaning)):
+        for rank, hit in enumerate(hits):
+            entry = fused.setdefault(_hit_key(hit), {**hit, "rrf": 0.0, "matched": []})
+            entry["rrf"] += 1 / (RRF_K + rank + 1)
+            entry["matched"].append(source)
+            if source == "semantic":
+                entry["similarity"] = hit["similarity"]
+    ranked = sorted(fused.values(), key=lambda h: h["rrf"], reverse=True)[:limit]
+    for hit in ranked:
+        matched = hit.pop("matched")
+        hit["match"] = "both" if len(set(matched)) == 2 else matched[0]
+        hit["rrf"] = round(hit["rrf"], 4)
+    return ranked
+
+
+def _keyword_hits(
+    courses: list[dict[str, Any]],
+    snapshot: dict[str, Any],
+    query: str,
+    file_text: FileText | None,
 ) -> list[dict[str, Any]]:
     terms = [t for t in re.findall(r"\w+", query.lower()) if len(t) > 1]
     if not terms:
         raise CanvasLookupError("search needs at least one word")
     hits = []
-    for c in _courses(snapshot, course, include_other):
-        for kind, title, text, reference in _documents(snapshot, c, file_text):
+    for c in courses:
+        for kind, title, text, reference in documents(snapshot, c, file_text):
             haystack_title = title.lower()
             haystack = text.lower()
             score = 0
@@ -888,4 +1298,4 @@ def search_materials(
                         **reference,
                     }
                 )
-    return sorted(hits, key=lambda h: h["score"], reverse=True)[:limit]
+    return sorted(hits, key=lambda h: h["score"], reverse=True)

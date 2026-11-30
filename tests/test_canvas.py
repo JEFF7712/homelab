@@ -5,6 +5,8 @@ import hashlib
 import importlib
 import io
 import json
+import math
+import struct
 import sys
 import tempfile
 import unittest
@@ -27,6 +29,8 @@ canvas_client: Any = importlib.import_module("canvas_client")
 canvas_data: Any = importlib.import_module("canvas_data")
 canvas_mcp: Any = importlib.import_module("canvas_mcp")
 canvas_sync: Any = importlib.import_module("canvas_sync")
+canvas_notify: Any = importlib.import_module("canvas_notify")
+canvas_semantic: Any = importlib.import_module("canvas_semantic")
 
 
 NOW = dt.datetime(2026, 11, 29, 18, 0, tzinfo=dt.UTC)
@@ -233,7 +237,42 @@ class SyncTests(unittest.TestCase):
             "/api/v1/users/self/missing_submissions": [
                 {"id": 5, "name": "Lab", "course_id": 101}
             ],
+            "/api/v1/calendar_events": [
+                {
+                    "id": 9,
+                    "title": "Midterm 2",
+                    "start_at": "2026-12-10T19:00:00Z",
+                    "location_name": "Room 1315",
+                }
+            ],
+            "/api/v1/courses/101/students/submissions": [
+                {
+                    "assignment_id": abs(hash("HW1")) % 10_000,
+                    "submission_comments": [
+                        {
+                            "author_name": "TA",
+                            "comment": "Show units",
+                            "created_at": "2026-11-20T00:00:00Z",
+                        }
+                    ],
+                    "rubric_assessment": {
+                        "c1": {"points": 4, "comments": "units missing"}
+                    },
+                }
+            ],
         }
+
+    def test_calendar_and_feedback_are_attached(self) -> None:
+        api, opener = client(self.routes())
+        course = canvas_sync.Syncer(api, self.config, NOW).run(None)["courses"][0]
+        self.assertEqual(course["calendar"][0]["title"], "Midterm 2")
+        [homework] = course["assignment_groups"][0]["assignments"]
+        self.assertEqual(homework["feedback"]["comments"][0]["comment"], "Show units")
+        self.assertEqual(homework["feedback"]["rubric"]["c1"]["points"], 4)
+        feedback = next(
+            r for r in opener.requests if "students/submissions" in r.full_url
+        )
+        self.assertIn("student_ids%5B%5D=self", feedback.full_url)
 
     def test_snapshot_records_hidden_tabs_and_archives_old_terms(self) -> None:
         api, _ = client(self.routes())
@@ -930,6 +969,377 @@ class McpTests(unittest.TestCase):
         result = self.call("list_courses")
         self.assertTrue(result["isError"])
         self.assertIn("canvas_status", result["content"][0]["text"])
+
+
+TERM = {"start_at": "2026-09-02T05:00:00Z", "end_at": "2026-12-23T05:00:00Z"}
+
+
+class ScheduleTests(unittest.TestCase):
+    def test_exam_dates_in_text(self) -> None:
+        course = {**COURSE, **TERM}
+        found = canvas_data.exam_dates_in_text(
+            course,
+            "Final Exam: Thursday, December 17, 5:05 PM - 7:05 PM CT\n"
+            "Midterm 2 on 11/5 in class\n"
+            "Final project due Dec 9\n"
+            "Office hours moved to Dec 3",
+            NOW,
+        )
+        self.assertEqual(
+            [(f["date"], f["time"]) for f in found],
+            [("2026-12-17", "5:05 PM - 7:05 PM"), ("2026-11-05", None)],
+        )
+
+    def test_year_comes_from_the_term(self) -> None:
+        # A January date in a spring course is next year, not this one.
+        spring = {
+            **COURSE,
+            "start_at": "2027-01-19T06:00:00Z",
+            "end_at": "2027-05-15T05:00:00Z",
+        }
+        [found] = canvas_data.exam_dates_in_text(spring, "Midterm: Feb 25", NOW)
+        self.assertEqual(found["date"], "2027-02-25")
+
+    def test_sources_merge_and_canvas_dates_win(self) -> None:
+        course = {
+            **COURSE,
+            **TERM,
+            "syllabus_html": "<p>Final exam: Dec 17, 5:05 PM</p>",
+            "pages": [
+                {
+                    "url": "home",
+                    "title": "Home",
+                    "body": "<p>Final Exam: 12/17 5:05 PM</p>",
+                }
+            ],
+            "calendar": [
+                {
+                    "title": "Final Exam",
+                    "start_at": "2026-12-17T23:05:00Z",
+                    "location_name": "Room 1",
+                }
+            ],
+            "assignment_groups": [],
+        }
+        [exam] = canvas_data.exam_schedule({"courses": [course]}, NOW)
+        self.assertEqual(exam["confidence"], "canvas")
+        self.assertEqual(exam["location"], "Room 1")
+        self.assertEqual(sorted(exam["sources"]), ["calendar", "page Home", "syllabus"])
+
+    def test_syllabus_pdf_text_is_read(self) -> None:
+        course = {
+            **COURSE,
+            **TERM,
+            "files": [{"id": 8, "display_name": "Syllabus.pdf"}],
+        }
+        exams = canvas_data.exam_schedule(
+            {"courses": [course]},
+            NOW,
+            file_text=lambda f: ["Final Exam: Saturday December 12, 7:25 - 9:25 PM"],
+        )
+        # COURSE's own "Final" assignment (Dec 15) is a Canvas-dated exam too.
+        self.assertEqual(
+            [(e["date"], e["confidence"], e.get("time")) for e in exams],
+            [
+                ("2026-12-12", "syllabus text", "7:25 - 9:25 PM"),
+                ("2026-12-15", "canvas", None),
+            ],
+        )
+
+    def test_calendar_timeline(self) -> None:
+        course = {
+            **COURSE,
+            **TERM,
+            "calendar": [
+                {"title": "Review session", "start_at": "2026-12-03T23:00:00Z"}
+            ],
+            "syllabus_html": "<p>Final exam Dec 5</p>",
+        }
+        rows = canvas_data.schedule({"courses": [course]}, NOW, 7)
+        self.assertEqual(
+            [r["kind"] for r in rows], ["due", "event", "exam (from syllabus text)"]
+        )
+
+    def test_feedback_and_rubric_scores(self) -> None:
+        homework = assignment(
+            "PS9",
+            10,
+            7,
+            rubric=[{"id": "c1", "description": "Units", "points": 5}],
+            feedback={
+                "comments": [
+                    {
+                        "author": "TA",
+                        "comment": "Show units",
+                        "created_at": "2026-11-28T00:00:00Z",
+                    }
+                ],
+                "rubric": {"c1": {"points": 2, "comments": "missing units"}},
+            },
+        )
+        homework["submission"]["graded_at"] = "2026-11-28T00:00:00Z"
+        course = {
+            **COURSE,
+            "assignment_groups": [{"name": "PS", "assignments": [homework]}],
+        }
+        [row] = canvas_data.recent_feedback({"courses": [course]}, NOW, 7)
+        self.assertEqual(row["comments"][0]["comment"], "Show units")
+        self.assertEqual(row["rubric_notes"], ["missing units"])
+        detail = canvas_data.assignment_detail(course, homework)
+        self.assertEqual(
+            (detail["rubric"][0]["earned"], detail["rubric"][0]["grader_comment"]),
+            (2, "missing units"),
+        )
+
+
+class NotifyTests(unittest.TestCase):
+    MORNING = dt.datetime(2026, 11, 30, 15, 0, tzinfo=dt.UTC)  # 9 AM Central
+
+    def snapshot(
+        self, score: float = 85.0, missing: list[dict[str, Any]] | None = None
+    ) -> dict[str, Any]:
+        due = assignment(
+            "PS10", 10, None, "2026-12-01T19:00:00Z", submission_types=["online_upload"]
+        )
+        done = assignment(
+            "HW2", 10, 9, "2026-12-01T19:00:00Z", submission_types=["online_upload"]
+        )
+        reminder = assignment(
+            "Reminder", 0, None, "2026-12-01T19:00:00Z", submission_types=["none"]
+        )
+        later = assignment(
+            "PS11", 10, None, "2026-12-09T19:00:00Z", submission_types=["online_upload"]
+        )
+        course = {
+            **COURSE,
+            **TERM,
+            "score": {"current_score": score},
+            "assignment_groups": [
+                {"name": "PS", "assignments": [due, done, reminder, later]}
+            ],
+        }
+        return {"courses": [course], "missing": missing or []}
+
+    def test_first_run_records_baselines_without_replaying(self) -> None:
+        messages, state = canvas_notify.plan(
+            self.snapshot(missing=[{"id": 1, "name": "Lab", "course_id": 101}]),
+            {},
+            self.MORNING,
+            [],
+        )
+        self.assertEqual([m["title"] for m in messages], ["1 due in the next 48 hours"])
+        self.assertIn("PS10", messages[0]["message"])
+        self.assertNotIn("HW2", messages[0]["message"])  # submitted
+        self.assertNotIn("Reminder", messages[0]["message"])  # nothing to hand in
+        self.assertEqual(state["missing"], [1])
+        self.assertEqual(state["bands"], {"101": "B"})
+
+    def test_digest_once_a_day_and_only_after_eight(self) -> None:
+        early = dt.datetime(2026, 11, 30, 12, 0, tzinfo=dt.UTC)  # 6 AM Central
+        messages, state = canvas_notify.plan(
+            self.snapshot(), {"initialized": True}, early, []
+        )
+        self.assertEqual(messages, [])
+        messages, state = canvas_notify.plan(self.snapshot(), state, self.MORNING, [])
+        self.assertEqual(len(messages), 1)
+        messages, state = canvas_notify.plan(
+            self.snapshot(), state, self.MORNING + dt.timedelta(hours=3), []
+        )
+        self.assertEqual(messages, [])
+
+    def test_new_missing_work_and_letter_changes(self) -> None:
+        state = {
+            "initialized": True,
+            "digest_date": "2026-11-30",
+            "missing": [],
+            "bands": {"101": "AB"},
+        }
+        missing = [
+            {"id": 2, "name": "Lab 4", "course_id": 101, "html_url": "https://x/2"}
+        ]
+        messages, state = canvas_notify.plan(
+            self.snapshot(84.2, missing), state, self.MORNING, []
+        )
+        titles = [m["title"] for m in messages]
+        self.assertEqual(titles, ["Missing: Lab 4", "CHEM 562: AB -> B"])
+        self.assertEqual(messages[0]["click"], "https://x/2")
+        again, _ = canvas_notify.plan(
+            self.snapshot(84.2, missing), state, self.MORNING, []
+        )
+        self.assertEqual(again, [])
+
+    def test_exam_reminders_week_and_day_before_once_each(self) -> None:
+        exam = {
+            "course": "FA26 CHEM 562 001",
+            "course_short": "CHEM 562",
+            "date": "2026-12-04",
+            "title": "Exam 3",
+            "time": "5:05 PM",
+            "confidence": "syllabus text",
+        }
+        state: dict[str, Any] = {"initialized": True, "digest_date": "2026-11-30"}
+        messages, state = canvas_notify.plan(
+            self.snapshot(), state, self.MORNING, [exam]
+        )
+        self.assertEqual([m["title"] for m in messages], ["CHEM 562 exam in 4 days"])
+        self.assertIn("confirm it", messages[0]["message"])
+        messages, state = canvas_notify.plan(
+            self.snapshot(), state, self.MORNING, [exam]
+        )
+        self.assertEqual(messages, [])
+        day_before = dt.datetime(2026, 12, 3, 15, 0, tzinfo=dt.UTC)
+        state["digest_date"] = "2026-12-03"
+        messages, state = canvas_notify.plan(self.snapshot(), state, day_before, [exam])
+        self.assertEqual([m["title"] for m in messages], ["CHEM 562 exam tomorrow"])
+        self.assertEqual(messages[0]["priority"], "high")
+
+    def test_failed_delivery_stays_queued(self) -> None:
+        sent: list[str] = []
+        original = canvas_notify.publish
+
+        def flaky(
+            url: str, token: str, message: dict[str, Any], timeout: float = 15
+        ) -> None:
+            if message["title"] == "b":
+                raise OSError("ntfy down")
+            sent.append(message["title"])
+
+        canvas_notify.publish = flaky
+        self.addCleanup(setattr, canvas_notify, "publish", original)
+        state: dict[str, Any] = {}
+        messages = [{"title": t, "message": t} for t in ("a", "b", "c")]
+        self.assertEqual(
+            canvas_notify.deliver(state, messages, "http://ntfy/canvas", "tk"), 1
+        )
+        self.assertEqual([m["title"] for m in state["pending"]], ["b", "c"])
+
+    def test_non_latin_titles_are_rfc2047_encoded(self) -> None:
+        self.assertEqual(canvas_notify.header_text("Missing: Lab"), "Missing: Lab")
+        encoded = canvas_notify.header_text("Missing: Résumé ✓")
+        self.assertTrue(encoded.startswith("=?UTF-8?B?") and encoded.isascii())
+
+
+def tiny_model(root: Path, rows: dict[str, list[float]]) -> Path:
+    """A model2vec-shaped model: WordPiece tokenizer.json + F32 safetensors."""
+    vocab = {token: i for i, token in enumerate(rows)}
+    (root / "tokenizer.json").write_text(
+        json.dumps(
+            {
+                "model": {
+                    "type": "WordPiece",
+                    "unk_token": "[UNK]",
+                    "continuing_subword_prefix": "##",
+                    "max_input_chars_per_word": 100,
+                    "vocab": vocab,
+                }
+            }
+        )
+    )
+    dims = len(next(iter(rows.values())))
+    table = b"".join(struct.pack(f"<{dims}f", *values) for values in rows.values())
+    header = json.dumps(
+        {
+            "embeddings": {
+                "dtype": "F32",
+                "shape": [len(rows), dims],
+                "data_offsets": [0, len(table)],
+            }
+        }
+    ).encode()
+    (root / "model.safetensors").write_bytes(
+        struct.pack("<Q", len(header)) + header + table
+    )
+    return root
+
+
+class SemanticTests(unittest.TestCase):
+    ROWS: ClassVar[dict[str, list[float]]] = {
+        "[UNK]": [0, 0, 0],
+        "orbital": [1, 0, 0],
+        "electron": [0.9, 0.1, 0],
+        "##s": [0, 0, 0.1],
+        "signal": [0, 1, 0],
+        "handler": [0, 0.9, 0.1],
+        "resume": [0, 0, 1],
+        "un": [0.5, 0.5, 0],
+        "##aff": [0, 0.5, 0.5],
+        "##able": [0.5, 0, 0.5],
+        ",": [0.1, 0.1, 0.1],
+    }
+
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        self.model_dir = (
+            tiny_model(self.root / "model", self.ROWS)
+            if (self.root / "model").mkdir() is None
+            else None
+        )
+        assert self.model_dir is not None
+        files = {
+            name: hashlib.sha256((self.model_dir / name).read_bytes()).hexdigest()
+            for name in ("model.safetensors", "tokenizer.json")
+        }
+        original = canvas_semantic.FILES
+        canvas_semantic.FILES = files
+        self.addCleanup(setattr, canvas_semantic, "FILES", original)
+
+    def test_wordpiece_accents_and_punctuation(self) -> None:
+        model = canvas_semantic.Model(self.model_dir)
+        vocab = {i: t for t, i in model.tokenizer.vocab.items()}
+        ids = model.tokenizer.ids("Unaffable, RÉSUMÉ orbitals zzz")
+        self.assertEqual(
+            [vocab[i] for i in ids],
+            ["un", "##aff", "##able", ",", "resume", "orbital", "##s"],
+        )
+
+    def test_embedding_is_the_normalized_mean(self) -> None:
+        model = canvas_semantic.Model(self.model_dir)
+        vector = model.embed("orbital orbital signal")
+        expected = [2 / math.sqrt(5), 1 / math.sqrt(5), 0]
+        for got, want in zip(vector, expected, strict=True):
+            self.assertAlmostEqual(got, want, places=5)
+        self.assertIsNone(model.embed("zzz qqq"))  # only unknown words
+
+    def test_build_and_search_by_meaning(self) -> None:
+        data_dir = self.root / "data"
+        (data_dir / "text").mkdir(parents=True)
+        (data_dir / "text/7.json").write_text(
+            json.dumps({"pages": ["electron orbital electron", "signal handler"]})
+        )
+        course = {
+            **COURSE,
+            "files": [{"id": 7, "display_name": "L21.pdf", "updated_at": "v1"}],
+            "pages": [],
+            "announcements": [],
+            "assignment_groups": [],
+        }
+        snapshot = {"courses": [course]}
+        self.assertEqual(canvas_semantic.build(data_dir, snapshot, self.model_dir), 2)
+        self.assertEqual(
+            canvas_semantic.build(data_dir, snapshot, self.model_dir), 0
+        )  # unchanged
+        index = canvas_semantic.Index(data_dir, self.model_dir)
+        [(similarity, info)] = index.search("orbitals", {101}, 1)
+        self.assertEqual((info["file_id"], info["page_number"]), (7, 1))
+        self.assertGreater(similarity, 0.9)
+        hits = canvas_data.search_materials(
+            snapshot, "signal handler", semantic=index.search, mode="hybrid"
+        )
+        self.assertEqual(hits[0]["page_number"], 2)
+        self.assertEqual(hits[0]["match"], "semantic")  # no keyword text loader given
+        self.assertEqual(index.search("orbital", {999}, 5), [])  # other course
+
+    def test_model_with_another_digest_is_refused(self) -> None:
+        canvas_semantic.FILES = {"tokenizer.json": "0" * 64}
+        original = canvas_semantic.urllib.request.urlopen
+        canvas_semantic.urllib.request.urlopen = lambda url, timeout: io.BytesIO(
+            b"tampered"
+        )
+        self.addCleanup(setattr, canvas_semantic.urllib.request, "urlopen", original)
+        with self.assertRaisesRegex(RuntimeError, "digest check"):
+            canvas_semantic.ensure_model(self.model_dir)
 
 
 class TokenScriptTests(unittest.TestCase):

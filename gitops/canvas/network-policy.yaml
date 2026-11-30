@@ -31,6 +31,17 @@ spec:
         - protocol: TCP
           port: 8080
   egress:
+    # Notifications: the ntfy pod only.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: ntfy
+      ports:
+        - protocol: TCP
+          port: 2586
     - to:
         - namespaceSelector:
             matchLabels:
