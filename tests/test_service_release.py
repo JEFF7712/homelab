@@ -96,19 +96,19 @@ class MatrixReleaseTests(unittest.TestCase):
                 )
             run.assert_not_called()
 
-    def test_builder_held_release_refuses_a_supplied_credential(self) -> None:
-        request = {
-            "release": "song-timeline",
-            "sha": "a" * 40,
-            "number": 1,
-            "parent": 1,
-            "registry_read_password": "reader",
-        }
-        check_request(request)
-        with self.assertRaisesRegex(ValueError, "builder-held"):
-            check_request(
-                {**request, "publisher_auth": auth("publisher-song-timeline")}
-            )
+    def test_a_request_never_carries_a_publisher_credential(self) -> None:
+        for release in RELEASES.values():
+            request = {
+                "release": release.name,
+                "sha": "a" * 40,
+                "number": 1,
+                "parent": 1,
+                "registry_read_password": "reader",
+            }
+            with self.subTest(release=release.name):
+                check_request(request)
+                with self.assertRaisesRegex(ValueError, "builder-held"):
+                    check_request({**request, "publisher_auth": auth(release.identity)})
 
     def test_a_failed_command_carries_its_log_tail_to_the_ci_log(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
@@ -273,7 +273,7 @@ class MatrixReleaseTests(unittest.TestCase):
         ]
         self.assertFalse(operation["automatic"])
         self.assertTrue(operation["mutation"])
-        self.assertIn("REGISTRY_MATRIX_PUBLISHER_AUTH_FILE", operation["file_secrets"])
+        self.assertFalse([n for n in operation["environment"] if "PUBLISHER" in n])
         self.assertNotIn("REGISTRY_MAINTENANCE_AUTH_FILE", operation["environment"])
         self.assertIn(
             "python -m scripts.ci.service_release coordinate spotify-matrix",
@@ -288,13 +288,10 @@ class MatrixReleaseTests(unittest.TestCase):
             with self.subTest(release=release.name):
                 operation = catalog[release.name.removeprefix("spotify-") + "-publish"]
                 self.assertTrue(operation["mutation"])
-                if release.auth_variable is None:
-                    # Builder-held: no publisher secret reaches the job.
-                    self.assertFalse(
-                        [n for n in operation["environment"] if "PUBLISHER" in n]
-                    )
-                else:
-                    self.assertIn(release.auth_variable, operation["file_secrets"])
+                # The builder holds the publisher; no secret reaches the job.
+                self.assertFalse(
+                    [n for n in operation["environment"] if "PUBLISHER" in n]
+                )
                 self.assertIn(
                     f"python -m scripts.ci.service_release coordinate {release.name}",
                     operation["commands"],
