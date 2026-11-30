@@ -12857,10 +12857,10 @@
       ],
       "destination_repository": "apps/song-timeline",
       "destination_tags": [
-        "ci-23110-51ade4b75690",
-        "retention-candidate-8b99fce9082de6c8"
+        "ci-23209-a8afda56a2b7",
+        "retention-candidate-46bdbc00f824c271"
       ],
-      "digest": "sha256:8b99fce9082de6c8c7fc27a2e717e7771486a87c6699b0db548c5aee5c8980e9",
+      "digest": "sha256:46bdbc00f824c2710807620ca6b03fcde16acb22bad595472d8f9473b8eda129",
       "id": "first-party-apps-song-timeline",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -12881,11 +12881,11 @@
       },
       "retention_class": "candidate",
       "source": {
-        "digest": "sha256:8b99fce9082de6c8c7fc27a2e717e7771486a87c6699b0db548c5aee5c8980e9",
-        "reference": "registry.rupan.dev/apps/song-timeline:ci-23110-51ade4b75690@sha256:8b99fce9082de6c8c7fc27a2e717e7771486a87c6699b0db548c5aee5c8980e9",
+        "digest": "sha256:46bdbc00f824c2710807620ca6b03fcde16acb22bad595472d8f9473b8eda129",
+        "reference": "registry.rupan.dev/apps/song-timeline:ci-23209-a8afda56a2b7@sha256:46bdbc00f824c2710807620ca6b03fcde16acb22bad595472d8f9473b8eda129",
         "registry": "registry.rupan.dev",
         "repository": "apps/song-timeline",
-        "tag": "ci-23110-51ade4b75690"
+        "tag": "ci-23209-a8afda56a2b7"
       }
     }
   ],
