@@ -30,7 +30,11 @@ SECTION_OF_LABEL = {
 }
 # A section start this close to a downbeat moves onto it.
 SNAP_SECONDS = 0.25
-# Drops weaker than this get the flash but not the build-up dim.
+# The service marks a drop from a 1.8x jump in drums and bass (strength 0);
+# below DROP_STRENGTH (about 2.2x) it is a fuller bar, not a drop, and gets
+# no cue: an R&B song (Daniel Caesar's Get You) had two at 0.01-0.02.
+# Drops weaker than BUILD_STRENGTH get the flash but not the build-up dim.
+DROP_STRENGTH = 0.2
 BUILD_STRENGTH = 0.3
 
 SECTION, BUILD, DROP, SIGN_OFF, SIGN_ON = (
@@ -67,6 +71,8 @@ def plan(timeline: dict[str, Any], neon_sign: bool) -> list[Cue]:
         previous = section
         cues.append(Cue(_snap(float(entry["start"]), downbeats), SECTION, section))
     for drop in timeline.get("drops") or ():
+        if float(drop.get("strength", 0)) < DROP_STRENGTH:
+            continue
         time = float(drop["time"])
         build = float(drop.get("build_start", time))
         builds = float(drop.get("strength", 0)) >= BUILD_STRENGTH and build < time

@@ -330,7 +330,10 @@ song's structure instead of the reactive trackers above (`choreo.py`):
 | verse | normal |
 | intro, break, bridge, outro | quiet |
 | a drop's build-up bar (strength ≥ 0.3) | quiet; in neon songs the Good Vibes sign goes dark |
-| the drop | loud, the strip flash, the sign back on |
+| the drop (strength ≥ 0.2) | loud, the strip flash, the sign back on |
+
+Drops the service marks below strength 0.2 (a jump in drums and bass under
+about 2.2×) get no cue: in calm songs they are a fuller bar, not a drop.
 
 Section starts within 0.25 s of a downbeat move onto it, so bulbs change on
 the first beat of a bar. The lookup returns each song's library `path`
