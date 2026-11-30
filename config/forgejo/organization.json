@@ -26,5 +26,12 @@
       "members": ["repo-monitor"]
     }
   },
-  "units": ["repo.code", "repo.issues", "repo.pulls", "repo.releases"]
+  "units": ["repo.code", "repo.issues", "repo.pulls", "repo.releases"],
+  "repositories": {
+    "canvas-mcp": {
+      "private": false,
+      "default_branch": "main",
+      "github_mirror": "JEFF7712/canvas-mcp"
+    }
+  }
 }

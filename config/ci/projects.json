@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "total_projects": 45,
+  "total_projects": 46,
   "projects": [
     {
       "name": "JEFF7712",
@@ -142,6 +142,23 @@
         "tier": "sandbox"
       },
       "woodpecker_repository_id": 22
+    },
+    {
+      "name": "canvas-mcp",
+      "github_repo": "JEFF7712/canvas-mcp",
+      "forgejo_repo": "JEFF7712/canvas-mcp",
+      "visibility": "public",
+      "state": "already-primary",
+      "is_fork": false,
+      "is_archived": false,
+      "default_branch": "main",
+      "local_path": null,
+      "ci": {
+        "kind": "none",
+        "tier": "none"
+      },
+      "woodpecker_repository_id": null,
+      "github_mirror": true
     },
     {
       "name": "cctop",
