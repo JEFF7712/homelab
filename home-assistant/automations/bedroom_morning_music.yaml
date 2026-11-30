@@ -8,7 +8,8 @@ description: >-
   playing.
   Shuffle is settled before the play so the first track is random: the
   Music Assistant shuffle and clear commands are no-ops while the player's
-  source is Spotify Connect, so the queue source is selected first, and
+  source is Spotify Connect, so the queue source is selected first (only
+  when another source holds the player; on the queue it offers none), and
   clearing drops any dynamic (radio) source that would otherwise reset
   shuffle on replace. The Spotify playlist URI is used rather than the
   library id because a local-file copy of the playlist shares its name.
@@ -62,11 +63,20 @@ actions:
                 value_template: "{{ not is_state('binary_sensor.bedroom_speaker_bluetooth', 'on') }}"
             then:
               - stop: Bedroom speaker is not connected; skipping wake-up music.
-          - action: media_player.select_source
-            target:
-              entity_id: media_player.bedroom_speaker
-            data:
-              source: "{{ queue_source }}"
+          # Only while another source (Spotify Connect) holds the player:
+          # already on the queue, Music Assistant offers no sources and
+          # rejects select_source, which failed the run (2026-11-30).
+          - if:
+              - condition: template
+                value_template: >-
+                  {{ state_attr(player, 'source') != queue_source
+                  and queue_source in (state_attr(player, 'source_list') or []) }}
+            then:
+              - action: media_player.select_source
+                target:
+                  entity_id: media_player.bedroom_speaker
+                data:
+                  source: "{{ queue_source }}"
           - action: media_player.clear_playlist
             target:
               entity_id: media_player.bedroom_speaker

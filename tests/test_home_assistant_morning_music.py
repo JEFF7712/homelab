@@ -41,6 +41,31 @@ class BedroomMorningMusicTests(unittest.TestCase):
         )
         return ast.literal_eval(value.strip()) if isinstance(value, str) else value
 
+    def order(self) -> list[str | None]:
+        """Each start step's action; a guarded step counts as its action."""
+        return [
+            step.get("action") or (step.get("then") or [{}])[0].get("action")
+            for step in self.start["sequence"]
+        ]
+
+    def test_switches_to_the_queue_only_when_another_source_holds_it(self) -> None:
+        # On the queue Music Assistant offers no sources and rejects
+        # select_source; that failed the wake-up run on 2026-11-30.
+        step = self.start["sequence"][self.order().index("media_player.select_source")]
+        template = step["if"][0]["value_template"]
+        spotify = "Spotify Connect (Bedroom Speaker)"
+        cases = [
+            ({"source": QUEUE, "source_list": None}, False),
+            ({"source": spotify, "source_list": [spotify, QUEUE]}, True),
+            ({"source": spotify, "source_list": None}, False),
+            ({"source": None, "source_list": None}, False),
+        ]
+        for attrs, switches in cases:
+            with self.subTest(attrs=attrs):
+                self.assertIs(
+                    self.render_stop_condition(template, "idle", attrs), switches
+                )
+
     def test_starts_at_wake_time_only_when_home(self) -> None:
         start_trigger = next(t for t in self.config["triggers"] if t["id"] == "start")
         self.assertEqual(start_trigger["at"], "input_datetime.bedroom_wake_time")
@@ -61,7 +86,7 @@ class BedroomMorningMusicTests(unittest.TestCase):
         # Shuffle and clear are no-ops on a Spotify Connect source, and clearing
         # drops a dynamic source that would reset shuffle on replace; only this
         # order makes the first track random.
-        order = [step.get("action") for step in self.start["sequence"]]
+        order = self.order()
         self.assertLess(
             order.index("media_player.select_source"),
             order.index("media_player.clear_playlist"),
@@ -85,7 +110,7 @@ class BedroomMorningMusicTests(unittest.TestCase):
         # A powered-off speaker played 20 minutes into silence (2026-11-14);
         # the run must end before touching the player when Bluetooth is down.
         sequence = self.start["sequence"]
-        order = [step.get("action") for step in sequence]
+        order = self.order()
         connect = order.index("rest_command.bose_speaker_connect")
         guard = next(
             i
