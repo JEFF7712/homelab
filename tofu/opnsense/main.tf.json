@@ -85,6 +85,13 @@
         "mac_address": "7c:67:ab:16:23:b7",
         "subnet_id": "542fde27-1972-42e1-9376-057b5cae2f5e"
       },
+      "rupan_bedroom_wled": {
+        "description": "Rupan's bedroom WLED controller",
+        "hostname": "wled-rupan-bedroom",
+        "ip_address": "10.0.20.114",
+        "mac_address": "20:9b:a9:93:a3:44",
+        "subnet_id": "542fde27-1972-42e1-9376-057b5cae2f5e"
+      },
       "sams_pc": {
         "description": "Sam's gaming PC (Sunshine streaming host)",
         "hostname": "wabungus",
@@ -1397,6 +1404,32 @@
           ]
         },
         "sequence": 314
+      },
+      "infrastructure-allow-rupan-bedroom-wled": {
+        "description": "Allow infrastructure and LedFx to Rupan's bedroom WLED strip",
+        "enabled": true,
+        "filter": {
+          "action": "pass",
+          "destination": {
+            "net": "10.0.20.114/32",
+            "port": "wled_ports"
+          },
+          "direction": "in",
+          "ip_protocol": "inet",
+          "log": false,
+          "protocol": "TCP/UDP",
+          "quick": true,
+          "source": {
+            "net": "10.0.30.0/24",
+            "port": ""
+          }
+        },
+        "interface": {
+          "interface": [
+            "opt3"
+          ]
+        },
+        "sequence": 322
       },
       "infrastructure-allow-spotify-matrix": {
         "description": "Allow Kubernetes nodes to Pico W matrix TCP receiver",

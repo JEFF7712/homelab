@@ -74,6 +74,22 @@
         "hw.led.ins.0.ledma": 255,
         "hw.led.ins.0.maxpwr": 5000
       }
+    },
+    "rupan-bedroom": {
+      "device": "rupan_bedroom_wled",
+      "secret": "wled-rupan-bedroom",
+      "settings": {
+        "id.name": "Bedroom LED Strip",
+        "id.mdns": "wled-rupan-bedroom",
+        "def.ps": 0,
+        "hw.led.total": 91,
+        "hw.led.maxpwr": 4000,
+        "hw.led.ins.0.type": 22,
+        "hw.led.ins.0.pin": [16],
+        "hw.led.ins.0.len": 91,
+        "hw.led.ins.0.ledma": 55,
+        "hw.led.ins.0.maxpwr": 4000
+      }
     }
   }
 }

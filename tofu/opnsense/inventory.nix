@@ -104,6 +104,13 @@
         mac = "4c:c3:82:e4:6a:b8";
         network = "clients";
       };
+      rupan_bedroom_wled = {
+        description = "Rupan's bedroom WLED controller";
+        hostname = "wled-rupan-bedroom";
+        address = "10.0.20.114";
+        mac = "20:9b:a9:93:a3:44";
+        network = "clients";
+      };
       sams_pc = {
         description = "Sam's gaming PC (Sunshine streaming host)";
         hostname = "wabungus";
@@ -1195,6 +1202,30 @@
           };
           destination = {
             net = "${config.homelab.devices.kitchen_counter_wled.address}/32";
+            port = "wled_ports";
+          };
+        };
+      };
+      infrastructure-allow-rupan-bedroom-wled = {
+        description = "Allow infrastructure and LedFx to Rupan's bedroom WLED strip";
+        enabled = true;
+        sequence = 322;
+        interface = {
+          interface = [ "opt3" ];
+        };
+        filter = {
+          action = "pass";
+          direction = "in";
+          ip_protocol = "inet";
+          protocol = "TCP/UDP";
+          quick = true;
+          log = false;
+          source = {
+            net = config.homelab.networks.infrastructure.cidr;
+            port = "";
+          };
+          destination = {
+            net = "${config.homelab.devices.rupan_bedroom_wled.address}/32";
             port = "wled_ports";
           };
         };
