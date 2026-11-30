@@ -1,4 +1,5 @@
 import datetime as dt
+import fcntl
 import importlib
 import io
 import json
@@ -336,6 +337,24 @@ class SyncTests(unittest.TestCase):
             json.loads((self.config.data / "status.json").read_text())["state"],
             "token rejected",
         )
+
+    def test_sync_lock_serializes_cycles(self) -> None:
+        lock = self.root / "sync.lock"
+        with (
+            canvas_sync.sync_lock(lock),
+            lock.open("a") as other,
+            self.assertRaises(BlockingIOError),
+        ):
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        with lock.open("a") as other:
+            fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+    def test_write_json_leaves_no_shared_temp_file(self) -> None:
+        target = self.root / "out" / "snapshot.json"
+        canvas_sync.write_json(target, {"a": 1})
+        canvas_sync.write_json(target, {"a": 2})
+        self.assertEqual(json.loads(target.read_text()), {"a": 2})
+        self.assertEqual([p.name for p in target.parent.iterdir()], ["snapshot.json"])
 
     def test_oversized_files_are_listed_but_not_downloaded(self) -> None:
         self.config.max_file_bytes = 10
