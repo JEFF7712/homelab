@@ -885,6 +885,9 @@
   entity_id: sensor.weather
   labels: []
 - disabled_by: integration
+  entity_id: sensor.wled_free_memory
+  labels: []
+- disabled_by: integration
   entity_id: sensor.wled_gledopto_free_memory
   labels: []
 - disabled_by: integration
@@ -919,6 +922,21 @@
   labels: []
 - disabled_by: integration
   entity_id: sensor.wled_gledopto_wi_fi_signal_2
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.wled_uptime
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.wled_wi_fi_bssid
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.wled_wi_fi_channel
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.wled_wi_fi_rssi
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.wled_wi_fi_signal
   labels: []
 - disabled_by: integration
   entity_id: sensor.zigbee2mqtt_bridge_coordinator_version
