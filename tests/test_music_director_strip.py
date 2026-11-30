@@ -467,6 +467,10 @@ TIMELINE = {
 }
 
 
+# The director keys tracks as artist, title and album.
+TRACK = "Artist\nSong\nAlbum"
+
+
 def with_timeline(music: Any) -> None:
     from dataclasses import replace
 
@@ -515,7 +519,7 @@ class TestTimelineCues(unittest.IsolatedAsyncioTestCase):
         music, hass, _ = make_director()
         with_timeline(music)
         await music._apply(song(music))
-        music._track_key = "key"
+        music._track_key = TRACK
         replies = [(202, {"status": "queued"}), (200, TIMELINE)]
 
         async def fake(path: str) -> tuple[int, Any]:
@@ -526,7 +530,7 @@ class TestTimelineCues(unittest.IsolatedAsyncioTestCase):
         saved = director.TIMELINE_RETRY_SECONDS
         director.TIMELINE_RETRY_SECONDS = 0
         try:
-            await music._fetch_timeline("key", "Artist/Album/01 Song.flac")
+            await music._fetch_timeline(TRACK, "Artist/Album/01 Song.flac")
         finally:
             director.TIMELINE_RETRY_SECONDS = saved
         self.assertIsNotNone(music.follower)
@@ -538,15 +542,15 @@ class TestTimelineCues(unittest.IsolatedAsyncioTestCase):
         music, _, _ = make_director()
         with_timeline(music)
         decision = song(music)
-        music._start_timeline("key", decision)
+        music._start_timeline(TRACK, decision)
         self.assertEqual(music.timeline_status, "not in library")
 
         async def missing(path: str) -> tuple[int, Any]:
             return 404, {"error": "not in the library"}
 
         music._timeline = missing
-        music._track_key = "key"
-        await music._fetch_timeline("key", "gone.flac")
+        music._track_key = TRACK
+        await music._fetch_timeline(TRACK, "gone.flac")
         self.assertIsNone(music.follower)
         self.assertEqual(music.timeline_status, "not in library")
 
