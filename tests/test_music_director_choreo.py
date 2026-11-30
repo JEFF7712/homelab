@@ -145,12 +145,23 @@ class TestPlan(unittest.TestCase):
     def test_weak_drops_flash_without_a_build(self) -> None:
         timeline = {
             **TIMELINE,
-            "drops": [{"time": 32.0, "build_start": 30.0, "strength": 0.1}],
+            "drops": [{"time": 32.0, "build_start": 30.0, "strength": 0.25}],
         }
         kinds = [c.kind for c in choreo.plan(timeline, neon_sign=True)]
         self.assertNotIn(choreo.BUILD, kinds)
         self.assertNotIn(choreo.SIGN_OFF, kinds)
         self.assertIn(choreo.DROP, kinds)
+
+    def test_barely_marked_drops_are_not_drops(self) -> None:
+        # As in Get You: a fuller bar in a calm song, no flash and no build.
+        timeline = {
+            **TIMELINE,
+            "drops": [{"time": 32.0, "build_start": 30.0, "strength": 0.02}],
+        }
+        cues = choreo.plan(timeline, neon_sign=True)
+        self.assertFalse({choreo.DROP, choreo.BUILD} & {c.kind for c in cues})
+        # The chorus that starts there keeps its own section cue.
+        self.assertIn((32.0, choreo.SECTION), [(c.time, c.kind) for c in cues])
 
     def test_due_cues_and_the_section_when_joining_mid_song(self) -> None:
         cues = choreo.plan(TIMELINE, neon_sign=False)
