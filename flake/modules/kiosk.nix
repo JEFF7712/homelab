@@ -182,6 +182,12 @@ in
       description = "Extra configuration appended to the generated Sway config when compositor is sway.";
     };
 
+    frameWatchdog = lib.mkOption {
+      type = lib.types.bool;
+      default = false;
+      description = "Restart the Sway kiosk when Chromium, visible on a powered output, stops receiving frames (a failed page flip can freeze the monitor on its last frame).";
+    };
+
     haTokenFile = lib.mkOption {
       type = lib.types.nullOr lib.types.str;
       default = null;
@@ -328,10 +334,31 @@ in
       '';
     };
 
+    # Root, to restart the compositor unit and read the kiosk user's Sway socket.
+    systemd.services."kiosk-frame-watchdog" = lib.mkIf cfg.frameWatchdog {
+      description = "Restart the Sway kiosk when its display stops presenting frames";
+      after = [ "sway-tty1.service" ];
+      wantedBy = [ "multi-user.target" ];
+      serviceConfig = {
+        Restart = "always";
+        RestartSec = "30s";
+      };
+      path = [ pkgs.systemd ];
+      script = ''
+        exec ${pkgs.python3}/bin/python3 ${./kiosk-frame-watchdog.py} \
+          --runtime-dir /run/user/${toString config.users.users.${cfg.user}.uid} \
+          --unit sway-tty1.service
+      '';
+    };
+
     assertions = [
       {
         assertion = (cfg.haDashboardTokenFile == null) == (cfg.haDashboardUrl == null);
         message = "homelab.kiosk: set haDashboardTokenFile and haDashboardUrl together";
+      }
+      {
+        assertion = !cfg.frameWatchdog || cfg.compositor == "sway";
+        message = "homelab.kiosk.frameWatchdog requires the Sway compositor";
       }
     ];
 

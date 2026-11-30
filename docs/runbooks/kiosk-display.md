@@ -226,3 +226,22 @@ page. Sway can stay active with a black background when Chromium exits.
 The Sway launcher logs Chromium's exit status and retries after three
 seconds while the originating compositor is still running. Browser messages
 are in the kiosk user's journal.
+
+If the monitor is frozen on an old screen (a print view hours after the print
+ended) while `/state` reports the current mode, Sway has stopped presenting
+frames. On 2026-11-29 a burst of `Atomic commit failed: Device or resource
+busy` / `Page-flip failed on output HDMI-A-1` errors (in
+`journalctl _SYSTEMD_UNIT=sway-tty1.service`) left Sway never scheduling
+another frame. Chromium and the page kept running but got no frame callbacks,
+so the panel kept the last frame for 19 hours. Confirm the freeze over CDP:
+`requestAnimationFrame` never fires, though `document.visibilityState` is
+`visible`.
+
+`homelab.kiosk.frameWatchdog` (enabled on homelab-04) runs the root
+`kiosk-frame-watchdog.service` (`flake/modules/kiosk-frame-watchdog.py`).
+Every minute it counts the page's animation frames over three seconds. It
+skips the probe when Sway reports another window visible on Chromium's output
+(AirPlay, Moonlight), when that output is powered off, or when the page is
+hidden. Three consecutive frameless probes restart `sway-tty1`, at most once
+per 15 minutes. `journalctl -u kiosk-frame-watchdog` logs each frameless probe
+and `display frozen; restarting sway-tty1.service`.

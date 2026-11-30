@@ -42,6 +42,7 @@ pyright_paths=(
   scripts/voice_stt_switch.py scripts/voice_topology.py scripts/canvas_token.py
   gitops/canvas/app
   flake/modules/moonlight-autostart.py flake/modules/repo_monitor.py flake/modules/kiosk-rotate.py
+  flake/modules/kiosk-frame-watchdog.py
   flake/modules/kiosk-ha-token-seed.py flake/modules/jarvis-spectrum.py
   flake/modules/bedroom-bluetooth.py flake/modules/omarchy_vm
   gitops/observability/network-monitor/monitor.py gitops/media/spotify-sync/sync.py
