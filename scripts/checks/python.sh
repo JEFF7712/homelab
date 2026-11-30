@@ -23,7 +23,7 @@ ruff check --select E,F,I,UP --ignore E501 "${ruff_paths[@]}" "${ruff_lint_only_
 # Left out of pyright because their imports exist only on the target host or
 # in a separate environment, not in this dev shell: the MQTT/BLE/NVML/numpy
 # host bridges in flake/modules (ledfx-roku-bridge, roku-bridge,
-# roku-cloud-bridge, apollo-ble-bridge, controller-pairer, bedroom-audio-fft,
+# apollo-ble-bridge, controller-pairer, bedroom-audio-fft,
 # nvidia_gpu_exporter), scripts/jarvis_wake_eval.py, scripts/voice_id, and
 # the services/* subprojects, which type-check in their own uv environments,
 # and gitops/voice/satellite's __main__.py and satellite.py, patched copies

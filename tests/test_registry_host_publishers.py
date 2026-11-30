@@ -79,6 +79,10 @@ def run(hosts: Hosts, authenticates: bool = True) -> tuple[str, Any]:
         patch.dict("os.environ", {"NIX_SSHOPTS": "-i key"}),
         patch("scripts.registry.provision_host_publishers.subprocess.run", hosts.run),
         patch(
+            "scripts.registry.provision_host_publishers.RELEASES",
+            {SONG.name: SONG},
+        ),
+        patch(
             "scripts.registry.provision_host_publishers.authenticates",
             return_value=authenticates,
         ),
@@ -90,9 +94,11 @@ def run(hosts: Hosts, authenticates: bool = True) -> tuple[str, Any]:
 
 
 class ProvisionHostPublishersTest(unittest.TestCase):
-    def test_song_timeline_is_builder_held(self) -> None:
-        self.assertIn(SONG.identity, host_identities())
-        self.assertNotIn("publisher-spotify-matrix", host_identities())
+    def test_every_release_is_builder_held(self) -> None:
+        self.assertEqual(
+            host_identities(), {release.identity for release in RELEASES.values()}
+        )
+        self.assertIn("publisher-spotify-matrix", host_identities())
 
     def test_missing_credential_is_issued_swapped_and_installed(self) -> None:
         hosts = Hosts([SONG.identity])
@@ -152,17 +158,25 @@ class ProvisionHostPublishersTest(unittest.TestCase):
                 run(hosts)
             self.assertEqual(hosts.writes(), [])
 
-    def test_merge_keeps_only_missing_builder_held_entries(self) -> None:
-        secret = "node:$2y$secret\npublisher-spotify-matrix:$2y$s\n"
-        live = f"node:$2y$live\n{SONG.identity}:$2y$held\npublisher-stale:$2y$x\n"
-        self.assertEqual(
-            merge(secret, live, {SONG.identity, "publisher-stale-unused"}),
-            secret + f"{SONG.identity}:$2y$held\n",
+    def test_merge_takes_builder_held_entries_from_the_live_file(self) -> None:
+        secret = "node:$2y$secret\npublisher-spotify-matrix:$2y$stale\n"
+        live = (
+            "node:$2y$live\n"
+            f"{SONG.identity}:$2y$held\n"
+            "publisher-spotify-matrix:$2y$rotated\n"
+            "publisher-stale:$2y$x\n"
         )
+        identities = {SONG.identity, "publisher-spotify-matrix", "publisher-gone"}
+        # Live wins for a builder-held identity, even over the secret's entry;
+        # every other identity comes only from the secret.
         self.assertEqual(
-            merge(secret + f"{SONG.identity}:$2y$s\n", live, {SONG.identity}),
-            secret + f"{SONG.identity}:$2y$s\n",
+            merge(secret, live, identities),
+            "node:$2y$secret\n"
+            f"{SONG.identity}:$2y$held\n"
+            "publisher-spotify-matrix:$2y$rotated\n",
         )
+        # Before provisioning the secret's entry stays.
+        self.assertEqual(merge(secret, "node:$2y$live\n", identities), secret)
 
     def test_platform_deploy_installs_the_merged_htpasswd(self) -> None:
         catalog = json.loads((ROOT / "config/ci/operations.json").read_text())
@@ -183,17 +197,17 @@ class ProvisionHostPublishersTest(unittest.TestCase):
 
 
 class BuilderHeldCredentialTest(unittest.TestCase):
-    def test_worker_reads_the_held_file_and_refuses_a_supplied_one(self) -> None:
+    def test_worker_reads_the_held_file(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             held = Path(directory)
             with patch("scripts.ci.service_release.HOST_CREDENTIALS", held):
                 with self.assertRaisesRegex(
                     ValueError, "registry-provision-publishers"
                 ):
-                    release_auth(SONG, {})
+                    release_auth(SONG)
                 document = json.loads(auth_file(SONG.identity, "pw"))
                 (held / "song-timeline.json").write_text(json.dumps(document))
-                self.assertEqual(release_auth(SONG, {}), document)
+                self.assertEqual(release_auth(SONG), document)
 
 
 if __name__ == "__main__":

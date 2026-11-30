@@ -24,6 +24,12 @@ but not downloaded (`CANVAS_MAX_FILE_MB`, `CANVAS_FILES_BUDGET_GB`). A course
 that leaves the active enrollment list at the end of a term stays in the
 snapshot marked `archived`, and its cached files stay with it.
 
+Some instructors hide the Files and Pages tabs but link the same items from
+modules. When a module links a file or page that the tab listing does not
+include, the worker fetches it directly. Those files appear under the folder
+`module: <module name>`. Items Canvas refuses are counted in the course's
+`errors["module items"]`.
+
 The namespace is excluded from orchestrator evidence
 (`config/orchestrator/evidence-namespaces.json`) because its logs and data
 are academic records.
@@ -49,6 +55,13 @@ Tools: `canvas_status`, `list_courses`, `get_upcoming_assignments`,
 `get_recent_announcements`, `get_course_modules`, `get_page`, `get_syllabus`,
 `list_course_files`, `read_course_file`, `search_course_materials`. Every
 result carries `synced_at`.
+
+A course can be named by its Canvas id, its full code, or subject and number.
+Common short forms work: `CS 354` for COMPSCI and `Phil 551` for PHILOS
+(`SUBJECT_ALIASES` in `canvas_data.py`). By default, tools that cover every
+course skip non-credit shells such as trainings and advising, whose term is
+not Fall, Spring or Summer. Pass `include_other: true` to include them. A
+shell named explicitly still resolves.
 
 `project_grade` takes group weights and graded points from Canvas and solves
 for the average needed on the remaining ungraded work to reach each cutoff.

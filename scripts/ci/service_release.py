@@ -44,11 +44,6 @@ class Release:
     identity: str
     record: str
     consumers: tuple[str, ...]
-    # The Woodpecker file secret holding the publisher's OCI auth file. None
-    # means the builder holds it in HOST_CREDENTIALS, installed by the
-    # registry-provision-publishers operation, so a new service needs no
-    # operator-created secret.
-    auth_variable: str | None
     # Expected runtime contract; None skips that field for vendor bases.
     entrypoint: tuple[str, ...] | None = None
     user: str | None = None
@@ -75,7 +70,6 @@ RELEASES = {
             identity="publisher-spotify-matrix",
             record="first-party-apps-spotify-matrix",
             consumers=("gitops/led-matrix/deployment.yaml",),
-            auth_variable="REGISTRY_MATRIX_PUBLISHER_AUTH_FILE",
             entrypoint=("python", "/app/ha_matrix_streamer.py"),
             user="1000:1000",
             requirements="requirements.txt",
@@ -93,7 +87,6 @@ RELEASES = {
             identity="publisher-bus-display",
             record="first-party-apps-bus-display-244cb03cb790",
             consumers=("gitops/websites/bus-display/deployment.yaml",),
-            auth_variable="REGISTRY_BUS_DISPLAY_PUBLISHER_AUTH_FILE",
             entrypoint=("python3", "/app/bus_service.py"),
             user="1000:1000",
             wheel_fetch="services/bus-display/scripts/fetch-wheels.sh",
@@ -105,7 +98,6 @@ RELEASES = {
             identity="publisher-lidarr-extended",
             record="first-party-apps-lidarr-extended-c59cbeca30f2",
             consumers=("gitops/media/arr.yaml",),
-            auth_variable="REGISTRY_LIDARR_EXTENDED_PUBLISHER_AUTH_FILE",
             build_network=True,
         ),
         # CUDA wheels and model weights come from outside PyPI, so the build
@@ -117,7 +109,6 @@ RELEASES = {
             identity="publisher-song-timeline",
             record="first-party-apps-song-timeline",
             consumers=("gitops/media/song-timeline.yaml",),
-            auth_variable=None,
             entrypoint=("python", "/app/server.py"),
             user="1000:1000",
             tests=("test_timeline.py", "test_jobs.py"),
@@ -127,6 +118,8 @@ RELEASES = {
     )
 }
 IMAGE_PLACEHOLDER = "__IMAGE__"
+# Publisher OCI auth files the builder holds, one per release, installed by
+# the registry-provision-publishers operation; no job ever carries them.
 HOST_CREDENTIALS = Path("/persist/service-release-ci/publishers")
 OWNER = "JEFF7712/homelab"
 
@@ -154,10 +147,7 @@ def host_credential(release: Release) -> Path:
     return HOST_CREDENTIALS / f"{release.name}.json"
 
 
-def release_auth(release: Release, request: dict[str, Any]) -> dict[str, Any]:
-    """The publisher auth file: from the request, or held by the builder."""
-    if release.auth_variable is not None:
-        return request["publisher_auth"]
+def release_auth(release: Release) -> dict[str, Any]:
     path = host_credential(release)
     if not path.is_file():
         raise ValueError(
@@ -196,9 +186,7 @@ def check_request(request: dict[str, Any]) -> Release:
     for name in ("number", "parent"):
         if type(request.get(name)) is not int or request[name] <= 0:
             raise ValueError("Service release requires positive pipeline identities")
-    if release.auth_variable is not None:
-        publisher_auth(release, request.get("publisher_auth", {}))
-    elif "publisher_auth" in request:
+    if "publisher_auth" in request:
         raise ValueError(f"{release.name} uses the builder-held publisher credential")
     password = request.get("registry_read_password", "")
     if not password or any(c in password for c in "\r\n"):
@@ -345,7 +333,7 @@ def pinned_base(dockerfile: str) -> str | None:
 
 def worker(request: dict[str, Any]) -> dict[str, Any]:
     release = check_request(request)
-    credential = release_auth(release, request)
+    credential = release_auth(release)
     token = preflight(release, credential)
     root = Path("/persist/service-release-ci")
     root.mkdir(mode=0o700, exist_ok=True)
@@ -685,13 +673,7 @@ def coordinate(name: str) -> None:
         "parent": int(os.environ["CI_OPERATION_PARENT"]),
         "registry_read_password": os.environ["REGISTRY_READ_PASSWORD"],
     }
-    if release.auth_variable is not None:
-        request["publisher_auth"] = json.loads(
-            Path(os.environ[release.auth_variable]).read_text()
-        )
     check_request(request)
-    if release.auth_variable is not None:
-        preflight(release, request["publisher_auth"])
     request["source_archive"] = base64.b64encode(source_archive(release, sha)).decode()
     # The builder account's forced command runs the worker deployed on
     # homelab-04; no code or command travels with the request.

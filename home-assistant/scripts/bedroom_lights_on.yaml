@@ -22,7 +22,7 @@ sequence:
       - condition: template
         value_template: >-
           {{ expand('light.desk_lamp_desk_lamp', 'light.floor_lamp_floor_lamp',
-          'light.light_strip_light_strip', 'light.bus_display',
+          'light.bedroom_led_strip', 'light.bus_display',
           'switch.bedroom_window_plug', 'switch.bedroom_mushroom_plug')
           | selectattr('state', 'eq', 'on') | list | count == 0 }}
     then:
@@ -32,7 +32,7 @@ sequence:
           lights:
             - light.desk_lamp_desk_lamp
             - light.floor_lamp_floor_lamp
-            - light.light_strip_light_strip
+            - light.bedroom_led_strip
           manual_control: true
       - action: scene.turn_on
         target:
@@ -48,7 +48,7 @@ sequence:
           entity_id:
             - light.desk_lamp_desk_lamp
             - light.floor_lamp_floor_lamp
-            - light.light_strip_light_strip
+            - light.bedroom_led_strip
             - light.bus_display
   - action: input_boolean.turn_on
     target:

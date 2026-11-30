@@ -240,6 +240,7 @@ class Syncer:
             for a in announcements or []
         ]
         course["files"] = self.files(course, base, (old or {}).get("files", []))
+        self.module_items(course, base, old or {})
         return course
 
     def pages(
@@ -251,7 +252,8 @@ class Syncer:
             lambda: list(self.client.paginate(f"{base}/pages", limit=300)),
         )
         if listed is None:
-            return old
+            # Pages tab hidden: module-linked pages are refetched below.
+            return [p for p in old if p.get("source") != "module"]
         bodies = {p["url"]: p for p in old if p.get("body") is not None}
         pages = []
         for page in listed:
@@ -279,7 +281,7 @@ class Syncer:
         )
         previous = {f["id"]: f for f in old}
         if listed is None:
-            return old
+            return [f for f in old if f.get("source") != "module"]
         folders: dict[int, str] = {}
         folder_list = _section(
             course, "folders", lambda: list(self.client.paginate(f"{base}/folders"))
@@ -301,8 +303,76 @@ class Syncer:
             files.append(entry)
         # Files removed from Canvas keep their cached copy.
         current = {f["id"] for f in files}
-        files += [f for f in old if f["id"] not in current and f.get("local_path")]
+        files += [
+            f
+            for f in old
+            if f["id"] not in current
+            and f.get("local_path")
+            and f.get("source") != "module"
+        ]
         return files
+
+    def module_items(
+        self, course: dict[str, Any], base: str, old: dict[str, Any]
+    ) -> None:
+        """Fetch pages and files that modules link to but the tab lists hide.
+
+        Instructors often hide the Files and Pages tabs while linking the
+        same items from modules, where students can still open them.
+        """
+        page_urls = {p["url"] for p in course["pages"]}
+        file_ids = {f["id"] for f in course["files"]}
+        old_files = {f["id"]: f for f in old.get("files", [])}
+        refused = 0
+        for module in course["modules"]:
+            for item in module["items"]:
+                if item.get("type") == "Page" and item.get("page_url") not in page_urls:
+                    url = item["page_url"]
+                    try:
+                        page = self.client.get(f"{base}/pages/{url}")
+                    except CanvasHTTPError:
+                        refused += 1
+                        continue
+                    page_urls.add(url)
+                    course["pages"].append(
+                        {
+                            **pick(page, ("url", "title", "updated_at", "body")),
+                            "source": "module",
+                        }
+                    )
+                elif (
+                    item.get("type") == "File"
+                    and item.get("content_id") not in file_ids
+                ):
+                    file_id = item["content_id"]
+                    try:
+                        raw = self.client.get(f"{base}/files/{file_id}")
+                    except CanvasHTTPError:
+                        refused += 1
+                        continue
+                    file_ids.add(file_id)
+                    entry = {
+                        **pick(raw, ("id", "display_name", "size", "updated_at")),
+                        "content_type": raw.get("content-type"),
+                        "folder": f"module: {module.get('name')}",
+                        "source": "module",
+                    }
+                    entry["local_path"] = self.cached_file(
+                        course["id"], raw, old_files.get(file_id)
+                    )
+                    course["files"].append(entry)
+        # A module file that became unreachable keeps its cached copy.
+        course["files"] += [
+            f
+            for f in old.get("files", [])
+            if f.get("source") == "module"
+            and f["id"] not in file_ids
+            and f.get("local_path")
+        ]
+        if refused:
+            course.setdefault("errors", {})["module items"] = (
+                f"{refused} not accessible"
+            )
 
     def cached_file(
         self, course_id: int, raw: dict[str, Any], old: dict[str, Any] | None

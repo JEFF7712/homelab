@@ -10,7 +10,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 BEDROOM_LIGHTS = {
     "light.desk_lamp_desk_lamp",
     "light.floor_lamp_floor_lamp",
-    "light.light_strip_light_strip",
+    "light.bedroom_led_strip",
 }
 
 SHARED_ZIGBEE_LIGHTS = {
