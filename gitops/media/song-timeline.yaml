@@ -1,0 +1,144 @@
+# song-timeline: All-In-One timelines for Music Mode (services/song-timeline).
+# The first song-timeline-publish renders this template into
+# gitops/media/song-timeline.yaml with the published digest; later
+# publishes move that digest. Edit the template and the rendered file
+# together.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: song-timeline-data
+  namespace: media
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: nfs-cluster
+  resources:
+    requests:
+      storage: 2Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: song-timeline
+  namespace: media
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: song-timeline
+  template:
+    metadata:
+      labels:
+        app: song-timeline
+    spec:
+      runtimeClassName: nvidia
+      # homelab-05's T600 is free; homelab-04's GPU serves speech-to-text.
+      # LedFx and the soundbar share this host, so the analyzer is capped
+      # well below it and the batch runs at night (BATCH_HOURS).
+      nodeSelector:
+        kubernetes.io/hostname: homelab-05
+        nvidia.com/gpu.present: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: song-timeline
+          image: registry.rupan.dev/apps/song-timeline@sha256:8b99fce9082de6c8c7fc27a2e717e7771486a87c6699b0db548c5aee5c8980e9
+          env:
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: all
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: compute,utility
+            - name: TZ
+              value: America/Chicago
+            - name: BATCH_HOURS
+              value: "2-10"
+            - name: LIBRARY_ROOT
+              value: /media/music
+            - name: STORE
+              value: /data/timelines
+          ports:
+            - containerPort: 8890
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 60
+            failureThreshold: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 250m
+              memory: 2Gi
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "2"
+              memory: 6Gi
+              nvidia.com/gpu: "1"
+          volumeMounts:
+            - name: media
+              mountPath: /media
+              readOnly: true
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: media
+          persistentVolumeClaim:
+            claimName: media-library
+            readOnly: true
+        - name: data
+          persistentVolumeClaim:
+            claimName: song-timeline-data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 4Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: song-timeline
+  namespace: media
+spec:
+  selector:
+    app: song-timeline
+  ports:
+    - port: 8890
+      targetPort: http
+---
+# Home Assistant runs with hostNetwork, so its requests arrive with a node
+# identity the namespace policy does not match (as for navidrome-lookup).
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: song-timeline-from-nodes
+  namespace: media
+spec:
+  endpointSelector:
+    matchLabels:
+      app: song-timeline
+  ingress:
+    - fromEntities:
+        - host
+        - remote-node
+      toPorts:
+        - ports:
+            - port: "8890"
+              protocol: TCP
