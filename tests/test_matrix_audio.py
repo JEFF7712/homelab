@@ -393,7 +393,9 @@ class ReceiverTests(unittest.TestCase):
                     until(lambda h: h["played"] == 1 and h["streaming"])
                     deadline = time.monotonic() + 8
                     while time.monotonic() < deadline:
-                        heard = (root / "out.pcm").read_bytes()
+                        # The fake pacat may not have started yet.
+                        out = root / "out.pcm"
+                        heard = out.read_bytes() if out.exists() else b""
                         if np.any(np.frombuffer(heard[: len(heard) // 2 * 2], "<i2")):
                             break
                         time.sleep(0.05)
