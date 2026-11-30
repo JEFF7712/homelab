@@ -29,16 +29,74 @@ Per-repository collaborator grants made before the teams (for example on
 accounts. Other accounts (`homelab-renovate`, `homelab-policy`,
 `projectctl-observer`, `nixos-agent`) keep their explicit grants.
 
-## New projects
+## New projects and GitHub mirrors
 
-Agents create project repositories in the organization as `homelab-agent`
-(`POST /api/v1/orgs/JEFF7712/repos`), then add the project to
-`config/ci/projects.json` and, for a deployed application,
-`config/ci/applications.json`.
+The `homelab-agent` token cannot create organization repositories (it lacks
+`write:organization`), and push mirrors need repository-admin rights that the
+team does not grant. Neither is widened, because repository admin can also
+change branch protection. Agents declare the repository instead and run the
+`forgejo-provision` CI operation, which needs no operator step.
 
-## Running the reconciler
+1. Add the repository to `repositories` in `config/forgejo/organization.json`:
 
-It needs an organization-owner or site-administrator token with
+   ```json
+   "canvas-mcp": {
+     "private": false,
+     "default_branch": "main",
+     "github_mirror": "JEFF7712/canvas-mcp"
+   }
+   ```
+
+   Omit `github_mirror` for a Forgejo-only repository. For a mirrored one,
+   also add the project to `config/ci/projects.json` with `github_repo` and
+   `"github_mirror": true` so [repo-monitor](repo-monitor.md) watches it (a
+   test enforces this), and, for a deployed application,
+   `config/ci/applications.json`.
+2. Ship with `--deploy forgejo-provision`. The operation creates the
+   repository empty (no README, license or `.gitignore`), corrects its
+   visibility and default branch, adds an SSH push mirror to
+   `<owner>/<name>` on GitHub (sync on commit, every 8 h), and makes
+   `repo-monitor` a repository administrator so it can read the mirror's
+   state. It then reconciles the teams above. Repositories absent from
+   `repositories`, and mirrors that already push to the declared target in
+   any URL form, are left alone.
+3. Push the code as `homelab-agent`; the `agents` team writes every
+   repository.
+4. The operation log prints `mirror JEFF7712/<name> -> <github repo> key: ssh-...`.
+   Add that key as a write deploy key on the GitHub repository. The agent's
+   `gh` login is enough:
+
+   ```sh
+   gh api repos/JEFF7712/<name>/keys -f title='forgejo push mirror (git.rupan.dev)' \
+     -f key='ssh-ed25519 ...' -F read_only=false
+   ```
+
+5. Run `just ship --resume <main-sha> --deploy forgejo-provision` again. It
+   requests a sync of every declared mirror whose repository is not empty and
+   prints any `last_error`. Confirm that the GitHub branches and tags match.
+
+No GitHub token is stored: each mirror has its own key, which one repository
+accepts.
+
+### Owner credential
+
+The operation borrows the organization owner (`rupan`) for one run. Over SSH
+to nas-01 it runs `sudo forgejo-provision-token mint`, a helper from
+`flake/modules/forgejo.nix` that calls `forgejo admin user
+generate-access-token` as the `forgejo` user with the scopes
+`write:organization`, `write:repository` and `read:user`. When the run ends,
+successful or not, it runs `revoke`, which deletes every `forgejo-provision-*`
+token of that user from the database (Forgejo has no token expiry or
+revocation command). `mint` first revokes leftovers of an interrupted run.
+The token is never printed or stored.
+
+A helper change takes effect when nas-01 is deployed. Until then the
+operation fails with `forgejo-provision-token mint: ... command not found`.
+
+## Running the team reconciler by hand
+
+`forgejo-provision` runs it on every run. A manual run needs an
+organization-owner or site-administrator token with
 `write:organization` and `read:user`, expiring within a day. Save it at
 `~/.config/forgejo/org-bootstrap-token` (mode 0600), then:
 
@@ -48,4 +106,4 @@ python -m scripts.forgejo_org apply --token-file ~/.config/forgejo/org-bootstrap
 ```
 
 Revoke the token and delete the file afterwards. No standing credential can
-change the teams; drift is corrected only by such a run.
+change the teams.
