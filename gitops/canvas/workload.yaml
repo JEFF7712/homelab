@@ -1,0 +1,98 @@
+# Read-only Canvas cache and stdio MCP server (docs/runbooks/canvas.md).
+# The cache is rebuildable from Canvas while the token works; downloaded
+# files and archived terms are the part worth keeping.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: canvas-data
+  namespace: canvas
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: nfs-cluster
+  resources:
+    requests:
+      storage: 10Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: canvas
+  namespace: canvas
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: canvas
+  template:
+    metadata:
+      labels:
+        app: canvas
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: canvas
+          image: registry.rupan.dev/upstream/docker.io/library/python@sha256:be8ccd085666c34273c9dc5607c9842f8b2e3116128aae45148ce164c07ce09d  # yamllint disable-line rule:line-length
+          command: [python, /app/canvas_sync.py, serve]
+          env:
+            - {name: CANVAS_BASE_URL, value: 'https://canvas.wisc.edu'}
+            - {name: CANVAS_CREDENTIALS, value: /credentials}
+            - {name: CANVAS_DATA, value: /data}
+            - {name: CANVAS_SYNC_INTERVAL, value: '1800'}
+            - {name: CANVAS_MAX_FILE_MB, value: '50'}
+            - {name: CANVAS_FILES_BUDGET_GB, value: '8'}
+            - {name: PYTHONDONTWRITEBYTECODE, value: '1'}
+            - {name: TZ, value: America/Chicago}
+          ports:
+            - {name: metrics, containerPort: 9464}
+          resources:
+            requests: {cpu: 20m, memory: 96Mi}
+            limits: {cpu: 500m, memory: 384Mi}
+          livenessProbe:
+            httpGet: {path: /healthz, port: metrics}
+            periodSeconds: 60
+            failureThreshold: 3
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: code, mountPath: /app, readOnly: true}
+            - {name: credentials, mountPath: /credentials, readOnly: true}
+            - {name: data, mountPath: /data}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: code
+          configMap: {name: canvas-code}
+        # Optional so the workload runs (and alerts) before the first token.
+        - name: credentials
+          secret: {secretName: canvas-api-token, defaultMode: 0440, optional: true}
+        - name: data
+          persistentVolumeClaim: {claimName: canvas-data}
+        - name: tmp
+          emptyDir: {sizeLimit: 64Mi}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: canvas-metrics
+  namespace: canvas
+  labels:
+    app: canvas
+spec:
+  selector:
+    app: canvas
+  ports:
+    - {name: metrics, port: 9464, targetPort: metrics}

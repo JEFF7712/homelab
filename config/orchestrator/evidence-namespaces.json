@@ -47,6 +47,7 @@
     "cnpg-system": "database operator with superuser access",
     "storage": "NFS provisioner",
     "vaultwarden": "password manager; logs name accounts and client IPs",
+    "canvas": "academic records: grades, coursework and the Canvas API token",
     "cilium-secrets": "network policy and encryption material",
     "default": "unused",
     "kube-node-lease": "node heartbeats only",

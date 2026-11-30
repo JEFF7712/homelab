@@ -6,7 +6,7 @@ for tool in ruff pyright python; do command -v "$tool" >/dev/null || { echo "mis
 ruff_paths=(
   scripts opnsense_reconciler tests flake/modules services/bus-display
   services/led-matrix services/song-timeline gitops/observability/network-monitor gitops/media/spotify-sync
-  gitops/offline/kiwix-update
+  gitops/offline/kiwix-update gitops/canvas/app
 )
 # Scripts that ConfigMap generators deploy from gitops/, linted but not
 # formatted: they were extracted byte for byte from inline ConfigMaps, and
@@ -39,7 +39,8 @@ pyright_paths=(
   scripts/record_jev_decisions.py scripts/recovery_guest.py scripts/recovery_host.py
   scripts/recovery_pack.py scripts/score_l1_acceptance.py
   scripts/navidrome_lookup.py scripts/lan_gateway.py
-  scripts/voice_stt_switch.py scripts/voice_topology.py
+  scripts/voice_stt_switch.py scripts/voice_topology.py scripts/canvas_token.py
+  gitops/canvas/app
   flake/modules/moonlight-autostart.py flake/modules/repo_monitor.py flake/modules/kiosk-rotate.py
   flake/modules/kiosk-ha-token-seed.py flake/modules/jarvis-spectrum.py
   flake/modules/bedroom-bluetooth.py flake/modules/omarchy_vm

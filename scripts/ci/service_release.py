@@ -311,13 +311,29 @@ def require_new_tag(release: Release, token: str, tag: str) -> None:
     )
 
 
+# Lines of the release log a failure carries back to the CI log, since the
+# log itself is readable only by the builder account.
+FAILURE_TAIL = 40
+
+
+def log_tail(log: Path, lines: int = FAILURE_TAIL) -> str:
+    with log.open("rb") as handle:
+        handle.seek(max(0, log.stat().st_size - 65536))
+        text = handle.read().decode(errors="replace")
+    return "\n".join(text.splitlines()[-lines:])
+
+
 def execute(command: list[str], log: Path, **kwargs: Any) -> None:
     with log.open("ab") as output:
         result = subprocess.run(
             command, stdout=output, stderr=subprocess.STDOUT, **kwargs
         )
     if result.returncode:
-        raise RuntimeError(f"Service release failed; inspect {log}")
+        # Commands authenticate through --config files, so their output
+        # carries no credentials.
+        raise RuntimeError(
+            f"Service release failed; last lines of {log}:\n" + log_tail(log)
+        )
 
 
 def pinned_base(dockerfile: str) -> str | None:
@@ -691,7 +707,7 @@ def coordinate(name: str) -> None:
         # The worker never prints credentials; its stderr carries the
         # failing check or traceback, which otherwise only lives on the
         # builder when the failure happens before a release log exists.
-        detail = "\n".join(result.stderr.strip().splitlines()[-15:])
+        detail = "\n".join(result.stderr.strip().splitlines()[-(FAILURE_TAIL + 15) :])
         raise RuntimeError(
             f"{release.name} builder failed; inspect "
             f"/persist/service-release-ci/{release.name}-*/release.log on homelab-04\n"
