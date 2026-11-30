@@ -12846,6 +12846,47 @@
         "repository": "woodpeckerci/plugin-git",
         "tag": "2.10.0"
       }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/song-timeline.yaml:55"
+      ],
+      "destination_repository": "apps/song-timeline",
+      "destination_tags": [
+        "ci-23110-51ade4b75690",
+        "retention-candidate-8b99fce9082de6c8"
+      ],
+      "digest": "sha256:8b99fce9082de6c8c7fc27a2e717e7771486a87c6699b0db548c5aee5c8980e9",
+      "id": "first-party-apps-song-timeline",
+      "kind": "first-party",
+      "media_type": "application/vnd.oci.image.manifest.v1+json",
+      "platforms": [
+        "linux/amd64"
+      ],
+      "producer": {
+        "location": "services/song-timeline/Dockerfile",
+        "owner": "JEFF7712/homelab",
+        "pipeline_status": "verified-ci-build-published"
+      },
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "candidate",
+      "source": {
+        "digest": "sha256:8b99fce9082de6c8c7fc27a2e717e7771486a87c6699b0db548c5aee5c8980e9",
+        "reference": "registry.rupan.dev/apps/song-timeline:ci-23110-51ade4b75690@sha256:8b99fce9082de6c8c7fc27a2e717e7771486a87c6699b0db548c5aee5c8980e9",
+        "registry": "registry.rupan.dev",
+        "repository": "apps/song-timeline",
+        "tag": "ci-23110-51ade4b75690"
+      }
     }
   ],
   "kind": "registry-image-lock",

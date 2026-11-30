@@ -24,6 +24,7 @@ resources:
   - games.yaml
   - questarr-romm-rescan.yaml
   - clamav.yaml
+  - song-timeline.yaml
 
 # Script ConfigMaps are generated from the source files beside this file.
 # Unhashed names keep today's behaviour: a script edit does not roll pods by

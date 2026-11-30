@@ -374,16 +374,27 @@ class FirstPublishTests(unittest.TestCase):
     RELEASE = RELEASES["song-timeline"]
 
     def _root(self, directory: str) -> Path:
+        """The repository as it was before the first publish: no record,
+        no rendered consumer and no kustomization entry for it."""
         root = Path(directory)
         consumer = Path(self.RELEASE.consumers[0])
         assert self.RELEASE.bootstrap is not None
+        kustomization = consumer.parent / "kustomization.yaml"
         for name in (
             self.RELEASE.bootstrap,
-            str(consumer.parent / "kustomization.yaml"),
+            str(kustomization),
             "registry/images.lock.json",
         ):
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_bytes((ROOT / name).read_bytes())
+        lock = json.loads((root / "registry/images.lock.json").read_text())
+        lock["images"] = [r for r in lock["images"] if r["id"] != self.RELEASE.record]
+        (root / "registry/images.lock.json").write_text(
+            json.dumps(lock, indent=2) + "\n"
+        )
+        listed = f"  - {consumer.name}\n"
+        text = (root / kustomization).read_text()
+        (root / kustomization).write_text(text.replace(listed, ""))
         return root
 
     def _receipt(self, digest: str = "c" * 64) -> dict:
