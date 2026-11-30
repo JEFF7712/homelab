@@ -503,6 +503,13 @@ GPIO 16 with a 12 V 6 A supply. The strip draws at most about 2 A, so the
 5000 mA limit only guards against a wrong LED count or type. It shipped with
 Gledopto's 0.15.4 build and moved to official 16.0.1 on 2026-11-29.
 
+Rupan's bedroom (`10.0.20.114`, `wled-rupan-bedroom`, Secret
+`wled-rupan-bedroom`): one output of 91 WS2812B LEDs (5 V, 55 mA per LED) on
+GPIO 16, set up like the living room strip with a 4000 mA limit. It came with
+official 16.0.1 and replaced the bedroom's Roku light strip on 2026-11-30. It
+is a bedroom light, not a shared-spaces one: keep it out of the shared Music
+Mode and the homelab-05 LedFx instance.
+
 ### Album pins
 
 `light.music_mode_pin` ("Pin colour to this album", `light.py`) pins a colour
