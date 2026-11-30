@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import io
+from collections import deque
 import logging
 import time
 from dataclasses import dataclass, field
@@ -78,6 +79,7 @@ from .rules import (
     intensity,
     tempo_level,
 )
+from . import choreo
 from .sections import (
     NORMAL,
     SECTION_BRIGHTNESS,
@@ -87,6 +89,9 @@ from .sections import (
     SectionTracker,
     bulb_brightness_pct,
 )
+from .sync import MAX_WINDOW_SECONDS, MIN_WINDOW_SECONDS
+from .sync import align as align_timeline
+from .sync import live_onsets
 from .trackcache import (
     CACHE_STORAGE_KEY,
     CACHE_STORAGE_VERSION,
@@ -132,6 +137,10 @@ SPOTIFY_QUEUE_URL = "https://api.spotify.com/v1/me/player/queue"
 # How far into a song the next one is looked up: late enough to skip songs
 # that are skipped straight away, early enough to finish before it ends.
 PREPARE_DELAY_SECONDS = 15.0
+# A song the timeline service is still analysing (202) is asked for again
+# this often, at most this many times (it runs asked-for songs first).
+TIMELINE_RETRY_SECONDS = 30.0
+TIMELINE_ATTEMPTS = 12
 # Playlist preparation: ReccoBeats takes up to 40 IDs a call, and a short
 # pause per song keeps Last.fm and the library well under their limits.
 PREPARE_BATCH = 40
@@ -168,6 +177,8 @@ class DirectorConfig:
     overrides: tuple[SongOverride, ...] = ()
     # Seconds between the player's title change and the song being audible.
     audio_delay: float = 0.0
+    # The song-timeline service (docs/runbooks/song-timeline.md), or None.
+    timeline_url: str | None = None
     lastfm_key: str | None = field(default=None, repr=False)
 
 
@@ -321,6 +332,20 @@ class Director:
         self._flash_task: asyncio.Task[bool] | None = None
         self.section = NORMAL
         self._audio_task: asyncio.Task[None] | None = None
+        # The playing song's timeline (song-timeline service), followed by
+        # matching LedFx's live loudness; None keeps the reactive trackers.
+        self.follower: choreo.Follower | None = None
+        self.timeline_status = "off" if config.timeline_url is None else "none"
+        self._timeline_task: asyncio.Task[None] | None = None
+        self._align_task: asyncio.Task[None] | None = None
+        self._audio_samples: deque[tuple[float, float]] = deque(
+            maxlen=int(MAX_WINDOW_SECONDS * 70)
+        )
+        # Monotonic time the song became audible: song time 0 if it started
+        # from the top.
+        self._song_start = time.monotonic()
+        # The neon sign goes dark through a drop's build-up bar.
+        self._sign_hold = False
         # Music Mode LedFx Manual: leave LedFx to the user while it is on.
         self.ledfx_manual = False
 
@@ -378,6 +403,9 @@ class Director:
                             continue
                         level = sum(float(v) for v in data.get("melbank") or ())
                         now = time.monotonic()
+                        self._audio_samples.append((now, level))
+                        if self._follow(now):
+                            continue
                         changed = self.sections.add(level, now)
                         if changed is not None:
                             self._set_section(changed)
@@ -526,6 +554,119 @@ class Director:
         self.section = section
         _LOGGER.debug("Song section: %s", section)
         self._reapply()
+
+    def _drop_timeline(self) -> None:
+        for task in (self._timeline_task, self._align_task):
+            if task is not None and not task.done():
+                task.cancel()
+        self._timeline_task = self._align_task = None
+        self.follower = None
+        self._sign_hold = False
+        if self.config.timeline_url is not None:
+            self.timeline_status = "none"
+
+    def _start_timeline(self, key: str, decision: Decision) -> None:
+        if self.config.timeline_url is None:
+            return
+        path = decision.info.library_path
+        if not path:
+            self.timeline_status = "not in library"
+            return
+        self._timeline_task = self.hass.async_create_background_task(
+            self._fetch_timeline(key, path), "music_director timeline"
+        )
+
+    async def _timeline(self, path: str) -> tuple[int, Any]:
+        """(HTTP status, body) for a library path; 0 when unreachable."""
+        assert self.config.timeline_url is not None
+        try:
+            async with self._session.get(
+                f"{self.config.timeline_url}/timeline",
+                params={"path": path},
+                timeout=HTTP_TIMEOUT,
+            ) as response:
+                body = await response.json(content_type=None)
+                return response.status, body
+        except (aiohttp.ClientError, TimeoutError, ValueError) as error:
+            _LOGGER.debug("Timeline lookup failed: %s", type(error).__name__)
+            return 0, None
+
+    async def _fetch_timeline(self, key: str, path: str) -> None:
+        """Fetch the song's timeline, waiting while the service analyses it
+        (it puts asked-for songs first)."""
+        for _ in range(TIMELINE_ATTEMPTS):
+            status, body = await self._timeline(path)
+            if self._track_key != key:
+                return
+            if status == 200 and isinstance(body, dict):
+                neon = self._decision is not None and neon_sign(self._decision.palette)
+                self.follower = choreo.Follower(body, neon)
+                self.timeline_status = "syncing"
+                _LOGGER.info("Timeline for %s", key.replace("\n", " - "))
+                break
+            self.timeline_status = {202: "analysing", 404: "not in library"}.get(
+                status, "unavailable"
+            )
+            if status != 202:
+                break
+            if self._decision is not None:
+                self._publish(self._decision)
+            await asyncio.sleep(TIMELINE_RETRY_SECONDS)
+        if self._decision is not None:
+            self._publish(self._decision)
+
+    def _follow(self, now: float) -> bool:
+        """Run the timeline's due cues; False while there is no aligned
+        timeline, so the reactive trackers carry on."""
+        follower = self.follower
+        if follower is None:
+            return False
+        if (
+            now - self._song_start >= MIN_WINDOW_SECONDS
+            and follower.wants_check(now)
+            and (self._align_task is None or self._align_task.done())
+        ):
+            self._align_task = self.hass.async_create_background_task(
+                self._align(follower, now), "music_director timeline sync"
+            )
+        if not follower.aligned:
+            return False
+        for cue in follower.step(now):
+            self._cue(cue)
+        return True
+
+    async def _align(self, follower: choreo.Follower, now: float) -> None:
+        # The last MAX_WINDOW_SECONDS of this song (at least MIN_WINDOW_SECONDS,
+        # which _follow waits for).
+        start = max(self._song_start, now - MAX_WINDOW_SECONDS)
+        samples = [s for s in self._audio_samples if s[0] >= start]
+        onsets = live_onsets(samples, start, now)
+        found = await self.hass.async_add_executor_job(
+            align_timeline, follower.envelope, onsets, start - self._song_start
+        )
+        if follower is not self.follower:
+            return
+        was = follower.aligned
+        follower.checked_at(now, start, found)
+        if follower.aligned != was:
+            self.timeline_status = "synced" if follower.aligned else "syncing"
+            if not follower.aligned:
+                # Back to reacting: restart its baselines from here.
+                self.sections.reset(time.monotonic())
+                self.drops.reset(time.monotonic())
+            if self._decision is not None:
+                self._publish(self._decision)
+
+    def _cue(self, cue: choreo.Cue) -> None:
+        if cue.kind in (choreo.SIGN_OFF, choreo.SIGN_ON):
+            self._sign_hold = cue.kind == choreo.SIGN_OFF
+            if self._decision is not None:
+                self._publish(self._decision)
+            return
+        if cue.section != self.section:
+            self._set_section(cue.section)
+        if cue.kind == choreo.DROP:
+            self._flash()
 
     def _is_on(self, entity_id: str) -> bool:
         state = self.hass.states.get(entity_id)
@@ -877,6 +1018,7 @@ class Director:
                 self.drops.reset(observed)
                 self.section = NORMAL
                 self.next_ready = None
+                self._drop_timeline()
             self._track_key = key
             assert player is not None
             decision = await self._decide(player, key)
@@ -889,6 +1031,8 @@ class Director:
                 await asyncio.sleep(hold)
             self.sections.reset(time.monotonic())
             self.drops.reset(time.monotonic())
+            self._song_start = time.monotonic()
+            self._audio_samples.clear()
         # Repeat avoidance follows the automatic choice, not the override.
         self._last_effect = decision.natural_effect
         await self._apply(decision)
@@ -903,6 +1047,7 @@ class Director:
             self._cancel_recheck()
             self._recheck_task = self.hass.async_create_task(self._recheck_cover(key))
         if key is not None and new_track:
+            self._start_timeline(key, decision)
             self._cancel_prepare()
             self._prepare_task = self.hass.async_create_background_task(
                 self._prepare_next(key), "music_director next track"
@@ -965,6 +1110,12 @@ class Director:
             self.tracks.put(next_key, Entry(info, cover, checked))
             _LOGGER.info("Prepared next track %s", label)
         self.next_ready = label
+        prepared = self.tracks.cache.find(next_key)
+        if self.config.timeline_url is not None and prepared is not None:
+            path = prepared.info.library_path
+            if path:
+                # Asking puts it first in the service's queue.
+                await self._timeline(path)
         if self._decision is not None:
             self._publish(self._decision)
 
@@ -1050,6 +1201,35 @@ class Director:
             # Keep the progress if Home Assistant restarts mid-run.
             await self.tracks.async_save()
         self._notify(notify, f"Prepared {done} songs from {len(chosen)} playlists.")
+        await self._queue_timelines(list(tracks))
+
+    async def _queue_timelines(self, keys: list[str]) -> None:
+        """Hand the library songs among keys to the timeline service's
+        nightly batch (it skips songs it has already analysed)."""
+        if self.config.timeline_url is None:
+            return
+        paths = [
+            entry.info.library_path
+            for key in keys
+            if (entry := self.tracks.cache.find(key)) is not None
+            and entry.info.library_path
+        ]
+        if not paths:
+            return
+        try:
+            async with self._session.post(
+                f"{self.config.timeline_url}/queue",
+                json={"paths": paths},
+                timeout=HTTP_TIMEOUT,
+            ) as response:
+                body = await response.json(content_type=None)
+            _LOGGER.info(
+                "Queued %s of %d library songs for timelines",
+                (body or {}).get("queued"),
+                len(paths),
+            )
+        except (aiohttp.ClientError, TimeoutError, ValueError) as error:
+            _LOGGER.warning("Timeline queue failed: %s", type(error).__name__)
 
     def playlist_names(self) -> list[dict[str, Any]]:
         return [
@@ -1495,7 +1675,12 @@ class Director:
                     for area, colour in zip(self.config.areas, colours, strict=True)
                 },
                 "ledfx_manual": self.ledfx_manual,
-                "neon_sign": neon_sign(decision.palette),
+                # Dark through a drop's build-up bar in neon songs.
+                "neon_sign": neon_sign(decision.palette) and not self._sign_hold,
+                "timeline": self.timeline_status,
+                "sync_confidence": self.follower.confidence
+                if self.follower is not None and self.follower.aligned
+                else None,
                 "gradient": gradient(decision.palette),
             },
         )
@@ -1576,6 +1761,7 @@ class Director:
     async def _stop(self) -> None:
         self._track_key = None
         self._decision = None
+        self._drop_timeline()
         self.hass.states.async_set(
             SENSOR, "off", {"friendly_name": "Music Director", "icon": "mdi:palette"}
         )
