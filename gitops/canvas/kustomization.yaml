@@ -12,6 +12,8 @@ configMapGenerator:
       - app/canvas_client.py
       - app/canvas_data.py
       - app/canvas_mcp.py
+      - app/canvas_notify.py
+      - app/canvas_semantic.py
       - app/canvas_sync.py
   # PDF text extraction; canvas_sync.py checks the pinned digest on import.
   - name: canvas-dependencies

@@ -66,7 +66,8 @@ claude mcp add --scope user canvas -- kubectl -n canvas exec -i deploy/canvas -c
 Tools: `canvas_status`, `list_courses`, `get_upcoming_assignments`,
 `get_missing_assignments`, `get_grades`, `project_grade`,
 `get_recent_announcements`, `get_recent_changes`, `get_course_modules`,
-`get_page`, `get_syllabus`, `get_assignment`, `list_course_files`,
+`get_page`, `get_syllabus`, `get_assignment`, `get_feedback`,
+`get_exam_schedule`, `get_calendar`, `list_course_files`,
 `read_course_file`, `search_course_materials`. Every result carries
 `synced_at`. Results that point at Canvas content include its URL and the id
 that other tools take: `file_id`, `page` or `assignment_id`.
@@ -75,6 +76,66 @@ that other tools take: `file_id`, `page` or `assignment_id`.
 hand-ins. `get_recent_changes` lists pages and files updated, assignments
 posted or edited, grades entered and announcements. It catches news that
 instructors post on pages rather than as announcements.
+
+`get_exam_schedule` merges three sources into one entry per course and day,
+listing every source:
+
+- Canvas calendar events whose title names an exam.
+- Assignments whose name or group names an exam.
+- Exam lines with a date in the syllabus, course pages and syllabus PDFs.
+
+The first two have confidence `canvas`. Dates read from text have confidence
+`syllabus text`, should be confirmed, and take their year from the course's
+term. "Final project", "final essay" and similar do not count as exams.
+`get_calendar` puts events, deadlines and text-only exams on one timeline.
+`get_feedback` lists recent instructor comments and rubric notes, and
+`get_assignment` scores each rubric criterion. The sync fetches comments and
+rubric assessments with one `students/submissions` call per course.
+
+### Semantic search
+
+`search_course_materials` defaults to `mode=hybrid`, which fuses the
+keyword ranking with a semantic ranking by reciprocal rank. Each hit says
+whether it matched by `keyword`, `semantic` or `both`. `canvas_semantic.py`
+embeds text with `minishlab/potion-base-8M` (MIT). That model is a static
+model2vec distillation of `bge-base-en-v1.5`: a text's vector is the
+normalized mean of its WordPiece tokens' rows. It runs in plain Python with no
+model server or GPU. The sync downloads `model.safetensors` and
+`tokenizer.json` once into `/data/models/potion-base-8M`. Both are pinned to
+a revision and SHA-256 in `FILES` and refused on mismatch.
+
+The index lives in `/data/vectors`. Each extracted file is chunked into about
+160 words, once per file version (`files/<id>.{json,f32}`). Syllabi, pages,
+assignments and announcements share `snapshot.{json,f32}` and reuse
+unchanged vectors by content hash. The first build over about 300 files took
+12 s; later builds take under a second. Queries take about 0.1 s, and hits
+below a cosine similarity of 0.25 are dropped. Without the index, search
+falls back to keywords.
+
+### Notifications
+
+The sync posts to ntfy topic `canvas`, subscribed in the ntfy app, only for
+things Canvas does not notify about itself:
+
+- After 8:00 Central, once a day, a digest of work due within 48 hours that
+  needs a Canvas submission and is not submitted.
+- Work newly marked missing.
+- A course's current score crossing a UW letter cutoff (A 93, AB 88, B 83,
+  BC 78, C 70, D 60).
+- Exam reminders 7 days and 1 day ahead, from `get_exam_schedule`.
+  Syllabus-text dates say to confirm them.
+
+Grades posted, announcements, submission comments, due date changes and new
+content stay with Canvas's own notifications. The first run records
+baselines for missing work and letters instead of announcing them.
+`/data/notify.json` keeps state and a queue of up to 50 undelivered messages.
+
+The publisher `canvas-publisher` may only write to topic `canvas`. Its token
+is in `gitops/secrets/canvas-ntfy.sops.yaml`, mounted at `/ntfy/token`. Its
+user, token and access entries are in
+`gitops/secrets/ntfy-canvas-publisher.sops.yaml`, appended to ntfy's own
+entries in `gitops/observability/ntfy/release.yaml`. A missing token disables
+notifications. A rejected one is logged and the messages stay queued.
 
 A course can be named by its Canvas id, its full code, or subject and number.
 Common short forms work: `CS 354` for COMPSCI and `Phil 551` for PHILOS
