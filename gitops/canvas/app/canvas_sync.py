@@ -10,13 +10,17 @@ flips the token metrics; Alertmanager tells the operator to rotate.
 
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import fcntl
 import json
 import os
 import re
 import sys
 import threading
 import time
+import traceback
+from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
@@ -64,6 +68,8 @@ class Config:
         self.files_budget = int(env("CANVAS_FILES_BUDGET_GB", "8")) * 2**30
         self.metrics_port = int(env("CANVAS_METRICS_PORT", "9464"))
         self.announcement_days = int(env("CANVAS_ANNOUNCEMENT_DAYS", "120"))
+        # Local (emptyDir) so the serve loop and a manual `once` share it.
+        self.lock = Path(env("CANVAS_LOCK", "/tmp/canvas-sync.lock"))
 
 
 def read_token(credentials: Path) -> str | None:
@@ -93,7 +99,7 @@ def pick(item: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
 
 def write_json(path: Path, data: Any) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
-    temporary = path.with_name(path.name + ".tmp")
+    temporary = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     temporary.write_text(json.dumps(data, separators=(",", ":"), sort_keys=True))
     temporary.replace(path)
 
@@ -535,18 +541,34 @@ def serve_metrics(state: State, port: int, stale_after: float) -> None:
     threading.Thread(target=server.serve_forever, daemon=True).start()
 
 
+@contextlib.contextmanager
+def sync_lock(path: Path) -> Iterator[None]:
+    """One sync at a time: a manual `once` waits for the serve loop's cycle."""
+    with path.open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(handle, fcntl.LOCK_UN)
+
+
 def main(argv: list[str]) -> int:
     config = Config()
     state = State()
     command = argv[1] if len(argv) > 1 else "serve"
     if command == "once":
-        return 0 if sync_once(config, state) else 1
+        with sync_lock(config.lock):
+            return 0 if sync_once(config, state) else 1
     if command != "serve":
         print(__doc__, file=sys.stderr)
         return 2
     serve_metrics(state, config.metrics_port, stale_after=3 * config.interval + 900)
     while True:
-        sync_once(config, state)
+        try:
+            with sync_lock(config.lock):
+                sync_once(config, state)
+        except Exception:  # noqa: BLE001 - one bad cycle must not kill the loop
+            traceback.print_exc()
         time.sleep(config.interval)
 
 
