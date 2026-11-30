@@ -1,0 +1,109 @@
+# Song timelines
+
+`services/song-timeline` analyses music library files with All-In-One
+(`allin1`) on homelab-05's T600 and serves a timeline per song: beats,
+downbeats, labelled sections (intro, verse, chorus, bridge, inst, outro,
+break), drops with the bar that builds into them, and an onset envelope.
+Shared Music Mode's director schedules cues from it (build-up and drop,
+chorus vs verse looks, bulbs on downbeats, the Good Vibes sign on drops) and
+syncs by matching the envelope against LedFx's live feed. Songs without a
+timeline keep the reactive sections (`docs/runbooks/shared-music-mode.md`).
+
+## Service
+
+| Item | Value |
+| --- | --- |
+| Source | `services/song-timeline/` (`timeline.py` and `jobs.py` pure; `analyzer.py` allin1; `server.py` HTTP) |
+| Image | `registry.rupan.dev/apps/song-timeline`, published by `song-timeline-publish` |
+| Workload | `gitops/media/song-timeline.yaml`, rendered from `services/song-timeline/deploy/song-timeline.yaml` by the first publish |
+| Address | `http://song-timeline.media.svc.cluster.local:8890` |
+| Storage | `song-timeline-data` (NFS, 2 GiB): one JSON timeline per song, plus `queue.json` and `failures.json` |
+| Library | `media-library`, read-only at `/media`; paths are relative to `/media/music` (Navidrome's music folder) |
+
+API: `GET /timeline?path=<library path>` returns 200 with the timeline,
+202 when it was queued first in line, 404 when the file is not in the
+library and 400 for a path outside it. `POST /queue {"paths": [...]}`
+queues songs for the batch window. `GET /status` reports queue and store
+counts.
+
+On-demand songs (asked for while they play or are next) run at any hour.
+Batch songs run only inside `BATCH_HOURS` (default `2-10`, local time), after
+the 00:00-02:00 backup window that stalls NFS
+(the NAS restic backups saturate its disk then). One song at a time; a song that fails twice
+leaves the batch until it is asked for on demand. The container is capped at
+2 CPUs and 6 GiB because LedFx and the soundbar share homelab-05.
+
+## Image build
+
+The build needs network (`build_network` in `scripts/ci/service_release.py`)
+because CUDA wheels and weights come from outside PyPI. Everything is still
+pinned:
+
+- `requirements.txt` is `uv pip compile --generate-hashes` output (command
+  in `requirements.in`): torch 2.6.0+cu126 from PyTorch's index and NATTEN
+  0.17.5 from `whl.natten.org`, the oldest wheel that index serves. allin1
+  1.1.0 imports `natten1dqkrpb`/`natten1dav` (and the 2D pair), which NATTEN
+  renamed to `na1d_qk`/`na1d_av`; `natten_compat.py` restores the old names
+  as the same wrappers NATTEN 0.15-0.16 shipped, and `analyzer.py` imports it
+  before allin1. NATTEN 0.17 also asks for the GPU's compute capability at
+  import, so the analyzer cannot load without a GPU; the worker then dies
+  and `/healthz` turns 503 so the pod restarts. The builder stage downloads
+  every file with `--require-hashes`.
+- `antlr4-python3-runtime` (sdist only) and madmom are built without build
+  isolation, using only the hashed tools in `requirements-build.txt`. madmom
+  (allin1's spectrogram and downbeat decoding) has no wheel for current
+  Python, so it is built from pinned commits of `CPJKU/madmom` and its
+  `madmom_models` submodule; git checks both commit hashes.
+- `fetch_weights.py` downloads the eight `harmonix` folds from a fixed
+  Hugging Face revision and demucs' `htdemucs` and checks each SHA-256. The
+  pod runs with `HF_HUB_OFFLINE=1` and loads only these files.
+
+The release runs `test_timeline.py` and `test_jobs.py` inside the image with
+no network before pushing. `tests/test_song_timeline.py` runs them with the
+repository suite.
+
+## First publication
+
+The `song-timeline-image` route is held (`"auto": false`) until the
+publisher exists.
+
+1. Deploy the access policy that reserves `apps/song-timeline` for
+   `publisher-song-timeline` (`RESERVED_FIRST_PARTY`):
+   `just ship --resume <merge-sha> --deploy deploy-registry-platform`.
+2. The operator installs the updated operation catalog (CI platform
+   procedure) and provisions the publisher from a machine with sudo SSH to
+   the registry host and an admin Woodpecker token:
+
+   ```sh
+   just registry-provision-publisher apps/song-timeline
+   ```
+
+   This creates the Woodpecker secret
+   `registry_song_timeline_publisher_auth_file`.
+3. Publish: `just ship --resume <main-sha> --deploy song-timeline-publish`.
+   The first promotion patch renders `gitops/media/song-timeline.yaml` from
+   the template, lists it in `gitops/media/kustomization.yaml` and inserts the
+   `first-party-apps-song-timeline` lock record; ship merges it as its own PR
+   and Flux starts the pod. Later publishes only move the digest.
+4. Set the route to `"auto": true` once a publish has succeeded.
+
+## Checks
+
+```sh
+curl -s http://song-timeline.media.svc.cluster.local:8890/status
+kubectl -n media logs deploy/song-timeline | grep -E 'Analysed|failed'
+```
+
+`Analysed <path> in N s` is logged per song. A T600 takes roughly 30-60 s
+per song (demucs separation is most of it), so the first pass over the
+library takes several nights.
+
+## Failures
+
+- Pod `Pending` with `nvidia.com/gpu`: another workload holds homelab-05's
+  GPU, or the device plugin is not running there
+  (`gitops/platform/nvidia-device-plugin/`).
+- `missing baked checkpoint`: the image was built without the weights;
+  rebuild.
+- `Analysis failed for <path>`: see the traceback; the song is retried once
+  in a later batch, then only on demand.

@@ -1,0 +1,161 @@
+"""song-timeline: All-In-One song timelines for Music Mode, over HTTP.
+
+GET  /healthz                  liveness
+GET  /status                   queue and store counts
+GET  /timeline?path=<library>  200 timeline, 202 queued (first in line), 404
+                               not in the library, 400 bad path
+POST /queue {"paths": [...]}   batch songs for the nightly window
+
+One worker thread analyses one song at a time on the GPU.
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import threading
+import time
+from dataclasses import asdict
+from datetime import datetime
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlparse
+
+import jobs
+
+LOGGER = logging.getLogger("song_timeline")
+LIBRARY = Path(os.environ.get("LIBRARY_ROOT", "/media/music"))
+STORE = Path(os.environ.get("STORE", "/data/timelines"))
+WORK = Path(os.environ.get("WORK", "/tmp/work"))
+BATCH_WINDOW = jobs.parse_window(os.environ.get("BATCH_HOURS", "2-10"))
+PORT = int(os.environ.get("PORT", "8890"))
+# Paths in one POST /queue.
+MAX_BATCH = 20000
+MAX_BODY = 4 * 1024 * 1024
+
+
+def make_handler(
+    store: jobs.Store, wake: threading.Event, worker: threading.Thread
+) -> type[BaseHTTPRequestHandler]:
+    class Handler(BaseHTTPRequestHandler):
+        def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
+            LOGGER.debug(format, *args)
+
+        def _send(self, status: int, body: dict[str, Any]) -> None:
+            data = json.dumps(body).encode()
+            self.send_response(status)
+            self.send_header("Content-Type", "application/json")
+            self.send_header("Content-Length", str(len(data)))
+            self.end_headers()
+            self.wfile.write(data)
+
+        def do_GET(self) -> None:  # noqa: N802
+            url = urlparse(self.path)
+            if url.path == "/healthz":
+                # A worker that died (no GPU, a failed import) must restart
+                # the pod rather than leave a server that never analyses.
+                if worker.is_alive():
+                    self._send(HTTPStatus.OK, {"ok": True})
+                else:
+                    self._send(HTTPStatus.SERVICE_UNAVAILABLE, {"ok": False})
+            elif url.path == "/status":
+                self._send(HTTPStatus.OK, asdict(store.status()))
+            elif url.path == "/timeline":
+                self._timeline(parse_qs(url.query).get("path", [""])[0])
+            else:
+                self._send(HTTPStatus.NOT_FOUND, {"error": "unknown endpoint"})
+
+        def _timeline(self, raw: str) -> None:
+            path = jobs.library_path(LIBRARY, raw)
+            if path is None:
+                self._send(
+                    HTTPStatus.BAD_REQUEST, {"error": "path outside the library"}
+                )
+                return
+            if not path.is_file():
+                self._send(HTTPStatus.NOT_FOUND, {"error": "not in the library"})
+                return
+            relative = jobs.relative_key(LIBRARY, path)
+            found = store.timeline(relative)
+            if found is not None:
+                self._send(HTTPStatus.OK, found)
+                return
+            store.ask_now(relative)
+            wake.set()
+            self._send(HTTPStatus.ACCEPTED, {"status": "queued"})
+
+        def do_POST(self) -> None:  # noqa: N802
+            if urlparse(self.path).path != "/queue":
+                self._send(HTTPStatus.NOT_FOUND, {"error": "unknown endpoint"})
+                return
+            length = int(self.headers.get("Content-Length") or 0)
+            if length > MAX_BODY:
+                self._send(
+                    HTTPStatus.REQUEST_ENTITY_TOO_LARGE, {"error": "body too large"}
+                )
+                return
+            try:
+                paths = json.loads(self.rfile.read(length))["paths"]
+            except (ValueError, KeyError, TypeError):
+                self._send(
+                    HTTPStatus.BAD_REQUEST, {"error": 'expected {"paths": [...]}'}
+                )
+                return
+            if not isinstance(paths, list) or len(paths) > MAX_BATCH:
+                self._send(
+                    HTTPStatus.BAD_REQUEST, {"error": "paths must be a short list"}
+                )
+                return
+            accepted = []
+            for raw in paths:
+                path = jobs.library_path(LIBRARY, raw) if isinstance(raw, str) else None
+                if path is not None and path.is_file():
+                    accepted.append(jobs.relative_key(LIBRARY, path))
+            self._send(HTTPStatus.OK, {"queued": store.ask_batch(accepted)})
+            wake.set()
+
+    return Handler
+
+
+def work_loop(store: jobs.Store, wake: threading.Event, device: str) -> None:
+    import analyzer  # torch and allin1 load here, after the server is up
+
+    while True:
+        relative = store.next(jobs.in_window(datetime.now().hour, BATCH_WINDOW))
+        if relative is None:
+            wake.wait(timeout=300)
+            wake.clear()
+            continue
+        started = time.monotonic()
+        try:
+            store.save(
+                relative, analyzer.analyze(LIBRARY / relative, relative, WORK, device)
+            )
+            LOGGER.info("Analysed %s in %.0f s", relative, time.monotonic() - started)
+        except Exception:  # noqa: BLE001 - one bad file must not stop the queue
+            LOGGER.exception("Analysis failed for %s", relative)
+            store.fail(relative)
+
+
+def main() -> None:
+    logging.basicConfig(
+        level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
+    )
+    import torch
+
+    device = "cuda" if torch.cuda.is_available() else "cpu"
+    LOGGER.info("song-timeline on %s, batch window %s", device, BATCH_WINDOW)
+    store = jobs.Store(STORE)
+    wake = threading.Event()
+    worker = threading.Thread(target=work_loop, args=(store, wake, device), daemon=True)
+    worker.start()
+    ThreadingHTTPServer(
+        ("0.0.0.0", PORT), make_handler(store, wake, worker)
+    ).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

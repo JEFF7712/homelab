@@ -83,6 +83,7 @@ evidence from that time, not permanent health or capacity guarantees.
 - [uwagent events key and grade refresh](runbooks/uwagent.md)
 - [Roku Bulb Bridge Architecture](runbooks/roku-bridge-architecture.md)
 - [Shared music mode](runbooks/shared-music-mode.md)
+- [Song timelines](runbooks/song-timeline.md)
 - [Web analytics (Umami)](runbooks/analytics.md)
 - [Vaultwarden password manager](runbooks/vaultwarden.md)
 - [Media download-chain credentials](runbooks/arr-credentials.md)
