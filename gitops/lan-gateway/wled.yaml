@@ -1,0 +1,67 @@
+# WLED controllers' web UIs for the LAN-only wled-*.rupan.dev hosts
+# (config/lan-gateway.json). The addresses are the DHCP reservations in
+# tofu/opnsense/inventory.nix; tests/test_lan_gateway.py keeps them equal.
+# No tunnel rule names these Services: WLED has no login, so they stay on
+# the LAN.
+apiVersion: v1
+kind: Service
+metadata:
+  name: wled-living-room
+spec:
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: wled-living-room
+subsets:
+  - addresses:
+      - ip: 10.0.20.181
+    ports:
+      - name: http
+        port: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wled-kitchen-counter
+spec:
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: wled-kitchen-counter
+subsets:
+  - addresses:
+      - ip: 10.0.20.113
+    ports:
+      - name: http
+        port: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: wled-rupan-bedroom
+spec:
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: wled-rupan-bedroom
+subsets:
+  - addresses:
+      - ip: 10.0.20.114
+    ports:
+      - name: http
+        port: 80

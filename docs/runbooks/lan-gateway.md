@@ -43,6 +43,23 @@ Not in the list, deliberately:
   data on the LAN.
 - The Flux webhook host.
 
+## LAN-only hosts
+
+A host entry with an `"origin"` (a cluster Service URL) is served only here:
+it must have no tunnel rule, and `scripts/lan_gateway.py` refuses one that
+does. The tunnel never sees it, so it needs no Access application and is as
+private as the LAN itself. The `*.rupan.dev` wildcard DNS still sends
+outside lookups to the tunnel, which answers 404.
+
+The WLED controllers' web UIs use this (`wled-living-room`,
+`wled-kitchen-counter`, `wled-rupan-bedroom`), because WLED has no login.
+`gitops/lan-gateway/wled.yaml` wraps each controller's DHCP reservation in a
+selectorless Service, and `tests/test_lan_gateway.py` keeps those addresses
+equal to the reservations and the names off the tunnel. Home Assistant's
+WLED dashboard (`home-assistant/dashboards/wled-lights.yaml`) frames them,
+so away from home its tabs are blank. A new WLED controller needs a Service
+here and a host entry, in the same change as its reservation.
+
 ## Change the host list
 
 1. Edit `config/lan-gateway.json`. Set `"forwardClientAddress": false` for an

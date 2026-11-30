@@ -24,6 +24,21 @@
     { "name": "spatia.rupan.dev", "enabled": true },
     { "name": "uwagent.rupan.dev", "enabled": true },
     { "name": "vault.rupan.dev", "enabled": true },
-    { "name": "www.rupan.dev", "enabled": true }
+    { "name": "www.rupan.dev", "enabled": true },
+    {
+      "name": "wled-living-room.rupan.dev",
+      "enabled": true,
+      "origin": "http://wled-living-room.cloudflare:80"
+    },
+    {
+      "name": "wled-kitchen-counter.rupan.dev",
+      "enabled": true,
+      "origin": "http://wled-kitchen-counter.cloudflare:80"
+    },
+    {
+      "name": "wled-rupan-bedroom.rupan.dev",
+      "enabled": true,
+      "origin": "http://wled-rupan-bedroom.cloudflare:80"
+    }
   ]
 }
