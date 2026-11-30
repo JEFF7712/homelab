@@ -80,9 +80,14 @@ gated at three layers:
    the `Main - Rupan` owner-only policy with managed OAuth. MCP clients get a
    `401` that points to Access's OAuth discovery, register dynamically, and
    send the owner through the normal Access login. Dynamic registration
-   accepts only ChatGPT's redirect
-   `https://chatgpt.com/connector_platform_oauth_redirect`. Access tokens last
-   15 minutes and refresh for 14 days, after which you sign in again.
+   accepts only ChatGPT's redirects. Access does not advertise RFC 9207
+   issuer identification (`authorization_response_iss_parameter_supported`),
+   so ChatGPT uses its per-connection callback
+   `https://chatgpt.com/connector/oauth/{callback_id}`, not the stable
+   `https://chatgpt.com/connector_platform_oauth_redirect`; both are
+   allowed. A refused redirect makes ChatGPT's create dialog say "Some app
+   settings were rejected". Access tokens last 15 minutes and refresh for
+   14 days, after which you sign in again.
 2. **The pod** (`canvas_access.py`): every request must carry a
    `Cf-Access-Jwt-Assertion` that verifies against the
    `rupan.cloudflareaccess.com` signing keys, with the right issuer, an
