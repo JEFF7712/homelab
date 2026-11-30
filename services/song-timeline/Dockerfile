@@ -44,6 +44,29 @@ FROM ${PYTHON_BASE}
 RUN apt-get update \
   && apt-get install -y --no-install-recommends ffmpeg \
   && rm -rf /var/lib/apt/lists/*
+# One layer per group of about 1 GiB or less: zot hashes each pushed blob
+# before it answers the final upload request, and a single 5 GiB layer took
+# longer than Docker waits for that answer (pipeline 23041). The last step
+# installs the rest and resolves dependencies against what is installed.
+RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
+  pip install --no-cache-dir --no-index --no-deps /wheels/nvidia_cudnn_cu12-*.whl
+RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
+  pip install --no-cache-dir --no-index --no-deps \
+    /wheels/nvidia_cublas_cu12-*.whl /wheels/nvidia_nvjitlink_cu12-*.whl \
+    /wheels/nvidia_cuda_nvrtc_cu12-*.whl
+RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
+  pip install --no-cache-dir --no-index --no-deps \
+    /wheels/nvidia_cusparse_cu12-*.whl /wheels/nvidia_cusparselt_cu12-*.whl \
+    /wheels/nvidia_cufft_cu12-*.whl
+RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
+  pip install --no-cache-dir --no-index --no-deps \
+    /wheels/nvidia_cusolver_cu12-*.whl /wheels/nvidia_curand_cu12-*.whl \
+    /wheels/nvidia_nccl_cu12-*.whl /wheels/nvidia_cuda_runtime_cu12-*.whl \
+    /wheels/nvidia_cuda_cupti_cu12-*.whl /wheels/nvidia_nvtx_cu12-*.whl
+RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
+  pip install --no-cache-dir --no-index --no-deps /wheels/triton-*.whl
+RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
+  pip install --no-cache-dir --no-index --no-deps /wheels/torch-*.whl
 RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
   pip install --no-cache-dir --no-index --find-links /wheels /wheels/*.whl
 COPY --from=builder /models /models
