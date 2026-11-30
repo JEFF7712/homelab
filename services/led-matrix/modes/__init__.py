@@ -10,6 +10,7 @@ from modes.ledfx_mode import LedFxReceiver, LedFxRenderer
 from modes.life import DEFAULT_PALETTES, LifePalette, LifeRenderer
 from modes.multiplayer import MultiplayerArcadeRenderer
 from modes.physics import PhysicsRenderer
+from modes.print_progress import PrintProgressRenderer
 from modes.spotify_vinyl import SpotifyVinylRenderer
 from modes.visualizer import VisualizerRenderer
 
@@ -28,6 +29,7 @@ __all__ = [
     "MultiplayerArcadeRenderer",
     "PhysicsRenderer",
     "PlaybackState",
+    "PrintProgressRenderer",
     "PrometheusSource",
     "RenderContext",
     "RetroArcadeRenderer",

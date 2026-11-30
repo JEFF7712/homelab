@@ -456,6 +456,7 @@ input_select:
       - "Physics"
       - "Fireworks"
       - "Homelab Dashboards"
+      - "3D Print"
       - "Laptop"
     initial: "Auto"
 
