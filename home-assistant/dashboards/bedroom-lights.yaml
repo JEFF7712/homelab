@@ -270,51 +270,132 @@ views:
                   target:
                     entity_id: script.effects_bedroom_music_mode
       - cards:
-          - type: heading
-            heading: Music Mode
-          - type: tile
-            entity: input_boolean.bedroom_music_mode
-            name: Bedroom Music Mode
+          - heading: Music Mode
             icon: mdi:music
-            features:
-              - type: toggle
-          - type: markdown
-            visibility:
-              - condition: state
-                entity: input_boolean.bedroom_music_mode
-                state: "on"
-            content: >-
+            type: heading
+          - type: custom:mushroom-template-card
+            entity: input_boolean.bedroom_music_mode
+            primary: Music Mode
+            secondary: >-
               {% set d = 'sensor.music_director_bedroom' %}
-              {% if state_attr(d, 'title') %}
-              **{{ state_attr(d, 'title') }}** · {{ state_attr(d, 'artist') }}
-              <br>{{ (state_attr(d, 'effect') or '') | replace('_', ' ') | title }}
-              · {{ state_attr(d, 'family') }}
-              {% if state_attr(d, 'ledfx_status') not in [none, 'ok'] %}
-              <br>⚠️ The bedroom LedFx is {{ state_attr(d, 'ledfx_status') }}
-              {% endif %}
+              {% if not is_state('input_boolean.bedroom_music_mode', 'on') %}
+                Off · tap to light the room to the music
+              {% elif state_attr(d, 'title') %}
+                {{ state_attr(d, 'title') }}
+                {%- set g = state_attr(d, 'genres') or [] %}
+                {%- if g %} · {{ g[0] }}{% endif %}
               {% else %}
-              Waiting for music…
+                On · waiting for music
               {% endif %}
+            icon: mdi:music
+            icon_color: >-
+              {% if is_state('input_boolean.bedroom_music_mode', 'on') %}
+                purple
+              {% else %}
+                grey
+              {% endif %}
+            tap_action:
+              action: toggle
+            hold_action:
+              action: more-info
           - entity: input_select.bedroom_music_mode_effect
-            name: Effect
+            name: Strip Effect
             icon: mdi:auto-fix
             features:
               - type: select-options
             type: tile
+          - entity: switch.bedroom_music_mode_ledfx_manual
+            name: LedFx Manual
+            icon: mdi:tune-vertical
+            type: tile
+          - entity: switch.bedroom_music_mode_drop_flash
+            name: Flash on drops
+            icon: mdi:flash
+            type: tile
+          - type: button
+            name: Test drop flash
+            icon: mdi:flash-outline
+            visibility:
+              - condition: state
+                entity: input_boolean.bedroom_music_mode
+                state: "on"
+              - condition: state
+                entity: switch.bedroom_music_mode_drop_flash
+                state: "on"
+            tap_action:
+              action: perform-action
+              perform_action: music_director.preview_drop
+              data:
+                zone: bedroom
           - type: custom:mushroom-light-card
             entity: light.bedroom_music_mode_colour
-            name: Colour (off is Auto)
+            name: Colour
+            secondary_info: none
             icon: mdi:palette
             use_light_color: true
             show_color_control: true
             collapsible_controls: true
+          - type: custom:mushroom-template-card
+            entity: light.bedroom_music_mode_colour
+            primary: >-
+              {% if is_state('light.bedroom_music_mode_colour', 'on') %}
+                Your colour
+              {% elif is_state('light.bedroom_music_mode_pin', 'on') %}
+                Pinned colour
+              {% else %}
+                Auto colour
+              {% endif %}
+            secondary: >-
+              {% set album = state_attr('light.bedroom_music_mode_pin', 'album') %}
+              {% if is_state('light.bedroom_music_mode_colour', 'on') %}
+                Every light holds this colour · tap to go back to Auto
+              {% elif is_state('light.bedroom_music_mode_pin', 'on') %}
+                {{ album or 'This song' }} always shows its pinned colour
+              {% else %}
+                From the album cover · tap the palette to pick your own
+              {% endif %}
+            icon: >-
+              {{ 'mdi:pin' if is_state('light.bedroom_music_mode_pin', 'on')
+                 and is_state('light.bedroom_music_mode_colour', 'off') else 'mdi:auto-fix' }}
+            icon_color: >-
+              {{ 'purple' if is_state('light.bedroom_music_mode_colour', 'off') else 'grey' }}
+            tap_action:
+              action: perform-action
+              perform_action: light.turn_off
+              target:
+                entity_id: light.bedroom_music_mode_colour
           - type: custom:mushroom-light-card
             entity: light.bedroom_music_mode_pin
             name: Pin colour to this album
+            secondary_info: none
             icon: mdi:pin
             use_light_color: true
             show_color_control: true
             collapsible_controls: true
+          - type: custom:mushroom-template-card
+            entity: light.bedroom_music_mode_pin
+            primary: >-
+              {% if is_state('light.bedroom_music_mode_pin', 'unavailable') %}
+                Nothing playing
+              {% elif is_state('light.bedroom_music_mode_pin', 'on') %}
+                Pinned · {{ state_attr('light.bedroom_music_mode_pin', 'pinned_colour') }}
+              {% else %}
+                Not pinned
+              {% endif %}
+            secondary: >-
+              {% if is_state('light.bedroom_music_mode_pin', 'on') %}
+                Slide to change it · tap the pin to remove it
+              {% elif is_state('light.bedroom_music_mode_pin', 'off') %}
+                Tap the pin to keep this album's current colour
+              {% else %}
+                Play a song to pin its album's colour
+              {% endif %}
+            icon: >-
+              {{ 'mdi:pin' if is_state('light.bedroom_music_mode_pin', 'on') else 'mdi:pin-off' }}
+            icon_color: >-
+              {{ 'purple' if is_state('light.bedroom_music_mode_pin', 'on') else 'grey' }}
+            tap_action:
+              action: toggle
           - entity: select.bedroom_music_mode_effect_pin
             name: Pin effect to this album
             icon: mdi:pin
@@ -326,35 +407,90 @@ views:
             name: Brightness
             icon: mdi:brightness-6
             display_mode: slider
-          - entity: switch.bedroom_music_mode_drop_flash
-            name: Flash on drops
-            icon: mdi:flash
-            type: tile
-          - entity: switch.bedroom_music_mode_ledfx_manual
-            name: LedFx Manual
-            icon: mdi:tune-vertical
-            type: tile
           - heading: Lights that join Music Mode
             heading_style: subtitle
             type: heading
-          - entity: input_boolean.bedroom_music_mode_led_strip
-            name: LED Strip
+          - type: custom:mushroom-template-card
+            entity: input_boolean.bedroom_music_mode_led_strip
+            primary: LED Strip
+            secondary: >-
+              {% if is_state('input_boolean.bedroom_music_mode_led_strip', 'on') %}
+                Joins: LedFx effect
+              {% else %}
+                Not in music mode
+              {% endif %}
             icon: mdi:led-strip-variant
-            type: tile
-            features:
-              - type: toggle
-          - entity: input_boolean.bedroom_music_mode_desk_lamp
-            name: Desk Lamp
+            icon_color: >-
+              {% if is_state('input_boolean.bedroom_music_mode_led_strip', 'on') %}
+                purple
+              {% else %}
+                disabled
+              {% endif %}
+            badge_icon: >-
+              {% if is_state('input_boolean.bedroom_music_mode_led_strip', 'on') %}
+                mdi:music-note
+              {% endif %}
+            badge_color: purple
+            tap_action:
+              action: toggle
+            hold_action:
+              action: more-info
+            grid_options:
+              columns: 6
+          - type: custom:mushroom-template-card
+            entity: input_boolean.bedroom_music_mode_desk_lamp
+            primary: Desk Lamp
+            secondary: >-
+              {% if is_state('input_boolean.bedroom_music_mode_desk_lamp', 'on') %}
+                Joins: album colour
+              {% else %}
+                Not in music mode
+              {% endif %}
             icon: mdi:desk-lamp
-            type: tile
-            features:
-              - type: toggle
-          - entity: input_boolean.bedroom_music_mode_floor_lamp
-            name: Floor Lamp
+            icon_color: >-
+              {% if is_state('input_boolean.bedroom_music_mode_desk_lamp', 'on') %}
+                purple
+              {% else %}
+                disabled
+              {% endif %}
+            badge_icon: >-
+              {% if is_state('input_boolean.bedroom_music_mode_desk_lamp', 'on') %}
+                mdi:music-note
+              {% endif %}
+            badge_color: purple
+            tap_action:
+              action: toggle
+            hold_action:
+              action: more-info
+            grid_options:
+              columns: 6
+          - type: custom:mushroom-template-card
+            entity: input_boolean.bedroom_music_mode_floor_lamp
+            primary: Floor Lamp
+            secondary: >-
+              {% if is_state('input_boolean.bedroom_music_mode_floor_lamp', 'on') %}
+                Joins: album colour
+              {% else %}
+                Not in music mode
+              {% endif %}
             icon: mdi:floor-lamp
-            type: tile
-            features:
-              - type: toggle
+            icon_color: >-
+              {% if is_state('input_boolean.bedroom_music_mode_floor_lamp', 'on') %}
+                purple
+              {% else %}
+                disabled
+              {% endif %}
+            badge_icon: >-
+              {% if is_state('input_boolean.bedroom_music_mode_floor_lamp', 'on') %}
+                mdi:music-note
+              {% endif %}
+            badge_color: purple
+            tap_action:
+              action: toggle
+            hold_action:
+              action: more-info
+            grid_options:
+              columns: 6
           - type: custom:mushroom-template-card
             entity: binary_sensor.bedroom_speaker_bluetooth
             primary: Reconnect Speaker
