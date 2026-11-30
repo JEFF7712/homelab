@@ -10,6 +10,7 @@
     "hw.led.fps": 42,
     "light.gc.bri": 1,
     "light.gc.col": 2.8,
+    "light.gc.val": 2.8,
     "if.live.en": true,
     "if.live.no-gc": false,
     "if.sync.recv.bri": false,

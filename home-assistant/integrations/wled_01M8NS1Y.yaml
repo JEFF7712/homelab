@@ -1,0 +1,7 @@
+title: WLED
+disabled_by: null
+domain: wled
+entry_id: 01M8NS1YQTDQSVEDSVQ1ZNSS1M
+pref_disable_new_entities: false
+pref_disable_polling: false
+source: user

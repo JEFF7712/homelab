@@ -10,7 +10,7 @@ entities:
     state: "on"
     brightness: 200
     rgb_color: [255, 105, 180]
-  light.light_strip_light_strip:
+  light.bedroom_led_strip:
     state: "on"
     brightness: 200
     rgb_color: [255, 105, 180]
