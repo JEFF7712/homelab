@@ -30,7 +30,7 @@ from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 from homeassistant.util.color import color_hs_to_RGB, color_RGB_to_hs
 
-from .director import CONTROLS_UPDATED, DOMAIN, Director
+from .director import ZONES, Director
 from .palette import hex_rgb, named_palette, solid_colour
 
 # Red, the colour the light offers before anything has been picked.
@@ -45,13 +45,14 @@ async def async_setup_platform(
 ) -> None:
     if discovery_info is None:
         return
-    director = hass.data[DOMAIN]
-    async_add_entities([MusicColourLight(director), MusicPinLight(director)])
+    async_add_entities(
+        entity
+        for director in hass.data[ZONES]
+        for entity in (MusicColourLight(director), MusicPinLight(director))
+    )
 
 
 class MusicColourLight(LightEntity, RestoreEntity):
-    _attr_name = "Music Mode Colour"
-    _attr_unique_id = "music_director_colour"
     _attr_icon = "mdi:palette"
     _attr_should_poll = False
     _attr_color_mode = ColorMode.HS
@@ -59,6 +60,8 @@ class MusicColourLight(LightEntity, RestoreEntity):
     def __init__(self, director: Director) -> None:
         self._attr_supported_color_modes = {ColorMode.HS}
         self._director = director
+        self._attr_name = director.entity_name("Music Mode Colour")
+        self._attr_unique_id = director.unique_id("music_director_colour")
         self._hs: tuple[float, float] = DEFAULT_HS
 
     async def async_added_to_hass(self) -> None:
@@ -72,7 +75,7 @@ class MusicColourLight(LightEntity, RestoreEntity):
                 self._director.set_colour(self._rgb())
         self.async_on_remove(
             async_dispatcher_connect(
-                self.hass, CONTROLS_UPDATED, self.async_write_ha_state
+                self.hass, self._director.signal, self.async_write_ha_state
             )
         )
 
@@ -114,8 +117,6 @@ def _colour_rgb(colour: str) -> tuple[int, int, int] | None:
 
 
 class MusicPinLight(LightEntity):
-    _attr_name = "Music Mode Pin"
-    _attr_unique_id = "music_director_pin"
     _attr_icon = "mdi:pin"
     _attr_should_poll = False
     _attr_color_mode = ColorMode.HS
@@ -123,12 +124,14 @@ class MusicPinLight(LightEntity):
     def __init__(self, director: Director) -> None:
         self._attr_supported_color_modes = {ColorMode.HS}
         self._director = director
+        self._attr_name = director.entity_name("Music Mode Pin")
+        self._attr_unique_id = director.unique_id("music_director_pin")
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         self.async_on_remove(
             async_dispatcher_connect(
-                self.hass, CONTROLS_UPDATED, self.async_write_ha_state
+                self.hass, self._director.signal, self.async_write_ha_state
             )
         )
 

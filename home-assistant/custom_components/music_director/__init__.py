@@ -12,7 +12,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.discovery import async_load_platform
 from homeassistant.helpers.typing import ConfigType
 
-from .director import DOMAIN, Director, DirectorConfig, StripProfile
+from .director import DOMAIN, ZONES, Director, DirectorConfig, StripProfile
 from .metadata import SongOverride
 from .palette import NAMED_HUES, hex_rgb
 from .panel import async_setup_panel
@@ -53,40 +53,47 @@ OVERRIDE_SCHEMA = vol.All(
     cv.has_at_least_one_key("color", "effect"),
 )
 
+# What each zone sets for itself: its player, Music Mode toggle, LedFx
+# instance, strips, areas and effect controls.
+ZONE_FIELDS = {
+    vol.Required("player"): cv.entity_id,
+    vol.Required("enabled"): cv.entity_id,
+    vol.Required("strips"): vol.All({cv.entity_id: cv.string}, vol.Length(min=1)),
+    vol.Required("ledfx_url"): cv.url,
+    vol.Required("areas"): vol.All(cv.ensure_list, [cv.slug]),
+    vol.Required("effect_select"): cv.entity_id,
+    vol.Optional("profiles", default={}): {
+        cv.string: {
+            vol.Required("effect_select"): cv.entity_id,
+            vol.Optional("default_effect"): _effect_name,
+            vol.Optional("gain", default=1.0): vol.All(
+                vol.Coerce(float), vol.Range(min=0.1, max=1.0)
+            ),
+        },
+    },
+    vol.Optional("transition_time", default=1.5): vol.All(
+        vol.Coerce(float), vol.Range(min=0, max=5)
+    ),
+    vol.Optional("audio_delay", default=0.0): vol.All(
+        vol.Coerce(float), vol.Range(min=0, max=10)
+    ),
+}
+
 CONFIG_SCHEMA = vol.Schema(
     {
+        # The top level is the shared spaces' zone; zones adds the others,
+        # which share its Spotify account, lookups and overrides.
         DOMAIN: vol.Schema(
             {
-                vol.Required("player"): cv.entity_id,
+                **ZONE_FIELDS,
                 vol.Required("spotify"): cv.entity_id,
-                vol.Required("enabled"): cv.entity_id,
-                vol.Required("strips"): vol.All(
-                    {cv.entity_id: cv.string}, vol.Length(min=1)
-                ),
-                vol.Required("ledfx_url"): cv.url,
                 vol.Required("library_url"): cv.url,
                 # song-timeline service; without it Music Mode stays reactive.
                 vol.Optional("timeline_url"): cv.url,
-                vol.Required("areas"): vol.All(cv.ensure_list, [cv.slug]),
-                vol.Required("effect_select"): cv.entity_id,
-                vol.Optional("profiles", default={}): {
-                    cv.string: {
-                        vol.Required("effect_select"): cv.entity_id,
-                        vol.Optional("default_effect"): _effect_name,
-                        vol.Optional("gain", default=1.0): vol.All(
-                            vol.Coerce(float), vol.Range(min=0.1, max=1.0)
-                        ),
-                    },
-                },
                 vol.Optional("overrides", default=[]): vol.All(
                     cv.ensure_list, [OVERRIDE_SCHEMA]
                 ),
-                vol.Optional("transition_time", default=1.5): vol.All(
-                    vol.Coerce(float), vol.Range(min=0, max=5)
-                ),
-                vol.Optional("audio_delay", default=0.0): vol.All(
-                    vol.Coerce(float), vol.Range(min=0, max=10)
-                ),
+                vol.Optional("zones", default={}): {cv.slug: vol.Schema(ZONE_FIELDS)},
             }
         )
     },
@@ -94,31 +101,46 @@ CONFIG_SCHEMA = vol.Schema(
 )
 
 
+def _director_config(conf: ConfigType, zone: ConfigType, name: str) -> DirectorConfig:
+    return DirectorConfig(
+        player=zone["player"],
+        spotify=conf["spotify"],
+        enabled=zone["enabled"],
+        strips=zone["strips"],
+        ledfx_url=zone["ledfx_url"].rstrip("/"),
+        library_url=conf["library_url"].rstrip("/"),
+        timeline_url=(conf.get("timeline_url") or "").rstrip("/") or None,
+        areas=tuple(zone["areas"]),
+        effect_select=zone["effect_select"],
+        profiles={
+            virtual: StripProfile(**profile)
+            for virtual, profile in zone["profiles"].items()
+        },
+        overrides=tuple(SongOverride(**item) for item in conf["overrides"]),
+        transition_time=zone["transition_time"],
+        audio_delay=zone["audio_delay"],
+        lastfm_key=os.environ.get("LASTFM_API_KEY") or None,
+        zone=name,
+    )
+
+
 async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     conf = config[DOMAIN]
-    director = Director(
-        hass,
-        DirectorConfig(
-            player=conf["player"],
-            spotify=conf["spotify"],
-            enabled=conf["enabled"],
-            strips=conf["strips"],
-            ledfx_url=conf["ledfx_url"].rstrip("/"),
-            library_url=conf["library_url"].rstrip("/"),
-            timeline_url=(conf.get("timeline_url") or "").rstrip("/") or None,
-            areas=tuple(conf["areas"]),
-            effect_select=conf["effect_select"],
-            profiles={
-                virtual: StripProfile(**profile)
-                for virtual, profile in conf["profiles"].items()
-            },
-            overrides=tuple(SongOverride(**item) for item in conf["overrides"]),
-            transition_time=conf["transition_time"],
-            audio_delay=conf["audio_delay"],
-            lastfm_key=os.environ.get("LASTFM_API_KEY") or None,
-        ),
-    )
+    director = Director(hass, _director_config(conf, conf, ""))
+    zones = [director] + [
+        Director(
+            hass,
+            _director_config(conf, zone, name),
+            tracks=director.tracks,
+            playlists=director.playlists,
+            pins=director.pins,
+        )
+        for name, zone in conf["zones"].items()
+    ]
+    for each in zones:
+        each.zones = zones
     hass.data[DOMAIN] = director
+    hass.data[ZONES] = zones
     await director.pins.async_load(director.config.overrides)
     await director.tracks.async_load(await hass.async_add_executor_job(code_version))
     await director.playlists.async_load()
@@ -126,17 +148,25 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     await async_setup_panel(hass)
 
     async def refresh(_call: ServiceCall) -> None:
-        director.schedule(force=True)
+        for each in zones:
+            each.schedule(force=True)
 
     hass.services.async_register(DOMAIN, "refresh", refresh)
 
-    async def preview_drop(_call: ServiceCall) -> None:
-        if not await director.preview_drop():
+    by_zone = {each.config.zone: each for each in zones}
+
+    async def preview_drop(call: ServiceCall) -> None:
+        if not await by_zone[call.data["zone"]].preview_drop():
             raise ServiceValidationError(
                 "Enable Music Mode, Flash on drops, and at least one strip to test the flash."
             )
 
-    hass.services.async_register(DOMAIN, "preview_drop", preview_drop)
+    hass.services.async_register(
+        DOMAIN,
+        "preview_drop",
+        preview_drop,
+        schema=vol.Schema({vol.Optional("zone", default=""): vol.In(list(by_zone))}),
+    )
 
     async def prepare_playlists(call: ServiceCall) -> None:
         await director.prepare_playlists(
@@ -165,11 +195,13 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         hass.async_create_task(async_load_platform(hass, platform, DOMAIN, {}, config))
 
     if hass.is_running:
-        director.async_start()
+        for each in zones:
+            each.async_start()
     else:
 
         async def start(_event: Event) -> None:
-            director.async_start()
+            for each in zones:
+                each.async_start()
 
         hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, start)
     return True

@@ -18,6 +18,7 @@ APPLIANCE = REPO_ROOT / "flake/modules/adguard-netbird-appliance.nix"
 CORE = REPO_ROOT / "home-assistant/core/configuration.yaml"
 SHARED_LEDFX = REPO_ROOT / "gitops/music-assistant/ledfx.yaml"
 BEDROOM_AUTOMATION = REPO_ROOT / "home-assistant/automations/bedroom_music_mode.yaml"
+BEDROOM_AREA_SCRIPT = REPO_ROOT / "home-assistant/scripts/bedroom_music_area.yaml"
 SHARED_AUTOMATION = REPO_ROOT / "home-assistant/automations/shared_music_mode.yaml"
 
 SHARED_HOST = "10.0.30.15"
@@ -242,14 +243,28 @@ class BedroomIsolationTests(unittest.TestCase):
         self.assertNotIn("rest_command.ledfx_activate_scene", raw)
         self.assertNotIn("rest_command.ledfx_deactivate_scene", raw)
 
-    def test_bedroom_automation_never_references_lights(self) -> None:
-        raw = BEDROOM_AUTOMATION.read_text()
-        for light in SHARED_LIGHTS:
-            self.assertNotIn(light, raw)
-        for light in BEDROOM_LIGHTS:
-            self.assertNotIn(light, raw)
-        self.assertNotIn("adaptive_lighting", raw)
-        self.assertIn("input_boolean.bedroom_matrix_power", raw)
+    def test_bedroom_path_never_references_shared_lights(self) -> None:
+        for path in (BEDROOM_AUTOMATION, BEDROOM_AREA_SCRIPT):
+            raw = path.read_text()
+            for light in SHARED_LIGHTS:
+                self.assertNotIn(light, raw)
+            self.assertNotIn("input_boolean.shared_music_mode", raw)
+            # The shared Adaptive Lighting switches are never switched off.
+            self.assertNotIn("switch.turn_off", raw)
+        self.assertIn(
+            "input_boolean.bedroom_matrix_power", BEDROOM_AUTOMATION.read_text()
+        )
+
+    def test_bedroom_zone_uses_the_bedroom_ledfx_instance(self) -> None:
+        core = yaml.load(
+            CORE.read_text(encoding="utf-8"), Loader=DuplicateKeySafeLoader
+        )
+        zone = core["music_director"]["zones"]["bedroom"]
+        self.assertEqual(zone["ledfx_url"], f"http://{BEDROOM_HOST}:8888")
+        self.assertEqual(zone["player"], "media_player.bedroom_speaker")
+        # Neither zone drives the other's strips.
+        shared_strips = set(core["music_director"]["strips"].values())
+        self.assertFalse(shared_strips & set(zone["strips"].values()))
 
     def test_shared_automation_never_references_bedroom_entities(self) -> None:
         raw = SHARED_AUTOMATION.read_text()

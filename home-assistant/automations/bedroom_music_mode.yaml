@@ -1,10 +1,25 @@
 id: bedroom_music_mode
 alias: "Lighting: Bedroom Music Mode"
 description: >-
-  Activates real-time LedFx audio-reactive music mode on the bedroom LED matrix
-  display when Bedroom Music Mode is turned on. Turn off deactivates the matrix
-  music scene. Leaves bedroom room lighting untouched.
-mode: restart
+  Bedroom twin of the shared spaces' Music Mode, driven by the
+  music_director integration's bedroom zone (sensor.music_director_bedroom)
+  from the Bluetooth speaker, through the bedroom's own LedFx instance on
+  nas-01. While Bedroom Music Mode is on, only the bedroom lights whose
+  input_boolean.bedroom_music_mode_<light> toggle is on are lit. Starting it
+  snapshots the desk and floor lamps and the LED strip and marks them
+  manually controlled for Adaptive Lighting (script.bedroom_music_area);
+  taking-part lamps get their shade of the track's palette, repainted on
+  every new track and on colour or brightness changes, and the rest are
+  switched off. The strip's colours and effects come from the integration
+  through LedFx; here it is only switched on (at full WLED brightness, which
+  scales the LedFx stream) or off. Toggling a lamp or the strip mid-session
+  lights or switches it off at once. The LED matrix display is powered on
+  and runs its LedFx music scene as before. Turning Bedroom Music Mode off
+  restores the lamps and the strip, hands them back to Adaptive Lighting and
+  stops the matrix scene. It ends itself after the speaker has not played
+  for 15 minutes. Nothing here touches the shared spaces.
+mode: queued
+max: 10
 triggers:
   - trigger: state
     entity_id: input_boolean.bedroom_music_mode
@@ -14,8 +29,58 @@ triggers:
     entity_id: input_boolean.bedroom_music_mode
     to: "off"
     id: "mode_off"
-conditions: []
+  - trigger: state
+    entity_id:
+      - input_boolean.bedroom_music_mode_desk_lamp
+      - input_boolean.bedroom_music_mode_floor_lamp
+    to:
+      - "on"
+      - "off"
+    id: "area"
+  - trigger: state
+    entity_id: input_boolean.bedroom_music_mode_led_strip
+    to:
+      - "on"
+      - "off"
+    id: "strip"
+  - trigger: state
+    entity_id: sensor.music_director_bedroom
+    id: "palette"
+  # A template trigger already true at startup does not fire, so after a
+  # restart the wait starts at the next change.
+  - trigger: template
+    value_template: >-
+      {{ is_state('input_boolean.bedroom_music_mode', 'on')
+         and not is_state('media_player.bedroom_speaker', 'playing') }}
+    for: "00:15:00"
+    id: "idle"
+# The sensor's attributes change for many reasons (next song ready, LedFx
+# status); drop those here so they never queue a run.
+conditions:
+  - condition: template
+    value_template: >-
+      {% if trigger.id != 'palette' %}
+        true
+      {% else %}
+        {% set new = trigger.to_state.attributes if trigger.to_state else {} %}
+        {% set old = trigger.from_state.attributes if trigger.from_state else {} %}
+        {{ is_state('input_boolean.bedroom_music_mode', 'on')
+           and new.area_colors is defined
+           and (old.get('area_colors') != new.area_colors
+                or old.get('brightness_pct') != new.get('brightness_pct')
+                or old.get('area_brightness_pct') != new.get('area_brightness_pct')) }}
+      {% endif %}
 actions:
+  - variables:
+      areas:
+        - desk_lamp
+        - floor_lamp
+      taking_part: >-
+        {% set ns = namespace(on=[]) %}
+        {% for area in areas if is_state('input_boolean.bedroom_music_mode_' ~ area, 'on') %}
+        {% set ns.on = ns.on + [area] %}
+        {% endfor %}
+        {{ ns.on }}
   - choose:
       - conditions:
           - condition: trigger
@@ -27,6 +92,40 @@ actions:
           - action: rest_command.ledfx_bedroom_activate_scene
             data:
               scene_id: "bedroom-music-mode"
+          - action: scene.create
+            data:
+              scene_id: pre_bedroom_music_led_strip
+              snapshot_entities:
+                - light.bedroom_led_strip
+          # Adaptive Lighting would rescale WLED, and with it the stream.
+          - action: adaptive_lighting.set_manual_control
+            data:
+              entity_id: switch.adaptive_lighting_all_dimmable_lights
+              lights:
+                - light.bedroom_led_strip
+              manual_control: true
+          - if:
+              - condition: state
+                entity_id: input_boolean.bedroom_music_mode_led_strip
+                state: "on"
+            then:
+              # WLED scales the LedFx stream by its own brightness.
+              - action: light.turn_on
+                target:
+                  entity_id: light.bedroom_led_strip
+                data:
+                  brightness: 255
+            else:
+              - action: light.turn_off
+                target:
+                  entity_id: light.bedroom_led_strip
+          - repeat:
+              for_each: "{{ areas }}"
+              sequence:
+                - action: script.bedroom_music_area
+                  data:
+                    area: "{{ repeat.item }}"
+                    step: "{{ 'join' if repeat.item in taking_part else 'standby' }}"
       - conditions:
           - condition: trigger
             id: "mode_off"
@@ -34,3 +133,96 @@ actions:
           - action: rest_command.ledfx_bedroom_deactivate_scene
             data:
               scene_id: "bedroom-music-mode"
+          - repeat:
+              for_each: "{{ areas }}"
+              sequence:
+                - action: script.bedroom_music_area
+                  data:
+                    area: "{{ repeat.item }}"
+                    step: leave
+          - if:
+              - condition: template
+                value_template: "{{ state_attr('scene.pre_bedroom_music_led_strip', 'entity_id') is not none }}"
+            then:
+              - action: scene.turn_on
+                target:
+                  entity_id: scene.pre_bedroom_music_led_strip
+          - action: adaptive_lighting.set_manual_control
+            data:
+              entity_id: switch.adaptive_lighting_all_dimmable_lights
+              lights:
+                - light.bedroom_led_strip
+              manual_control: false
+      - conditions:
+          - condition: trigger
+            id: "area"
+          - condition: state
+            entity_id: input_boolean.bedroom_music_mode
+            state: "on"
+        sequence:
+          - action: script.bedroom_music_area
+            data:
+              area: "{{ trigger.entity_id | replace('input_boolean.bedroom_music_mode_', '') }}"
+              step: "{{ 'relight' if trigger.to_state.state == 'on' else 'off' }}"
+      - conditions:
+          - condition: trigger
+            id: "strip"
+          - condition: state
+            entity_id: input_boolean.bedroom_music_mode
+            state: "on"
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ trigger.to_state.state == 'on' }}"
+            then:
+              - action: adaptive_lighting.set_manual_control
+                data:
+                  entity_id: switch.adaptive_lighting_all_dimmable_lights
+                  lights:
+                    - light.bedroom_led_strip
+                  manual_control: true
+              - action: light.turn_on
+                target:
+                  entity_id: light.bedroom_led_strip
+                data:
+                  brightness: 255
+            else:
+              - action: light.turn_off
+                target:
+                  entity_id: light.bedroom_led_strip
+      - conditions:
+          - condition: trigger
+            id: "palette"
+        sequence:
+          # Brightness moved: relight at the new level. Section changed:
+          # lamps at the old level move to the new one and levels set by
+          # hand hold. Otherwise only the colour changes.
+          - variables:
+              old_pct: >-
+                {{ trigger.from_state.attributes.get('area_brightness_pct')
+                   if trigger.from_state else none }}
+              new_pct: "{{ trigger.to_state.attributes.get('area_brightness_pct') }}"
+              brightness_moved: >-
+                {{ trigger.from_state is not none
+                   and trigger.from_state.attributes.get('brightness_pct')
+                       != trigger.to_state.attributes.get('brightness_pct') }}
+          - variables:
+              step: >-
+                {{ 'relight' if brightness_moved
+                   else 'section' if old_pct and new_pct and old_pct != new_pct
+                   else 'paint' }}
+          - repeat:
+              for_each: "{{ taking_part }}"
+              sequence:
+                - action: script.bedroom_music_area
+                  data:
+                    area: "{{ repeat.item }}"
+                    step: "{{ step }}"
+                    from_pct: "{{ old_pct if step == 'section' else 0 }}"
+      - conditions:
+          - condition: trigger
+            id: "idle"
+        sequence:
+          - action: input_boolean.turn_off
+            target:
+              entity_id: input_boolean.bedroom_music_mode

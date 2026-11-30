@@ -1,0 +1,68 @@
+id: bedroom_music_mode_device_alert
+alias: "Music: Bedroom Device Offline Alert"
+description: >-
+  While Bedroom Music Mode is on, notify the phone when something it drives
+  stops responding: the bedroom LedFx instance (nas-01, which drives the
+  strip), the WLED strip, or a lamp taking part. Checked again a minute
+  after Bedroom Music Mode starts, so a device already offline is reported
+  too. Lamps not taking part are ignored. The bedroom twin of
+  music_mode_device_alert.
+triggers:
+  - trigger: state
+    entity_id:
+      - light.bedroom_led_strip
+      - light.desk_lamp_desk_lamp
+      - light.floor_lamp_floor_lamp
+    to: "unavailable"
+    for: "00:01:00"
+    id: light
+  - trigger: template
+    value_template: >-
+      {{ state_attr('sensor.music_director_bedroom', 'ledfx_status') not in [none, 'ok'] }}
+    for: "00:01:00"
+    id: ledfx
+  - trigger: state
+    entity_id: input_boolean.bedroom_music_mode
+    to: "on"
+    for: "00:01:00"
+    id: start
+conditions:
+  - condition: state
+    entity_id: input_boolean.bedroom_music_mode
+    state: "on"
+actions:
+  - variables:
+      # Which Bedroom Music Mode toggle each light belongs to.
+      owners:
+        light.bedroom_led_strip: input_boolean.bedroom_music_mode_led_strip
+        light.desk_lamp_desk_lamp: input_boolean.bedroom_music_mode_desk_lamp
+        light.floor_lamp_floor_lamp: input_boolean.bedroom_music_mode_floor_lamp
+  # One step per dependency level: each variable reads only earlier steps.
+  - variables:
+      candidates: >-
+        {{ [trigger.entity_id] if trigger.id == 'light' else owners.keys() | list }}
+  - variables:
+      lights: >-
+        {% set ns = namespace(names=[]) %}
+        {% for entity in candidates
+           if is_state(entity, 'unavailable') and is_state(owners[entity], 'on') %}
+          {% set ns.names = ns.names + [state_attr(entity, 'friendly_name') or entity] %}
+        {% endfor %}
+        {{ ns.names }}
+      ledfx: >-
+        {{ trigger.id != 'light'
+           and state_attr('sensor.music_director_bedroom', 'ledfx_status') not in [none, 'ok'] }}
+  - condition: template
+    value_template: "{{ lights | count > 0 or ledfx }}"
+  - action: notify.send_message
+    target:
+      entity_id: notify.rupan_phone
+    data:
+      title: "Bedroom Music Mode: device offline"
+      message: >-
+        {% set status = state_attr('sensor.music_director_bedroom', 'ledfx_status') %}
+        {% if ledfx %}The bedroom LedFx is {{ status }}, so the LED strip is not reacting to the music. {% endif %}
+        {% if lights | count == 1 %}{{ lights[0] }} is not responding.
+        {% elif lights | count %}{{ lights | join(', ') }} are not responding.{% endif %}
+mode: queued
+max: 5

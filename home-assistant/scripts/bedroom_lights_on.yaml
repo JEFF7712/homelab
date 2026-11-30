@@ -11,8 +11,10 @@ description: >-
   when no snapshot exists yet, e.g. after a restart. Sets the auto-on flag
   so the lighting director knows sunrise may turn these off again. The
   bedroom LED matrix display is powered on with the room, in both the
-  snapshot-restore and the plain turn-on path.
+  snapshot-restore and the plain turn-on path. Bedroom Music Mode ends
+  first, so its restore cannot land on top of this.
 sequence:
+  - action: script.bedroom_music_mode_end
   - action: input_boolean.turn_on
     target:
       entity_id: input_boolean.bedroom_lights_auto_on

@@ -64,9 +64,16 @@ Shairport Sync on nas-01 (Music Assistant bedroom output)
   ↓ Bluetooth Bose Flex 2 (direct playback, no delay)
   ├─ monitor bluez_output.E4_58_BC_10_CA_C9.1.monitor → LedFx instance
   └─ pw-record → bedroom-audio-fft → LED matrix display (DDP/FFT)
-LedFx instance on nas-01 (scene bedroom-music-mode, 2D matrix effects)
-  ↓ DDP to LED Matrix (10.0.40.15:4048)
+LedFx instance on nas-01 (scene bedroom-music-mode, 2D matrix effects;
+virtual bedroom-led-strip, set per track by music_director's bedroom zone)
+  ├─ DDP to LED Matrix (10.0.40.15:4048)
+  └─ DDP to the bedroom WLED strip (10.0.20.114)
 ```
+
+Since 2026-11-30 Bedroom Music Mode works like the shared spaces' (album
+colours, genre effects, per-light toggles): see "Bedroom" in
+[Shared music mode](shared-music-mode.md). The desk and floor lamps take one
+shade per track through Home Assistant, not per-frame frames.
 
 ### Audio tap requirements on nas-01
 
@@ -167,14 +174,20 @@ secret was needed. The firewall allows UDP 9000 from homelab-05 and nas-01
 (`10.0.30.15` and `.20`); see
 `flake/modules/adguard-netbird-appliance.nix`.
 The 2 bedroom Roku lamp entities are excluded from the HA recorder because music
-mode streams per-frame optimistic state over MQTT.
+mode used to stream per-frame optimistic state over MQTT.
 
-Live LedFx objects. The bedroom trio lives on the **nas-01** instance
-(`http://10.0.30.20:8888`), persisted in `/var/lib/ledfx-bedroom/config`:
+Live LedFx objects on the **nas-01** instance (`http://10.0.30.20:8888`),
+persisted in `/var/lib/ledfx-bedroom/config` (observed 2026-11-30):
 
-- device `bedroom-osc` (type `osc`, `10.0.30.10:9000`, 2 pixels, All_To_One, `/bedroom`, 10Hz)
-- virtual `bedroom-music-mode-bulbs` (segments `bedroom-osc` pixels 0/1)
-- scene `bedroom-music-mode` (energy)
+- device `bedroom-osc` (type `osc`, `10.0.30.10:9000`, 2 pixels, `/bedroom`):
+  no virtual uses it any more; the per-frame lamp path is idle
+- device `bedroom-matrix` (DDP, `10.0.40.15`, 4096 pixels) and its
+  virtual `bedroom-matrix-2d` (`equalizer2d`)
+- device and virtual `bedroom-led-strip` (`wled`, DDP, `10.0.20.114`,
+  91 pixels, one segment 0-90), created 2026-11-30 with
+  `POST /api/devices` and `{"id": "bedroom-led-strip", "type": "wled",
+  "config": {..., "sync_mode": "DDP"}}` copied from the kitchen strip's
+- scene `bedroom-music-mode`: activates `bedroom-matrix-2d` only
 
 The shared-spaces instance on homelab-05 (`http://10.0.30.15:8888`) drives
 only the living room WLED strip (virtual `living-room-led-strip`), set per

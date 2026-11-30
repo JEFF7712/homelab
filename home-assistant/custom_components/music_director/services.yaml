@@ -1,11 +1,18 @@
 refresh:
   name: Refresh
   description: >-
-    Re-decide the palette and LedFx effect for the playing track and apply
-    them again.
+    Re-decide the palette and LedFx effect for the playing track in every
+    zone and apply them again.
 preview_drop:
   name: Test drop flash
   description: Play one drop accent on the participating Music Mode strips.
+  fields:
+    zone:
+      name: Zone
+      description: The zone to flash; empty for the shared spaces.
+      example: bedroom
+      selector:
+        text:
 prepare_playlists:
   name: Prepare playlists
   description: >-

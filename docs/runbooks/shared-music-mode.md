@@ -511,7 +511,8 @@ Rupan's bedroom (`10.0.20.114`, `wled-rupan-bedroom`, Secret
 GPIO 16, set up like the living room strip with a 4000 mA limit. It came with
 official 16.0.1 and replaced the bedroom's Roku light strip on 2026-11-30. It
 is a bedroom light, not a shared-spaces one: keep it out of the shared Music
-Mode and the homelab-05 LedFx instance.
+Mode and the homelab-05 LedFx instance. Bedroom Music Mode drives it (see
+Bedroom).
 
 ### Album pins
 
@@ -575,6 +576,51 @@ minute. It checks again a minute
 after Music Mode starts, so devices already offline are reported. Lights of
 areas not taking part are ignored. A test keeps its light list in step with
 `scripts/shared_music_area.yaml`.
+
+## Bedroom
+
+Bedroom Music Mode (`input_boolean.bedroom_music_mode`) works the same way
+for Rupan's bedroom, as the integration's `bedroom` zone (`zones.bedroom`
+under `music_director:` in `configuration.yaml`). Each zone has its own
+`Director`: player, Music Mode toggle, LedFx instance, strips, areas and
+controls. The zones share the Spotify account, the library and Last.fm
+lookups, the configured overrides, the track cache, the playlists and the
+album pins, so a pin set in either room shows in both.
+
+| | Shared spaces | Bedroom |
+| --- | --- | --- |
+| Player | `media_player.homelab_05_speaker` | `media_player.bedroom_speaker` (Bluetooth, via nas-01) |
+| LedFx | homelab-05 `10.0.30.15` | nas-01 `10.0.30.20` |
+| Sensor | `sensor.music_director` | `sensor.music_director_bedroom` |
+| Strips | living room, kitchen counter | `bedroom-led-strip` (`light.bedroom_led_strip`) |
+| Areas | five, `script.shared_music_area` | `desk_lamp`, `floor_lamp` (Roku), `script.bedroom_music_area` |
+| Controls | `light.music_mode_colour`, ... | `light.bedroom_music_mode_colour`, `_pin`, `number.bedroom_music_mode_brightness`, `select.bedroom_music_mode_effect_pin`, `switch.bedroom_music_mode_drop_flash`, `_ledfx_manual`, `input_select.bedroom_music_mode_effect` |
+| Toggles | `input_boolean.music_mode_<area>` | `input_boolean.bedroom_music_mode_led_strip`, `_desk_lamp`, `_floor_lamp` |
+
+Differences from the shared spaces:
+
+- The Adaptive Lighting switch `all_dimmable_lights` also covers shared
+  lights, so the bedroom never switches it off. Its lamps and the strip are
+  marked manually controlled instead, and a lamp switched back on
+  mid-session is marked again before it is painted. The strip is in
+  Adaptive Lighting (it took the Roku strip's place), which would otherwise
+  rescale WLED and with it the LedFx stream.
+- The LED matrix keeps its own LedFx scene `bedroom-music-mode`
+  (`equalizer2d`), switched on and off with the mode as before.
+- `script.bedroom_music_mode_end` runs first in Bedroom Lights Off and Lights
+  On, like `shared_music_mode_end`.
+- `bedroom_music_mode_device_alert` covers the bedroom LedFx, the strip and
+  taking-part lamps.
+- `audio_delay` is 1.0 s like the soundbar's, not yet measured for the
+  Bluetooth speaker. If colour changes land early or late, measure it with
+  the pause test and set `zones.bedroom.audio_delay`.
+- The sidebar panel, `music_director.prepare_playlists` and the configured
+  overrides serve both zones; `music_director.refresh` re-decides every
+  zone, and `music_director.preview_drop` takes `zone: bedroom`.
+
+The bedroom LedFx device and virtual `bedroom-led-strip` live on nas-01's
+instance (`/var/lib/ledfx-bedroom/config`); see
+[Roku bridge architecture](roku-bridge-architecture.md) for that instance.
 
 ## Verify and troubleshoot
 

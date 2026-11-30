@@ -1,0 +1,23 @@
+alias: "Bedroom: End Music Mode"
+description: >-
+  Turn Bedroom Music Mode off and wait until its automation has restored
+  the lamps and the LED strip. Bedroom Lights Off and Lights On run this
+  first, so the restore cannot land on top of their own snapshot or
+  changes. Does nothing while Bedroom Music Mode is off.
+mode: queued
+max: 5
+sequence:
+  - condition: state
+    entity_id: input_boolean.bedroom_music_mode
+    state: "on"
+  - action: input_boolean.turn_off
+    target:
+      entity_id: input_boolean.bedroom_music_mode
+  # Give the automation's queued run a moment to register before waiting
+  # for its runs to finish.
+  - delay:
+      seconds: 1
+  - wait_template: >-
+      {{ state_attr('automation.lighting_bedroom_music_mode', 'current') | int(0) == 0 }}
+    timeout: "00:01:00"
+    continue_on_timeout: true
