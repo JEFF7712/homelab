@@ -124,6 +124,21 @@ class LibraryTests(unittest.TestCase):
             hashlib.sha256((SAMPLES / "manifest.json").read_bytes()).hexdigest(),
         )
 
+    def test_every_launch_is_a_rocket_whistle_not_a_squeal_or_hiss(self) -> None:
+        # The old fuse crops alternated between a squeal above 10 kHz and a
+        # broadband hiss, so rotation changed what a launch sounded like.
+        library = audio.Library(SAMPLES)
+        for name, clip in zip(
+            library.files["launch"], library.samples["launch"], strict=True
+        ):
+            with self.subTest(name=name):
+                power = np.abs(np.fft.rfft(clip.astype(np.float64))) ** 2
+                freq = np.fft.rfftfreq(len(clip), 1 / audio.RATE)
+                share = power[(freq >= 1500) & (freq < 6000)].sum() / power.sum()
+                high = power[freq >= 10000].sum() / power.sum()
+                self.assertGreater(share, 0.6)
+                self.assertLess(high, 0.05)
+
     def test_missing_or_corrupted_recordings_fail_at_startup(self) -> None:
         for fault in ("missing", "corrupt", "empty", "format", "path"):
             with self.subTest(fault=fault), tempfile.TemporaryDirectory() as directory:

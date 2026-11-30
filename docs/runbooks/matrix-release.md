@@ -119,11 +119,11 @@ acknowledged frames. Keep laptop senders stopped throughout.
 
 `flake/modules/matrix-audio.nix` owns the `matrix-audio` service on nas-01;
 `matrix-audio.py` validates and loads fifteen recorded CC0 clips from the
-immutable Nix store. The 1.48 MiB library is mono 48 kHz signed 16-bit PCM,
+immutable Nix store. The 1.68 MiB library is mono 48 kHz signed 16-bit PCM,
 with three variations per cue and independent rotation. Sources, licenses,
 crop positions, and SHA256 hashes live beside the clips in
 [`matrix-audio-samples`](../../flake/modules/matrix-audio-samples/CREDITS.md).
-Launches use recorded fuse ignition; fizz uses a close sparkler recording.
+Launches use recorded whistling rockets; fizz uses a close sparkler recording.
 A dedicated unprivileged user mixes every cue with numpy into one persistent
 `pacat` stream on the existing PulseAudio socket, targeting only the paired
 bedroom Bose Bluetooth sink. It never falls back to a different speaker.
