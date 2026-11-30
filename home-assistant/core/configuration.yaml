@@ -366,6 +366,23 @@ music_director:
       default_effect: gradient
       gain: 0.55
   transition_time: 1.5
+  # Rupan's bedroom: the Bluetooth speaker on nas-01 and that host's own
+  # LedFx instance, kept apart from the shared spaces
+  # (docs/runbooks/shared-music-mode.md, Bedroom).
+  zones:
+    bedroom:
+      player: media_player.bedroom_speaker
+      enabled: input_boolean.bedroom_music_mode
+      ledfx_url: http://10.0.30.20:8888
+      strips:
+        input_boolean.bedroom_music_mode_led_strip: bedroom-led-strip
+      areas:
+        - desk_lamp
+        - floor_lamp
+      effect_select: input_select.bedroom_music_mode_effect
+      # Music Assistant streams to the speaker over Bluetooth; set like the
+      # soundbar's until measured.
+      audio_delay: 1.0
   overrides:
     - artist: The Weeknd
       album: Dawn FM
@@ -413,10 +430,37 @@ input_boolean:
     name: Bedroom Matrix Auto-Cycle
     icon: mdi:sync
     initial: true
+  # Which bedroom lights take part in Bedroom Music Mode; no initial, so
+  # they keep their last values like the shared spaces' toggles.
+  bedroom_music_mode_led_strip:
+    name: "Bedroom Music Mode: LED Strip"
+    icon: mdi:led-strip-variant
+  bedroom_music_mode_desk_lamp:
+    name: "Bedroom Music Mode: Desk Lamp"
+    icon: mdi:desk-lamp
+  bedroom_music_mode_floor_lamp:
+    name: "Bedroom Music Mode: Floor Lamp"
+    icon: mdi:floor-lamp
 
 input_select:
   music_mode_effect:
     name: "Music Mode: Effect"
+    icon: mdi:auto-fix
+    options:
+      - Auto
+      - Track Auto
+      - Energy
+      - Power
+      - Melt
+      - Lava Lamp
+      - Scroll
+      - Bands
+      - Wavelength
+      - Strobe
+      - Blade Power Plus
+      - Gradient
+  bedroom_music_mode_effect:
+    name: "Bedroom Music Mode: Effect"
     icon: mdi:auto-fix
     options:
       - Auto

@@ -373,6 +373,23 @@ data:
           default_effect: gradient
           gain: 0.55
       transition_time: 1.5
+      # Rupan's bedroom: the Bluetooth speaker on nas-01 and that host's own
+      # LedFx instance, kept apart from the shared spaces
+      # (docs/runbooks/shared-music-mode.md, Bedroom).
+      zones:
+        bedroom:
+          player: media_player.bedroom_speaker
+          enabled: input_boolean.bedroom_music_mode
+          ledfx_url: http://10.0.30.20:8888
+          strips:
+            input_boolean.bedroom_music_mode_led_strip: bedroom-led-strip
+          areas:
+            - desk_lamp
+            - floor_lamp
+          effect_select: input_select.bedroom_music_mode_effect
+          # Music Assistant streams to the speaker over Bluetooth; set like the
+          # soundbar's until measured.
+          audio_delay: 1.0
       overrides:
         - artist: The Weeknd
           album: Dawn FM
@@ -420,10 +437,37 @@ data:
         name: Bedroom Matrix Auto-Cycle
         icon: mdi:sync
         initial: true
+      # Which bedroom lights take part in Bedroom Music Mode; no initial, so
+      # they keep their last values like the shared spaces' toggles.
+      bedroom_music_mode_led_strip:
+        name: "Bedroom Music Mode: LED Strip"
+        icon: mdi:led-strip-variant
+      bedroom_music_mode_desk_lamp:
+        name: "Bedroom Music Mode: Desk Lamp"
+        icon: mdi:desk-lamp
+      bedroom_music_mode_floor_lamp:
+        name: "Bedroom Music Mode: Floor Lamp"
+        icon: mdi:floor-lamp
 
     input_select:
       music_mode_effect:
         name: "Music Mode: Effect"
+        icon: mdi:auto-fix
+        options:
+          - Auto
+          - Track Auto
+          - Energy
+          - Power
+          - Melt
+          - Lava Lamp
+          - Scroll
+          - Bands
+          - Wavelength
+          - Strobe
+          - Blade Power Plus
+          - Gradient
+      bedroom_music_mode_effect:
+        name: "Bedroom Music Mode: Effect"
         icon: mdi:auto-fix
         options:
           - Auto
@@ -2556,7 +2600,7 @@ data:
     from homeassistant.helpers.discovery import async_load_platform
     from homeassistant.helpers.typing import ConfigType
 
-    from .director import DOMAIN, Director, DirectorConfig, StripProfile
+    from .director import DOMAIN, ZONES, Director, DirectorConfig, StripProfile
     from .metadata import SongOverride
     from .palette import NAMED_HUES, hex_rgb
     from .panel import async_setup_panel
@@ -2597,40 +2641,47 @@ data:
         cv.has_at_least_one_key("color", "effect"),
     )
 
+    # What each zone sets for itself: its player, Music Mode toggle, LedFx
+    # instance, strips, areas and effect controls.
+    ZONE_FIELDS = {
+        vol.Required("player"): cv.entity_id,
+        vol.Required("enabled"): cv.entity_id,
+        vol.Required("strips"): vol.All({cv.entity_id: cv.string}, vol.Length(min=1)),
+        vol.Required("ledfx_url"): cv.url,
+        vol.Required("areas"): vol.All(cv.ensure_list, [cv.slug]),
+        vol.Required("effect_select"): cv.entity_id,
+        vol.Optional("profiles", default={}): {
+            cv.string: {
+                vol.Required("effect_select"): cv.entity_id,
+                vol.Optional("default_effect"): _effect_name,
+                vol.Optional("gain", default=1.0): vol.All(
+                    vol.Coerce(float), vol.Range(min=0.1, max=1.0)
+                ),
+            },
+        },
+        vol.Optional("transition_time", default=1.5): vol.All(
+            vol.Coerce(float), vol.Range(min=0, max=5)
+        ),
+        vol.Optional("audio_delay", default=0.0): vol.All(
+            vol.Coerce(float), vol.Range(min=0, max=10)
+        ),
+    }
+
     CONFIG_SCHEMA = vol.Schema(
         {
+            # The top level is the shared spaces' zone; zones adds the others,
+            # which share its Spotify account, lookups and overrides.
             DOMAIN: vol.Schema(
                 {
-                    vol.Required("player"): cv.entity_id,
+                    **ZONE_FIELDS,
                     vol.Required("spotify"): cv.entity_id,
-                    vol.Required("enabled"): cv.entity_id,
-                    vol.Required("strips"): vol.All(
-                        {cv.entity_id: cv.string}, vol.Length(min=1)
-                    ),
-                    vol.Required("ledfx_url"): cv.url,
                     vol.Required("library_url"): cv.url,
                     # song-timeline service; without it Music Mode stays reactive.
                     vol.Optional("timeline_url"): cv.url,
-                    vol.Required("areas"): vol.All(cv.ensure_list, [cv.slug]),
-                    vol.Required("effect_select"): cv.entity_id,
-                    vol.Optional("profiles", default={}): {
-                        cv.string: {
-                            vol.Required("effect_select"): cv.entity_id,
-                            vol.Optional("default_effect"): _effect_name,
-                            vol.Optional("gain", default=1.0): vol.All(
-                                vol.Coerce(float), vol.Range(min=0.1, max=1.0)
-                            ),
-                        },
-                    },
                     vol.Optional("overrides", default=[]): vol.All(
                         cv.ensure_list, [OVERRIDE_SCHEMA]
                     ),
-                    vol.Optional("transition_time", default=1.5): vol.All(
-                        vol.Coerce(float), vol.Range(min=0, max=5)
-                    ),
-                    vol.Optional("audio_delay", default=0.0): vol.All(
-                        vol.Coerce(float), vol.Range(min=0, max=10)
-                    ),
+                    vol.Optional("zones", default={}): {cv.slug: vol.Schema(ZONE_FIELDS)},
                 }
             )
         },
@@ -2638,31 +2689,46 @@ data:
     )
 
 
+    def _director_config(conf: ConfigType, zone: ConfigType, name: str) -> DirectorConfig:
+        return DirectorConfig(
+            player=zone["player"],
+            spotify=conf["spotify"],
+            enabled=zone["enabled"],
+            strips=zone["strips"],
+            ledfx_url=zone["ledfx_url"].rstrip("/"),
+            library_url=conf["library_url"].rstrip("/"),
+            timeline_url=(conf.get("timeline_url") or "").rstrip("/") or None,
+            areas=tuple(zone["areas"]),
+            effect_select=zone["effect_select"],
+            profiles={
+                virtual: StripProfile(**profile)
+                for virtual, profile in zone["profiles"].items()
+            },
+            overrides=tuple(SongOverride(**item) for item in conf["overrides"]),
+            transition_time=zone["transition_time"],
+            audio_delay=zone["audio_delay"],
+            lastfm_key=os.environ.get("LASTFM_API_KEY") or None,
+            zone=name,
+        )
+
+
     async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         conf = config[DOMAIN]
-        director = Director(
-            hass,
-            DirectorConfig(
-                player=conf["player"],
-                spotify=conf["spotify"],
-                enabled=conf["enabled"],
-                strips=conf["strips"],
-                ledfx_url=conf["ledfx_url"].rstrip("/"),
-                library_url=conf["library_url"].rstrip("/"),
-                timeline_url=(conf.get("timeline_url") or "").rstrip("/") or None,
-                areas=tuple(conf["areas"]),
-                effect_select=conf["effect_select"],
-                profiles={
-                    virtual: StripProfile(**profile)
-                    for virtual, profile in conf["profiles"].items()
-                },
-                overrides=tuple(SongOverride(**item) for item in conf["overrides"]),
-                transition_time=conf["transition_time"],
-                audio_delay=conf["audio_delay"],
-                lastfm_key=os.environ.get("LASTFM_API_KEY") or None,
-            ),
-        )
+        director = Director(hass, _director_config(conf, conf, ""))
+        zones = [director] + [
+            Director(
+                hass,
+                _director_config(conf, zone, name),
+                tracks=director.tracks,
+                playlists=director.playlists,
+                pins=director.pins,
+            )
+            for name, zone in conf["zones"].items()
+        ]
+        for each in zones:
+            each.zones = zones
         hass.data[DOMAIN] = director
+        hass.data[ZONES] = zones
         await director.pins.async_load(director.config.overrides)
         await director.tracks.async_load(await hass.async_add_executor_job(code_version))
         await director.playlists.async_load()
@@ -2670,17 +2736,25 @@ data:
         await async_setup_panel(hass)
 
         async def refresh(_call: ServiceCall) -> None:
-            director.schedule(force=True)
+            for each in zones:
+                each.schedule(force=True)
 
         hass.services.async_register(DOMAIN, "refresh", refresh)
 
-        async def preview_drop(_call: ServiceCall) -> None:
-            if not await director.preview_drop():
+        by_zone = {each.config.zone: each for each in zones}
+
+        async def preview_drop(call: ServiceCall) -> None:
+            if not await by_zone[call.data["zone"]].preview_drop():
                 raise ServiceValidationError(
                     "Enable Music Mode, Flash on drops, and at least one strip to test the flash."
                 )
 
-        hass.services.async_register(DOMAIN, "preview_drop", preview_drop)
+        hass.services.async_register(
+            DOMAIN,
+            "preview_drop",
+            preview_drop,
+            schema=vol.Schema({vol.Optional("zone", default=""): vol.In(list(by_zone))}),
+        )
 
         async def prepare_playlists(call: ServiceCall) -> None:
             await director.prepare_playlists(
@@ -2709,11 +2783,13 @@ data:
             hass.async_create_task(async_load_platform(hass, platform, DOMAIN, {}, config))
 
         if hass.is_running:
-            director.async_start()
+            for each in zones:
+                each.async_start()
         else:
 
             async def start(_event: Event) -> None:
-                director.async_start()
+                for each in zones:
+                    each.async_start()
 
             hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, start)
         return True
@@ -2906,6 +2982,11 @@ data:
     by the shared music mode automation from sensor.music_director, so all
     snapshot and Adaptive Lighting handling stays in Home Assistant YAML.
 
+    Each zone (the shared spaces, the bedroom) has its own Director with its
+    own player, LedFx instance, strips, areas and controls, publishing
+    sensor.music_director or sensor.music_director_<zone>. The zones share the
+    track cache, the playlists and the album pins.
+
     The manual colour, album colour pins and the music brightness live here
     and are set by the integration's lights (Music Mode Colour, Music Mode Pin)
     and number (Music Mode Brightness).
@@ -3007,6 +3088,8 @@ data:
     _LOGGER = logging.getLogger(__name__)
 
     DOMAIN = "music_director"
+    # hass.data key: every zone's Director, the shared spaces' first.
+    ZONES = f"{DOMAIN}_zones"
     SENSOR = "sensor.music_director"
     # Dispatcher signal for the light and number entities to refresh their state.
     CONTROLS_UPDATED = f"{DOMAIN}_controls_updated"
@@ -3081,6 +3164,9 @@ data:
         # The song-timeline service (docs/runbooks/song-timeline.md), or None.
         timeline_url: str | None = None
         lastfm_key: str | None = field(default=None, repr=False)
+        # "" for the shared spaces; another zone's slug names its sensor,
+        # controls and their dispatcher signal.
+        zone: str = ""
 
 
     @dataclass(frozen=True)
@@ -3178,14 +3264,29 @@ data:
 
 
     class Director:
-        def __init__(self, hass: HomeAssistant, config: DirectorConfig) -> None:
+        def __init__(
+            self,
+            hass: HomeAssistant,
+            config: DirectorConfig,
+            *,
+            tracks: TrackCacheStore | None = None,
+            playlists: PlaylistStore | None = None,
+            pins: PinStore | None = None,
+        ) -> None:
             self.hass = hass
             self.config = config
+            zone = config.zone
+            self.sensor = f"{SENSOR}_{zone}" if zone else SENSOR
+            self.signal = f"{CONTROLS_UPDATED}_{zone}" if zone else CONTROLS_UPDATED
+            self._zone_label = zone.replace("_", " ").title()
+            self.friendly_name = f"Music Director {self._zone_label}".strip()
+            # Every zone's Director, this one included: a pin changes them all.
+            self.zones: list[Director] = [self]
             self._session = async_get_clientsession(hass)
-            self.tracks = TrackCacheStore(
+            self.tracks = tracks or TrackCacheStore(
                 Store(hass, CACHE_STORAGE_VERSION, CACHE_STORAGE_KEY)
             )
-            self.playlists = PlaylistStore(
+            self.playlists = playlists or PlaylistStore(
                 Store(hass, CACHE_STORAGE_VERSION, PLAYLIST_STORAGE_KEY)
             )
             # The configured overrides that set an effect (colours come from pins).
@@ -3216,7 +3317,7 @@ data:
             # Chosen colour (Music Mode Colour light on), or None for Auto.
             self.manual_rgb: tuple[int, int, int] | None = None
             self.brightness_pct = DEFAULT_BRIGHTNESS
-            self.pins = PinStore(Store(hass, STORAGE_VERSION, STORAGE_KEY))
+            self.pins = pins or PinStore(Store(hass, STORAGE_VERSION, STORAGE_KEY))
             # Live song sections from LedFx's audio (sections.py).
             self.sections = SectionTracker()
             # Drops in the live audio flash the strip (Music Mode Drop Flash).
@@ -3249,6 +3350,13 @@ data:
             self._sign_hold = False
             # Music Mode LedFx Manual: leave LedFx to the user while it is on.
             self.ledfx_manual = False
+
+        def entity_name(self, name: str) -> str:
+            """A control's name: "Music Mode Colour", "Bedroom Music Mode Colour"."""
+            return f"{self._zone_label} {name}" if self._zone_label else name
+
+        def unique_id(self, unique_id: str) -> str:
+            return f"{unique_id}_{self.config.zone}" if self.config.zone else unique_id
 
         @callback
         def async_start(self) -> None:
@@ -3324,7 +3432,7 @@ data:
         @callback
         def set_drop_flash(self, enabled: bool) -> None:
             self.drop_flash = enabled
-            async_dispatcher_send(self.hass, CONTROLS_UPDATED)
+            async_dispatcher_send(self.hass, self.signal)
 
         @callback
         def _flash(self, *, preview: bool = False) -> bool:
@@ -3617,7 +3725,7 @@ data:
         def set_colour(self, rgb: tuple[int, int, int] | None) -> None:
             """Hold a chosen colour on every light, or None to go back to Auto."""
             self.manual_rgb = rgb
-            async_dispatcher_send(self.hass, CONTROLS_UPDATED)
+            async_dispatcher_send(self.hass, self.signal)
             self._reapply()
 
         @property
@@ -3681,7 +3789,7 @@ data:
             # LedFx state is unknown after manual control: resend in full.
             self._sent.clear()
             self._transition_set.clear()
-            async_dispatcher_send(self.hass, CONTROLS_UPDATED)
+            async_dispatcher_send(self.hass, self.signal)
             if not manual:
                 self._reapply()
             elif self._decision is not None and self._is_on(self.config.enabled):
@@ -3690,7 +3798,7 @@ data:
         @callback
         def set_brightness(self, pct: int) -> None:
             self.brightness_pct = min(MAX_BRIGHTNESS, max(MIN_BRIGHTNESS, pct))
-            async_dispatcher_send(self.hass, CONTROLS_UPDATED)
+            async_dispatcher_send(self.hass, self.signal)
             self._reapply()
 
         def _cancel(self) -> None:
@@ -3821,7 +3929,7 @@ data:
             self._decision = decision
             self._publish(decision)
             # The pin light follows the playing track.
-            async_dispatcher_send(self.hass, CONTROLS_UPDATED)
+            async_dispatcher_send(self.hass, self.signal)
             # One strip update at a time, newest last: slider drags and the
             # colour light's brightness-then-colour calls overlap otherwise, and
             # an older request landing last left the strip on stale settings.
@@ -4205,8 +4313,9 @@ data:
             an album); None unpins that one, KEEP leaves it."""
             self.pins.pins.update(title, artist, album, color=colour, effect=effect)
             self.pins.save()
-            async_dispatcher_send(self.hass, CONTROLS_UPDATED)
-            self._reapply()
+            for director in self.zones:
+                async_dispatcher_send(director.hass, director.signal)
+                director._reapply()
 
         def _music_assistant(self) -> Any:
             for entry in self.hass.config_entries.async_entries("music_assistant"):
@@ -4531,10 +4640,10 @@ data:
             colours = area_colors(decision.palette, len(self.config.areas))
             info = decision.info
             self.hass.states.async_set(
-                SENSOR,
+                self.sensor,
                 decision.effect,
                 {
-                    "friendly_name": "Music Director",
+                    "friendly_name": self.friendly_name,
                     "icon": "mdi:palette",
                     "title": decision.title,
                     "artist": decision.artist,
@@ -4664,7 +4773,9 @@ data:
             self._decision = None
             self._drop_timeline()
             self.hass.states.async_set(
-                SENSOR, "off", {"friendly_name": "Music Director", "icon": "mdi:palette"}
+                self.sensor,
+                "off",
+                {"friendly_name": self.friendly_name, "icon": "mdi:palette"},
             )
             for virtual in self.config.strips.values():
                 await self._clear_strip(virtual)
@@ -4701,7 +4812,7 @@ data:
     from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
     from homeassistant.util.color import color_hs_to_RGB, color_RGB_to_hs
 
-    from .director import CONTROLS_UPDATED, DOMAIN, Director
+    from .director import ZONES, Director
     from .palette import hex_rgb, named_palette, solid_colour
 
     # Red, the colour the light offers before anything has been picked.
@@ -4716,13 +4827,14 @@ data:
     ) -> None:
         if discovery_info is None:
             return
-        director = hass.data[DOMAIN]
-        async_add_entities([MusicColourLight(director), MusicPinLight(director)])
+        async_add_entities(
+            entity
+            for director in hass.data[ZONES]
+            for entity in (MusicColourLight(director), MusicPinLight(director))
+        )
 
 
     class MusicColourLight(LightEntity, RestoreEntity):
-        _attr_name = "Music Mode Colour"
-        _attr_unique_id = "music_director_colour"
         _attr_icon = "mdi:palette"
         _attr_should_poll = False
         _attr_color_mode = ColorMode.HS
@@ -4730,6 +4842,8 @@ data:
         def __init__(self, director: Director) -> None:
             self._attr_supported_color_modes = {ColorMode.HS}
             self._director = director
+            self._attr_name = director.entity_name("Music Mode Colour")
+            self._attr_unique_id = director.unique_id("music_director_colour")
             self._hs: tuple[float, float] = DEFAULT_HS
 
         async def async_added_to_hass(self) -> None:
@@ -4743,7 +4857,7 @@ data:
                     self._director.set_colour(self._rgb())
             self.async_on_remove(
                 async_dispatcher_connect(
-                    self.hass, CONTROLS_UPDATED, self.async_write_ha_state
+                    self.hass, self._director.signal, self.async_write_ha_state
                 )
             )
 
@@ -4785,8 +4899,6 @@ data:
 
 
     class MusicPinLight(LightEntity):
-        _attr_name = "Music Mode Pin"
-        _attr_unique_id = "music_director_pin"
         _attr_icon = "mdi:pin"
         _attr_should_poll = False
         _attr_color_mode = ColorMode.HS
@@ -4794,12 +4906,14 @@ data:
         def __init__(self, director: Director) -> None:
             self._attr_supported_color_modes = {ColorMode.HS}
             self._director = director
+            self._attr_name = director.entity_name("Music Mode Pin")
+            self._attr_unique_id = director.unique_id("music_director_pin")
 
         async def async_added_to_hass(self) -> None:
             await super().async_added_to_hass()
             self.async_on_remove(
                 async_dispatcher_connect(
-                    self.hass, CONTROLS_UPDATED, self.async_write_ha_state
+                    self.hass, self._director.signal, self.async_write_ha_state
                 )
             )
 
@@ -5139,10 +5253,9 @@ data:
     from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
     from .director import (
-        CONTROLS_UPDATED,
-        DOMAIN,
         MAX_BRIGHTNESS,
         MIN_BRIGHTNESS,
+        ZONES,
         Director,
     )
 
@@ -5155,12 +5268,10 @@ data:
     ) -> None:
         if discovery_info is None:
             return
-        async_add_entities([MusicBrightness(hass.data[DOMAIN])])
+        async_add_entities(MusicBrightness(director) for director in hass.data[ZONES])
 
 
     class MusicBrightness(RestoreNumber):
-        _attr_name = "Music Mode Brightness"
-        _attr_unique_id = "music_director_brightness"
         _attr_icon = "mdi:brightness-6"
         _attr_should_poll = False
         _attr_mode = NumberMode.SLIDER
@@ -5171,6 +5282,8 @@ data:
 
         def __init__(self, director: Director) -> None:
             self._director = director
+            self._attr_name = director.entity_name("Music Mode Brightness")
+            self._attr_unique_id = director.unique_id("music_director_brightness")
 
         async def async_added_to_hass(self) -> None:
             await super().async_added_to_hass()
@@ -5179,7 +5292,7 @@ data:
                 self._director.set_brightness(round(last.native_value))
             self.async_on_remove(
                 async_dispatcher_connect(
-                    self.hass, CONTROLS_UPDATED, self.async_write_ha_state
+                    self.hass, self._director.signal, self.async_write_ha_state
                 )
             )
 
@@ -6994,7 +7107,7 @@ data:
     from homeassistant.helpers.entity_platform import AddEntitiesCallback
     from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
-    from .director import CONTROLS_UPDATED, DOMAIN, Director
+    from .director import ZONES, Director
     from .rules import EFFECTS
 
     AUTO = "Auto"
@@ -7015,27 +7128,26 @@ data:
     ) -> None:
         if discovery_info is None:
             return
-        director = hass.data[DOMAIN]
-        async_add_entities([EffectPin(director)])
+        async_add_entities(EffectPin(director) for director in hass.data[ZONES])
 
 
     class EffectPin(SelectEntity):
         """The effect pinned to the playing track's album; Auto unpins it."""
 
-        _attr_name = "Music Mode Effect Pin"
-        _attr_unique_id = "music_director_effect_pin"
         _attr_icon = "mdi:pin"
         _attr_should_poll = False
 
         def __init__(self, director: Director) -> None:
             self._attr_options = [AUTO, *EFFECT_BY_LABEL]
             self._director = director
+            self._attr_name = director.entity_name("Music Mode Effect Pin")
+            self._attr_unique_id = director.unique_id("music_director_effect_pin")
 
         async def async_added_to_hass(self) -> None:
             await super().async_added_to_hass()
             self.async_on_remove(
                 async_dispatcher_connect(
-                    self.hass, CONTROLS_UPDATED, self.async_write_ha_state
+                    self.hass, self._director.signal, self.async_write_ha_state
                 )
             )
 
@@ -7054,11 +7166,18 @@ data:
     refresh:
       name: Refresh
       description: >-
-        Re-decide the palette and LedFx effect for the playing track and apply
-        them again.
+        Re-decide the palette and LedFx effect for the playing track in every
+        zone and apply them again.
     preview_drop:
       name: Test drop flash
       description: Play one drop accent on the participating Music Mode strips.
+      fields:
+        zone:
+          name: Zone
+          description: The zone to flash; empty for the shared spaces.
+          example: bedroom
+          selector:
+            text:
     prepare_playlists:
       name: Prepare playlists
       description: >-
@@ -7095,7 +7214,7 @@ data:
     from homeassistant.helpers.restore_state import RestoreEntity
     from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
-    from .director import CONTROLS_UPDATED, DOMAIN, Director
+    from .director import ZONES, Director
 
 
     async def async_setup_platform(
@@ -7106,18 +7225,21 @@ data:
     ) -> None:
         if discovery_info is None:
             return
-        director = hass.data[DOMAIN]
-        async_add_entities([DropFlash(director), LedFxManual(director)])
+        async_add_entities(
+            entity
+            for director in hass.data[ZONES]
+            for entity in (DropFlash(director), LedFxManual(director))
+        )
 
 
     class DropFlash(SwitchEntity, RestoreEntity):
-        _attr_name = "Music Mode Drop Flash"
-        _attr_unique_id = "music_director_drop_flash"
         _attr_icon = "mdi:flash"
         _attr_should_poll = False
 
         def __init__(self, director: Director) -> None:
             self._director = director
+            self._attr_name = director.entity_name("Music Mode Drop Flash")
+            self._attr_unique_id = director.unique_id("music_director_drop_flash")
 
         async def async_added_to_hass(self) -> None:
             await super().async_added_to_hass()
@@ -7127,7 +7249,7 @@ data:
                 self._director.set_drop_flash(False)
             self.async_on_remove(
                 async_dispatcher_connect(
-                    self.hass, CONTROLS_UPDATED, self.async_write_ha_state
+                    self.hass, self._director.signal, self.async_write_ha_state
                 )
             )
 
@@ -7146,13 +7268,13 @@ data:
         """While on, Music Mode sends nothing to LedFx; the bulbs still follow
         the music. Off resends the current track's look."""
 
-        _attr_name = "Music Mode LedFx Manual"
-        _attr_unique_id = "music_director_ledfx_manual"
         _attr_icon = "mdi:tune-vertical"
         _attr_should_poll = False
 
         def __init__(self, director: Director) -> None:
             self._director = director
+            self._attr_name = director.entity_name("Music Mode LedFx Manual")
+            self._attr_unique_id = director.unique_id("music_director_ledfx_manual")
 
         async def async_added_to_hass(self) -> None:
             await super().async_added_to_hass()
@@ -7162,7 +7284,7 @@ data:
                 self._director.set_ledfx_manual(True)
             self.async_on_remove(
                 async_dispatcher_connect(
-                    self.hass, CONTROLS_UPDATED, self.async_write_ha_state
+                    self.hass, self._director.signal, self.async_write_ha_state
                 )
             )
 

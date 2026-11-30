@@ -187,6 +187,35 @@ class LedFx:
         return [method for method, _ in self.calls]
 
 
+def make_zone(hass: Hass, shared: Any) -> tuple[Any, LedFx]:
+    """A bedroom zone beside the shared spaces' director, sharing its stores."""
+    hass.states.async_set("input_boolean.bedroom_music_mode", "on")
+    hass.states.async_set("input_boolean.bedroom_music_mode_led_strip", "on")
+    config = director.DirectorConfig(
+        player="media_player.bedroom_speaker",
+        spotify="media_player.spotify",
+        enabled="input_boolean.bedroom_music_mode",
+        strips={"input_boolean.bedroom_music_mode_led_strip": "bedroom"},
+        ledfx_url="http://bedroom-ledfx",
+        library_url="http://library",
+        areas=("desk_lamp", "floor_lamp"),
+        effect_select="input_select.bedroom_music_mode_effect",
+        transition_time=1.5,
+        zone="bedroom",
+    )
+    bedroom = director.Director(  # type: ignore[arg-type]
+        hass,
+        config,
+        tracks=shared.tracks,
+        playlists=shared.playlists,
+        pins=shared.pins,
+    )
+    shared.zones = bedroom.zones = [shared, bedroom]
+    ledfx = LedFx(bedroom)
+    bedroom._ledfx = ledfx
+    return bedroom, ledfx
+
+
 def make_director(
     *, kitchen: bool = False, profiles: bool = False
 ) -> tuple[Any, Hass, LedFx]:
@@ -603,6 +632,61 @@ class TestDropFlash(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(music.drop_flash_count, 0)
         music.set_drop_flash(False)
         self.assertFalse(await music.preview_drop())
+
+
+class TestZones(unittest.IsolatedAsyncioTestCase):
+    async def test_a_zone_publishes_its_own_sensor(self) -> None:
+        shared, hass, shared_ledfx = make_director()
+        bedroom, bedroom_ledfx = make_zone(hass, shared)
+        await bedroom._apply(song(bedroom))
+        sensor = hass.states.get("sensor.music_director_bedroom")
+        self.assertEqual(sensor.attributes["friendly_name"], "Music Director Bedroom")
+        self.assertEqual(
+            list(sensor.attributes["area_colors"]), ["desk_lamp", "floor_lamp"]
+        )
+        # The shared spaces' sensor and LedFx are left alone.
+        self.assertIsNone(hass.states.get(director.SENSOR))
+        self.assertEqual(shared_ledfx.calls, [])
+        self.assertEqual(bedroom_ledfx.targets, [("bedroom", "POST")])
+
+    async def test_ending_a_zone_clears_only_that_zone(self) -> None:
+        shared, hass, shared_ledfx = make_director()
+        bedroom, bedroom_ledfx = make_zone(hass, shared)
+        await shared._apply(song(shared))
+        await bedroom._apply(song(bedroom))
+        await bedroom._stop()
+        self.assertEqual(hass.states.get("sensor.music_director_bedroom").state, "off")
+        self.assertNotEqual(hass.states.get(director.SENSOR).state, "off")
+        self.assertEqual(bedroom_ledfx.methods(), ["POST", "DELETE"])
+        self.assertEqual(shared_ledfx.methods(), ["POST"])
+
+    def test_zone_controls_are_named_by_zone(self) -> None:
+        shared, hass, _ = make_director()
+        bedroom, _ = make_zone(hass, shared)
+        self.assertEqual(shared.entity_name("Music Mode Colour"), "Music Mode Colour")
+        self.assertEqual(
+            shared.unique_id("music_director_colour"), "music_director_colour"
+        )
+        self.assertEqual(
+            bedroom.entity_name("Music Mode Colour"), "Bedroom Music Mode Colour"
+        )
+        self.assertEqual(
+            bedroom.unique_id("music_director_colour"), "music_director_colour_bedroom"
+        )
+        self.assertNotEqual(shared.signal, bedroom.signal)
+
+    async def test_a_pin_set_in_one_zone_recolours_every_zone(self) -> None:
+        shared, hass, shared_ledfx = make_director()
+        bedroom, bedroom_ledfx = make_zone(hass, shared)
+        await shared._apply(song(shared))
+        await bedroom._apply(song(bedroom))
+        bedroom.pin_song("Song", "Artist", "Album", colour="deep blue")
+        await hass.settle()
+        self.assertIs(shared.pins, bedroom.pins)
+        for music in (shared, bedroom):
+            self.assertEqual(music._decision.palette.source, "override")
+        self.assertEqual(shared_ledfx.methods(), ["POST", "PUT"])
+        self.assertEqual(bedroom_ledfx.methods(), ["POST", "PUT"])
 
 
 if __name__ == "__main__":

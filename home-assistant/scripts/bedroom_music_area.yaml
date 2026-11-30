@@ -1,0 +1,204 @@
+alias: "Lighting: Bedroom Music Area"
+description: >-
+  Join, stand by, paint, switch off or leave one Bedroom Music Mode lamp,
+  the bedroom twin of script.shared_music_area. When Bedroom Music Mode
+  starts, every lamp is snapshotted to scene.pre_bedroom_music_<area> and
+  marked manually controlled for Adaptive Lighting (the Adaptive Lighting
+  switch also covers the shared lights, so it stays on): join then paints a
+  taking-part lamp and standby switches the others off. Mid-session, relight
+  and off follow the lamp's toggle without touching the snapshot. Leave
+  restores the snapshot and hands the lamp back to Adaptive Lighting.
+  Join and relight set the lamp's shade from sensor.music_director_bedroom
+  at its area_brightness_pct (number.bedroom_music_mode_brightness, scaled
+  by the song section); paint, on every new track, changes only the colour
+  of lamps that are on, so brightness set by hand, or a lamp switched off
+  by hand, stays as it is. Section recolours lit lamps and moves those
+  still at the old section level (from_pct) to the new one; a level set by
+  hand holds.
+mode: parallel
+max: 20
+fields:
+  area:
+    description: Lamp key, matching input_boolean.bedroom_music_mode_<area>.
+    required: true
+    example: desk_lamp
+    selector:
+      select:
+        options:
+          - desk_lamp
+          - floor_lamp
+  step:
+    description: join, standby, paint, section, relight, off or leave.
+    required: true
+    example: join
+    selector:
+      select:
+        options:
+          - join
+          - standby
+          - paint
+          - section
+          - relight
+          - "off"
+          - leave
+  from_pct:
+    description: >-
+      The area's brightness before the section changed (section step only);
+      lit lights still at it move to the new level.
+    required: false
+    example: 70
+    selector:
+      number:
+        min: 1
+        max: 100
+        step: 1
+sequence:
+  - variables:
+      areas:
+        desk_lamp:
+          lights:
+            - light.desk_lamp_desk_lamp
+          adaptive: switch.adaptive_lighting_all_dimmable_lights
+        floor_lamp:
+          lights:
+            - light.floor_lamp_floor_lamp
+          adaptive: switch.adaptive_lighting_all_dimmable_lights
+      config: "{{ areas.get(area) }}"
+      snapshot: "scene.pre_bedroom_music_{{ area }}"
+      rgb: "{{ (state_attr('sensor.music_director_bedroom', 'area_colors') or {}).get(area) }}"
+      brightness_pct: >-
+        {{ state_attr('sensor.music_director_bedroom', 'area_brightness_pct')
+           or state_attr('sensor.music_director_bedroom', 'brightness_pct') | int(70) }}
+  - condition: template
+    value_template: >-
+      {{ config is mapping
+         and step in ['join', 'standby', 'paint', 'section', 'relight', 'off', 'leave'] }}
+  - if:
+      - condition: template
+        value_template: "{{ step in ['join', 'standby'] }}"
+    then:
+      - action: scene.create
+        data:
+          scene_id: "pre_bedroom_music_{{ area }}"
+          snapshot_entities: "{{ config.lights }}"
+  # Adaptive Lighting drops manual control when a lamp goes off, so a lamp
+  # switched back on mid-session is marked again before it is painted.
+  - if:
+      - condition: template
+        value_template: "{{ step in ['join', 'standby', 'relight'] }}"
+    then:
+      - action: adaptive_lighting.set_manual_control
+        data:
+          entity_id: "{{ config.adaptive }}"
+          lights: "{{ config.lights }}"
+          manual_control: true
+  - if:
+      - condition: template
+        value_template: "{{ step in ['standby', 'off'] }}"
+    then:
+      - action: light.turn_off
+        target:
+          entity_id: "{{ config.lights }}"
+      - stop: Area off
+  - choose:
+      - conditions:
+          - condition: template
+            value_template: "{{ step == 'leave' }}"
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ state_attr(snapshot, 'entity_id') is not none }}"
+            then:
+              - action: scene.turn_on
+                target:
+                  entity_id: "{{ snapshot }}"
+          - if:
+              - condition: template
+                value_template: "{{ config.adaptive != '' }}"
+            then:
+              - action: adaptive_lighting.set_manual_control
+                data:
+                  entity_id: "{{ config.adaptive }}"
+                  lights: "{{ config.lights }}"
+                  manual_control: false
+              # Without a transition this uses the entry's 45 s one, so
+              # these areas faded back for a minute while the rest switched
+              # at once.
+              - action: adaptive_lighting.apply
+                data:
+                  entity_id: "{{ config.adaptive }}"
+                  lights: "{{ config.lights }}"
+                  turn_on_lights: false
+                  transition: 1
+          - stop: Area restored
+  - if:
+      - condition: template
+        value_template: "{{ rgb is sequence and rgb is not string and rgb | length == 3 }}"
+    then:
+      - variables:
+          lit: "{{ config.lights | select('is_state', 'on') | list }}"
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ step == 'paint' }}"
+            sequence:
+              - if:
+                  - condition: template
+                    value_template: "{{ lit | length > 0 }}"
+                then:
+                  - action: light.turn_on
+                    target:
+                      entity_id: "{{ lit }}"
+                    data:
+                      rgb_color: "{{ rgb }}"
+                      transition: 2
+          - conditions:
+              - condition: template
+                value_template: "{{ step == 'section' }}"
+            sequence:
+              # Lights still at the previous section's level (or reporting
+              # none) move to the new one. A level set by hand holds: scaling
+              # it clipped at full brightness and never came back.
+              - variables:
+                  previous: "{{ (from_pct | default(0) | float(0) * 255 / 100) | round }}"
+              - variables:
+                  following: >-
+                    {% set ns = namespace(lights=[]) %}
+                    {% for light in lit %}
+                      {% set level = state_attr(light, 'brightness') %}
+                      {% if level is none or (level - previous) | abs <= 3 %}
+                        {% set ns.lights = ns.lights + [light] %}
+                      {% endif %}
+                    {% endfor %}
+                    {{ ns.lights }}
+              - variables:
+                  held: "{{ lit | reject('in', following) | list }}"
+              - if:
+                  - condition: template
+                    value_template: "{{ following | length > 0 }}"
+                then:
+                  - action: light.turn_on
+                    target:
+                      entity_id: "{{ following }}"
+                    data:
+                      rgb_color: "{{ rgb }}"
+                      brightness_pct: "{{ brightness_pct }}"
+                      transition: 2
+              - if:
+                  - condition: template
+                    value_template: "{{ held | length > 0 }}"
+                then:
+                  - action: light.turn_on
+                    target:
+                      entity_id: "{{ held }}"
+                    data:
+                      rgb_color: "{{ rgb }}"
+                      transition: 2
+        default:
+          - action: light.turn_on
+            target:
+              entity_id: "{{ config.lights }}"
+            data:
+              rgb_color: "{{ rgb }}"
+              brightness_pct: "{{ brightness_pct }}"
+              transition: 2

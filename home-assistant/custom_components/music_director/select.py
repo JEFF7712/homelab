@@ -8,7 +8,7 @@ from homeassistant.helpers.dispatcher import async_dispatcher_connect
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
-from .director import CONTROLS_UPDATED, DOMAIN, Director
+from .director import ZONES, Director
 from .rules import EFFECTS
 
 AUTO = "Auto"
@@ -29,27 +29,26 @@ async def async_setup_platform(
 ) -> None:
     if discovery_info is None:
         return
-    director = hass.data[DOMAIN]
-    async_add_entities([EffectPin(director)])
+    async_add_entities(EffectPin(director) for director in hass.data[ZONES])
 
 
 class EffectPin(SelectEntity):
     """The effect pinned to the playing track's album; Auto unpins it."""
 
-    _attr_name = "Music Mode Effect Pin"
-    _attr_unique_id = "music_director_effect_pin"
     _attr_icon = "mdi:pin"
     _attr_should_poll = False
 
     def __init__(self, director: Director) -> None:
         self._attr_options = [AUTO, *EFFECT_BY_LABEL]
         self._director = director
+        self._attr_name = director.entity_name("Music Mode Effect Pin")
+        self._attr_unique_id = director.unique_id("music_director_effect_pin")
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
         self.async_on_remove(
             async_dispatcher_connect(
-                self.hass, CONTROLS_UPDATED, self.async_write_ha_state
+                self.hass, self._director.signal, self.async_write_ha_state
             )
         )
 

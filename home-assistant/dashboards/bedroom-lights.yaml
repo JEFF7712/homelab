@@ -155,7 +155,7 @@ views:
                     entity_id: script.bedroom_lights_off
           - type: custom:mushroom-light-card
             entity: light.bedroom_roku_lights
-            name: All Roku Lights
+            name: All Lights
             fill_container: true
             show_brightness_control: true
             show_color_temp_control: true
@@ -276,6 +276,83 @@ views:
             entity: input_boolean.bedroom_music_mode
             name: Bedroom Music Mode
             icon: mdi:music
+            features:
+              - type: toggle
+          - type: markdown
+            visibility:
+              - condition: state
+                entity: input_boolean.bedroom_music_mode
+                state: "on"
+            content: >-
+              {% set d = 'sensor.music_director_bedroom' %}
+              {% if state_attr(d, 'title') %}
+              **{{ state_attr(d, 'title') }}** · {{ state_attr(d, 'artist') }}
+              <br>{{ (state_attr(d, 'effect') or '') | replace('_', ' ') | title }}
+              · {{ state_attr(d, 'family') }}
+              {% if state_attr(d, 'ledfx_status') not in [none, 'ok'] %}
+              <br>⚠️ The bedroom LedFx is {{ state_attr(d, 'ledfx_status') }}
+              {% endif %}
+              {% else %}
+              Waiting for music…
+              {% endif %}
+          - entity: input_select.bedroom_music_mode_effect
+            name: Effect
+            icon: mdi:auto-fix
+            features:
+              - type: select-options
+            type: tile
+          - type: custom:mushroom-light-card
+            entity: light.bedroom_music_mode_colour
+            name: Colour (off is Auto)
+            icon: mdi:palette
+            use_light_color: true
+            show_color_control: true
+            collapsible_controls: true
+          - type: custom:mushroom-light-card
+            entity: light.bedroom_music_mode_pin
+            name: Pin colour to this album
+            icon: mdi:pin
+            use_light_color: true
+            show_color_control: true
+            collapsible_controls: true
+          - entity: select.bedroom_music_mode_effect_pin
+            name: Pin effect to this album
+            icon: mdi:pin
+            features:
+              - type: select-options
+            type: tile
+          - type: custom:mushroom-number-card
+            entity: number.bedroom_music_mode_brightness
+            name: Brightness
+            icon: mdi:brightness-6
+            display_mode: slider
+          - entity: switch.bedroom_music_mode_drop_flash
+            name: Flash on drops
+            icon: mdi:flash
+            type: tile
+          - entity: switch.bedroom_music_mode_ledfx_manual
+            name: LedFx Manual
+            icon: mdi:tune-vertical
+            type: tile
+          - heading: Lights that join Music Mode
+            heading_style: subtitle
+            type: heading
+          - entity: input_boolean.bedroom_music_mode_led_strip
+            name: LED Strip
+            icon: mdi:led-strip-variant
+            type: tile
+            features:
+              - type: toggle
+          - entity: input_boolean.bedroom_music_mode_desk_lamp
+            name: Desk Lamp
+            icon: mdi:desk-lamp
+            type: tile
+            features:
+              - type: toggle
+          - entity: input_boolean.bedroom_music_mode_floor_lamp
+            name: Floor Lamp
+            icon: mdi:floor-lamp
+            type: tile
             features:
               - type: toggle
           - type: custom:mushroom-template-card

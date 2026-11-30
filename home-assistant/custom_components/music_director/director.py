@@ -5,6 +5,11 @@ The LED strip is driven here through the LedFx API. Bulb areas are painted
 by the shared music mode automation from sensor.music_director, so all
 snapshot and Adaptive Lighting handling stays in Home Assistant YAML.
 
+Each zone (the shared spaces, the bedroom) has its own Director with its
+own player, LedFx instance, strips, areas and controls, publishing
+sensor.music_director or sensor.music_director_<zone>. The zones share the
+track cache, the playlists and the album pins.
+
 The manual colour, album colour pins and the music brightness live here
 and are set by the integration's lights (Music Mode Colour, Music Mode Pin)
 and number (Music Mode Brightness).
@@ -106,6 +111,8 @@ from .trackcache import (
 _LOGGER = logging.getLogger(__name__)
 
 DOMAIN = "music_director"
+# hass.data key: every zone's Director, the shared spaces' first.
+ZONES = f"{DOMAIN}_zones"
 SENSOR = "sensor.music_director"
 # Dispatcher signal for the light and number entities to refresh their state.
 CONTROLS_UPDATED = f"{DOMAIN}_controls_updated"
@@ -180,6 +187,9 @@ class DirectorConfig:
     # The song-timeline service (docs/runbooks/song-timeline.md), or None.
     timeline_url: str | None = None
     lastfm_key: str | None = field(default=None, repr=False)
+    # "" for the shared spaces; another zone's slug names its sensor,
+    # controls and their dispatcher signal.
+    zone: str = ""
 
 
 @dataclass(frozen=True)
@@ -277,14 +287,29 @@ def _cover_palette(data: bytes) -> Palette | None:
 
 
 class Director:
-    def __init__(self, hass: HomeAssistant, config: DirectorConfig) -> None:
+    def __init__(
+        self,
+        hass: HomeAssistant,
+        config: DirectorConfig,
+        *,
+        tracks: TrackCacheStore | None = None,
+        playlists: PlaylistStore | None = None,
+        pins: PinStore | None = None,
+    ) -> None:
         self.hass = hass
         self.config = config
+        zone = config.zone
+        self.sensor = f"{SENSOR}_{zone}" if zone else SENSOR
+        self.signal = f"{CONTROLS_UPDATED}_{zone}" if zone else CONTROLS_UPDATED
+        self._zone_label = zone.replace("_", " ").title()
+        self.friendly_name = f"Music Director {self._zone_label}".strip()
+        # Every zone's Director, this one included: a pin changes them all.
+        self.zones: list[Director] = [self]
         self._session = async_get_clientsession(hass)
-        self.tracks = TrackCacheStore(
+        self.tracks = tracks or TrackCacheStore(
             Store(hass, CACHE_STORAGE_VERSION, CACHE_STORAGE_KEY)
         )
-        self.playlists = PlaylistStore(
+        self.playlists = playlists or PlaylistStore(
             Store(hass, CACHE_STORAGE_VERSION, PLAYLIST_STORAGE_KEY)
         )
         # The configured overrides that set an effect (colours come from pins).
@@ -315,7 +340,7 @@ class Director:
         # Chosen colour (Music Mode Colour light on), or None for Auto.
         self.manual_rgb: tuple[int, int, int] | None = None
         self.brightness_pct = DEFAULT_BRIGHTNESS
-        self.pins = PinStore(Store(hass, STORAGE_VERSION, STORAGE_KEY))
+        self.pins = pins or PinStore(Store(hass, STORAGE_VERSION, STORAGE_KEY))
         # Live song sections from LedFx's audio (sections.py).
         self.sections = SectionTracker()
         # Drops in the live audio flash the strip (Music Mode Drop Flash).
@@ -348,6 +373,13 @@ class Director:
         self._sign_hold = False
         # Music Mode LedFx Manual: leave LedFx to the user while it is on.
         self.ledfx_manual = False
+
+    def entity_name(self, name: str) -> str:
+        """A control's name: "Music Mode Colour", "Bedroom Music Mode Colour"."""
+        return f"{self._zone_label} {name}" if self._zone_label else name
+
+    def unique_id(self, unique_id: str) -> str:
+        return f"{unique_id}_{self.config.zone}" if self.config.zone else unique_id
 
     @callback
     def async_start(self) -> None:
@@ -423,7 +455,7 @@ class Director:
     @callback
     def set_drop_flash(self, enabled: bool) -> None:
         self.drop_flash = enabled
-        async_dispatcher_send(self.hass, CONTROLS_UPDATED)
+        async_dispatcher_send(self.hass, self.signal)
 
     @callback
     def _flash(self, *, preview: bool = False) -> bool:
@@ -716,7 +748,7 @@ class Director:
     def set_colour(self, rgb: tuple[int, int, int] | None) -> None:
         """Hold a chosen colour on every light, or None to go back to Auto."""
         self.manual_rgb = rgb
-        async_dispatcher_send(self.hass, CONTROLS_UPDATED)
+        async_dispatcher_send(self.hass, self.signal)
         self._reapply()
 
     @property
@@ -780,7 +812,7 @@ class Director:
         # LedFx state is unknown after manual control: resend in full.
         self._sent.clear()
         self._transition_set.clear()
-        async_dispatcher_send(self.hass, CONTROLS_UPDATED)
+        async_dispatcher_send(self.hass, self.signal)
         if not manual:
             self._reapply()
         elif self._decision is not None and self._is_on(self.config.enabled):
@@ -789,7 +821,7 @@ class Director:
     @callback
     def set_brightness(self, pct: int) -> None:
         self.brightness_pct = min(MAX_BRIGHTNESS, max(MIN_BRIGHTNESS, pct))
-        async_dispatcher_send(self.hass, CONTROLS_UPDATED)
+        async_dispatcher_send(self.hass, self.signal)
         self._reapply()
 
     def _cancel(self) -> None:
@@ -920,7 +952,7 @@ class Director:
         self._decision = decision
         self._publish(decision)
         # The pin light follows the playing track.
-        async_dispatcher_send(self.hass, CONTROLS_UPDATED)
+        async_dispatcher_send(self.hass, self.signal)
         # One strip update at a time, newest last: slider drags and the
         # colour light's brightness-then-colour calls overlap otherwise, and
         # an older request landing last left the strip on stale settings.
@@ -1304,8 +1336,9 @@ class Director:
         an album); None unpins that one, KEEP leaves it."""
         self.pins.pins.update(title, artist, album, color=colour, effect=effect)
         self.pins.save()
-        async_dispatcher_send(self.hass, CONTROLS_UPDATED)
-        self._reapply()
+        for director in self.zones:
+            async_dispatcher_send(director.hass, director.signal)
+            director._reapply()
 
     def _music_assistant(self) -> Any:
         for entry in self.hass.config_entries.async_entries("music_assistant"):
@@ -1630,10 +1663,10 @@ class Director:
         colours = area_colors(decision.palette, len(self.config.areas))
         info = decision.info
         self.hass.states.async_set(
-            SENSOR,
+            self.sensor,
             decision.effect,
             {
-                "friendly_name": "Music Director",
+                "friendly_name": self.friendly_name,
                 "icon": "mdi:palette",
                 "title": decision.title,
                 "artist": decision.artist,
@@ -1763,7 +1796,9 @@ class Director:
         self._decision = None
         self._drop_timeline()
         self.hass.states.async_set(
-            SENSOR, "off", {"friendly_name": "Music Director", "icon": "mdi:palette"}
+            self.sensor,
+            "off",
+            {"friendly_name": self.friendly_name, "icon": "mdi:palette"},
         )
         for virtual in self.config.strips.values():
             await self._clear_strip(virtual)

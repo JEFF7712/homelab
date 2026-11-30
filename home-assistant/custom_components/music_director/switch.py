@@ -13,7 +13,7 @@ from homeassistant.helpers.entity_platform import AddEntitiesCallback
 from homeassistant.helpers.restore_state import RestoreEntity
 from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType
 
-from .director import CONTROLS_UPDATED, DOMAIN, Director
+from .director import ZONES, Director
 
 
 async def async_setup_platform(
@@ -24,18 +24,21 @@ async def async_setup_platform(
 ) -> None:
     if discovery_info is None:
         return
-    director = hass.data[DOMAIN]
-    async_add_entities([DropFlash(director), LedFxManual(director)])
+    async_add_entities(
+        entity
+        for director in hass.data[ZONES]
+        for entity in (DropFlash(director), LedFxManual(director))
+    )
 
 
 class DropFlash(SwitchEntity, RestoreEntity):
-    _attr_name = "Music Mode Drop Flash"
-    _attr_unique_id = "music_director_drop_flash"
     _attr_icon = "mdi:flash"
     _attr_should_poll = False
 
     def __init__(self, director: Director) -> None:
         self._director = director
+        self._attr_name = director.entity_name("Music Mode Drop Flash")
+        self._attr_unique_id = director.unique_id("music_director_drop_flash")
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -45,7 +48,7 @@ class DropFlash(SwitchEntity, RestoreEntity):
             self._director.set_drop_flash(False)
         self.async_on_remove(
             async_dispatcher_connect(
-                self.hass, CONTROLS_UPDATED, self.async_write_ha_state
+                self.hass, self._director.signal, self.async_write_ha_state
             )
         )
 
@@ -64,13 +67,13 @@ class LedFxManual(SwitchEntity, RestoreEntity):
     """While on, Music Mode sends nothing to LedFx; the bulbs still follow
     the music. Off resends the current track's look."""
 
-    _attr_name = "Music Mode LedFx Manual"
-    _attr_unique_id = "music_director_ledfx_manual"
     _attr_icon = "mdi:tune-vertical"
     _attr_should_poll = False
 
     def __init__(self, director: Director) -> None:
         self._director = director
+        self._attr_name = director.entity_name("Music Mode LedFx Manual")
+        self._attr_unique_id = director.unique_id("music_director_ledfx_manual")
 
     async def async_added_to_hass(self) -> None:
         await super().async_added_to_hass()
@@ -80,7 +83,7 @@ class LedFxManual(SwitchEntity, RestoreEntity):
             self._director.set_ledfx_manual(True)
         self.async_on_remove(
             async_dispatcher_connect(
-                self.hass, CONTROLS_UPDATED, self.async_write_ha_state
+                self.hass, self._director.signal, self.async_write_ha_state
             )
         )
 
