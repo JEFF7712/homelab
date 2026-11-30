@@ -13,6 +13,8 @@ from typing import Any, ClassVar
 
 import yaml
 
+from scripts import canvas_token
+
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "gitops/canvas/app"
 # The app modules import each other by bare name, as they do from /app.
@@ -22,7 +24,6 @@ canvas_data: Any = importlib.import_module("canvas_data")
 canvas_mcp: Any = importlib.import_module("canvas_mcp")
 canvas_sync: Any = importlib.import_module("canvas_sync")
 
-from scripts import canvas_token
 
 NOW = dt.datetime(2026, 11, 29, 18, 0, tzinfo=dt.UTC)
 
