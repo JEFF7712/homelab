@@ -482,6 +482,48 @@
         "session_duration": "24h",
         "type": "self_hosted"
       },
+      "canvas_mcp": {
+        "account_id": "5d99d63dea23dde67ccb07e5dfb31107",
+        "app_launcher_visible": false,
+        "auto_redirect_to_identity": false,
+        "destinations": [
+          {
+            "type": "public",
+            "uri": "canvas-mcp.rupan.dev"
+          }
+        ],
+        "domain": "canvas-mcp.rupan.dev",
+        "enable_binding_cookie": false,
+        "http_only_cookie_attribute": true,
+        "lifecycle": {
+          "prevent_destroy": true
+        },
+        "name": "Canvas MCP - owner",
+        "oauth_configuration": {
+          "dynamic_client_registration": {
+            "allow_any_on_localhost": false,
+            "allow_any_on_loopback": false,
+            "allowed_uris": [
+              "https://chatgpt.com/connector_platform_oauth_redirect"
+            ],
+            "enabled": true
+          },
+          "enabled": true,
+          "grant": {
+            "access_token_lifetime": "15m",
+            "session_duration": "336h"
+          }
+        },
+        "options_preflight_bypass": false,
+        "policies": [
+          {
+            "id": "${cloudflare_zero_trust_access_policy.main_rupan.id}",
+            "precedence": 1
+          }
+        ],
+        "session_duration": "24h",
+        "type": "self_hosted"
+      },
       "default": {
         "account_id": "5d99d63dea23dde67ccb07e5dfb31107",
         "app_launcher_visible": true,

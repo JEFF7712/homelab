@@ -1,8 +1,13 @@
-"""Read-only Canvas MCP server over stdio.
+"""Read-only Canvas MCP server over stdio or streamable HTTP.
 
-Clients start it through Kubernetes exec, so it has no network listener:
+Local clients start it through Kubernetes exec:
 
     kubectl -n canvas exec -i deploy/canvas -c canvas -- python /app/canvas_mcp.py
+
+Remote clients (ChatGPT) reach `python canvas_mcp.py serve-http` at
+https://canvas-mcp.rupan.dev/mcp through the tunnel. Cloudflare Access
+signs the owner in with managed OAuth, and every request must carry a
+valid Access JWT for an allowed email (canvas_access.py).
 
 Every tool reads the snapshot the sync worker wrote; none calls Canvas,
 and none can submit, message or change anything there.
@@ -16,15 +21,19 @@ import json
 import os
 import sys
 from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, TextIO
 
 import canvas_data as data
+from canvas_access import AccessDenied, AccessVerifier
 
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 MAX_BLOB_BYTES = 10 * 2**20
 MAX_TEXT_CHARS = 200_000
 TEXT_TYPES = ("text/", "application/json", "application/xml")
+MAX_REQUEST_BYTES = 2**20
+JSON_HEADERS = {"Content-Type": "application/json"}
 
 COURSE = {
     "type": "string",
@@ -360,5 +369,97 @@ def serve(server: Server, stdin: TextIO, stdout: TextIO) -> None:
             stdout.flush()
 
 
+def http_exchange(
+    server: Server,
+    verifier: AccessVerifier,
+    method: str,
+    path: str,
+    headers: dict[str, str],
+    body: bytes,
+) -> tuple[int, dict[str, str], bytes]:
+    """One streamable-HTTP request: JSON responses only, no SSE stream."""
+    route = path.split("?", 1)[0]
+    if route == "/healthz" and method == "GET":
+        return 200, {"Content-Type": "text/plain"}, b"ok\n"
+    if route != "/mcp":
+        return 404, {"Content-Type": "text/plain"}, b"not found\n"
+    if method != "POST":
+        # No server-initiated stream; clients then use POST alone.
+        return 405, {"Allow": "POST"}, b""
+    try:
+        verifier.verify(headers.get("cf-access-jwt-assertion"))
+    except AccessDenied as error:
+        denied = {"error": "unauthorized", "detail": str(error)}
+        return 401, JSON_HEADERS, json.dumps(denied).encode()
+    if len(body) > MAX_REQUEST_BYTES:
+        return 413, JSON_HEADERS, b'{"error": "request too large"}'
+    try:
+        message = json.loads(body)
+    except ValueError:
+        error = {
+            "jsonrpc": "2.0",
+            "id": None,
+            "error": {"code": -32700, "message": "parse error"},
+        }
+        return 400, JSON_HEADERS, json.dumps(error).encode()
+    messages = message if isinstance(message, list) else [message]
+    replies = []
+    for item in messages:
+        reply = handle(server, item) if isinstance(item, dict) else None
+        if reply is not None:
+            replies.append(reply)
+    if not replies:
+        return 202, {}, b""
+    payload = replies if isinstance(message, list) else replies[0]
+    return 200, JSON_HEADERS, json.dumps(payload).encode()
+
+
+def serve_http(server: Server, verifier: AccessVerifier, port: int) -> None:
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def respond(self, method: str) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(min(length, MAX_REQUEST_BYTES + 1))
+            headers = {k.lower(): v for k, v in self.headers.items()}
+            status, extra, payload = http_exchange(
+                server, verifier, method, self.path, headers, body
+            )
+            self.send_response(status)
+            for key, value in extra.items():
+                self.send_header(key, value)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        def do_GET(self) -> None:
+            self.respond("GET")
+
+        def do_POST(self) -> None:
+            self.respond("POST")
+
+        def do_DELETE(self) -> None:
+            self.respond("DELETE")
+
+        def log_message(self, format: str, *args: Any) -> None:
+            if not self.path.startswith("/healthz"):
+                print(f"{self.command} {self.path.split('?')[0]} {args[1]}", flush=True)
+
+    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+
+
+def main(argv: list[str]) -> None:
+    server = Server(Path(os.environ.get("CANVAS_DATA", "/data")))
+    if len(argv) > 1 and argv[1] == "serve-http":
+        verifier = AccessVerifier(
+            os.environ["CANVAS_ACCESS_TEAM"],
+            set(os.environ["CANVAS_ACCESS_EMAILS"].split(",")),
+            os.environ.get("CANVAS_ACCESS_AUD") or None,
+        )
+        serve_http(server, verifier, int(os.environ.get("CANVAS_MCP_PORT", "8080")))
+    else:
+        serve(server, sys.stdin, sys.stdout)
+
+
 if __name__ == "__main__":
-    serve(Server(Path(os.environ.get("CANVAS_DATA", "/data"))), sys.stdin, sys.stdout)
+    main(sys.argv)

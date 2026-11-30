@@ -104,7 +104,8 @@ Cloudflare Access public bypass configured.
 59. `uptime.rupan.dev -> http://uptime.cloudflare:2203` (public Gatus status page on home-pc-01, added 2026-11-24; reached through the `home-pc-01-status` relay on adguard-netbird-01; Access app `Bypass - Uptime status` declared in `tofu/cloudflare-access/`; DNS is dashboard-managed. Lists only hosts in `public` of `config/uptime/external-endpoints.json`. See [uptime monitor](uptime-monitor.md))
 60. `audiobooks.rupan.dev -> http://audiobookshelf.media:80` (Audiobookshelf login authenticates native clients.)
 61. `binder.rupan.dev -> http://bindery.media:8787` (Bindery, behind owner-only wildcard Access.)
-62. `http_status:404`
+62. `canvas-mcp.rupan.dev -> http://canvas-mcp.canvas:8080` (Canvas MCP over streamable HTTP for ChatGPT, added 2026-11-30; Access app `canvas_mcp` allows only the owner and has managed OAuth, declared in `tofu/cloudflare-access/`; the pod also verifies the Access JWT. See [canvas](canvas.md))
+63. `http_status:404`
 
 
 Removed 2026-09-15 (v72):
@@ -338,6 +339,10 @@ The wildcard `*.rupan.dev` application also uses `Main - Rupan`; dedicated
 applications override it for their destinations. Games and Forgejo retain their
 named-user Allow policies. Grafana and Immich retain separate owner-only OIDC
 login applications even though their public hostnames bypass the Access gate.
+`Canvas MCP - owner` (`canvas-mcp.rupan.dev`, added 2026-11-30) also uses
+`Main - Rupan`. It enables managed OAuth so ChatGPT can sign the owner in
+without a browser cookie, and its dynamic client registration accepts only
+ChatGPT's connector redirect.
 
 ### Maintenance
 

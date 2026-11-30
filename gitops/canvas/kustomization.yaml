@@ -8,6 +8,7 @@ resources:
 configMapGenerator:
   - name: canvas-code
     files:
+      - app/canvas_access.py
       - app/canvas_client.py
       - app/canvas_data.py
       - app/canvas_mcp.py

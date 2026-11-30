@@ -419,6 +419,43 @@
       ];
       type = "self_hosted";
     };
+    # Canvas MCP for ChatGPT (docs/runbooks/canvas.md). Managed OAuth makes
+    # Access the OAuth server; only the owner passes Main - Rupan.
+    canvas_mcp = {
+      app_launcher_visible = false;
+      auto_redirect_to_identity = false;
+      destinations = [
+        {
+          type = "public";
+          uri = "canvas-mcp.rupan.dev";
+        }
+      ];
+      domain = "canvas-mcp.rupan.dev";
+      enable_binding_cookie = false;
+      http_only_cookie_attribute = true;
+      name = "Canvas MCP - owner";
+      oauth_configuration = {
+        enabled = true;
+        dynamic_client_registration = {
+          enabled = true;
+          allow_any_on_localhost = false;
+          allow_any_on_loopback = false;
+          allowed_uris = [ "https://chatgpt.com/connector_platform_oauth_redirect" ];
+        };
+        grant = {
+          access_token_lifetime = "15m";
+          session_duration = "336h";
+        };
+      };
+      options_preflight_bypass = false;
+      policies = [
+        {
+          id = "\${cloudflare_zero_trust_access_policy.main_rupan.id}";
+          precedence = 1;
+        }
+      ];
+      type = "self_hosted";
+    };
     default = {
       app_launcher_visible = true;
       auto_redirect_to_identity = false;
