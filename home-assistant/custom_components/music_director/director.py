@@ -65,6 +65,7 @@ from .palette import (
     solid_gradient,
     spread_label,
     to_hex,
+    triad,
     vibe_palette,
     with_intensity,
 )
@@ -131,15 +132,25 @@ SPOTIFY_QUEUE_URL = "https://api.spotify.com/v1/me/player/queue"
 # How far into a song the next one is looked up: late enough to skip songs
 # that are skipped straight away, early enough to finish before it ends.
 PREPARE_DELAY_SECONDS = 15.0
-# The drop flash: the strip's background lights up in the song's colour
-# under the running effect, then fades out, as (background brightness,
-# seconds) steps. The effect keeps running, so nothing restarts.
-FLASH_STEPS = ((1.0, 0.3), (0.6, 0.2), (0.35, 0.2), (0.15, 0.2))
-NO_BACKGROUND = "#000000"
 # Playlist preparation: ReccoBeats takes up to 40 IDs a call, and a short
 # pause per song keeps Last.fm and the library well under their limits.
 PREPARE_BATCH = 40
 PREPARE_PAUSE_SECONDS = 0.2
+
+
+@dataclass(frozen=True)
+class StripProfile:
+    effect_select: str
+    default_effect: str | None = None
+    gain: float = 1.0
+
+
+@dataclass(frozen=True)
+class StripLook:
+    auto_effect: str
+    effect: str
+    config: dict[str, Any]
+    mode: str
 
 
 @dataclass(frozen=True)
@@ -153,6 +164,7 @@ class DirectorConfig:
     areas: tuple[str, ...]
     effect_select: str
     transition_time: float
+    profiles: dict[str, StripProfile] = field(default_factory=dict)
     overrides: tuple[SongOverride, ...] = ()
     # Seconds between the player's title change and the song being audible.
     audio_delay: float = 0.0
@@ -172,19 +184,23 @@ class Decision:
     # auto_palette, or the manual colour.
     palette: Palette
     family: str
-    # natural_effect, or the album's pinned effect.
-    auto_effect: str
-    # auto_effect, or the dashboard's manual effect.
-    effect: str
-    config: dict[str, Any]
+    outputs: dict[str, StripLook]
     # The track's intensity, 0 (calm) to 1 (intense), whatever the colour.
     level: float = 0.5
     # The effect chosen from the genre family (or a configured override).
     natural_effect: str = ""
 
     @property
+    def primary(self) -> StripLook:
+        return next(iter(self.outputs.values()))
+
+    @property
+    def effect(self) -> str:
+        return self.primary.effect
+
+    @property
     def manual(self) -> bool:
-        return self.effect != self.auto_effect
+        return self.primary.mode == "manual"
 
 
 def _track_key(state: State | None) -> str | None:
@@ -294,7 +310,15 @@ class Director:
         # Drops in the live audio flash the strip (Music Mode Drop Flash).
         self.drops = DropDetector()
         self.drop_flash = True
-        self._flash_task: asyncio.Task[None] | None = None
+        self.drop_flash_count = 0
+        self._strip_profiles = {
+            virtual: config.profiles.get(virtual, StripProfile(config.effect_select))
+            for virtual in config.strips.values()
+        }
+        self._effect_selects = {
+            profile.effect_select for profile in self._strip_profiles.values()
+        }
+        self._flash_task: asyncio.Task[bool] | None = None
         self.section = NORMAL
         self._audio_task: asyncio.Task[None] | None = None
         # Music Mode Strip Colours: one solid colour instead of a gradient.
@@ -308,7 +332,7 @@ class Director:
                 self.config.player,
                 self.config.enabled,
                 *self.config.strips,
-                self.config.effect_select,
+                *self._effect_selects,
             ],
             self._on_change,
         )
@@ -374,78 +398,84 @@ class Director:
         async_dispatcher_send(self.hass, CONTROLS_UPDATED)
 
     @callback
-    def _flash(self) -> None:
+    def _flash(self, *, preview: bool = False) -> bool:
         decision = self._decision
         if (
             not self.drop_flash
             or decision is None
-            or not decision.title
+            or (not preview and not decision.title)
             or not self._is_on(self.config.enabled)
             or not any(
                 self._running(virtual, decision) for virtual in self._active_strips()
             )
             or (self._flash_task is not None and not self._flash_task.done())
         ):
-            return
-        _LOGGER.debug("Drop: flashing the strip")
-        self._flash_task = self.hass.async_create_task(self._run_flash(decision))
+            return False
+        self._flash_task = self.hass.async_create_task(
+            self._run_flash(decision, preview)
+        )
+        return True
 
-    async def _run_flash(self, start: Decision) -> None:
-        """Light the strip's background in the song's colour and fade it
-        out. Strip updates wait meanwhile; the latest decision is sent at the
-        end."""
-        colour = to_hex(solid_colour(start.palette))
+    async def preview_drop(self) -> bool:
+        if not self._flash(preview=True):
+            return False
+        task = self._flash_task
+        assert task is not None
+        return await task
+
+    async def _run_flash(self, start: Decision, preview: bool) -> bool:
+        """Ask LedFx to blend a short accent over the running pixels."""
+        duration = 0
         try:
-            for share, seconds in FLASH_STEPS:
-                async with self._strip_lock:
-                    decision = self._decision
-                    # Stop when the song or effect changed or the strip was
-                    # cleared: a PUT would land on the wrong effect.
-                    if decision is None or decision.title != start.title:
-                        break
-                    running = [
-                        virtual
-                        for virtual in self._active_strips()
-                        if self._running(virtual, decision)
-                    ]
-                    if not running:
-                        break
-                    for virtual in running:
-                        await self._ledfx(
-                            virtual,
-                            "PUT",
-                            {
-                                "type": decision.effect,
-                                "config": {
-                                    **decision.config,
-                                    "brightness": 1.0,
-                                    "background_color": colour,
-                                    "background_brightness": share,
-                                },
-                            },
+            async with self._strip_lock:
+                if (
+                    self._decision is None
+                    or not self._same_track(start, self._decision)
+                    or not self._is_on(self.config.enabled)
+                    or not self.drop_flash
+                ):
+                    return False
+                taps = []
+                for virtual in self._active_strips():
+                    if not self._running(virtual, self._decision):
+                        continue
+                    look = self._sent[virtual].outputs[virtual]
+                    gain = self._strip_profiles[virtual].gain
+                    # The counter stays softer and takes longer to settle.
+                    ramp, hold, fade = (90, 200, 850) if gain < 1 else (50, 140, 500)
+                    accent = look.config["background_color"]
+                    payload = {
+                        "tool": "oneshot",
+                        "color": accent,
+                        "ramp": ramp,
+                        "hold": hold,
+                        "fade": fade,
+                        "brightness": min(gain, look.config["brightness"] * 1.4),
+                    }
+                    taps.append(
+                        (
+                            ramp + hold + fade,
+                            self._ledfx(virtual, "POST", payload, tool=True),
                         )
-                await asyncio.sleep(seconds)
+                    )
+                results = await asyncio.gather(*(request for _, request in taps))
+                duration = max(
+                    (
+                        length
+                        for (length, _), ok in zip(taps, results, strict=True)
+                        if ok
+                    ),
+                    default=0,
+                )
+                if duration and not preview and self._decision is not None:
+                    self.drop_flash_count += 1
+                    self._publish(self._decision)
+            if duration:
+                # Prevent another preview from stacking on top of this envelope.
+                await asyncio.sleep(duration / 1000)
+            return duration > 0
         finally:
             self._flash_task = None
-            if self._is_on(self.config.enabled):
-                async with self._strip_lock:
-                    decision = self._decision
-                    if decision is not None:
-                        for virtual in self._active_strips():
-                            if not self._running(virtual, decision):
-                                await self._send(virtual, decision)
-                            elif await self._ledfx(
-                                virtual,
-                                "PUT",
-                                {
-                                    "type": decision.effect,
-                                    "config": {
-                                        **decision.config,
-                                        "background_color": NO_BACKGROUND,
-                                    },
-                                },
-                            ):
-                                self._sent[virtual] = decision
 
     @callback
     def _set_audio_connected(self, connected: bool) -> None:
@@ -518,7 +548,7 @@ class Director:
             return
         if not self._is_on(self.config.enabled):
             return
-        if entity_id == self.config.effect_select:
+        if entity_id in self._effect_selects:
             self._reapply()
             return
         if entity_id in self.config.strips:
@@ -628,11 +658,44 @@ class Director:
         self._cancel()
         self._task = self.hass.async_create_task(self._run(force))
 
-    def _override(self) -> str | None:
-        """The dropdown's effect, or None for Auto or an unknown option."""
-        state = self.hass.states.get(self.config.effect_select)
+    def _strip_look(
+        self,
+        profile: StripProfile,
+        palette: Palette,
+        info: TrackInfo,
+        natural_effect: str,
+        pinned_effect: str | None,
+    ) -> StripLook:
+        state = self.hass.states.get(profile.effect_select)
         option = (state.state if state else "").strip().lower().replace(" ", "_")
-        return option if option in EFFECTS else None
+        default = (
+            natural_effect
+            if option == "track_auto"
+            else profile.default_effect or natural_effect
+        )
+        auto = pinned_effect or default
+        effect = option if option in EFFECTS else auto
+        mode = "manual" if option in EFFECTS else "pinned" if pinned_effect else "auto"
+        drive = SECTION_DRIVE[self.section]
+        features = info.features()
+        config = effect_config(effect, palette, features, self.strip_solid, drive)
+        accent = solid_colour(palette) if self.strip_solid else triad(palette)[2]
+        config.update(
+            brightness=round(
+                self.brightness_pct
+                / 100
+                * SECTION_BRIGHTNESS[self.section]
+                * profile.gain,
+                3,
+            ),
+            background_color=to_hex(accent),
+            background_brightness=0.07 if effect == "blade_power_plus" else 0.0,
+        )
+        if effect == "blade_power_plus":
+            config.update(frequency_range="Beat", mirror=False, multiplier=0.6 + drive)
+        elif effect == "gradient":
+            config.update(mirror=False, gradient_roll=0.8, speed=1.5 + 4 * drive)
+        return StripLook(auto, effect, config, mode)
 
     def _colour_override(self) -> Palette | None:
         """The Music Mode Colour light's palette, or None for Auto."""
@@ -659,21 +722,15 @@ class Director:
         pinned = named_palette(pin.color, "override") if pin and pin.color else None
         auto_palette = pinned or sectioned
         palette = self._colour_override() or auto_palette
-        auto_effect = (
-            pin.effect if pin and pin.effect in EFFECTS else None
-        ) or natural_effect
-        effect = self._override() or auto_effect
-        config = {
-            **effect_config(
-                effect,
-                palette,
-                info.features(),
-                self.strip_solid,
-                SECTION_DRIVE[self.section],
-            ),
-            "brightness": round(
-                self.brightness_pct / 100 * SECTION_BRIGHTNESS[self.section], 2
-            ),
+        configured = find_override(self._effect_overrides, title, artist, album)
+        pinned_effect = (pin.effect if pin and pin.effect in EFFECTS else None) or (
+            configured.effect if configured else None
+        )
+        outputs = {
+            virtual: self._strip_look(
+                profile, palette, info, natural_effect, pinned_effect
+            )
+            for virtual, profile in self._strip_profiles.items()
         }
         return Decision(
             title,
@@ -684,9 +741,7 @@ class Director:
             auto_palette,
             palette,
             family,
-            auto_effect,
-            effect,
-            config,
+            outputs,
             level,
             natural_effect,
         )
@@ -712,9 +767,6 @@ class Director:
         self._publish(decision)
         # The pin light follows the playing track.
         async_dispatcher_send(self.hass, CONTROLS_UPDATED)
-        if self._flash_task is not None:
-            # The flash sends the latest decision when it ends.
-            return
         # One strip update at a time, newest last: slider drags and the
         # colour light's brightness-then-colour calls overlap otherwise, and
         # an older request landing last left the strip on stale settings.
@@ -733,36 +785,46 @@ class Director:
             if self._is_on(toggle)
         ]
 
+    @staticmethod
+    def _same_track(left: Decision, right: Decision) -> bool:
+        return (left.artist, left.title, left.album) == (
+            right.artist,
+            right.title,
+            right.album,
+        )
+
     def _running(self, virtual: str, decision: Decision) -> bool:
-        """Whether LedFx runs decision's effect for its track."""
+        """Whether LedFx runs this output's effect for the same track."""
         sent = self._sent.get(virtual)
         return (
             sent is not None
-            and sent.effect == decision.effect
-            and sent.title == decision.title
+            and self._same_track(sent, decision)
+            and sent.outputs[virtual].effect == decision.outputs[virtual].effect
         )
 
     async def _send(self, virtual: str, decision: Decision) -> None:
         """Bring the strip to decision. Call with the strip lock held."""
+        look = decision.outputs[virtual]
         sent = self._sent.get(virtual)
         if sent is not None and self._running(virtual, decision):
-            if sent.config == decision.config:
-                # A pin, the dropdown or a control set to what it already was.
+            previous = sent.outputs[virtual].config
+            changes = {
+                key: value
+                for key, value in look.config.items()
+                if previous.get(key) != value
+            }
+            if not changes:
                 return
-            # Same effect, new colours or brightness: update in place
-            # instead of restarting the effect.
             if await self._ledfx(
-                virtual, "PUT", {"type": decision.effect, "config": decision.config}
+                virtual, "PUT", {"type": look.effect, "config": changes}
             ):
                 self._sent[virtual] = decision
                 return
             if self._ledfx_errors.get(virtual) != "error":
                 return
-            # LedFx answered but runs no such effect (it restarted): start it.
-        started = await self._ledfx(
-            virtual, "POST", {"type": decision.effect, "config": decision.config}
-        )
-        if started:
+        if await self._ledfx(
+            virtual, "POST", {"type": look.effect, "config": look.config}
+        ):
             self._sent[virtual] = decision
         else:
             self._sent.pop(virtual, None)
@@ -772,7 +834,6 @@ class Director:
             decision = self._decision
             if (
                 decision is not None
-                and self._flash_task is None
                 and self._is_on(self.config.enabled)
                 and self._is_on(toggle)
             ):
@@ -1387,14 +1448,14 @@ class Director:
                 "valence": info.valence,
                 "family": decision.family,
                 "effect": decision.effect,
-                "auto_effect": decision.auto_effect,
-                "effect_mode": "manual"
-                if decision.manual
-                else "pinned"
-                if decision.auto_effect != decision.natural_effect
-                else "auto",
+                "auto_effect": decision.primary.auto_effect,
+                "effect_mode": decision.primary.mode,
+                "strip_effects": {
+                    virtual: look.effect for virtual, look in decision.outputs.items()
+                },
+                "drop_flash_count": self.drop_flash_count,
                 "effect_config": {
-                    k: v for k, v in decision.config.items() if k != "gradient"
+                    k: v for k, v in decision.primary.config.items() if k != "gradient"
                 },
                 "palette_source": decision.palette.source,
                 "palette_spread": spread_label(decision.palette),
@@ -1428,10 +1489,16 @@ class Director:
         )
 
     async def _ledfx(
-        self, virtual: str, method: str, payload: dict[str, Any] | None = None
+        self,
+        virtual: str,
+        method: str,
+        payload: dict[str, Any] | None = None,
+        *,
+        tool: bool = False,
     ) -> bool:
-        """Call the strip virtual's effects API. True when LedFx accepted it."""
-        url = f"{self.config.ledfx_url}/api/virtuals/{virtual}/effects"
+        """Call the strip's LedFx API. True when LedFx accepted it."""
+        path = f"virtuals_tools/{virtual}" if tool else f"virtuals/{virtual}/effects"
+        url = f"{self.config.ledfx_url}/api/{path}"
         try:
             async with self._session.request(
                 method, url, json=payload, timeout=LEDFX_TIMEOUT

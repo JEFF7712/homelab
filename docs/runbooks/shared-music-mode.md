@@ -263,36 +263,33 @@ looked up.
 
 ### Drop flash
 
-`sections.DropDetector` watches the same audio feed for drops: a one second
-average jumping 1.5× above the last few seconds and 1.25× above the song's
-baseline, held for 0.6 s. None fire in the first 20 s of a song, within 12 s
-of near-silence (music resuming after a pause is not a drop) or within 45 s
-of the last one. On a drop the strip's background lights up in the song's
-colour under the running effect and fades out over about a second
-(`FLASH_STEPS`, LedFx `background_color` and `background_brightness` via
-`PUT`, so the effect does not restart). Strip updates wait during the flash
-and the latest decision is sent after it. The flash stops early when the
-song or effect changes, and never starts while LedFx is not running the
-song's effect. Bulbs do not flash.
-`switch.music_mode_drop_flash` ("Flash on drops") turns it off and keeps
-that across restarts.
+`sections.DropDetector` watches the audio feed for a one-second average
+rising to at least 1.4× the last few seconds and 1.2× the song baseline for
+0.6 s. A 20 s warm-up, 12 s guard after near-silence and 45 s cooldown limit
+flashes to sustained jumps. LedFx blends one accent over the running pixels
+through `POST /api/virtuals_tools/<id>` with `tool: oneshot`. The window
+accent fades quickly and the counter fades more gently. The effect keeps
+rendering throughout and the participating strips resume their original
+appearance as the accent fades. This avoids a LedFx crossfade for each
+color update, which previously obscured the flash.
+
+**Flash on drops** persists across restarts. **Test drop flash** plays the
+same accent on the participating strips while Music Mode and the flash
+switch are on. `sensor.music_director` exposes `drop_flash_count` for
+automatically detected flashes that LedFx accepted since HA started.
 
 Effect drive shifts the 0–1 tempo and energy levels behind the effect's
 speed and reactivity (`rules.dynamics`), so choruses and drops move faster
 and react harder, and breakdowns calm down. A song with no known tempo or
 energy starts from the middle when the section is not normal.
 
-The strip's effect is updated in place (`PUT …/effects`), not restarted,
-while the effect LedFx last accepted is the same; otherwise it is started
-again (`POST`). Every strip request (updates, the flash, the strip toggle,
-clearing it when Music Mode ends) goes out one at a time, and an update
-superseded by a newer decision is skipped, so the strip always ends on the
-latest settings. An update that changes nothing (a pin, the dropdown or a
-control set to its current value) sends nothing. LedFx calls time out after
-3 s. When LedFx refuses an in-place update (it restarted and runs no effect)
-or its audio feed reconnects after a drop, the effect is started again.
-Once Music Mode is off, a late cover check or flash changes neither
-`sensor.music_director` nor the strip.
+The director tracks LedFx state separately for each virtual. An effect
+switch uses `POST …/effects`, while updates to a running effect send only the
+changed keys through `PUT …/effects`. LedFx may crossfade color updates.
+An unchanged output receives no request when the other selector changes.
+The director resends effects after a reconnect and skips decisions
+superseded by a newer track.
+
 Bulbs change at most once per section. Pins and the manual colour are not
 changed. `sensor.music_director` reports `section`; the preview card shows
 loud and quiet parts. Settings were tuned on live recordings on 2026-11-14:
@@ -300,6 +297,13 @@ hip-hop with gaps between phrases flipped every few seconds at shorter
 averages.
 
 ## Effects
+
+In **Auto**, the windows use Blade Power+ with the beat band, a dim shared
+palette accent between hits, and opposite directions on the window
+segments. The counter runs a continuous Gradient around the corner with
+section-dependent speed and 55% of the window brightness setting. Both use
+the same track palette. Choose **Track Auto** on either strip to use the
+genre-based effects below.
 
 | Family | Chosen when | LedFx effects |
 | --- | --- | --- |
@@ -395,10 +399,12 @@ repo:
   supply fed from one end: keep it there; above ~4.5 A the first connector
   and strip copper carry too much without power injection.
 - LedFx device `living-room-led-strip` has 103 pixels; its virtual uses two
-  segments, 0-50 and 51-102, as a 52-pixel virtual so both halves show the
-  same effect. Changing the device's pixel count resets the virtual to one
-  segment: restore the two with `POST /api/virtuals/living-room-led-strip`
-  `{"segments": [["living-room-led-strip", 0, 50, false],
+  segments, 0-50 and 51-102, in `copy` mode as a 52-pixel virtual.
+  Segment 0 is reversed so that both strips start from the inner window
+  edges with the existing wiring. Changing the device's pixel count resets
+  the virtual to one segment. Restore the pair with
+  `POST /api/virtuals/living-room-led-strip`
+  `{"segments": [["living-room-led-strip", 0, 50, true],
   ["living-room-led-strip", 51, 102, false]]}`.
 - OTA lock on with a passcode and Arduino OTA off, so firmware cannot be
   flashed from the network without the passcode. The fallback access point
@@ -444,7 +450,7 @@ pins an effect the same way: choose an effect to pin it to the playing
 album, or Auto to unpin it. A pin holds a colour, an effect or both, and
 each is set and cleared on its own (unpinning the colour keeps a pinned
 effect). A pinned effect replaces the automatic choice and a configured
-override's effect; the LED Strip Effect dropdown still beats it.
+override's effect. An explicit effect on either strip's dropdown takes precedence for that strip.
 `sensor.music_director` reports `pinned_effect`, and `effect_mode` is
 `pinned`, `manual` or `auto`.
 
@@ -467,12 +473,12 @@ entry wins; the dropdowns still take precedence. Example:
 
 ## Manual effect override
 
-`input_select.music_mode_effect` ("LED Strip Effect" on the dashboard)
-offers Auto plus every effect above. Any choice other than Auto applies at
-once and holds across tracks, still with each track's colours and dynamics,
-until it is set back to Auto, which restores that track's automatic effect.
-`sensor.music_director` reports `effect_mode` (auto or manual) and
-`auto_effect`.
+**Windows Effect** (`input_select.music_mode_effect`) and **Counter Effect**
+(`input_select.music_mode_kitchen_counter_effect`) apply independently and
+hold across tracks. **Auto** uses the strip's default, and **Track Auto**
+picks by genre. An album pin applies in either automatic mode. The dashboard
+shows the actual effect for each strip from `sensor.music_director`'s
+`strip_effects` attribute.
 
 ## Device offline alert
 

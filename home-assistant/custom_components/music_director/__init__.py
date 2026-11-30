@@ -8,10 +8,11 @@ import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
 from homeassistant.core import Event, HomeAssistant, ServiceCall
+from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.discovery import async_load_platform
 from homeassistant.helpers.typing import ConfigType
 
-from .director import DOMAIN, Director, DirectorConfig
+from .director import DOMAIN, Director, DirectorConfig, StripProfile
 from .metadata import SongOverride
 from .palette import NAMED_HUES, hex_rgb
 from .panel import async_setup_panel
@@ -66,6 +67,15 @@ CONFIG_SCHEMA = vol.Schema(
                 vol.Required("library_url"): cv.url,
                 vol.Required("areas"): vol.All(cv.ensure_list, [cv.slug]),
                 vol.Required("effect_select"): cv.entity_id,
+                vol.Optional("profiles", default={}): {
+                    cv.string: {
+                        vol.Required("effect_select"): cv.entity_id,
+                        vol.Optional("default_effect"): _effect_name,
+                        vol.Optional("gain", default=1.0): vol.All(
+                            vol.Coerce(float), vol.Range(min=0.1, max=1.0)
+                        ),
+                    },
+                },
                 vol.Optional("overrides", default=[]): vol.All(
                     cv.ensure_list, [OVERRIDE_SCHEMA]
                 ),
@@ -95,6 +105,10 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             library_url=conf["library_url"].rstrip("/"),
             areas=tuple(conf["areas"]),
             effect_select=conf["effect_select"],
+            profiles={
+                virtual: StripProfile(**profile)
+                for virtual, profile in conf["profiles"].items()
+            },
             overrides=tuple(SongOverride(**item) for item in conf["overrides"]),
             transition_time=conf["transition_time"],
             audio_delay=conf["audio_delay"],
@@ -112,6 +126,14 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
         director.schedule(force=True)
 
     hass.services.async_register(DOMAIN, "refresh", refresh)
+
+    async def preview_drop(_call: ServiceCall) -> None:
+        if not await director.preview_drop():
+            raise ServiceValidationError(
+                "Enable Music Mode, Flash on drops, and at least one strip to test the flash."
+            )
+
+    hass.services.async_register(DOMAIN, "preview_drop", preview_drop)
 
     async def prepare_playlists(call: ServiceCall) -> None:
         await director.prepare_playlists(

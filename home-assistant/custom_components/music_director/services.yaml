@@ -3,6 +3,9 @@ refresh:
   description: >-
     Re-decide the palette and LedFx effect for the playing track and apply
     them again.
+preview_drop:
+  name: Test drop flash
+  description: Play one drop accent on the participating Music Mode strips.
 prepare_playlists:
   name: Prepare playlists
   description: >-
