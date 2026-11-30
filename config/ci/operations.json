@@ -2348,16 +2348,12 @@
       "REGISTRY_READ_PASSWORD": {
         "from_secret": "registry_read_password"
       },
-      "REGISTRY_MATRIX_PUBLISHER_AUTH_FILE": {
-        "from_secret": "registry_spotify_matrix_publisher_auth_file"
-      },
       "SERVICE_RELEASE_SSH_KEY": {
         "from_secret": "service_release_ssh_key"
       }
     },
     "file_secrets": [
       "HOSTS_KNOWN",
-      "REGISTRY_MATRIX_PUBLISHER_AUTH_FILE",
       "SERVICE_RELEASE_SSH_KEY",
       "STATE_CA_FILE"
     ],
@@ -2393,9 +2389,6 @@
       "REGISTRY_READ_PASSWORD": {
         "from_secret": "registry_read_password"
       },
-      "REGISTRY_BUS_DISPLAY_PUBLISHER_AUTH_FILE": {
-        "from_secret": "registry_bus_display_publisher_auth_file"
-      },
       "FORGEJO_PACKAGE_TOKEN": {
         "from_secret": "supply_read_password"
       },
@@ -2405,7 +2398,6 @@
     },
     "file_secrets": [
       "HOSTS_KNOWN",
-      "REGISTRY_BUS_DISPLAY_PUBLISHER_AUTH_FILE",
       "SERVICE_RELEASE_SSH_KEY",
       "STATE_CA_FILE"
     ],
@@ -2441,16 +2433,12 @@
       "REGISTRY_READ_PASSWORD": {
         "from_secret": "registry_read_password"
       },
-      "REGISTRY_LIDARR_EXTENDED_PUBLISHER_AUTH_FILE": {
-        "from_secret": "registry_lidarr_extended_publisher_auth_file"
-      },
       "SERVICE_RELEASE_SSH_KEY": {
         "from_secret": "service_release_ssh_key"
       }
     },
     "file_secrets": [
       "HOSTS_KNOWN",
-      "REGISTRY_LIDARR_EXTENDED_PUBLISHER_AUTH_FILE",
       "SERVICE_RELEASE_SSH_KEY",
       "STATE_CA_FILE"
     ],
