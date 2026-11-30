@@ -452,6 +452,119 @@ class TestNeonSign(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(hass.states.get(director.SENSOR).attributes["neon_sign"])
 
 
+choreo = importlib.import_module("music_director.choreo")
+sync = importlib.import_module("music_director.sync")
+
+TIMELINE = {
+    "downbeats": [0.0, 30.0, 32.0, 48.0],
+    "sections": [
+        {"start": 0.0, "end": 32.0, "label": "verse"},
+        {"start": 32.0, "end": 48.0, "label": "chorus"},
+        {"start": 48.0, "end": 60.0, "label": "outro"},
+    ],
+    "drops": [{"time": 32.0, "build_start": 30.0, "strength": 0.9}],
+    "envelope": {"fps": 50, "data": ""},
+}
+
+
+# The director keys tracks as artist, title and album.
+TRACK = "Artist\nSong\nAlbum"
+
+
+def with_timeline(music: Any) -> None:
+    from dataclasses import replace
+
+    music.config = replace(music.config, timeline_url="http://timeline")
+
+
+class TestTimelineCues(unittest.IsolatedAsyncioTestCase):
+    async def test_cues_set_sections_flash_the_drop_and_hold_the_sign(self) -> None:
+        music, hass, ledfx = make_director()
+        music.manual_rgb = (255, 0, 200)  # a neon colour: the sign takes part
+        await music._apply(music._recompose(song(music)))
+        follower = choreo.Follower(TIMELINE, neon_sign=True)
+        music.follower = follower
+        origin = 1000.0
+        follower.checked_at(origin + 29.0, origin + 17.0, sync.Alignment(17.0, 0.8))
+
+        def neon() -> bool:
+            return hass.states.get(director.SENSOR).attributes["neon_sign"]
+
+        # Joining mid-verse; the reactive trackers stand down.
+        self.assertTrue(music._follow(origin + 29.0))
+        self.assertEqual(music.section, "normal")
+        # The build-up bar dims and darkens the sign.
+        music._follow(origin + 30.5)
+        self.assertEqual(music.section, "quiet")
+        self.assertFalse(neon())
+        # The drop: loud, the sign back on, the strips flash.
+        music._follow(origin + 32.1)
+        self.assertEqual(music.section, "loud")
+        self.assertTrue(neon())
+        await hass.settle()
+        self.assertTrue(ledfx.tools)
+        music._follow(origin + 49.0)
+        self.assertEqual(music.section, "quiet")
+
+    async def test_without_an_aligned_timeline_music_mode_stays_reactive(self) -> None:
+        music, _, _ = make_director()
+        self.assertFalse(music._follow(10.0))
+        music.follower = choreo.Follower(TIMELINE, neon_sign=False)
+        # Too little of the song heard yet: no alignment attempt, no cues.
+        music._song_start = 100.0
+        self.assertFalse(music._follow(105.0))
+        self.assertIsNone(music._align_task)
+
+    async def test_fetch_waits_for_analysis_then_follows(self) -> None:
+        music, hass, _ = make_director()
+        with_timeline(music)
+        await music._apply(song(music))
+        music._track_key = TRACK
+        replies = [(202, {"status": "queued"}), (200, TIMELINE)]
+
+        async def fake(path: str) -> tuple[int, Any]:
+            self.assertEqual(path, "Artist/Album/01 Song.flac")
+            return replies.pop(0)
+
+        music._timeline = fake
+        saved = director.TIMELINE_RETRY_SECONDS
+        director.TIMELINE_RETRY_SECONDS = 0
+        try:
+            await music._fetch_timeline(TRACK, "Artist/Album/01 Song.flac")
+        finally:
+            director.TIMELINE_RETRY_SECONDS = saved
+        self.assertIsNotNone(music.follower)
+        self.assertEqual(
+            hass.states.get(director.SENSOR).attributes["timeline"], "syncing"
+        )
+
+    async def test_songs_outside_the_library_keep_reacting(self) -> None:
+        music, _, _ = make_director()
+        with_timeline(music)
+        decision = song(music)
+        music._start_timeline(TRACK, decision)
+        self.assertEqual(music.timeline_status, "not in library")
+
+        async def missing(path: str) -> tuple[int, Any]:
+            return 404, {"error": "not in the library"}
+
+        music._timeline = missing
+        music._track_key = TRACK
+        await music._fetch_timeline(TRACK, "gone.flac")
+        self.assertIsNone(music.follower)
+        self.assertEqual(music.timeline_status, "not in library")
+
+    async def test_a_new_track_drops_the_old_timeline(self) -> None:
+        music, _, _ = make_director()
+        with_timeline(music)
+        music.follower = choreo.Follower(TIMELINE, neon_sign=True)
+        music._sign_hold = True
+        music._drop_timeline()
+        self.assertIsNone(music.follower)
+        self.assertFalse(music._sign_hold)
+        self.assertEqual(music.timeline_status, "none")
+
+
 class TestDropFlash(unittest.IsolatedAsyncioTestCase):
     async def test_no_flash_on_an_effect_ledfx_does_not_run(self) -> None:
         music, hass, ledfx = make_director()

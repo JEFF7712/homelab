@@ -344,6 +344,9 @@ music_director:
   # (measured with a pause test, docs/runbooks/shared-music-mode.md).
   audio_delay: 1.0
   library_url: http://navidrome-lookup.media.svc.cluster.local:4534
+  # Song timelines (docs/runbooks/song-timeline.md); while the service is
+  # down or a song is missing, Music Mode reacts to the audio instead.
+  timeline_url: http://song-timeline.media.svc.cluster.local:8890
   areas:
     - kitchen_ceiling
     - dining_table

@@ -65,6 +65,8 @@ CONFIG_SCHEMA = vol.Schema(
                 ),
                 vol.Required("ledfx_url"): cv.url,
                 vol.Required("library_url"): cv.url,
+                # song-timeline service; without it Music Mode stays reactive.
+                vol.Optional("timeline_url"): cv.url,
                 vol.Required("areas"): vol.All(cv.ensure_list, [cv.slug]),
                 vol.Required("effect_select"): cv.entity_id,
                 vol.Optional("profiles", default={}): {
@@ -103,6 +105,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             strips=conf["strips"],
             ledfx_url=conf["ledfx_url"].rstrip("/"),
             library_url=conf["library_url"].rstrip("/"),
+            timeline_url=(conf.get("timeline_url") or "").rstrip("/") or None,
             areas=tuple(conf["areas"]),
             effect_select=conf["effect_select"],
             profiles={

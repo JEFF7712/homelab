@@ -318,6 +318,44 @@ loud and quiet parts. Settings were tuned on live recordings on 2026-11-14:
 hip-hop with gaps between phrases flipped every few seconds at shorter
 averages.
 
+### Choreography from song timelines
+
+Library songs with a timeline from the song-timeline service
+(`music_director.timeline_url`, `docs/runbooks/song-timeline.md`) follow the
+song's structure instead of the reactive trackers above (`choreo.py`):
+
+| Timeline | Lights |
+| --- | --- |
+| chorus, inst, solo | loud |
+| verse | normal |
+| intro, break, bridge, outro | quiet |
+| a drop's build-up bar (strength ≥ 0.3) | quiet; in neon songs the Good Vibes sign goes dark |
+| the drop | loud, the strip flash, the sign back on |
+
+Section starts within 0.25 s of a downbeat move onto it, so bulbs change on
+the first beat of a bar. The lookup returns each song's library `path`
+(`scripts/navidrome_lookup.py`), the director asks the service for its
+timeline when the song becomes audible (a 202 means it was queued first in
+line; it asks again every 30 s), and the next-song lookahead asks for the
+next one. The nightly `prepare_playlists` posts every prepared library song
+to the service's batch queue.
+
+Sync (`sync.py`): the director keeps the last 16 s of LedFx's melbank level,
+turns it into onsets (the rise in log level, 50 frames a second) and slides
+that window along the timeline's onset envelope. The best normalised
+correlation, at least 0.35 and clearly ahead of any other match more than
+0.5 s away, places the song; it searches ±8 s around "seconds since the song
+became audible" first, then the whole song (a resumed or skipped-into
+song). It needs 10 s of the song, tries again every 5 s until it matches,
+then re-checks every 30 s; three failed re-checks in a row (a pause, a seek)
+hand back to the reactive trackers until it matches again.
+
+`sensor.music_director` reports `timeline` (`off`, `none`, `analysing`,
+`syncing`, `synced`, `not in library`, `unavailable`) and `sync_confidence`;
+the preview card shows it as Choreography. Adding `path` to `metadata.py`
+cleared the track cache once (its version covers that file); the 04:30
+playlist run refills it with paths.
+
 ## Effects
 
 In **Auto**, the windows use Blade Power+ with the beat band, a dim shared

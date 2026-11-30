@@ -351,6 +351,9 @@ data:
       # (measured with a pause test, docs/runbooks/shared-music-mode.md).
       audio_delay: 1.0
       library_url: http://navidrome-lookup.media.svc.cluster.local:4534
+      # Song timelines (docs/runbooks/song-timeline.md); while the service is
+      # down or a song is missing, Music Mode reacts to the audio instead.
+      timeline_url: http://song-timeline.media.svc.cluster.local:8890
       areas:
         - kitchen_ceiling
         - dining_table
@@ -2604,6 +2607,8 @@ data:
                     ),
                     vol.Required("ledfx_url"): cv.url,
                     vol.Required("library_url"): cv.url,
+                    # song-timeline service; without it Music Mode stays reactive.
+                    vol.Optional("timeline_url"): cv.url,
                     vol.Required("areas"): vol.All(cv.ensure_list, [cv.slug]),
                     vol.Required("effect_select"): cv.entity_id,
                     vol.Optional("profiles", default={}): {
@@ -2642,6 +2647,7 @@ data:
                 strips=conf["strips"],
                 ledfx_url=conf["ledfx_url"].rstrip("/"),
                 library_url=conf["library_url"].rstrip("/"),
+                timeline_url=(conf.get("timeline_url") or "").rstrip("/") or None,
                 areas=tuple(conf["areas"]),
                 effect_select=conf["effect_select"],
                 profiles={
@@ -2709,6 +2715,181 @@ data:
 
             hass.bus.async_listen_once(EVENT_HOMEASSISTANT_STARTED, start)
         return True
+  component.music_director.choreo.py: |
+    """Music Mode cues from a song timeline (song-timeline service).
+
+    Labelled sections set the song section the reactive tracker used to guess:
+    choruses, solos and instrumentals are loud, verses normal, intros, breaks,
+    bridges and outros quiet. Section starts sit on downbeats, so the bulbs
+    change on the first beat of a bar. Each drop gets a build-up bar (the
+    lights dim to quiet a bar before) and the drop itself (loud plus the strip
+    flash); in songs that light the neon sign, the sign goes dark for the build
+    bar and comes back on the drop. Pure logic.
+    """
+
+    from __future__ import annotations
+
+    from collections.abc import Sequence
+    from dataclasses import dataclass
+    from typing import Any
+
+    from .sections import LOUD, NORMAL, QUIET
+    from .sync import decode
+
+    SECTION_OF_LABEL = {
+        "chorus": LOUD,
+        "inst": LOUD,
+        "solo": LOUD,
+        "verse": NORMAL,
+        "intro": QUIET,
+        "outro": QUIET,
+        "break": QUIET,
+        "bridge": QUIET,
+    }
+    # A section start this close to a downbeat moves onto it.
+    SNAP_SECONDS = 0.25
+    # Drops weaker than this get the flash but not the build-up dim.
+    BUILD_STRENGTH = 0.3
+
+    SECTION, BUILD, DROP, SIGN_OFF, SIGN_ON = (
+        "section",
+        "build",
+        "drop",
+        "sign_off",
+        "sign_on",
+    )
+
+
+    @dataclass(frozen=True)
+    class Cue:
+        time: float
+        kind: str
+        # The section for section, build and drop cues.
+        section: str = NORMAL
+
+
+    def _snap(time: float, downbeats: Sequence[float]) -> float:
+        nearest = min(downbeats, key=lambda d: abs(d - time), default=time)
+        return nearest if abs(nearest - time) <= SNAP_SECONDS else time
+
+
+    def plan(timeline: dict[str, Any], neon_sign: bool) -> list[Cue]:
+        """Every cue for the song, in time order."""
+        downbeats = [float(t) for t in timeline.get("downbeats") or ()]
+        cues: list[Cue] = []
+        previous = None
+        for entry in timeline.get("sections") or ():
+            section = SECTION_OF_LABEL.get(entry.get("label"))
+            if section is None or section == previous:
+                continue
+            previous = section
+            cues.append(Cue(_snap(float(entry["start"]), downbeats), SECTION, section))
+        for drop in timeline.get("drops") or ():
+            time = float(drop["time"])
+            build = float(drop.get("build_start", time))
+            builds = float(drop.get("strength", 0)) >= BUILD_STRENGTH and build < time
+            # The build bar and the drop win over section starts inside them (a
+            # chorus starting on the drop is the drop).
+            start = build if builds else time - 1.0
+            cues = [
+                c for c in cues if not (c.kind == SECTION and start <= c.time < time + 1.0)
+            ]
+            if builds:
+                cues.append(Cue(build, BUILD, QUIET))
+                if neon_sign:
+                    cues.append(Cue(build, SIGN_OFF))
+            cues.append(Cue(time, DROP, LOUD))
+            if neon_sign:
+                cues.append(Cue(time, SIGN_ON))
+            # Back to the labelled section once the drop is over is the next
+            # section cue's job; until then the drop holds loud.
+        return sorted(cues, key=lambda c: (c.time, c.kind))
+
+
+    def due(cues: Sequence[Cue], after: float, until: float) -> list[Cue]:
+        """Cues with after < time <= until."""
+        return [c for c in cues if after < c.time <= until]
+
+
+    def section_at(cues: Sequence[Cue], time: float) -> str:
+        """The section in force at a song time (for joining mid-song)."""
+        current = NORMAL
+        for cue in cues:
+            if cue.time > time:
+                break
+            if cue.kind in (SECTION, BUILD, DROP):
+                current = cue.section
+        return current
+
+
+    # Re-check the alignment this often while following, and give up (back to
+    # the reactive tracker) after this many failed re-checks in a row: a pause,
+    # a seek the window cannot place, or a different song than the timeline's.
+    RESYNC_SECONDS = 30.0
+    MAX_MISSES = 3
+    # Until the first match, try again this often.
+    RETRY_SECONDS = 5.0
+
+
+    class Follower:
+        """One song's timeline: its cues, its envelope and where the song is.
+
+        Song time is now - origin once aligned (origin is the monotonic time of
+        song time 0). step() hands out each cue once, in order; the first step
+        after an alignment also hands out the section in force, so joining
+        mid-song lands in the right section.
+        """
+
+        def __init__(self, timeline: dict[str, Any], neon_sign: bool) -> None:
+            self.cues = plan(timeline, neon_sign)
+            envelope = timeline.get("envelope") or {}
+            self.envelope = decode(envelope.get("data", ""))
+            self.origin: float | None = None
+            self.confidence = 0.0
+            self.checked = 0.0
+            self.misses = 0
+            self._last: float | None = None
+
+        @property
+        def aligned(self) -> bool:
+            return self.origin is not None
+
+        def wants_check(self, now: float) -> bool:
+            interval = RESYNC_SECONDS if self.aligned else RETRY_SECONDS
+            return now - self.checked >= interval
+
+        def checked_at(self, now: float, window_start: float, found: Any) -> None:
+            """Record an alignment attempt for the window starting at
+            window_start (found: sync.Alignment or None)."""
+            self.checked = now
+            if found is None:
+                if self.aligned:
+                    self.misses += 1
+                    if self.misses >= MAX_MISSES:
+                        self.origin = None
+                        self._last = None
+                return
+            self.misses = 0
+            self.confidence = found.confidence
+            origin = window_start - found.song_time
+            if self.origin is None or abs(origin - self.origin) > 0.5:
+                # New alignment or a jump (seek): rejoin at the section in force.
+                self._last = None
+            self.origin = origin
+
+        def song_time(self, now: float) -> float | None:
+            return None if self.origin is None else now - self.origin
+
+        def step(self, now: float) -> list[Cue]:
+            time = self.song_time(now)
+            if time is None:
+                return []
+            if self._last is None:
+                self._last = time
+                return [Cue(time, SECTION, section_at(self.cues, time))]
+            cues = due(self.cues, self._last, time)
+            self._last = max(self._last, time)
+            return cues
   component.music_director.director.py: |
     """Home Assistant side of music_director: watch the player, gather metadata,
     decide a palette and LedFx effect once per track, and publish the result.
@@ -2730,6 +2911,7 @@ data:
 
     import asyncio
     import io
+    from collections import deque
     import logging
     import time
     from dataclasses import dataclass, field
@@ -2790,6 +2972,7 @@ data:
         intensity,
         tempo_level,
     )
+    from . import choreo
     from .sections import (
         NORMAL,
         SECTION_BRIGHTNESS,
@@ -2799,6 +2982,9 @@ data:
         SectionTracker,
         bulb_brightness_pct,
     )
+    from .sync import MAX_WINDOW_SECONDS, MIN_WINDOW_SECONDS
+    from .sync import align as align_timeline
+    from .sync import live_onsets
     from .trackcache import (
         CACHE_STORAGE_KEY,
         CACHE_STORAGE_VERSION,
@@ -2844,6 +3030,10 @@ data:
     # How far into a song the next one is looked up: late enough to skip songs
     # that are skipped straight away, early enough to finish before it ends.
     PREPARE_DELAY_SECONDS = 15.0
+    # A song the timeline service is still analysing (202) is asked for again
+    # this often, at most this many times (it runs asked-for songs first).
+    TIMELINE_RETRY_SECONDS = 30.0
+    TIMELINE_ATTEMPTS = 12
     # Playlist preparation: ReccoBeats takes up to 40 IDs a call, and a short
     # pause per song keeps Last.fm and the library well under their limits.
     PREPARE_BATCH = 40
@@ -2880,6 +3070,8 @@ data:
         overrides: tuple[SongOverride, ...] = ()
         # Seconds between the player's title change and the song being audible.
         audio_delay: float = 0.0
+        # The song-timeline service (docs/runbooks/song-timeline.md), or None.
+        timeline_url: str | None = None
         lastfm_key: str | None = field(default=None, repr=False)
 
 
@@ -3033,6 +3225,20 @@ data:
             self._flash_task: asyncio.Task[bool] | None = None
             self.section = NORMAL
             self._audio_task: asyncio.Task[None] | None = None
+            # The playing song's timeline (song-timeline service), followed by
+            # matching LedFx's live loudness; None keeps the reactive trackers.
+            self.follower: choreo.Follower | None = None
+            self.timeline_status = "off" if config.timeline_url is None else "none"
+            self._timeline_task: asyncio.Task[None] | None = None
+            self._align_task: asyncio.Task[None] | None = None
+            self._audio_samples: deque[tuple[float, float]] = deque(
+                maxlen=int(MAX_WINDOW_SECONDS * 70)
+            )
+            # Monotonic time the song became audible: song time 0 if it started
+            # from the top.
+            self._song_start = time.monotonic()
+            # The neon sign goes dark through a drop's build-up bar.
+            self._sign_hold = False
             # Music Mode LedFx Manual: leave LedFx to the user while it is on.
             self.ledfx_manual = False
 
@@ -3090,6 +3296,9 @@ data:
                                 continue
                             level = sum(float(v) for v in data.get("melbank") or ())
                             now = time.monotonic()
+                            self._audio_samples.append((now, level))
+                            if self._follow(now):
+                                continue
                             changed = self.sections.add(level, now)
                             if changed is not None:
                                 self._set_section(changed)
@@ -3238,6 +3447,119 @@ data:
             self.section = section
             _LOGGER.debug("Song section: %s", section)
             self._reapply()
+
+        def _drop_timeline(self) -> None:
+            for task in (self._timeline_task, self._align_task):
+                if task is not None and not task.done():
+                    task.cancel()
+            self._timeline_task = self._align_task = None
+            self.follower = None
+            self._sign_hold = False
+            if self.config.timeline_url is not None:
+                self.timeline_status = "none"
+
+        def _start_timeline(self, key: str, decision: Decision) -> None:
+            if self.config.timeline_url is None:
+                return
+            path = decision.info.library_path
+            if not path:
+                self.timeline_status = "not in library"
+                return
+            self._timeline_task = self.hass.async_create_background_task(
+                self._fetch_timeline(key, path), "music_director timeline"
+            )
+
+        async def _timeline(self, path: str) -> tuple[int, Any]:
+            """(HTTP status, body) for a library path; 0 when unreachable."""
+            assert self.config.timeline_url is not None
+            try:
+                async with self._session.get(
+                    f"{self.config.timeline_url}/timeline",
+                    params={"path": path},
+                    timeout=HTTP_TIMEOUT,
+                ) as response:
+                    body = await response.json(content_type=None)
+                    return response.status, body
+            except (aiohttp.ClientError, TimeoutError, ValueError) as error:
+                _LOGGER.debug("Timeline lookup failed: %s", type(error).__name__)
+                return 0, None
+
+        async def _fetch_timeline(self, key: str, path: str) -> None:
+            """Fetch the song's timeline, waiting while the service analyses it
+            (it puts asked-for songs first)."""
+            for _ in range(TIMELINE_ATTEMPTS):
+                status, body = await self._timeline(path)
+                if self._track_key != key:
+                    return
+                if status == 200 and isinstance(body, dict):
+                    neon = self._decision is not None and neon_sign(self._decision.palette)
+                    self.follower = choreo.Follower(body, neon)
+                    self.timeline_status = "syncing"
+                    _LOGGER.info("Timeline for %s", key.replace("\n", " - "))
+                    break
+                self.timeline_status = {202: "analysing", 404: "not in library"}.get(
+                    status, "unavailable"
+                )
+                if status != 202:
+                    break
+                if self._decision is not None:
+                    self._publish(self._decision)
+                await asyncio.sleep(TIMELINE_RETRY_SECONDS)
+            if self._decision is not None:
+                self._publish(self._decision)
+
+        def _follow(self, now: float) -> bool:
+            """Run the timeline's due cues; False while there is no aligned
+            timeline, so the reactive trackers carry on."""
+            follower = self.follower
+            if follower is None:
+                return False
+            if (
+                now - self._song_start >= MIN_WINDOW_SECONDS
+                and follower.wants_check(now)
+                and (self._align_task is None or self._align_task.done())
+            ):
+                self._align_task = self.hass.async_create_background_task(
+                    self._align(follower, now), "music_director timeline sync"
+                )
+            if not follower.aligned:
+                return False
+            for cue in follower.step(now):
+                self._cue(cue)
+            return True
+
+        async def _align(self, follower: choreo.Follower, now: float) -> None:
+            # The last MAX_WINDOW_SECONDS of this song (at least MIN_WINDOW_SECONDS,
+            # which _follow waits for).
+            start = max(self._song_start, now - MAX_WINDOW_SECONDS)
+            samples = [s for s in self._audio_samples if s[0] >= start]
+            onsets = live_onsets(samples, start, now)
+            found = await self.hass.async_add_executor_job(
+                align_timeline, follower.envelope, onsets, start - self._song_start
+            )
+            if follower is not self.follower:
+                return
+            was = follower.aligned
+            follower.checked_at(now, start, found)
+            if follower.aligned != was:
+                self.timeline_status = "synced" if follower.aligned else "syncing"
+                if not follower.aligned:
+                    # Back to reacting: restart its baselines from here.
+                    self.sections.reset(time.monotonic())
+                    self.drops.reset(time.monotonic())
+                if self._decision is not None:
+                    self._publish(self._decision)
+
+        def _cue(self, cue: choreo.Cue) -> None:
+            if cue.kind in (choreo.SIGN_OFF, choreo.SIGN_ON):
+                self._sign_hold = cue.kind == choreo.SIGN_OFF
+                if self._decision is not None:
+                    self._publish(self._decision)
+                return
+            if cue.section != self.section:
+                self._set_section(cue.section)
+            if cue.kind == choreo.DROP:
+                self._flash()
 
         def _is_on(self, entity_id: str) -> bool:
             state = self.hass.states.get(entity_id)
@@ -3589,6 +3911,7 @@ data:
                     self.drops.reset(observed)
                     self.section = NORMAL
                     self.next_ready = None
+                    self._drop_timeline()
                 self._track_key = key
                 assert player is not None
                 decision = await self._decide(player, key)
@@ -3601,6 +3924,8 @@ data:
                     await asyncio.sleep(hold)
                 self.sections.reset(time.monotonic())
                 self.drops.reset(time.monotonic())
+                self._song_start = time.monotonic()
+                self._audio_samples.clear()
             # Repeat avoidance follows the automatic choice, not the override.
             self._last_effect = decision.natural_effect
             await self._apply(decision)
@@ -3615,6 +3940,7 @@ data:
                 self._cancel_recheck()
                 self._recheck_task = self.hass.async_create_task(self._recheck_cover(key))
             if key is not None and new_track:
+                self._start_timeline(key, decision)
                 self._cancel_prepare()
                 self._prepare_task = self.hass.async_create_background_task(
                     self._prepare_next(key), "music_director next track"
@@ -3677,6 +4003,12 @@ data:
                 self.tracks.put(next_key, Entry(info, cover, checked))
                 _LOGGER.info("Prepared next track %s", label)
             self.next_ready = label
+            prepared = self.tracks.cache.find(next_key)
+            if self.config.timeline_url is not None and prepared is not None:
+                path = prepared.info.library_path
+                if path:
+                    # Asking puts it first in the service's queue.
+                    await self._timeline(path)
             if self._decision is not None:
                 self._publish(self._decision)
 
@@ -3762,6 +4094,35 @@ data:
                 # Keep the progress if Home Assistant restarts mid-run.
                 await self.tracks.async_save()
             self._notify(notify, f"Prepared {done} songs from {len(chosen)} playlists.")
+            await self._queue_timelines(list(tracks))
+
+        async def _queue_timelines(self, keys: list[str]) -> None:
+            """Hand the library songs among keys to the timeline service's
+            nightly batch (it skips songs it has already analysed)."""
+            if self.config.timeline_url is None:
+                return
+            paths = [
+                entry.info.library_path
+                for key in keys
+                if (entry := self.tracks.cache.find(key)) is not None
+                and entry.info.library_path
+            ]
+            if not paths:
+                return
+            try:
+                async with self._session.post(
+                    f"{self.config.timeline_url}/queue",
+                    json={"paths": paths},
+                    timeout=HTTP_TIMEOUT,
+                ) as response:
+                    body = await response.json(content_type=None)
+                _LOGGER.info(
+                    "Queued %s of %d library songs for timelines",
+                    (body or {}).get("queued"),
+                    len(paths),
+                )
+            except (aiohttp.ClientError, TimeoutError, ValueError) as error:
+                _LOGGER.warning("Timeline queue failed: %s", type(error).__name__)
 
         def playlist_names(self) -> list[dict[str, Any]]:
             return [
@@ -4207,7 +4568,12 @@ data:
                         for area, colour in zip(self.config.areas, colours, strict=True)
                     },
                     "ledfx_manual": self.ledfx_manual,
-                    "neon_sign": neon_sign(decision.palette),
+                    # Dark through a drop's build-up bar in neon songs.
+                    "neon_sign": neon_sign(decision.palette) and not self._sign_hold,
+                    "timeline": self.timeline_status,
+                    "sync_confidence": self.follower.confidence
+                    if self.follower is not None and self.follower.aligned
+                    else None,
                     "gradient": gradient(decision.palette),
                 },
             )
@@ -4288,6 +4654,7 @@ data:
         async def _stop(self) -> None:
             self._track_key = None
             self._decision = None
+            self._drop_timeline()
             self.hass.states.async_set(
                 SENSOR, "off", {"friendly_name": "Music Director", "icon": "mdi:palette"}
             )
@@ -4590,6 +4957,9 @@ data:
         acousticness: float | None = None
         valence: float | None = None
         isrc: str | None = None
+        # The song's file in the music library (Navidrome-relative), which the
+        # song-timeline service analyses.
+        library_path: str | None = None
         sources: list[str] = field(default_factory=list)
 
         def features(self) -> Features:
@@ -4632,6 +5002,9 @@ data:
             info.genres = genres
         if info.bpm is None:
             info.bpm = _number(match.get("bpm"))
+        path = match.get("path")
+        if isinstance(path, str) and path:
+            info.library_path = path
         info.sources.append(f"library:{body.get('matched_by') or 'match'}")
 
 
@@ -6794,6 +7167,132 @@ data:
 
         async def async_turn_off(self, **kwargs: Any) -> None:
             self._director.set_ledfx_manual(False)
+  component.music_director.sync.py: |
+    """Where in the song we are: LedFx's live loudness against the timeline.
+
+    The song-timeline service stores each song's onset envelope (how sharply
+    loudness rises, ENVELOPE_FPS frames a second). The director keeps the last
+    seconds of LedFx's melbank level; turned into onsets the same way, the
+    window slides along the envelope and the best normalised correlation gives
+    the song time of the window's start. Onsets, not levels, because LedFx
+    applies its own gain control. Pure logic: the caller supplies the clock.
+    """
+
+    from __future__ import annotations
+
+    import base64
+    import math
+    from collections.abc import Sequence
+    from dataclasses import dataclass
+
+    ENVELOPE_FPS = 50
+    # Live audio needed before an alignment is tried, and the most used.
+    MIN_WINDOW_SECONDS = 10.0
+    MAX_WINDOW_SECONDS = 16.0
+    # Search this far either side of the expected position first.
+    NEAR_SECONDS = 8.0
+    # A match must correlate at least this well, and beat the best match more
+    # than PEAK_EXCLUSION_SECONDS away by MIN_MARGIN, to be trusted.
+    MIN_CONFIDENCE = 0.35
+    MIN_MARGIN = 0.08
+    PEAK_EXCLUSION_SECONDS = 0.5
+
+
+    @dataclass(frozen=True)
+    class Alignment:
+        # Song time (seconds) of the live window's first frame.
+        song_time: float
+        confidence: float
+
+
+    def decode(encoded: str) -> list[float]:
+        return [float(b) for b in base64.b64decode(encoded)]
+
+
+    def live_onsets(
+        samples: Sequence[tuple[float, float]], start: float, end: float
+    ) -> list[float]:
+        """Onsets at ENVELOPE_FPS from (time, level) samples in [start, end):
+        the loudest level per frame (frames without samples repeat the last),
+        then the half-wave rectified change in log level."""
+        count = int((end - start) * ENVELOPE_FPS)
+        if count <= 1:
+            return []
+        frames: list[float | None] = [None] * count
+        for moment, level in samples:
+            index = int((moment - start) * ENVELOPE_FPS)
+            if 0 <= index < count:
+                current = frames[index]
+                frames[index] = level if current is None else max(current, level)
+        levels: list[float] = []
+        last = 0.0
+        for value in frames:
+            last = last if value is None else value
+            levels.append(math.log1p(max(0.0, last)))
+        return [0.0] + [max(0.0, b - a) for a, b in zip(levels, levels[1:])]
+
+
+    def _normalised(values: Sequence[float]) -> tuple[list[float], float]:
+        mean = sum(values) / len(values)
+        centred = [v - mean for v in values]
+        return centred, math.sqrt(sum(v * v for v in centred))
+
+
+    def _scores(
+        envelope: Sequence[float], live: Sequence[float], lags: range
+    ) -> list[tuple[int, float]]:
+        window, window_norm = _normalised(live)
+        if window_norm == 0:
+            return []
+        size = len(live)
+        scores = []
+        for lag in lags:
+            segment = envelope[lag : lag + size]
+            if len(segment) < size:
+                continue
+            centred, norm = _normalised(segment)
+            if norm == 0:
+                continue
+            dot = sum(a * b for a, b in zip(centred, window))
+            scores.append((lag, dot / (norm * window_norm)))
+        return scores
+
+
+    def _best(scores: list[tuple[int, float]]) -> Alignment | None:
+        if not scores:
+            return None
+        lag, best = max(scores, key=lambda item: item[1])
+        exclusion = PEAK_EXCLUSION_SECONDS * ENVELOPE_FPS
+        rival = max(
+            (score for other, score in scores if abs(other - lag) > exclusion),
+            default=0.0,
+        )
+        if best < MIN_CONFIDENCE or best - rival < MIN_MARGIN:
+            return None
+        return Alignment(lag / ENVELOPE_FPS, round(best, 3))
+
+
+    def align(
+        envelope: Sequence[float], live: Sequence[float], expected: float
+    ) -> Alignment | None:
+        """The song time of live[0]: first within NEAR_SECONDS of expected (the
+        song time the caller believes live[0] is at), then anywhere in the song
+        (a resumed or skipped-into song). None when nothing matches clearly."""
+        if (
+            not MIN_WINDOW_SECONDS * ENVELOPE_FPS
+            <= len(live)
+            <= (MAX_WINDOW_SECONDS * ENVELOPE_FPS)
+        ):
+            return None
+        centre = round(expected * ENVELOPE_FPS)
+        reach = round(NEAR_SECONDS * ENVELOPE_FPS)
+        near = range(max(0, centre - reach), max(0, centre + reach + 1))
+        found = _best(_scores(envelope, live, near))
+        if found is not None:
+            return found
+        return _best(
+            _scores(envelope, live, range(0, max(0, len(envelope) - len(live)) + 1))
+        )
   component.music_director.trackcache.py: |
     """What the director learned about each track, kept across restarts.
 

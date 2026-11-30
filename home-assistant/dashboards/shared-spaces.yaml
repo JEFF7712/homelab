@@ -488,6 +488,17 @@ views:
               {% if state_attr(d, 'next_ready') %}
               <br>**Next ready:** {{ state_attr(d, 'next_ready') }}
               {% endif %}
+              {%- set tl = state_attr(d, 'timeline') %}
+              {%- set tl_labels = {
+                'synced': 'following the song',
+                'syncing': 'finding its place',
+                'analysing': 'analysing this song',
+                'not in library': 'not in the library (reacting)',
+                'unavailable': 'service unavailable (reacting)',
+                'none': 'reacting'} %}
+              {% if tl and tl != 'off' %}
+              <br>**Choreography:** {{ tl_labels.get(tl, tl) }}
+              {% endif %}
               {% if state_attr(d, 'spotify_status') == 'unavailable' %}
               <br>⚠️ Spotify isn't answering (rate limited?): energy and tempo are estimated
               {% endif %}

@@ -37,6 +37,7 @@ ROW_COLUMNS = (
     "bpm",
     "json_extract(tags, '$.genre')",
     "json_extract(tags, '$.isrc')",
+    "path",
 )
 SELECT_ROWS = f"SELECT {', '.join(ROW_COLUMNS)} FROM media_file WHERE missing = 0"
 
@@ -72,6 +73,8 @@ class Track:
     bpm: int | None
     genres: tuple[str, ...]
     isrcs: tuple[str, ...]
+    # Relative to the Navidrome music folder (/media/music).
+    path: str = ""
 
     def as_dict(self) -> dict[str, Any]:
         return {
@@ -82,6 +85,7 @@ class Track:
             "bpm": self.bpm,
             "genres": list(self.genres),
             "isrcs": list(self.isrcs),
+            "path": self.path,
         }
 
 
@@ -101,7 +105,7 @@ def _tag_values(raw: str | None) -> tuple[str, ...]:
 
 
 def track_from_row(row: tuple[Any, ...]) -> Track:
-    title, artist, album, duration, bpm, genres, isrcs = row
+    title, artist, album, duration, bpm, genres, isrcs, path = row
     return Track(
         title=title or "",
         artist=artist or "",
@@ -110,6 +114,7 @@ def track_from_row(row: tuple[Any, ...]) -> Track:
         bpm=int(bpm) if bpm else None,
         genres=_tag_values(genres),
         isrcs=_tag_values(isrcs),
+        path=path or "",
     )
 
 

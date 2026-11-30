@@ -92,6 +92,9 @@ class TrackInfo:
     acousticness: float | None = None
     valence: float | None = None
     isrc: str | None = None
+    # The song's file in the music library (Navidrome-relative), which the
+    # song-timeline service analyses.
+    library_path: str | None = None
     sources: list[str] = field(default_factory=list)
 
     def features(self) -> Features:
@@ -134,6 +137,9 @@ def apply_library(info: TrackInfo, body: Any) -> None:
         info.genres = genres
     if info.bpm is None:
         info.bpm = _number(match.get("bpm"))
+    path = match.get("path")
+    if isinstance(path, str) and path:
+        info.library_path = path
     info.sources.append(f"library:{body.get('matched_by') or 'match'}")
 
 

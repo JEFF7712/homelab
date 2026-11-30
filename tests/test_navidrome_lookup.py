@@ -33,7 +33,7 @@ def build_library(path: Path) -> None:
     connection = sqlite3.connect(path)
     connection.execute(
         "CREATE TABLE media_file (title TEXT, artist TEXT, album TEXT, "
-        "duration REAL, bpm INTEGER, tags TEXT, missing BOOLEAN)"
+        "duration REAL, bpm INTEGER, tags TEXT, missing BOOLEAN, path TEXT)"
     )
     rows = [
         (
@@ -46,8 +46,18 @@ def build_library(path: Path) -> None:
                 {"genre": json.loads(genre_tags("R&B")), "isrc": [{"value": "US1"}]}
             ),
             0,
+            "Daniel Caesar/Son Of Spergy/01 Who Knows.flac",
         ),
-        ("Who Knows", "Protoje • Chronixx", "A Matter of Time", 208.4, 0, "{}", 0),
+        (
+            "Who Knows",
+            "Protoje • Chronixx",
+            "A Matter of Time",
+            208.4,
+            0,
+            "{}",
+            0,
+            "p.flac",
+        ),
         (
             "Who Knows (feat. Someone)",
             "egobreak",
@@ -56,10 +66,11 @@ def build_library(path: Path) -> None:
             140,
             json.dumps({"genre": json.loads(genre_tags("Rap", "Hip Hop"))}),
             0,
+            "e.flac",
         ),
-        ("Who Knows", "Daniel Caesar", "Gone", 226.0, 90, "{}", 1),
+        ("Who Knows", "Daniel Caesar", "Gone", 226.0, 90, "{}", 1, "g.flac"),
     ]
-    connection.executemany("INSERT INTO media_file VALUES (?,?,?,?,?,?,?)", rows)
+    connection.executemany("INSERT INTO media_file VALUES (?,?,?,?,?,?,?,?)", rows)
     connection.commit()
     connection.close()
 
@@ -91,6 +102,8 @@ class TestLibrary(unittest.TestCase):
         assert match is not None
         self.assertEqual(match.genres, ("R&B",))
         self.assertEqual(match.isrcs, ("US1",))
+        # The song-timeline service takes this library-relative path.
+        self.assertEqual(match.path, "Daniel Caesar/Son Of Spergy/01 Who Knows.flac")
 
     def test_title_match_requires_the_same_artist(self) -> None:
         match, matched_by = self.library.lookup("", "Daniel Caesar", "Who Knows", 226)
