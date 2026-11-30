@@ -518,7 +518,9 @@
       "export KH_OPTS=\"-o UserKnownHostsFile=$HOME/.ssh/known_hosts\"",
       "export NIX_SSHOPTS=\"$SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes\"",
       "ssh $SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes rupan@10.0.30.20 'sudo zfs list tank/registry >/dev/null 2>&1 || sudo zfs create -o mountpoint=legacy tank/registry; sudo mkdir -p /tank/registry /persist/zot/status'",
-      "ssh $SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes rupan@10.0.30.20 'sudo install -m 0600 -o root -g root /dev/stdin /persist/zot/htpasswd' < \"$REGISTRY_HTPASSWD_FILE\"",
+      "ssh $SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes rupan@10.0.30.20 'sudo test ! -e /persist/zot/htpasswd || sudo cat /persist/zot/htpasswd' > /tmp/zot-live-htpasswd",
+      "python -m scripts.registry.provision_host_publishers merge --secret \"$REGISTRY_HTPASSWD_FILE\" --live /tmp/zot-live-htpasswd > /tmp/zot-htpasswd",
+      "ssh $SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes rupan@10.0.30.20 'sudo install -m 0600 -o root -g root /dev/stdin /persist/zot/htpasswd' < /tmp/zot-htpasswd",
       "python -m scripts.registry access-control --lock registry/images.lock.json --output /tmp/zot-access-control.json",
       "ssh $SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes rupan@10.0.30.20 'sudo install -m 0600 -o root -g root /dev/stdin /persist/zot/access-control.json' < /tmp/zot-access-control.json",
       "nixos-rebuild --flake ./flake#nas-01 --use-remote-sudo switch --target-host rupan@10.0.30.20 --build-host rupan@10.0.30.20",
@@ -552,6 +554,50 @@
     "file_secrets": [
       "HOSTS_KNOWN",
       "REGISTRY_HTPASSWD_FILE",
+      "SSH_DEPLOY_KEY",
+      "STATE_CA_FILE"
+    ],
+    "group": "registry-platform",
+    "needs": [],
+    "outputs": [],
+    "automatic": false,
+    "mutation": true,
+    "prerequisite": "",
+    "agent": true
+  },
+  "registry-provision-publishers": {
+    "commands": [
+      "export PATH=\"/run/current-system/sw/bin:$PATH\"",
+      "mkdir -p ~/.ssh",
+      "cp \"$SSH_DEPLOY_KEY\" ~/.ssh/id_ed25519",
+      "chmod 600 ~/.ssh/id_ed25519",
+      "cp \"$HOSTS_KNOWN\" ~/.ssh/known_hosts",
+      "chmod 600 ~/.ssh/known_hosts",
+      "export SSH_OPTS=\"-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes\"",
+      "export KH_OPTS=\"-o UserKnownHostsFile=$HOME/.ssh/known_hosts\"",
+      "export NIX_SSHOPTS=\"$SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes\"",
+      "python -m scripts.registry.provision_host_publishers provision"
+    ],
+    "environment": {
+      "HOSTS_KNOWN": {
+        "from_secret": "hosts_known"
+      },
+      "SSH_DEPLOY_KEY": {
+        "from_secret": "fleet_deploy_ssh_key"
+      },
+      "TF_HTTP_USERNAME": "deploy",
+      "TF_HTTP_PASSWORD": {
+        "from_secret": "state_deploy_password"
+      },
+      "STATE_CA_FILE": {
+        "from_secret": "state_ca_file"
+      },
+      "FORGEJO_SOURCE_READ_TOKEN": {
+        "from_secret": "forgejo_source_read_token"
+      }
+    },
+    "file_secrets": [
+      "HOSTS_KNOWN",
       "SSH_DEPLOY_KEY",
       "STATE_CA_FILE"
     ],
@@ -2440,16 +2486,12 @@
       "REGISTRY_READ_PASSWORD": {
         "from_secret": "registry_read_password"
       },
-      "REGISTRY_SONG_TIMELINE_PUBLISHER_AUTH_FILE": {
-        "from_secret": "registry_song_timeline_publisher_auth_file"
-      },
       "SERVICE_RELEASE_SSH_KEY": {
         "from_secret": "service_release_ssh_key"
       }
     },
     "file_secrets": [
       "HOSTS_KNOWN",
-      "REGISTRY_SONG_TIMELINE_PUBLISHER_AUTH_FILE",
       "SERVICE_RELEASE_SSH_KEY",
       "STATE_CA_FILE"
     ],
