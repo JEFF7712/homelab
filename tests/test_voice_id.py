@@ -10,6 +10,8 @@ from unittest.mock import MagicMock, patch
 
 try:
     import numpy as np
+    import sherpa_onnx  # noqa: F401  # proxy swallows its own ImportError
+    import wyoming  # noqa: F401
 
     from scripts.voice_id.proxy import SessionState, VoiceIdClassifier, pad_or_tile
 
