@@ -95,6 +95,13 @@ library takes several nights.
 
 ## Failures
 
+- Push fails with `net/http: timeout awaiting response headers` on a
+  `blobs/uploads/...?digest=` PUT: zot hashes (and dedupes) each blob before
+  it answers the final upload request, and on the NAS's single-HDD pool a
+  multi-GiB layer takes longer than Docker waits. Keep every image layer at
+  about 1 GiB or less; the Dockerfile installs the CUDA wheels, triton and
+  torch in separate layers for this (one 5 GiB layer failed in pipeline
+  23041). The error is in `release.log` on homelab-04, readable only by root.
 - Pod `Pending` with `nvidia.com/gpu`: another workload holds homelab-05's
   GPU, or the device plugin is not running there
   (`gitops/platform/nvidia-device-plugin/`).
