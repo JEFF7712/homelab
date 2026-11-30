@@ -78,7 +78,9 @@ precedence over the print, and the print takes precedence over Spotify.
 
 Fireworks optionally sends sound cues for recorded fuse ignitions, burst booms,
 crackles, and willow/fountain fizz to the NAS bedroom Bose speaker. The NAS
-rotates fifteen edited CC0 recordings installed locally at 48 kHz. Recording
+rotates fifteen edited CC0 recordings installed locally at 48 kHz and mixes
+them into one stream; fizz cues carry their fountain or willow duration and
+sustain for as long as it burns. Recording
 sources and edits are listed in
 [`CREDITS.md`](../../flake/modules/matrix-audio-samples/CREDITS.md).
 The bedroom dashboard

@@ -8,6 +8,7 @@
 let
   cfg = config.homelab.matrixAudio;
   script = pkgs.writeText "matrix-audio.py" (builtins.readFile ./matrix-audio.py);
+  python = pkgs.python3.withPackages (ps: [ ps.numpy ]);
   nodes = lib.filter (host: host.k3s or false) (lib.attrValues fleetInventory.hosts);
   sources = lib.concatStringsSep ", " ([ "10.42.0.0/16" ] ++ map (host: host.address) nodes);
 in
@@ -26,9 +27,13 @@ in
       requires = [ "pipewire-pulse.service" ];
       partOf = [ "pipewire-pulse.service" ];
       path = [ pkgs.pulseaudio ];
-      environment.PULSE_SERVER = "unix:/run/pulse/native";
+      environment = {
+        PULSE_SERVER = "unix:/run/pulse/native";
+        # The mixer sums short vectors; BLAS worker threads only cost tasks.
+        OPENBLAS_NUM_THREADS = "1";
+      };
       serviceConfig = {
-        ExecStart = "${pkgs.python3}/bin/python3 ${script} --samples ${./matrix-audio-samples} --mac ${config.homelab.bedroomBluetooth.mac}";
+        ExecStart = "${python}/bin/python3 ${script} --samples ${./matrix-audio-samples} --mac ${config.homelab.bedroomBluetooth.mac}";
         User = "matrix-audio";
         Group = "pipewire";
         Restart = "always";
