@@ -72,7 +72,6 @@ class Image:
             identity=self.identity,
             record=self.record,
             consumers=(PINS,),
-            auth_variable=self.auth_variable,
         )
 
 
