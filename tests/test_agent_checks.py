@@ -102,6 +102,7 @@ class AgentCheckSelectionTest(unittest.TestCase):
             "opencode.json": "agent-workflows",
             "scripts/agent_workspaces/core.py": "workspace-validate",
             "config/agent-workspaces/workspaces.json": "workspace-validate",
+            "config/wled/controllers.json": "unit-test_wled",
             "flake/tests/agent-workspace-packet-flow.nix": "full",
             "docs/readme.md": "docs",
             "skills/homelab-diagnose/SKILL.md": "docs",
