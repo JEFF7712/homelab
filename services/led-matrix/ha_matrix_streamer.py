@@ -29,12 +29,13 @@ from modes import (
     LifeRenderer,
     MultiplayerArcadeRenderer,
     PhysicsRenderer,
+    PrintProgressRenderer,
     PrometheusSource,
     RetroArcadeRenderer,
     SpotifyVinylRenderer,
     VisualizerRenderer,
 )
-from modes.base import RenderContext
+from modes.base import HAState, PlaybackState, RenderContext
 from spotify_matrix_streamer import (
     SpotifyClient,
     TCPMatrixStreamer,
@@ -70,6 +71,23 @@ def effective_brightness(mode: str, configured_brightness: float) -> float:
     if mode == "Spotify":
         return SPOTIFY_VINYL_BRIGHTNESS
     return configured_brightness
+
+
+def select_active_mode(
+    ha_state: HAState, spotify_state: PlaybackState, now: float
+) -> str:
+    """Resolve the HA mode selection, including Auto, to a renderer name."""
+    if not ha_state.power or ha_state.mode == "Off":
+        return "Off"
+    if ha_state.mode != "Auto":
+        return ha_state.mode
+    if ha_state.music_mode:
+        return "LedFx"
+    if ha_state.printer.showing(now):
+        return "3D Print"
+    if spotify_state.available and spotify_state.playing:
+        return "Spotify"
+    return "Clock & Weather"
 
 
 def main() -> None:
@@ -115,6 +133,11 @@ def main() -> None:
     )
     parser.add_argument(
         "--fireworks-audio-host", default=os.getenv("FIREWORKS_AUDIO_HOST")
+    )
+    parser.add_argument(
+        "--printer-prefix",
+        default=os.getenv("PRINTER_PREFIX", "a1_03900d642327265"),
+        help="Bambu Lab sensor object-id prefix; empty disables print tracking",
     )
     parser.add_argument(
         "--ledfx-port",
@@ -207,6 +230,7 @@ def main() -> None:
             fireworks_audio_entity="input_boolean.bedroom_matrix_fireworks_audio",
             fireworks_volume_entity="input_number.bedroom_matrix_fireworks_volume",
             fireworks_delay_entity="input_number.bedroom_matrix_fireworks_delay",
+            printer_prefix=args.printer_prefix or None,
             stale_after=args.stale_after,
         )
     except (OSError, ValueError) as error:
@@ -275,6 +299,7 @@ def main() -> None:
         "Physics": PhysicsRenderer(),
         "Fireworks": fireworks_renderer,
         "Homelab Dashboards": HomelabRenderer(prometheus),
+        "3D Print": PrintProgressRenderer(),
     }
 
     fireworks_audio = FireworksAudio(args.fireworks_audio_host)
@@ -325,18 +350,7 @@ def main() -> None:
             if upcoming is not None:
                 cache.prefetch(upcoming())
 
-            # Determine active mode
-            if not ha_state.power or ha_state.mode == "Off":
-                active_mode = "Off"
-            elif ha_state.mode == "Auto":
-                if ha_state.music_mode:
-                    active_mode = "LedFx"
-                elif spotify_state.available and spotify_state.playing:
-                    active_mode = "Spotify"
-                else:
-                    active_mode = "Clock & Weather"
-            else:
-                active_mode = ha_state.mode
+            active_mode = select_active_mode(ha_state, spotify_state, time.time())
 
             if ha_state.power != last_power:
                 power_str = "ON" if ha_state.power else "OFF"

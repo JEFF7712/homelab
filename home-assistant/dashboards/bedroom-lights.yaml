@@ -480,6 +480,16 @@ views:
                   data:
                     option: Homelab Dashboards
               - type: action
+                name: 3D Print
+                icon: mdi:printer-3d-nozzle
+                tap_action:
+                  action: perform-action
+                  perform_action: input_select.select_option
+                  target:
+                    entity_id: input_select.bedroom_matrix_mode
+                  data:
+                    option: 3D Print
+              - type: action
                 name: Laptop
                 icon: mdi:laptop
                 tap_action:
