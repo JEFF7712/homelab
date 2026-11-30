@@ -166,7 +166,7 @@ reuses the `roku-bridge` broker credential, so no new mosquitto user or
 secret was needed. The firewall allows UDP 9000 from homelab-05 and nas-01
 (`10.0.30.15` and `.20`); see
 `flake/modules/adguard-netbird-appliance.nix`.
-The 3 bedroom light entities are excluded from the HA recorder because music
+The 2 bedroom Roku lamp entities are excluded from the HA recorder because music
 mode streams per-frame optimistic state over MQTT.
 
 Live LedFx objects. The bedroom trio lives on the **nas-01** instance
@@ -233,6 +233,11 @@ bedroom replaced it on 2026-11-30, and the cloud bridge, its unit and its
 bridge serves only the desk and floor lamps; do not add another bridge that
 answers the same `roku/light/<slug>/set` topics, because two writers on one
 bulb flap its optimistic state.
+
+In Home Assistant, `light.bedroom_led_strip` (the WLED strip) took the old
+`light.light_strip_light_strip`'s place in the bedroom scenes, scripts,
+automations, Adaptive Lighting and the `light.bedroom_roku_lights` group,
+which keeps its entity ID for Jarvis and is named "Bedroom Lights".
 
 ## Debug commands
 

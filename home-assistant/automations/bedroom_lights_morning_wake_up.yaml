@@ -35,7 +35,7 @@ triggers:
       - input_boolean.bedroom_matrix_power
       - light.desk_lamp_desk_lamp
       - light.floor_lamp_floor_lamp
-      - light.light_strip_light_strip
+      - light.bedroom_led_strip
     from: "on"
     to: "off"
     id: "manual_off"
@@ -118,7 +118,7 @@ actions:
               entity_id:
                 - light.desk_lamp_desk_lamp
                 - light.floor_lamp_floor_lamp
-                - light.light_strip_light_strip
+                - light.bedroom_led_strip
             data:
               brightness_pct: >-
                 {% set t = target_ts | float(0) %}

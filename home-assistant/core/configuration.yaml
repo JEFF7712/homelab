@@ -7,6 +7,9 @@ homeassistant:
   customize:
     light.shared_zigbee_lights:
       friendly_name: Shared Lights
+    # Keeps its entity ID for Jarvis; the strip in it is WLED now.
+    light.bedroom_roku_lights:
+      friendly_name: Bedroom Lights
   auth_providers:
     - type: homeassistant
     - type: trusted_networks
@@ -503,7 +506,7 @@ light:
     entities:
       - light.desk_lamp_desk_lamp
       - light.floor_lamp_floor_lamp
-      - light.light_strip_light_strip
+      - light.bedroom_led_strip
   - platform: group
     name: Downstairs Lights
     entities:
@@ -551,7 +554,7 @@ homekit:
         - light.living_room_tulip_lamp
         - light.desk_lamp_desk_lamp
         - light.floor_lamp_floor_lamp
-        - light.light_strip_light_strip
+        - light.bedroom_led_strip
         - light.bedroom_window_plug
         - light.bedroom_mushroom_plug
         - light.living_room_good_vibes_sign
@@ -583,7 +586,6 @@ recorder:
       # per-frame optimistic state over MQTT (see ledfx-roku-bridge).
       - light.desk_lamp_desk_lamp
       - light.floor_lamp_floor_lamp
-      - light.light_strip_light_strip
     event_types:
       - call_service
 logbook:
