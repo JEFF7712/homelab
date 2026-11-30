@@ -13,6 +13,8 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import fcntl
+import hashlib
+import importlib
 import json
 import os
 import re
@@ -26,7 +28,7 @@ from pathlib import Path
 from typing import Any
 
 from canvas_client import CanvasAuthError, CanvasClient, CanvasHTTPError
-from canvas_data import SCHEMA
+from canvas_data import SCHEMA, html_to_text, linked_file_ids
 
 ASSIGNMENT_KEYS = (
     "id",
@@ -40,6 +42,10 @@ ASSIGNMENT_KEYS = (
     "submission_types",
     "omit_from_final_grade",
     "published",
+    "allowed_attempts",
+    "rubric",
+    "created_at",
+    "updated_at",
 )
 SUBMISSION_KEYS = (
     "score",
@@ -52,6 +58,45 @@ SUBMISSION_KEYS = (
     "late",
 )
 SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
+# Files reached through a module item or a link rather than the Files tab.
+LINKED = {"module", "linked"}
+MAX_TEXT_PAGES = 400
+MAX_PAGE_CHARS = 20_000
+_pypdf: Any = None
+
+
+def load_pypdf(deps: Path) -> Any:
+    """Import the vendored pypdf wheel after checking its pinned digest."""
+    global _pypdf
+    if _pypdf is None:
+        for dependency in json.loads((deps / "manifest.json").read_text()):
+            wheel = deps / dependency["filename"]
+            if hashlib.sha256(wheel.read_bytes()).hexdigest() != dependency["sha256"]:
+                raise RuntimeError(f"dependency digest mismatch: {wheel.name}")
+            sys.path.insert(0, str(wheel))
+        _pypdf = importlib.import_module("pypdf")
+    return _pypdf
+
+
+def extract_text(path: Path, content_type: str, deps: Path) -> list[str]:
+    """Text per page for PDFs; a single page for plain text and HTML."""
+    if content_type == "application/pdf":
+        reader = load_pypdf(deps).PdfReader(str(path))
+        return [
+            (page.extract_text() or "")[:MAX_PAGE_CHARS]
+            for page in reader.pages[:MAX_TEXT_PAGES]
+        ]
+    text = path.read_text(errors="replace")
+    if "html" in content_type:
+        text = html_to_text(text)
+    return [text[: MAX_PAGE_CHARS * 10]]
+
+
+def extractable(entry: dict[str, Any]) -> bool:
+    content_type = entry.get("content_type") or ""
+    return bool(entry.get("local_path")) and (
+        content_type == "application/pdf" or content_type.startswith("text/")
+    )
 
 
 def env(name: str, default: str) -> str:
@@ -68,6 +113,7 @@ class Config:
         self.files_budget = int(env("CANVAS_FILES_BUDGET_GB", "8")) * 2**30
         self.metrics_port = int(env("CANVAS_METRICS_PORT", "9464"))
         self.announcement_days = int(env("CANVAS_ANNOUNCEMENT_DAYS", "120"))
+        self.deps = Path(env("CANVAS_DEPS", "/deps"))
         # Local (emptyDir) so the serve loop and a manual `once` share it.
         self.lock = Path(env("CANVAS_LOCK", "/tmp/canvas-sync.lock"))
 
@@ -132,6 +178,7 @@ class Syncer:
         self.now = now
         self.file_bytes = 0
         self.downloads = 0
+        self.extracted = 0
 
     def run(self, previous: dict[str, Any] | None) -> dict[str, Any]:
         profile = self.client.get("/users/self/profile")
@@ -162,6 +209,7 @@ class Syncer:
         ]
         return {
             "schema": SCHEMA,
+            "base_url": self.config.base_url,
             "synced_at": self.now.isoformat(),
             "profile": pick(profile, ("id", "name", "short_name", "primary_email")),
             "courses": courses,
@@ -247,6 +295,9 @@ class Syncer:
         ]
         course["files"] = self.files(course, base, (old or {}).get("files", []))
         self.module_items(course, base, old or {})
+        self.linked_files(course, base, old or {})
+        for entry in course["files"]:
+            self.ensure_text(entry)
         return course
 
     def pages(
@@ -259,7 +310,7 @@ class Syncer:
         )
         if listed is None:
             # Pages tab hidden: module-linked pages are refetched below.
-            return [p for p in old if p.get("source") != "module"]
+            return [p for p in old if p.get("source") not in LINKED]
         bodies = {p["url"]: p for p in old if p.get("body") is not None}
         pages = []
         for page in listed:
@@ -287,7 +338,7 @@ class Syncer:
         )
         previous = {f["id"]: f for f in old}
         if listed is None:
-            return [f for f in old if f.get("source") != "module"]
+            return [f for f in old if f.get("source") not in LINKED]
         folders: dict[int, str] = {}
         folder_list = _section(
             course, "folders", lambda: list(self.client.paginate(f"{base}/folders"))
@@ -314,7 +365,7 @@ class Syncer:
             for f in old
             if f["id"] not in current
             and f.get("local_path")
-            and f.get("source") != "module"
+            and f.get("source") not in LINKED
         ]
         return files
 
@@ -379,6 +430,79 @@ class Syncer:
             course.setdefault("errors", {})["module items"] = (
                 f"{refused} not accessible"
             )
+
+    def linked_files(
+        self, course: dict[str, Any], base: str, old: dict[str, Any]
+    ) -> None:
+        """Fetch Canvas files the syllabus, pages or assignments link to.
+
+        A syllabus is often a one-line link to a PDF in a hidden Files tab.
+        """
+        sources = [("syllabus", course.get("syllabus_html"))]
+        sources += [(f"page {p.get('title')}", p.get("body")) for p in course["pages"]]
+        sources += [
+            (f"assignment {a.get('name')}", a.get("description"))
+            for g in course["assignment_groups"]
+            for a in g["assignments"]
+        ]
+        file_ids = {f["id"] for f in course["files"]}
+        old_files = {f["id"]: f for f in old.get("files", [])}
+        refused = 0
+        for label, markup in sources:
+            for file_id in linked_file_ids(markup):
+                if file_id in file_ids:
+                    continue
+                file_ids.add(file_id)
+                try:
+                    raw = self.client.get(f"{base}/files/{file_id}")
+                except CanvasHTTPError:
+                    refused += 1
+                    continue
+                entry = {
+                    **pick(raw, ("id", "display_name", "size", "updated_at")),
+                    "content_type": raw.get("content-type"),
+                    "folder": f"linked from {label}",
+                    "source": "linked",
+                }
+                entry["local_path"] = self.cached_file(
+                    course["id"], raw, old_files.get(file_id)
+                )
+                course["files"].append(entry)
+        course["files"] += [
+            f
+            for f in old.get("files", [])
+            if f.get("source") == "linked"
+            and f["id"] not in file_ids
+            and f.get("local_path")
+        ]
+        if refused:
+            course.setdefault("errors", {})["linked files"] = (
+                f"{refused} not accessible"
+            )
+
+    def ensure_text(self, entry: dict[str, Any]) -> None:
+        """Extract searchable text once per file version into text/<id>.json."""
+        if not extractable(entry):
+            return
+        target = self.config.data / "text" / f"{entry['id']}.json"
+        try:
+            existing = json.loads(target.read_text())
+        except (FileNotFoundError, ValueError):
+            existing = {}
+        if existing.get("updated_at") == entry.get("updated_at") and target.exists():
+            return
+        record: dict[str, Any] = {"updated_at": entry.get("updated_at")}
+        try:
+            record["pages"] = extract_text(
+                self.config.data / entry["local_path"],
+                entry["content_type"],
+                self.config.deps,
+            )
+        except Exception as error:  # noqa: BLE001 - a broken PDF must not stop the sync
+            # Recorded so an unreadable file is not retried every cycle.
+            record["error"] = f"{type(error).__name__}: {error}"[:300]
+        write_json(target, record)
+        self.extracted += 1
 
     def cached_file(
         self, course_id: int, raw: dict[str, Any], old: dict[str, Any] | None
@@ -512,6 +636,7 @@ def sync_once(config: Config, state: State, now: dt.datetime | None = None) -> b
     )
     print(
         f"Synced {len(snapshot['courses'])} courses, {syncer.downloads} new files, "
+        f"{syncer.extracted} texts extracted, "
         f"{client.requests} requests in {finished - started:.0f} s",
         flush=True,
     )

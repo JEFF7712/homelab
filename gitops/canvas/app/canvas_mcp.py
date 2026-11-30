@@ -91,7 +91,10 @@ TOOLS: list[dict[str, Any]] = [
         "name": "project_grade",
         "description": (
             "Current percentage for a course and the average needed on remaining "
-            "ungraded work to reach each letter cutoff (UW scale by default)."
+            "ungraded work to reach each letter cutoff (UW scale by default). "
+            "Weighted groups with nothing posted yet count as remaining work. Add "
+            "exams the syllabus lists but Canvas does not with future_work; read "
+            "the notes before trusting the numbers."
         ),
         "inputSchema": _schema(
             {
@@ -100,6 +103,21 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "object",
                     "additionalProperties": {"type": "number"},
                     "description": 'Optional letter -> cutoff percent, e.g. {"A": 92}',
+                },
+                "future_work": {
+                    "type": "array",
+                    "description": (
+                        "Work not in Canvas yet: {name, points} for unweighted "
+                        "courses, {name, weight} (percent) for weighted ones"
+                    ),
+                    "items": {
+                        "type": "object",
+                        "properties": {
+                            "name": {"type": "string"},
+                            "points": {"type": "number"},
+                            "weight": {"type": "number"},
+                        },
+                    },
                 },
             },
             ("course",),
@@ -135,8 +153,43 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_syllabus",
-        "description": "A course's syllabus text.",
+        "description": (
+            "A course's syllabus text with its links. Linked Canvas files and files "
+            "named like a syllabus come back with file ids for read_course_file."
+        ),
         "inputSchema": _schema({"course": COURSE}, ("course",)),
+    },
+    {
+        "name": "get_assignment",
+        "description": (
+            "One assignment in full: instructions, links, rubric, dates, attempts, "
+            "whether it needs a Canvas submission, and your submission status."
+        ),
+        "inputSchema": _schema(
+            {
+                "course": COURSE,
+                "assignment": {
+                    "type": "string",
+                    "description": "Assignment id or part of its name",
+                },
+            },
+            ("course", "assignment"),
+        ),
+    },
+    {
+        "name": "get_recent_changes",
+        "description": (
+            "What changed in the last N days: pages and files updated, assignments "
+            "posted or edited, grades entered and announcements. Catches updates "
+            "instructors post on pages instead of announcements."
+        ),
+        "inputSchema": _schema(
+            {
+                "days": {"type": "integer", "minimum": 1, "maximum": 120, "default": 7},
+                "course": COURSE,
+                "include_other": INCLUDE_OTHER,
+            }
+        ),
     },
     {
         "name": "list_course_files",
@@ -147,12 +200,28 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "read_course_file",
-        "description": "Contents of a cached course file by id: text for text files, the document itself for PDFs and others up to 10 MiB.",
-        "inputSchema": _schema({"file_id": {"type": "integer"}}, ("file_id",)),
+        "description": (
+            "Contents of a cached course file by id: the document itself (PDFs up to "
+            "10 MiB), or with as_text its extracted text per page, which also works "
+            "for larger PDFs. Narrow long documents with first_page/last_page."
+        ),
+        "inputSchema": _schema(
+            {
+                "file_id": {"type": "integer"},
+                "as_text": {"type": "boolean", "default": False},
+                "first_page": {"type": "integer", "minimum": 1},
+                "last_page": {"type": "integer", "minimum": 1},
+            },
+            ("file_id",),
+        ),
     },
     {
         "name": "search_course_materials",
-        "description": "Keyword search over syllabi, pages, assignment instructions, announcements, module items and file names.",
+        "description": (
+            "Keyword search over syllabi, pages, assignment instructions, "
+            "announcements, module items, file names and the text inside cached "
+            "PDFs (hits cite file_id and page_number). Every term must appear."
+        ),
         "inputSchema": _schema(
             {
                 "query": {"type": "string"},
@@ -197,11 +266,26 @@ class Server:
             status = {"state": "never synced"}
         return status
 
+    def file_text(self, entry: dict[str, Any]) -> list[str] | None:
+        """Text the sync worker extracted for a file, one string per page."""
+        try:
+            record = json.loads(
+                (self.data_dir / "text" / f"{int(entry['id'])}.json").read_text()
+            )
+        except (FileNotFoundError, ValueError):
+            return None
+        return record.get("pages")
+
     def call(self, name: str, args: dict[str, Any]) -> list[dict[str, Any]]:
         if name == "canvas_status":
             return [_text(self.status())]
         if name == "read_course_file":
-            return self.read_file(int(args["file_id"]))
+            return self.read_file(
+                int(args["file_id"]),
+                bool(args.get("as_text")),
+                args.get("first_page"),
+                args.get("last_page"),
+            )
         snapshot = self.snapshot()
         now = self.clock()
         course = args.get("course") or None
@@ -225,6 +309,7 @@ class Server:
             result = data.project_grade(
                 data.find_course(snapshot, args["course"]),
                 {str(k): float(v) for k, v in targets.items()} if targets else None,
+                args.get("future_work") or None,
             )
         elif name == "get_recent_announcements":
             result = data.recent_announcements(
@@ -233,34 +318,55 @@ class Server:
         elif name == "get_course_modules":
             result = data.course_modules(data.find_course(snapshot, args["course"]))
         elif name == "get_page":
-            page = data.find_page(
-                data.find_course(snapshot, args["course"]), args["page"]
-            )
+            found = data.find_course(snapshot, args["course"])
+            page = data.find_page(found, args["page"])
             result = {
                 "title": page.get("title"),
+                "page": page.get("url"),
                 "updated_at": page.get("updated_at"),
                 "text": data.html_to_text(page.get("body")),
+                "links": data.html_links(page.get("body")),
+                "url": data.page_url(snapshot, found, page.get("url", "")),
             }
         elif name == "get_syllabus":
+            result = data.syllabus_detail(
+                snapshot, data.find_course(snapshot, args["course"])
+            )
+        elif name == "get_assignment":
             found = data.find_course(snapshot, args["course"])
-            result = {
-                "course": found.get("course_code"),
-                "text": data.html_to_text(found.get("syllabus_html")),
-            }
+            result = data.assignment_detail(
+                found, data.find_assignment(found, args["assignment"])
+            )
+        elif name == "get_recent_changes":
+            result = data.recent_changes(
+                snapshot, now, int(args.get("days", 7)), course, other
+            )
         elif name == "list_course_files":
             result = data.course_files(
                 data.find_course(snapshot, args["course"]), args.get("query")
             )
         elif name == "search_course_materials":
             result = data.search_materials(
-                snapshot, args["query"], course, int(args.get("limit", 20)), other
+                snapshot,
+                args["query"],
+                course,
+                int(args.get("limit", 20)),
+                other,
+                self.file_text,
             )
         else:
             raise ToolError(f"unknown tool {name!r}")
         return [_text({"synced_at": snapshot.get("synced_at"), "result": result})]
 
-    def read_file(self, file_id: int) -> list[dict[str, Any]]:
-        course, entry = data.find_file(self.snapshot(), file_id)
+    def read_file(
+        self,
+        file_id: int,
+        as_text: bool = False,
+        first_page: int | None = None,
+        last_page: int | None = None,
+    ) -> list[dict[str, Any]]:
+        snapshot = self.snapshot()
+        course, entry = data.find_file(snapshot, file_id)
         if not entry.get("local_path"):
             raise ToolError(
                 f"{entry.get('display_name')} is not cached (locked, over the size cap or not yet downloaded)"
@@ -270,14 +376,35 @@ class Server:
         if not path.is_relative_to(root) or not path.is_file():
             raise ToolError(f"cached copy of file {file_id} is missing")
         mime = entry.get("content_type") or "application/octet-stream"
-        header = _text(
-            {
-                "course": course.get("course_code"),
-                "name": entry.get("display_name"),
-                "content_type": mime,
-                "size": path.stat().st_size,
-            }
-        )
+        info = {
+            "synced_at": snapshot.get("synced_at"),
+            "course": course.get("course_code"),
+            "file_id": file_id,
+            "name": entry.get("display_name"),
+            "content_type": mime,
+            "size": path.stat().st_size,
+            "url": data.file_url(snapshot, course, file_id),
+        }
+        if as_text:
+            pages = self.file_text(entry)
+            if pages is None:
+                raise ToolError(
+                    f"no extracted text for {entry.get('display_name')} (not a PDF or "
+                    "text file, or not processed yet); read it without as_text"
+                )
+            first = max(first_page or 1, 1)
+            last = min(last_page or len(pages), len(pages))
+            chunks, size = [], 0
+            for number in range(first, last + 1):
+                chunk = f"--- page {number} ---\n{pages[number - 1]}"
+                if size + len(chunk) > MAX_TEXT_CHARS:
+                    info["truncated_after_page"] = number - 1
+                    break
+                chunks.append(chunk)
+                size += len(chunk)
+            info["pages"] = len(pages)
+            return [_text(info), {"type": "text", "text": "\n".join(chunks)}]
+        header = _text(info)
         if mime.startswith(TEXT_TYPES):
             text = path.read_text(errors="replace")
             if "html" in mime:
