@@ -7,6 +7,48 @@
 }:
 let
   cfg = config.homelab.forgejo;
+  forgejo = config.services.forgejo;
+
+  # The forgejo-provision CI operation borrows the organization owner for one
+  # run: `mint` prints a fresh token, `revoke` deletes every token it minted.
+  # Forgejo has no token expiry or revocation command, so revocation deletes
+  # the rows; the next request with the token then fails authentication.
+  provisionToken = pkgs.writeShellApplication {
+    name = "forgejo-provision-token";
+    runtimeInputs = [
+      forgejo.package
+      pkgs.coreutils
+      pkgs.sqlite
+      pkgs.util-linux
+    ];
+    text = ''
+      owner=rupan
+      revoke() {
+        runuser -u forgejo -- sqlite3 -cmd '.timeout 10000' ${forgejo.database.path} \
+          "DELETE FROM access_token WHERE name LIKE 'forgejo-provision-%'
+             AND uid = (SELECT id FROM \"user\" WHERE lower_name = '$owner');"
+      }
+      case "''${1:-}" in
+        mint)
+          revoke
+          export FORGEJO_WORK_DIR=${forgejo.stateDir} FORGEJO_CUSTOM=${forgejo.customDir}
+          for credential in /run/credentials/forgejo.service/FORGEJO__*; do
+            if [ -e "$credential" ]; then
+              export "$(basename "$credential")=$credential"
+            fi
+          done
+          runuser -u forgejo -- forgejo admin user generate-access-token \
+            --username "$owner" --token-name "forgejo-provision-$(date +%s)" \
+            --scopes write:organization,write:repository,read:user --raw
+          ;;
+        revoke) revoke ;;
+        *)
+          echo "usage: forgejo-provision-token mint|revoke" >&2
+          exit 2
+          ;;
+      esac
+    '';
+  };
 in
 {
   options.homelab.forgejo = {
@@ -49,6 +91,8 @@ in
         message = "homelab.forgejo.acmeEmail must be set when Forgejo is enabled";
       }
     ];
+
+    environment.systemPackages = [ provisionToken ];
 
     networking.firewall.allowedTCPPorts = [
       cfg.httpPort

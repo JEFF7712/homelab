@@ -99,7 +99,10 @@ class Forgejo:
     token: str
     server: str = SERVER
 
-    def call(self, method: str, path: str, body: Any = None) -> Any:
+    def call(
+        self, method: str, path: str, body: Any = None, *, absent: bool = False
+    ) -> Any:
+        """The decoded response; None for a 404 when `absent` allows one."""
         request = urllib.request.Request(
             f"{self.server}/api/v1{path}",
             data=None if body is None else json.dumps(body).encode(),
@@ -113,6 +116,8 @@ class Forgejo:
             with urllib.request.urlopen(request, timeout=30) as response:
                 payload = response.read()
         except urllib.error.HTTPError as error:
+            if absent and error.code == 404:
+                return None
             detail = error.read()[:300].decode(errors="replace")
             raise SystemExit(f"{method} {path}: HTTP {error.code} {detail}") from error
         return json.loads(payload) if payload else None
@@ -136,7 +141,7 @@ def apply(forgejo: Forgejo, changes: list[Change], log: Callable[[str], None]) -
         for name, team_id in created.items():
             path = path.replace(f"{{team:{name}}}", str(team_id))
         result = forgejo.call(method, path, body)
-        if method == "POST" and body is not None:
+        if method == "POST" and path.endswith("/teams"):
             created[body["name"]] = result["id"]
         log(summary)
 

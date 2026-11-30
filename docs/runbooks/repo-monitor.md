@@ -128,7 +128,7 @@ Thresholds are set declaratively in `flake/hosts/homelab-04/default.nix` (see
 | `repo_monitor_start_timestamp_seconds` | gauge | Unix time the process started |
 | `repo_monitor_collection_age_seconds` | gauge | Age of the current collection |
 | `repo_monitor_projects_total` | gauge | Repositories in the manifest |
-| `repo_monitor_mirrors_total` | gauge | Mirror targets checked (17 today: 16 push mirrors plus the `homelab` append mirror) |
+| `repo_monitor_mirrors_total` | gauge | Mirror targets checked (18 today: 17 push mirrors plus the `homelab` append mirror) |
 | `repo_monitor_ci_repositories_total` | gauge | Repositories with CI validation checked |
 | `repo_monitor_check_errors_total{check}` | counter | Errored checks since process start |
 | `repo_monitor_github_rate_limit_remaining` | gauge | Remaining GitHub core calls, `-1` when unknown |
