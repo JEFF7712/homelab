@@ -37,7 +37,20 @@ FILES = {
 }
 CHUNK_WORDS = 160
 EXCERPT_CHARS = 320
-MIN_SIMILARITY = 0.25
+# Calibrated on the live corpus (2026-11-30): real queries' useful hits sit
+# at 0.43-0.72; nonsense strings reach 0.55 through subword noise, which the
+# vocabulary-coverage rule in Index.search removes instead of this floor.
+MIN_SIMILARITY = 0.40
+INDEX_FORMAT = 2  # 2: chunks carry a content hash for deduplication
+
+
+def content_hash(text: str) -> str:
+    """Identical text in two files (a lecture and a combined deck) hashes alike."""
+    return hashlib.sha1(" ".join(text.lower().split()).encode()).hexdigest()[:16]
+
+
+def confidence(similarity: float) -> str:
+    return "high" if similarity >= 0.6 else "medium" if similarity >= 0.5 else "low"
 
 
 def ensure_model(model_dir: Path) -> None:
@@ -275,7 +288,11 @@ def build(data_dir: Path, snapshot: dict[str, Any], model_dir: Path) -> int:
                 continue
             base = index / "files" / str(entry["id"])
             existing = _read(base, model.dims)
-            if existing and existing[0].get("updated_at") == entry.get("updated_at"):
+            if (
+                existing
+                and existing[0].get("updated_at") == entry.get("updated_at")
+                and existing[0].get("format") == INDEX_FORMAT
+            ):
                 continue
             meta_chunks, vectors = [], []
             for number, page in enumerate(pages, 1):
@@ -284,7 +301,11 @@ def build(data_dir: Path, snapshot: dict[str, Any], model_dir: Path) -> int:
                     if vector is None:
                         continue
                     meta_chunks.append(
-                        {"page_number": number, "excerpt": piece[:EXCERPT_CHARS]}
+                        {
+                            "page_number": number,
+                            "excerpt": piece[:EXCERPT_CHARS],
+                            "hash": content_hash(piece),
+                        }
                     )
                     vectors.append(vector)
                     embedded += 1
@@ -295,6 +316,7 @@ def build(data_dir: Path, snapshot: dict[str, Any], model_dir: Path) -> int:
                     "file_id": entry["id"],
                     "title": entry.get("display_name"),
                     "updated_at": entry.get("updated_at"),
+                    "format": INDEX_FORMAT,
                     "chunks": meta_chunks,
                 },
                 vectors,
@@ -324,6 +346,7 @@ def build(data_dir: Path, snapshot: dict[str, Any], model_dir: Path) -> int:
                     **{k: v for k, v in doc.items() if k != "text"},
                     "key": key,
                     "excerpt": piece[:EXCERPT_CHARS],
+                    "hash": content_hash(piece),
                 }
             )
             vectors.append(vector)
@@ -386,6 +409,7 @@ class Index:
                         "file_id": meta["file_id"],
                         "page_number": chunk["page_number"],
                         "excerpt": chunk["excerpt"],
+                        "hash": chunk.get("hash"),
                     }
                 entries.append(
                     (info, view[i * self.model.dims : (i + 1) * self.model.dims])
@@ -398,6 +422,8 @@ class Index:
     ) -> list[tuple[float, dict[str, Any]]]:
         self._load()
         assert self.model is not None
+        if not self.covers(query):
+            return []
         vector = self.model.embed(query)
         if vector is None:
             return []
@@ -408,19 +434,44 @@ class Index:
         ]
         scored = [item for item in scored if item[0] >= MIN_SIMILARITY]
         scored.sort(key=lambda item: item[0], reverse=True)
-        # One hit per document page: the best chunk stands for it.
-        seen, out = set(), []
+        # One hit per document page (the best chunk stands for it), and one
+        # per distinct text: duplicates are listed under also_in.
+        pages: set[tuple[Any, ...]] = set()
+        by_text: dict[str, dict[str, Any]] = {}
+        out: list[tuple[float, dict[str, Any]]] = []
         for score, info in scored:
-            key = (
+            page = (
                 info["kind"],
                 info["title"],
                 info.get("file_id"),
                 info.get("page_number"),
             )
-            if key in seen:
+            if page in pages:
                 continue
-            seen.add(key)
-            out.append((score, info))
+            pages.add(page)
+            digest = info.get("hash")
+            if digest and digest in by_text:
+                first = by_text[digest]
+                first.setdefault("also_in", []).append(
+                    {
+                        k: info[k]
+                        for k in ("title", "file_id", "page_number", "page", "url")
+                        if info.get(k) is not None
+                    }
+                )
+                continue
+            hit = {**info, "confidence": confidence(score)}
+            if digest:
+                by_text[digest] = hit
+            out.append((score, hit))
             if len(out) >= limit:
                 break
         return out
+
+    def covers(self, query: str) -> bool:
+        """Abstain on queries the model cannot read: no query word is a whole
+        vocabulary token (random strings split into meaningless subwords)."""
+        assert self.model is not None
+        vocab = self.model.tokenizer.vocab
+        words = [w for w in self.model.tokenizer.words(query) if w.isalnum()]
+        return any(w in vocab for w in words)
