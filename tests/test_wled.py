@@ -11,6 +11,8 @@ from pathlib import Path
 import yaml
 
 from scripts import wled
+from scripts.ci import notify
+from scripts.ci.policy import SCHEDULES
 
 ROOT = Path(__file__).resolve().parents[1]
 SECRET = {"ota-passcode": "p" * 24, "ap-password": "a" * 20}
@@ -30,8 +32,24 @@ CFG = {
 }
 
 
-def ctrl(settings: dict[str, object]) -> wled.Controller:
-    return wled.Controller("test", "test_wled", "wled-test", settings)
+def ctrl(
+    settings: dict[str, object], presets: dict[str, dict] | None = None
+) -> wled.Controller:
+    return wled.Controller("test", "test_wled", "wled-test", settings, presets or {})
+
+
+class FakeClient:
+    """Stands in for Pod or Direct: serves fixed JSON or raises for every path."""
+
+    host = "10.0.20.9"
+
+    def __init__(self, docs: dict[str, object] | None = None) -> None:
+        self.docs = docs
+
+    def get(self, path: str) -> object:
+        if self.docs is None:
+            raise OSError("timed out")
+        return self.docs[path]
 
 
 class ConfigTest(unittest.TestCase):
@@ -160,6 +178,133 @@ class DriftTest(unittest.TestCase):
                 ],
             },
         )
+
+
+class PresetTest(unittest.TestCase):
+    WANT = {
+        "1": {
+            "n": "Default 51-52",
+            "mainseg": 0,
+            "seg": [
+                {"id": 0, "start": 0, "stop": 51},
+                {"id": 1, "start": 51, "stop": 103},
+            ],
+        }
+    }
+
+    def test_live_preset_with_extra_fields_matches(self) -> None:
+        live = {
+            "0": {},
+            "1": {
+                "n": "Default 51-52",
+                "mainseg": 0,
+                "seg": [
+                    {"id": 0, "start": 0, "stop": 51, "fx": 27, "col": [[0, 255, 0]]},
+                    {"id": 1, "start": 51, "stop": 103, "fx": 27},
+                    {"stop": 0},
+                ],
+            },
+        }
+        self.assertEqual(wled.preset_drift(live, self.WANT), [])
+
+    def test_missing_or_changed_preset_drifts(self) -> None:
+        self.assertEqual(wled.preset_drift({"0": {}}, self.WANT), ["1"])
+        changed = {"1": {**self.WANT["1"], "seg": [{"id": 0, "start": 0, "stop": 103}]}}
+        self.assertEqual(wled.preset_drift(changed, self.WANT), ["1"])
+
+    def test_save_body_stores_the_object_not_the_live_state(self) -> None:
+        body = wled.preset_save_body("1", self.WANT["1"])
+        self.assertEqual(body["psave"], 1)
+        self.assertIs(body["o"], True)
+        self.assertNotIn("on", body)
+        self.assertNotIn("bri", body)
+
+    def test_configured_boot_presets_exist(self) -> None:
+        config = wled.load_config(ROOT)
+        for name, entry in config["controllers"].items():
+            boot = str(entry["settings"].get("def.ps", 0))
+            with self.subTest(controller=name):
+                if boot != "0":
+                    self.assertIn(boot, entry.get("presets", {}))
+
+
+class ReportTest(unittest.TestCase):
+    CONFIG = {"firmware": {"version": "16.0.1"}}
+    INFO = {"ver": "16.0.1"}
+
+    def test_matching_controller_is_ok(self) -> None:
+        client = FakeClient(
+            {
+                "json/info": self.INFO,
+                "json/cfg": {"def": {"on": False}},
+                "presets.json": {},
+            }
+        )
+        result = wled.inspect(self.CONFIG, ctrl({"def.on": False}), client, False)
+        self.assertEqual(result["status"], "ok")
+        self.assertEqual(result["problems"], [])
+
+    def test_drift_lists_settings_firmware_and_presets(self) -> None:
+        client = FakeClient(
+            {
+                "json/info": {"ver": "0.15.4"},
+                "json/cfg": {"def": {"on": True}},
+                "presets.json": {},
+            }
+        )
+        controller = ctrl({"def.on": False}, {"1": {"n": "x"}})
+        result = wled.inspect(self.CONFIG, controller, client, False)
+        self.assertEqual(result["status"], "drift")
+        self.assertEqual(
+            result["problems"],
+            [
+                "firmware 0.15.4 -> 16.0.1",
+                "def.on: True -> False",
+                "preset 1 missing or different",
+            ],
+        )
+
+    def test_unreachable_controller_is_an_error_not_a_crash(self) -> None:
+        result = wled.inspect(self.CONFIG, ctrl({}), FakeClient(None), False)
+        self.assertEqual(result["status"], "error")
+        self.assertIn("unreachable", result["problems"][0])
+
+    def test_notification_names_each_failing_controller(self) -> None:
+        report = {
+            "controllers": [
+                {"name": "a", "address": "10.0.20.1", "status": "ok", "problems": []},
+                {
+                    "name": "b",
+                    "address": "10.0.20.2",
+                    "status": "drift",
+                    "problems": ["ota.lock: False -> True"],
+                },
+            ]
+        }
+        title, message = notify.summarise_wled(report)
+        self.assertEqual(title, "WLED drift: 1 controller(s)")
+        self.assertIn("b (10.0.20.2): drift", message)
+        self.assertIn("ota.lock: False -> True", message)
+        self.assertNotIn("a (10.0.20.1)", message)
+
+
+class ScheduleTest(unittest.TestCase):
+    def test_weekly_drift_check_is_read_only(self) -> None:
+        catalog = json.loads((ROOT / "config/ci/operations.json").read_text())
+        operation = catalog["wled-drift-weekly"]
+        self.assertFalse(operation["mutation"])
+        self.assertEqual(operation["environment"]["TF_HTTP_USERNAME"], "plan")
+        command = " ".join(operation["commands"])
+        self.assertIn(
+            "scripts.wled check --direct --report artifacts/wled/drift.json", command
+        )
+        self.assertIn("scripts.ci.notify wled-drift artifacts/wled/drift.json", command)
+        for verb in ("apply", "flash", "secret"):
+            self.assertNotIn(f"scripts.wled {verb}", command)
+        for name, operations in SCHEDULES.items():
+            with self.subTest(schedule=name):
+                expected = 1 if name == "weekly" else 0
+                self.assertEqual(operations.count("wled-drift-weekly"), expected)
 
 
 class SecretManifestTest(unittest.TestCase):

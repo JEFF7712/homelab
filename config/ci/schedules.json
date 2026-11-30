@@ -65,12 +65,14 @@
     },
     "weekly": {
       "notes": [
-        "uwagent-grades-refresh makes one Madgrades /terms call unless a new term is out; then a refresh PR."
+        "uwagent-grades-refresh makes one Madgrades /terms call unless a new term is out; then a refresh PR.",
+        "wled-drift-weekly compares both WLED controllers with config/wled/controllers.json from the infrastructure VLAN and posts to ntfy on drift or an unreachable controller; it never writes to them."
       ],
       "operations": [
         "nixos-lock-update",
         "registry-cve-audit",
-        "uwagent-grades-refresh"
+        "uwagent-grades-refresh",
+        "wled-drift-weekly"
       ]
     }
   }

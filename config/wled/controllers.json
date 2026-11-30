@@ -28,6 +28,7 @@
     "nw.dns": [10, 0, 20, 1],
     "wifi.sleep": false,
     "ota.lock": true,
+    "ota.lock-wifi": true,
     "ota.aota": false,
     "ota.same-subnet": true
   },
@@ -46,6 +47,16 @@
         "hw.led.ins.0.len": 103,
         "hw.led.ins.0.ledma": 55,
         "hw.led.ins.0.maxpwr": 4000
+      },
+      "presets": {
+        "1": {
+          "n": "Default 51-52",
+          "mainseg": 0,
+          "seg": [
+            {"id": 0, "start": 0, "stop": 51},
+            {"id": 1, "start": 51, "stop": 103}
+          ]
+        }
       }
     },
     "kitchen-counter": {

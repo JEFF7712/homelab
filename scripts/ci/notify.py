@@ -1,8 +1,9 @@
 """Post a failing CI report to ntfy.
 
 Labels: `registry-drift` (a registry verify report) and `vip-dataplane` (an
-`opnsense_reconciler.dataplane --report` result), and `switch-drift` (the
-read-only managed-switch check). The report is the artifact of
+`opnsense_reconciler.dataplane --report` result), `switch-drift` (the
+read-only managed-switch check) and `wled-drift` (`scripts.wled check
+--report`). The report is the artifact of
 record; this only summarises it, using the same ntfy transport as
 `scripts.deploy_fleet` so failures reach one channel.
 """
@@ -133,10 +134,34 @@ def summarise_switches(report: dict) -> tuple[str, str]:
     return "Switch drift or check failure", "\n".join(lines)[:MAX_MESSAGE]
 
 
+def summarise_wled(report: dict) -> tuple[str, str]:
+    failing = [c for c in report.get("controllers", []) if c.get("status") != "ok"]
+    if not failing:
+        return (
+            "WLED drift: no changes",
+            "Every controller matches config/wled/controllers.json.",
+        )
+    lines = []
+    for item in failing:
+        lines.append(
+            f"{item.get('name')} ({item.get('address')}): {item.get('status')}"
+        )
+        lines.extend(
+            f"  {problem}" for problem in item.get("problems", [])[:MAX_LISTED]
+        )
+    lines += [
+        "",
+        "Read-only check; nothing was changed. Fix with `python -m scripts.wled "
+        "apply <name>` (skills/wled-controller/SKILL.md).",
+    ]
+    return f"WLED drift: {len(failing)} controller(s)", "\n".join(lines)[:MAX_MESSAGE]
+
+
 SUMMARISERS = {
     "registry-drift": summarise,
     "vip-dataplane": summarise_dataplane,
     "switch-drift": summarise_switches,
+    "wled-drift": summarise_wled,
 }
 
 
