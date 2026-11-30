@@ -21,7 +21,28 @@ from websockets.exceptions import WebSocketException
 from websockets.sync.client import connect
 from websockets.sync.connection import Connection
 
-from modes.base import HAState, PlaybackState
+from modes.base import (
+    PRINT_ACTIVE_STATUSES,
+    PRINT_DONE_STATUSES,
+    HAState,
+    PlaybackState,
+    PrinterState,
+)
+
+# Bambu Lab sensor object-id suffixes mapped to PrinterState fields.
+PRINTER_SENSORS = {
+    "print_status": "status",
+    "current_stage": "stage",
+    "task_name": "task",
+    "print_progress": "progress",
+    "remaining_time": "remaining_hours",
+    "current_layer": "layer",
+    "total_layer_count": "total_layers",
+    "nozzle_temperature": "nozzle_temp",
+    "bed_temperature": "bed_temp",
+}
+PRINTER_TEXT_FIELDS = frozenset({"status", "stage", "task"})
+PRINTER_INT_FIELDS = frozenset({"layer", "total_layers"})
 
 
 class HomeAssistantSource:
@@ -39,6 +60,7 @@ class HomeAssistantSource:
         fireworks_audio_entity: str | None = None,
         fireworks_volume_entity: str | None = None,
         fireworks_delay_entity: str | None = None,
+        printer_prefix: str | None = None,
         stale_after: float = 120,
         on_update: Callable[[PlaybackState], None] | None = None,
         on_hub_update: Callable[[HAState], None] | None = None,
@@ -92,6 +114,15 @@ class HomeAssistantSource:
         self.fireworks_audio_entity = fireworks_audio_entity
         self.fireworks_volume_entity = fireworks_volume_entity
         self.fireworks_delay_entity = fireworks_delay_entity
+        self.printer_entities = (
+            {
+                f"sensor.{printer_prefix}_{suffix}": field
+                for suffix, field in PRINTER_SENSORS.items()
+            }
+            if printer_prefix
+            else {}
+        )
+        self._printer_last_status = ""
         self.stale_after = stale_after
         self.on_update = on_update
         self.on_hub_update = on_hub_update
@@ -232,8 +263,13 @@ class HomeAssistantSource:
             fireworks_audio = self._hub_state.fireworks_audio
             fireworks_volume = self._hub_state.fireworks_volume
             fireworks_delay = self._hub_state.fireworks_delay
+            printer = self._hub_state.printer
 
-            if entity_id == self.fireworks_audio_entity:
+            if entity_id in self.printer_entities:
+                printer = self._apply_printer_field(
+                    printer, self.printer_entities[entity_id], compact
+                )
+            elif entity_id == self.fireworks_audio_entity:
                 fireworks_audio = state_val == "on"
             elif entity_id in (
                 self.fireworks_volume_entity,
@@ -298,6 +334,7 @@ class HomeAssistantSource:
                 fireworks_audio=fireworks_audio,
                 fireworks_volume=fireworks_volume,
                 fireworks_delay=fireworks_delay,
+                printer=printer,
             )
             changed = new_hub_state != self._hub_state
             self._hub_state = new_hub_state
@@ -307,6 +344,49 @@ class HomeAssistantSource:
                 self.on_hub_update(new_hub_state)
             except Exception:
                 pass
+
+    def _apply_printer_field(
+        self, printer: PrinterState, field: str, compact: dict[str, Any] | None
+    ) -> PrinterState:
+        """Caller holds self._lock."""
+        raw = compact.get("s") if compact else None
+        if raw in ("unavailable", "unknown"):
+            raw = None
+        if field == "status":
+            status = str(raw or "")
+            finished_at = printer.finished_at
+            if status in PRINT_ACTIVE_STATUSES:
+                finished_at = None
+            elif (
+                status in PRINT_DONE_STATUSES
+                and self._printer_last_status in PRINT_ACTIVE_STATUSES
+            ):
+                # Only an observed transition counts as a fresh finish: after
+                # an HA restart the idle printer reports "finish" again with a
+                # new last_changed.
+                changed_at = compact.get("lc") if compact else None
+                finished_at = (
+                    float(changed_at)
+                    if isinstance(changed_at, (int, float))
+                    else time.time()
+                )
+            if status and status != "offline":
+                self._printer_last_status = status
+            return replace(printer, status=status, finished_at=finished_at)
+        if field in PRINTER_TEXT_FIELDS:
+            return replace(printer, **{field: str(raw or "")})
+        number: float | None
+        try:
+            number = float(raw) if raw is not None else None
+        except (TypeError, ValueError):
+            number = None
+        if number is not None and not math.isfinite(number):
+            number = None
+        if field in PRINTER_INT_FIELDS:
+            return replace(
+                printer, **{field: int(number) if number is not None else None}
+            )
+        return replace(printer, **{field: number})
 
     def handle_event(self, message: dict[str, Any]) -> None:
         if message.get("type") == "event" and message.get("id") == 1:
@@ -323,6 +403,7 @@ class HomeAssistantSource:
                     self.fireworks_audio_entity,
                     self.fireworks_volume_entity,
                     self.fireworks_delay_entity,
+                    *self.printer_entities,
                 ]
                 if e
             }
@@ -418,6 +499,7 @@ class HomeAssistantSource:
                 self.fireworks_audio_entity,
                 self.fireworks_volume_entity,
                 self.fireworks_delay_entity,
+                *self.printer_entities,
             ]
             if e
         ]

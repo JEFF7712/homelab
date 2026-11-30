@@ -65,6 +65,17 @@ CI status comes from the existing repository monitor's five-minute collection
 cycle. The CI panel shows the age of the most recent collection; pending builds
 use an indeterminate animation rather than an invented completion percentage.
 
+3D Print follows the bedroom Bambu Lab A1's Home Assistant sensors
+(`--printer-prefix` / `PRINTER_PREFIX`, default `a1_03900d642327265`): the job
+name, a part that grows layer by layer under a sweeping nozzle, percent, status
+(preparing stage, printing, paused, done, failed), a progress bar, layer count,
+nozzle temperature, time remaining and the ETA clock time. In Auto, the matrix
+switches to it while the printer is preparing, printing or paused, and holds it
+for 30 minutes after the print finishes or fails. Only an observed
+active-to-finished transition starts that hold, so an HA restart with an idle
+printer on `finish` does not bring it back. Bedroom Music Mode still takes
+precedence over the print, and the print takes precedence over Spotify.
+
 Fireworks optionally sends sound cues for recorded fuse ignitions, burst booms,
 crackles, and willow/fountain fizz to the NAS bedroom Bose speaker. The NAS
 rotates fifteen edited CC0 recordings installed locally at 48 kHz. Recording
