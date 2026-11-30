@@ -85,12 +85,13 @@ class PromotionTests(unittest.TestCase):
         )
         lock = self.lock()
         self.assertEqual(validate_lock(lock), [])
+        orchestrator = {image.repository for image in IMAGES}
         records = {
             r["destination_repository"]: r
             for r in lock["images"]
-            if r["destination_repository"] in RESERVED_FIRST_PARTY
+            if r["destination_repository"] in orchestrator
         }
-        self.assertEqual(set(records), set(RESERVED_FIRST_PARTY))
+        self.assertEqual(set(records), orchestrator)
         pins_lines = (self.root / PINS).read_text().splitlines()
         for record in records.values():
             path, line = record["consumers"][0].rsplit(":", 1)
@@ -149,11 +150,21 @@ class AccessTests(unittest.TestCase):
                     "defaultPolicy": [],
                 },
             )
-        # The release publishes exactly the reserved repositories, each with
-        # the publisher the policy grants.
+        # Every reserved repository is published by this release or a service
+        # release, each with the publisher the policy grants.
+        from scripts.ci.service_release import RELEASES
+
+        services = {
+            release.repository: release.identity
+            for release in RELEASES.values()
+            if release.bootstrap is not None
+        }
         self.assertEqual(
-            {image.repository for image in IMAGES}, set(RESERVED_FIRST_PARTY)
+            {image.repository for image in IMAGES} | set(services),
+            set(RESERVED_FIRST_PARTY),
         )
+        for repository, identity in services.items():
+            self.assertEqual(identity, "publisher-" + repository.removeprefix("apps/"))
         for image in IMAGES:
             self.assertEqual(
                 image.identity, "publisher-" + image.repository.removeprefix("apps/")

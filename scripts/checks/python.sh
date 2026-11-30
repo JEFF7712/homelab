@@ -5,7 +5,7 @@ for tool in ruff pyright python; do command -v "$tool" >/dev/null || { echo "mis
 # Keep equal to python_paths in the justfile (tests/test_python_gate_paths.py).
 ruff_paths=(
   scripts opnsense_reconciler tests flake/modules services/bus-display
-  services/led-matrix gitops/observability/network-monitor gitops/media/spotify-sync
+  services/led-matrix services/song-timeline gitops/observability/network-monitor gitops/media/spotify-sync
   gitops/offline/kiwix-update
 )
 # Scripts that ConfigMap generators deploy from gitops/, linted but not

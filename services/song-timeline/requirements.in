@@ -1,0 +1,15 @@
+# Runtime dependencies. Regenerate requirements.txt with:
+#   uv pip compile requirements.in --generate-hashes --python-version 3.12 \
+#     --python-platform x86_64-manylinux_2_28 --index-strategy unsafe-best-match \
+#     --no-strip-markers -o requirements.txt
+# madmom is built from a pinned source tarball in the Dockerfile.
+--extra-index-url https://download.pytorch.org/whl/cu126
+--find-links https://whl.natten.org
+torch==2.6.0+cu126
+natten==0.17.5+torch260cu126
+allin1==1.1.0
+demucs==4.1.0
+numpy>=2,<2.3
+scipy
+mido
+soundfile

@@ -55,6 +55,10 @@ class Release:
     tests: tuple[str, ...] = ()
     # A vendor base that installs packages at build time needs the network.
     build_network: bool = False
+    # A service template (image __IMAGE__) the first publish renders into the
+    # first consumer, listing it in that directory's kustomization and
+    # inserting the lock record. Later publishes move the digest as usual.
+    bootstrap: str | None = None
 
 
 RELEASES = {
@@ -100,8 +104,26 @@ RELEASES = {
             auth_variable="REGISTRY_LIDARR_EXTENDED_PUBLISHER_AUTH_FILE",
             build_network=True,
         ),
+        # CUDA wheels and model weights come from outside PyPI, so the build
+        # fetches them by hash with network (see its Dockerfile).
+        Release(
+            name="song-timeline",
+            service="services/song-timeline",
+            repository="apps/song-timeline",
+            identity="publisher-song-timeline",
+            record="first-party-apps-song-timeline",
+            consumers=("gitops/media/song-timeline.yaml",),
+            auth_variable="REGISTRY_SONG_TIMELINE_PUBLISHER_AUTH_FILE",
+            entrypoint=("python", "/app/server.py"),
+            user="1000:1000",
+            tests=("test_timeline.py", "test_jobs.py"),
+            build_network=True,
+            bootstrap="services/song-timeline/deploy/song-timeline.yaml",
+        ),
     )
 }
+IMAGE_PLACEHOLDER = "__IMAGE__"
+OWNER = "JEFF7712/homelab"
 
 
 def publisher_auth(release: Release, auth: dict[str, Any]) -> str:
@@ -433,6 +455,11 @@ def promotion_patch(release: Release, root: Path, receipt: dict[str, Any]) -> st
         raise ValueError("Publication receipt names another repository")
     if receipt.get("retention_tag") != retention_tag:
         raise ValueError("Publication receipt lacks the verified retention tag")
+    lock = json.loads((root / "registry/images.lock.json").read_text())
+    if release.bootstrap is not None and not any(
+        r["id"] == release.record for r in lock["images"]
+    ):
+        return bootstrap_patch(release, root, receipt)
     patch = []
     for name in (
         *release.consumers,
@@ -478,6 +505,96 @@ def promotion_patch(release: Release, root: Path, receipt: dict[str, Any]) -> st
             )
         )
     return "".join(patch)
+
+
+def _diff(name: str, old: str, new: str) -> list[str]:
+    return list(
+        difflib.unified_diff(
+            old.splitlines(True),
+            new.splitlines(True),
+            fromfile="a/" + name if old else "/dev/null",
+            tofile="b/" + name,
+        )
+    )
+
+
+def _listed(kustomization: str, resource: str) -> str:
+    """kustomization with resource appended to its top-level resources."""
+    lines = kustomization.splitlines(True)
+    start = lines.index("resources:\n")
+    end = start + 1
+    while end < len(lines) and lines[end].startswith("  - "):
+        end += 1
+    if f"  - {resource}\n" in lines[start:end]:
+        raise ValueError(f"{resource} is already listed")
+    return "".join([*lines[:end], f"  - {resource}\n", *lines[end:]])
+
+
+def bootstrap_patch(release: Release, root: Path, receipt: dict[str, Any]) -> str:
+    """First publish: render the consumer from its template, list it in its
+    kustomization, and insert the first-party lock record."""
+    assert release.bootstrap is not None
+    digest = receipt["digest"]
+    image = f"{REGISTRY}/{release.repository}@{digest}"
+    consumer = release.consumers[0]
+    if (root / consumer).exists():
+        raise ValueError(f"{consumer} exists but has no {release.record} record")
+    template = (root / release.bootstrap).read_text()
+    if template.count(IMAGE_PLACEHOLDER) != 1:
+        raise ValueError(f"{release.bootstrap} needs exactly one {IMAGE_PLACEHOLDER}")
+    rendered = template.replace(IMAGE_PLACEHOLDER, image)
+    line = next(
+        number
+        for number, text in enumerate(rendered.splitlines(), start=1)
+        if image in text
+    )
+    kustomization = Path(consumer).parent / "kustomization.yaml"
+    old_kustomization = (root / kustomization).read_text()
+    name = "registry/images.lock.json"
+    old_lock = (root / name).read_text()
+    document = json.loads(old_lock)
+    document["images"].append(
+        {
+            "authenticity": {
+                "reason": "no source verification policy is declared for this inventory record",
+                "status": "unsupported",
+            },
+            "consumers": [f"{consumer}:{line}"],
+            "destination_repository": release.repository,
+            "destination_tags": [receipt["tag"], receipt["retention_tag"]],
+            "digest": digest,
+            "id": release.record,
+            "kind": "first-party",
+            "media_type": receipt["media_type"],
+            "platforms": ["linux/amd64"],
+            "producer": {
+                "location": f"{release.service}/Dockerfile",
+                "owner": OWNER,
+                "pipeline_status": "verified-ci-build-published",
+            },
+            "referrers": {"required": [], "source_status": "not-enumerated"},
+            "resolution": {"status": "source-registry-verified"},
+            "retention_class": "candidate",
+            "source": {
+                "digest": digest,
+                "reference": f"{REGISTRY}/{release.repository}:{receipt['tag']}@{digest}",
+                "registry": REGISTRY,
+                "repository": release.repository,
+                "tag": receipt["tag"],
+            },
+        }
+    )
+    return "".join(
+        [
+            *_diff(consumer, "", rendered),
+            *_diff(
+                kustomization.as_posix(),
+                old_kustomization,
+                _listed(old_kustomization, Path(consumer).name),
+            ),
+            *_diff(name, old_lock, json.dumps(document, indent=2) + "\n"),
+        ]
+    )
 
 
 def source_archive(release: Release, sha: str) -> bytes:

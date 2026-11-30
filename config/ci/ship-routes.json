@@ -31,6 +31,16 @@
       "auto": true
     },
     {
+      "name": "song-timeline-image",
+      "paths": [
+        "services/song-timeline/"
+      ],
+      "operations": [
+        "song-timeline-publish"
+      ],
+      "auto": false
+    },
+    {
       "name": "voice-asr-image",
       "paths": [
         "services/voice-supply/"

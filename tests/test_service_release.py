@@ -23,7 +23,7 @@ from scripts.ci.service_release import (
     verify_publication,
     worker,
 )
-from scripts.registry.core import validate_lock
+from scripts.registry.core import RESERVED_FIRST_PARTY, validate_lock
 
 ROOT = Path(__file__).resolve().parents[1]
 MATRIX = RELEASES["spotify-matrix"]
@@ -268,6 +268,12 @@ class MatrixReleaseTests(unittest.TestCase):
                         operation["environment"]["FORGEJO_PACKAGE_TOKEN"],
                         {"from_secret": "supply_read_password"},
                     )
+                if release.record not in records:
+                    # Not published yet: the first publish renders its consumer.
+                    self.assertIsNotNone(release.bootstrap)
+                    self.assertFalse((ROOT / release.consumers[0]).exists())
+                    self.assertIn(release.repository, RESERVED_FIRST_PARTY)
+                    continue
                 self.assertEqual(
                     records[release.record]["destination_repository"],
                     release.repository,
@@ -294,7 +300,17 @@ class MatrixReleaseTests(unittest.TestCase):
             with self.subTest(release=release.name), tempfile.TemporaryDirectory() as d:
                 root = Path(d)
                 for name in (
-                    *release.consumers,
+                    *(c for c in release.consumers if (ROOT / c).exists()),
+                    *(
+                        (
+                            release.bootstrap,
+                            str(
+                                Path(release.consumers[0]).parent / "kustomization.yaml"
+                            ),
+                        )
+                        if release.bootstrap
+                        else ()
+                    ),
                     "registry/images.lock.json",
                 ):
                     (root / name).parent.mkdir(parents=True, exist_ok=True)
@@ -313,3 +329,77 @@ class MatrixReleaseTests(unittest.TestCase):
                     ),
                     [],
                 )
+
+
+class FirstPublishTests(unittest.TestCase):
+    """A release with a bootstrap template gets its consumer, kustomization
+    entry and lock record from its first publish."""
+
+    RELEASE = RELEASES["song-timeline"]
+
+    def _root(self, directory: str) -> Path:
+        root = Path(directory)
+        consumer = Path(self.RELEASE.consumers[0])
+        assert self.RELEASE.bootstrap is not None
+        for name in (
+            self.RELEASE.bootstrap,
+            str(consumer.parent / "kustomization.yaml"),
+            "registry/images.lock.json",
+        ):
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+            (root / name).write_bytes((ROOT / name).read_bytes())
+        return root
+
+    def _receipt(self, digest: str = "c" * 64) -> dict:
+        return {
+            "digest": "sha256:" + digest,
+            "repository": self.RELEASE.repository,
+            "tag": "ci-9-" + "f" * 12,
+            "media_type": "application/vnd.oci.image.manifest.v1+json",
+            "retention_tag": "retention-candidate-" + digest[:16],
+        }
+
+    def _apply(self, root: Path, patch_text: str) -> None:
+        subprocess.run(
+            ["git", "apply", "-"],
+            input=patch_text,
+            text=True,
+            cwd=root,
+            check=True,
+            capture_output=True,
+        )
+
+    def test_first_publish_renders_lists_and_records_the_consumer(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root(directory)
+            receipt = self._receipt()
+            self._apply(root, promotion_patch(self.RELEASE, root, receipt))
+            consumer = self.RELEASE.consumers[0]
+            rendered = (root / consumer).read_text()
+            image = f"{REGISTRY}/{self.RELEASE.repository}@{receipt['digest']}"
+            self.assertEqual(rendered.count(image), 1)
+            self.assertNotIn("__IMAGE__", rendered)
+            kustomization_path = root / Path(consumer).parent / "kustomization.yaml"
+            kustomization = kustomization_path.read_text()
+            self.assertIn("  - song-timeline.yaml\n", kustomization)
+            lock = json.loads((root / "registry/images.lock.json").read_text())
+            self.assertEqual(validate_lock(lock), [])
+            record = next(r for r in lock["images"] if r["id"] == self.RELEASE.record)
+            path, _, line = record["consumers"][0].partition(":")
+            self.assertEqual(path, consumer)
+            self.assertIn(image, rendered.splitlines()[int(line) - 1])
+
+            # The next publish only moves the digest.
+            second = self._receipt("e" * 64)
+            self._apply(root, promotion_patch(self.RELEASE, root, second))
+            moved = (root / consumer).read_text()
+            self.assertIn(second["digest"], moved)
+            self.assertNotIn(receipt["digest"], moved)
+            self.assertEqual(kustomization_path.read_text(), kustomization)
+
+    def test_a_consumer_without_its_record_is_refused(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = self._root(directory)
+            (root / self.RELEASE.consumers[0]).write_text("stray\n")
+            with self.assertRaises(ValueError):
+                promotion_patch(self.RELEASE, root, self._receipt())

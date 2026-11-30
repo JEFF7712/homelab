@@ -1,0 +1,7 @@
+# Build tools for the madmom wheel (Dockerfile builder stage). Regenerate with:
+#   uv pip compile requirements-build.in --generate-hashes --python-version 3.12 \
+#     --python-platform x86_64-manylinux_2_28 -o requirements-build.txt
+setuptools
+wheel
+cython>=3,<4
+numpy==2.2.6

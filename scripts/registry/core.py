@@ -28,8 +28,13 @@ from scripts.ci.applications import load_catalog
 SCHEMA_VERSION = 1
 DEFAULT_REGISTRY = "registry.rupan.dev"
 # First-party repositories granted to their scoped publisher before their
-# first lock record exists (scripts/ci/orchestrator_release.py publishes them).
-RESERVED_FIRST_PARTY = ("apps/orchestrator", "apps/orchestrator-worker")
+# first lock record exists (scripts/ci/orchestrator_release.py publishes the
+# orchestrator images; scripts/ci/service_release.py song-timeline).
+RESERVED_FIRST_PARTY = (
+    "apps/orchestrator",
+    "apps/orchestrator-worker",
+    "apps/song-timeline",
+)
 # projectctl-pull reads the clone plugin plus every image a projectctl contract runs.
 PROJECTCTL_PULL_REPOSITORIES = frozenset(
     {"upstream/docker.io/woodpeckerci/plugin-git"}
