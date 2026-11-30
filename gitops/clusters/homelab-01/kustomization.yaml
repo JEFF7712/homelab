@@ -30,3 +30,4 @@ resources:
   - karakeep.yaml
   - lan-gateway.yaml
   - romm.yaml
+  - canvas.yaml

@@ -1,0 +1,484 @@
+"""Canvas cache worker: pull read-only data on a schedule, serve metrics.
+
+    python canvas_sync.py serve   # loop forever, metrics on CANVAS_METRICS_PORT
+    python canvas_sync.py once    # one sync, then exit
+
+The token is re-read from the mounted Secret every cycle, so rotating it
+needs no restart. A rejected token keeps the last snapshot and only
+flips the token metrics; Alertmanager tells the operator to rotate.
+"""
+
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import re
+import sys
+import threading
+import time
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from canvas_client import CanvasAuthError, CanvasClient, CanvasHTTPError
+from canvas_data import SCHEMA
+
+ASSIGNMENT_KEYS = (
+    "id",
+    "name",
+    "due_at",
+    "lock_at",
+    "unlock_at",
+    "points_possible",
+    "html_url",
+    "description",
+    "submission_types",
+    "omit_from_final_grade",
+    "published",
+)
+SUBMISSION_KEYS = (
+    "score",
+    "grade",
+    "submitted_at",
+    "graded_at",
+    "workflow_state",
+    "excused",
+    "missing",
+    "late",
+)
+SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
+
+
+def env(name: str, default: str) -> str:
+    return os.environ.get(name, default)
+
+
+class Config:
+    def __init__(self) -> None:
+        self.base_url = env("CANVAS_BASE_URL", "https://canvas.wisc.edu")
+        self.credentials = Path(env("CANVAS_CREDENTIALS", "/credentials"))
+        self.data = Path(env("CANVAS_DATA", "/data"))
+        self.interval = int(env("CANVAS_SYNC_INTERVAL", "1800"))
+        self.max_file_bytes = int(env("CANVAS_MAX_FILE_MB", "50")) * 2**20
+        self.files_budget = int(env("CANVAS_FILES_BUDGET_GB", "8")) * 2**30
+        self.metrics_port = int(env("CANVAS_METRICS_PORT", "9464"))
+        self.announcement_days = int(env("CANVAS_ANNOUNCEMENT_DAYS", "120"))
+
+
+def read_token(credentials: Path) -> str | None:
+    try:
+        token = (credentials / "token").read_text().strip()
+    except FileNotFoundError:
+        return None
+    return token or None
+
+
+def read_expiry(credentials: Path) -> float | None:
+    """Expiry date entered at rotation (YYYY-MM-DD), as a UTC timestamp."""
+    try:
+        text = (credentials / "expires").read_text().strip()
+    except FileNotFoundError:
+        return None
+    try:
+        day = dt.date.fromisoformat(text)
+    except ValueError:
+        return None
+    return dt.datetime(day.year, day.month, day.day, tzinfo=dt.UTC).timestamp()
+
+
+def pick(item: dict[str, Any], keys: tuple[str, ...]) -> dict[str, Any]:
+    return {key: item.get(key) for key in keys if key in item}
+
+
+def write_json(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_name(path.name + ".tmp")
+    temporary.write_text(json.dumps(data, separators=(",", ":"), sort_keys=True))
+    temporary.replace(path)
+
+
+def _section(course: dict[str, Any], name: str, fetch: Any) -> Any:
+    """Run one per-course fetch; a 403/404 (tab hidden) is recorded, not fatal."""
+    try:
+        return fetch()
+    except CanvasHTTPError as error:
+        course.setdefault("errors", {})[name] = f"HTTP {error.status}"
+        return None
+
+
+def _score(raw: dict[str, Any]) -> dict[str, Any] | None:
+    for enrollment in raw.get("enrollments") or []:
+        if enrollment.get("type") in {"student", "StudentEnrollment"}:
+            return {
+                "current_score": enrollment.get("computed_current_score"),
+                "final_score": enrollment.get("computed_final_score"),
+                "current_grade": enrollment.get("computed_current_grade"),
+                "final_grade": enrollment.get("computed_final_grade"),
+            }
+    return None
+
+
+class Syncer:
+    def __init__(self, client: CanvasClient, config: Config, now: dt.datetime) -> None:
+        self.client = client
+        self.config = config
+        self.now = now
+        self.file_bytes = 0
+        self.downloads = 0
+
+    def run(self, previous: dict[str, Any] | None) -> dict[str, Any]:
+        profile = self.client.get("/users/self/profile")
+        old = {c["id"]: c for c in (previous or {}).get("courses", [])}
+        courses = []
+        for raw in self.client.paginate(
+            "/courses",
+            {
+                "enrollment_state": "active",
+                "include[]": ["total_scores", "syllabus_body", "term"],
+            },
+        ):
+            if raw.get("access_restricted_by_date") or not raw.get("name"):
+                continue
+            courses.append(self.course(raw, old.get(raw["id"])))
+        current = {c["id"] for c in courses}
+        # Courses leave the active list when a term ends; keep their last
+        # copy so the archive outlives Canvas access.
+        for course_id, course in old.items():
+            if course_id not in current:
+                courses.append({**course, "archived": True})
+        missing = [
+            pick(
+                item,
+                ("id", "name", "due_at", "points_possible", "html_url", "course_id"),
+            )
+            for item in self.client.paginate("/users/self/missing_submissions")
+        ]
+        return {
+            "schema": SCHEMA,
+            "synced_at": self.now.isoformat(),
+            "profile": pick(profile, ("id", "name", "short_name", "primary_email")),
+            "courses": courses,
+            "missing": missing,
+        }
+
+    def course(self, raw: dict[str, Any], old: dict[str, Any] | None) -> dict[str, Any]:
+        course_id = raw["id"]
+        course: dict[str, Any] = {
+            "id": course_id,
+            "name": raw["name"],
+            "course_code": raw.get("course_code"),
+            "term": (raw.get("term") or {}).get("name"),
+            "start_at": raw.get("start_at"),
+            "end_at": raw.get("end_at"),
+            "apply_group_weights": bool(raw.get("apply_assignment_group_weights")),
+            "syllabus_html": raw.get("syllabus_body"),
+            "score": _score(raw),
+        }
+        base = f"/courses/{course_id}"
+        groups = _section(
+            course,
+            "assignments",
+            lambda: list(
+                self.client.paginate(
+                    f"{base}/assignment_groups",
+                    {"include[]": ["assignments", "submission"]},
+                )
+            ),
+        )
+        course["assignment_groups"] = [
+            {
+                **pick(group, ("id", "name", "group_weight", "position")),
+                "rules": group.get("rules") or {},
+                "assignments": [
+                    {
+                        **pick(a, ASSIGNMENT_KEYS),
+                        "submission": pick(a.get("submission") or {}, SUBMISSION_KEYS),
+                    }
+                    for a in group.get("assignments") or []
+                ],
+            }
+            for group in groups or []
+        ]
+        modules = _section(
+            course,
+            "modules",
+            lambda: list(
+                self.client.paginate(f"{base}/modules", {"include[]": "items"})
+            ),
+        )
+        course["modules"] = [
+            {
+                **pick(m, ("id", "name", "position", "unlock_at")),
+                "items": [
+                    pick(i, ("title", "type", "page_url", "content_id", "html_url"))
+                    for i in m.get("items") or []
+                ],
+            }
+            for m in modules or []
+        ]
+        course["pages"] = self.pages(course, base, (old or {}).get("pages", []))
+        start = self.now - dt.timedelta(days=self.config.announcement_days)
+        announcements = _section(
+            course,
+            "announcements",
+            lambda: list(
+                self.client.paginate(
+                    "/announcements",
+                    {
+                        "context_codes[]": f"course_{course_id}",
+                        "start_date": start.date().isoformat(),
+                    },
+                )
+            ),
+        )
+        course["announcements"] = [
+            {
+                **pick(a, ("id", "title", "posted_at", "message", "html_url")),
+                "author": (a.get("author") or {}).get("display_name"),
+            }
+            for a in announcements or []
+        ]
+        course["files"] = self.files(course, base, (old or {}).get("files", []))
+        return course
+
+    def pages(
+        self, course: dict[str, Any], base: str, old: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        listed = _section(
+            course,
+            "pages",
+            lambda: list(self.client.paginate(f"{base}/pages", limit=300)),
+        )
+        if listed is None:
+            return old
+        bodies = {p["url"]: p for p in old if p.get("body") is not None}
+        pages = []
+        for page in listed:
+            if page.get("locked_for_user"):
+                continue
+            entry = pick(page, ("url", "title", "updated_at"))
+            cached = bodies.get(page["url"])
+            if cached and cached.get("updated_at") == page.get("updated_at"):
+                entry["body"] = cached["body"]
+            else:
+                full = _section(
+                    course,
+                    f"page:{page['url']}",
+                    lambda url=page["url"]: self.client.get(f"{base}/pages/{url}"),
+                )
+                entry["body"] = (full or {}).get("body")
+            pages.append(entry)
+        return pages
+
+    def files(
+        self, course: dict[str, Any], base: str, old: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        listed = _section(
+            course, "files", lambda: list(self.client.paginate(f"{base}/files"))
+        )
+        previous = {f["id"]: f for f in old}
+        if listed is None:
+            return old
+        folders: dict[int, str] = {}
+        folder_list = _section(
+            course, "folders", lambda: list(self.client.paginate(f"{base}/folders"))
+        )
+        for folder in folder_list or []:
+            folders[folder["id"]] = folder.get("full_name") or ""
+        files = []
+        for raw in listed:
+            entry = {
+                **pick(
+                    raw, ("id", "display_name", "content-type", "size", "updated_at")
+                ),
+                "folder": folders.get(raw.get("folder_id"), ""),
+            }
+            entry["content_type"] = entry.pop("content-type", None)
+            entry["local_path"] = self.cached_file(
+                course["id"], raw, previous.get(raw["id"])
+            )
+            files.append(entry)
+        # Files removed from Canvas keep their cached copy.
+        current = {f["id"] for f in files}
+        files += [f for f in old if f["id"] not in current and f.get("local_path")]
+        return files
+
+    def cached_file(
+        self, course_id: int, raw: dict[str, Any], old: dict[str, Any] | None
+    ) -> str | None:
+        name = SAFE_NAME.sub("_", raw.get("display_name") or str(raw["id"]))[:120]
+        relative = f"files/{course_id}/{raw['id']}-{name}"
+        target = self.config.data / relative
+        size = int(raw.get("size") or 0)
+        fresh = (
+            old is not None
+            and old.get("local_path") == relative
+            and old.get("updated_at") == raw.get("updated_at")
+            and target.exists()
+        )
+        if fresh:
+            self.file_bytes += target.stat().st_size
+            return relative
+        url = raw.get("url")
+        if (
+            not url
+            or raw.get("locked_for_user")
+            or size > self.config.max_file_bytes
+            or self.file_bytes + size > self.config.files_budget
+        ):
+            return relative if target.exists() else None
+        try:
+            self.file_bytes += self.client.download(
+                url, target, self.config.max_file_bytes
+            )
+        except CanvasHTTPError as error:
+            print(f"Skipped file {raw['id']}: HTTP {error.status}", flush=True)
+            return relative if target.exists() else None
+        self.downloads += 1
+        return relative
+
+
+class State:
+    def __init__(self) -> None:
+        self.lock = threading.Lock()
+        self.values: dict[str, float] = {
+            "canvas_token_configured": 0,
+            "canvas_token_valid": 0,
+            "canvas_sync_last_attempt_timestamp_seconds": 0,
+            "canvas_sync_last_success_timestamp_seconds": 0,
+            "canvas_sync_last_duration_seconds": 0,
+            "canvas_cache_courses": 0,
+            "canvas_cache_file_bytes": 0,
+            "canvas_sync_requests": 0,
+        }
+        self.heartbeat = time.time()
+
+    def update(self, **values: float | None) -> None:
+        with self.lock:
+            for key, value in values.items():
+                name = f"canvas_{key}"
+                if value is None:
+                    self.values.pop(name, None)
+                else:
+                    self.values[name] = float(value)
+            self.heartbeat = time.time()
+
+    def render(self) -> str:
+        with self.lock:
+            lines = []
+            for name, value in sorted(self.values.items()):
+                lines += [f"# TYPE {name} gauge", f"{name} {value:.17g}"]
+            return "\n".join(lines) + "\n"
+
+
+def sync_once(config: Config, state: State, now: dt.datetime | None = None) -> bool:
+    """One cycle; returns True when a fresh snapshot was written."""
+    started = time.time()
+    token = read_token(config.credentials)
+    state.update(
+        token_configured=1 if token else 0,
+        token_expires_timestamp_seconds=read_expiry(config.credentials),
+        sync_last_attempt_timestamp_seconds=started,
+    )
+    status_path = config.data / "status.json"
+    status: dict[str, Any] = {"attempted_at": dt.datetime.now(dt.UTC).isoformat()}
+    try:
+        previous_status = json.loads(status_path.read_text())
+    except (FileNotFoundError, ValueError):
+        previous_status = {}
+    status["last_success_at"] = previous_status.get("last_success_at")
+    if not token:
+        status["state"] = "token missing"
+        state.update(token_valid=0)
+        write_json(status_path, status)
+        print("No Canvas token mounted; waiting for the Secret", flush=True)
+        return False
+    snapshot_path = config.data / "snapshot.json"
+    try:
+        previous = json.loads(snapshot_path.read_text())
+        if previous.get("schema") != SCHEMA:
+            previous = None
+    except (FileNotFoundError, ValueError):
+        previous = None
+    client = CanvasClient(config.base_url, token)
+    syncer = Syncer(client, config, now or dt.datetime.now(dt.UTC))
+    try:
+        snapshot = syncer.run(previous)
+    except CanvasAuthError:
+        status["state"] = "token rejected"
+        state.update(token_valid=0, sync_requests=client.requests)
+        write_json(status_path, status)
+        print("Canvas rejected the token; keeping the last snapshot", flush=True)
+        return False
+    except (CanvasHTTPError, OSError, ValueError) as error:
+        status["state"] = f"sync failed: {error}"
+        state.update(sync_requests=client.requests)
+        write_json(status_path, status)
+        print(f"Sync failed: {error}", flush=True)
+        return False
+    write_json(snapshot_path, snapshot)
+    finished = time.time()
+    status.update(
+        state="ok",
+        last_success_at=snapshot["synced_at"],
+        courses=len(snapshot["courses"]),
+        downloads=syncer.downloads,
+    )
+    write_json(status_path, status)
+    state.update(
+        token_valid=1,
+        sync_last_success_timestamp_seconds=finished,
+        sync_last_duration_seconds=finished - started,
+        cache_courses=len(snapshot["courses"]),
+        cache_file_bytes=syncer.file_bytes,
+        sync_requests=client.requests,
+    )
+    print(
+        f"Synced {len(snapshot['courses'])} courses, {syncer.downloads} new files, "
+        f"{client.requests} requests in {finished - started:.0f} s",
+        flush=True,
+    )
+    return True
+
+
+def serve_metrics(state: State, port: int, stale_after: float) -> None:
+    class Handler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if self.path == "/metrics":
+                body, code = state.render().encode(), 200
+            elif self.path == "/healthz":
+                alive = time.time() - state.heartbeat < stale_after
+                body, code = (b"ok\n", 200) if alive else (b"stalled\n", 503)
+            else:
+                body, code = b"not found\n", 404
+            self.send_response(code)
+            self.send_header("Content-Type", "text/plain; version=0.0.4")
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, format: str, *args: Any) -> None:
+            pass
+
+    server = ThreadingHTTPServer(("0.0.0.0", port), Handler)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+
+def main(argv: list[str]) -> int:
+    config = Config()
+    state = State()
+    command = argv[1] if len(argv) > 1 else "serve"
+    if command == "once":
+        return 0 if sync_once(config, state) else 1
+    if command != "serve":
+        print(__doc__, file=sys.stderr)
+        return 2
+    serve_metrics(state, config.metrics_port, stale_after=3 * config.interval + 900)
+    while True:
+        sync_once(config, state)
+        time.sleep(config.interval)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv))

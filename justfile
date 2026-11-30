@@ -6,7 +6,7 @@ set shell := ["bash", "-c", 'if [[ -n "${HOMELAB_DEV_SHELL:-}" || -n "${AGENT_HO
 
 # Python under the ruff lint and format gates; scripts/checks/python.sh lists
 # the same paths (tests/test_python_gate_paths.py keeps them equal).
-python_paths := "scripts opnsense_reconciler tests flake/modules services/bus-display services/led-matrix services/song-timeline gitops/observability/network-monitor gitops/media/spotify-sync gitops/offline/kiwix-update"
+python_paths := "scripts opnsense_reconciler tests flake/modules services/bus-display services/led-matrix services/song-timeline gitops/observability/network-monitor gitops/media/spotify-sync gitops/offline/kiwix-update gitops/canvas/app"
 
 agent-context *args:
     python -m scripts.agent context {{args}}
@@ -33,6 +33,10 @@ worktree-gc *args:
 # Archive complete task records and report stale active ones.
 task-gc *args:
     python -m scripts.agent.task_gc {{args}}
+
+# Install or rotate the Canvas API token (hidden prompt, encrypted in place).
+canvas-token *args:
+    python -m scripts.canvas_token {{args}}
 
 # Read-only one-shot diagnosis of a Flux Kustomization or namespace.
 diag name *args:

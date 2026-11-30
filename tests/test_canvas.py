@@ -1,0 +1,519 @@
+import datetime as dt
+import importlib
+import io
+import json
+import sys
+import tempfile
+import unittest
+import urllib.error
+import urllib.parse
+from email.message import Message
+from pathlib import Path
+from typing import Any, ClassVar
+
+import yaml
+
+from scripts import canvas_token
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "gitops/canvas/app"
+# The app modules import each other by bare name, as they do from /app.
+sys.path.insert(0, str(APP))
+canvas_client: Any = importlib.import_module("canvas_client")
+canvas_data: Any = importlib.import_module("canvas_data")
+canvas_mcp: Any = importlib.import_module("canvas_mcp")
+canvas_sync: Any = importlib.import_module("canvas_sync")
+
+
+NOW = dt.datetime(2026, 11, 29, 18, 0, tzinfo=dt.UTC)
+
+
+class Response(io.BytesIO):
+    def __init__(self, body: Any, headers: dict[str, str] | None = None) -> None:
+        raw = body if isinstance(body, bytes) else json.dumps(body).encode()
+        super().__init__(raw)
+        self.headers = Message()
+        for key, value in (headers or {}).items():
+            self.headers[key] = value
+
+
+class Opener:
+    """Routes request paths to canned bodies; records every request."""
+
+    def __init__(self, routes: dict[str, Any]) -> None:
+        self.routes = routes
+        self.requests: list[Any] = []
+
+    def open(self, request: Any, timeout: float) -> Response:
+        self.requests.append(request)
+        parts = urllib.parse.urlsplit(request.full_url)
+        key = parts.path + ("?page=2" if "page=2" in parts.query else "")
+        route = self.routes.get(key)
+        if route is None:
+            raise urllib.error.HTTPError(request.full_url, 404, "nf", Message(), None)
+        if isinstance(route, int):
+            raise urllib.error.HTTPError(
+                request.full_url, route, "err", Message(), None
+            )
+        if isinstance(route, Response):
+            return route
+        return Response(route)
+
+
+def client(routes: dict[str, Any]) -> tuple[Any, Opener]:
+    opener = Opener(routes)
+    return (
+        canvas_client.CanvasClient(
+            "https://canvas.example.edu", "secret", opener=opener, sleep=lambda _: None
+        ),
+        opener,
+    )
+
+
+def assignment(
+    name: str, points: float, score: float | None, due: str | None = None, **extra: Any
+) -> dict[str, Any]:
+    return {
+        "id": abs(hash(name)) % 10_000,
+        "name": name,
+        "points_possible": points,
+        "due_at": due,
+        "published": True,
+        "submission": {
+            "score": score,
+            "submitted_at": "2026-11-01T00:00:00Z" if score is not None else None,
+        },
+        **extra,
+    }
+
+
+COURSE = {
+    "id": 101,
+    "name": "Physical Chemistry",
+    "course_code": "CHEM 562",
+    "apply_group_weights": True,
+    "score": {"current_score": 85.0},
+    "assignment_groups": [
+        {
+            "name": "Homework",
+            "group_weight": 40,
+            "rules": {},
+            "assignments": [
+                assignment("HW1", 10, 9),
+                assignment("HW2", 10, None, "2026-12-02T05:59:00Z"),
+            ],
+        },
+        {
+            "name": "Exams",
+            "group_weight": 60,
+            "rules": {},
+            "assignments": [
+                assignment("Midterm", 100, 80),
+                assignment("Final", 100, None, "2026-12-15T15:00:00Z"),
+            ],
+        },
+    ],
+    "modules": [
+        {
+            "name": "Week 1",
+            "position": 1,
+            "items": [
+                {"title": "Entropy notes", "type": "Page", "page_url": "entropy"}
+            ],
+        }
+    ],
+    "pages": [
+        {
+            "url": "entropy",
+            "title": "Entropy notes",
+            "updated_at": "2026-09-01",
+            "body": "<p>The <b>Gibbs</b> free energy</p>",
+        }
+    ],
+    "files": [],
+    "announcements": [
+        {
+            "title": "Exam room",
+            "posted_at": "2026-11-27T12:00:00Z",
+            "message": "<p>Room 1315</p>",
+        }
+    ],
+    "syllabus_html": "<h1>Grading</h1><ul><li>Homework 40%</li></ul>",
+}
+
+
+class ClientTests(unittest.TestCase):
+    def test_paginates_and_keeps_the_token_off_redirects(self) -> None:
+        first = Response(
+            [{"id": 1}],
+            {"Link": '<https://canvas.example.edu/api/v1/courses?page=2>; rel="next"'},
+        )
+        api, opener = client(
+            {"/api/v1/courses": first, "/api/v1/courses?page=2": [{"id": 2}]}
+        )
+        self.assertEqual([c["id"] for c in api.paginate("/courses")], [1, 2])
+        for request in opener.requests:
+            self.assertEqual(request.method, "GET")
+            # Unredirected: urllib drops it when a download redirects off-host.
+            self.assertIn("Authorization", request.unredirected_hdrs)
+            self.assertNotIn("Authorization", request.headers)
+
+    def test_refuses_to_follow_links_to_other_hosts(self) -> None:
+        page = Response(
+            [{"id": 1}], {"Link": '<https://evil.example.com/x>; rel="next"'}
+        )
+        api, _ = client({"/api/v1/courses": page})
+        with self.assertRaises(ValueError):
+            list(api.paginate("/courses"))
+
+    def test_401_is_an_auth_error_and_403_is_not(self) -> None:
+        api, _ = client(
+            {"/api/v1/users/self/profile": 401, "/api/v1/courses/1/files": 403}
+        )
+        with self.assertRaises(canvas_client.CanvasAuthError):
+            api.get("/users/self/profile")
+        with self.assertRaises(canvas_client.CanvasHTTPError):
+            api.get("/courses/1/files")
+
+    def test_rejects_plain_http(self) -> None:
+        with self.assertRaises(ValueError):
+            canvas_client.CanvasClient("http://canvas.example.edu", "t")
+
+
+class SyncTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.root = Path(temporary.name)
+        (self.root / "credentials").mkdir()
+        self.config = canvas_sync.Config()
+        self.config.credentials = self.root / "credentials"
+        self.config.data = self.root / "data"
+
+    def routes(self) -> dict[str, Any]:
+        return {
+            "/api/v1/users/self/profile": {
+                "id": 7,
+                "name": "Student",
+                "bio": "dropped",
+            },
+            "/api/v1/courses": [
+                {
+                    "id": 101,
+                    "name": "Physical Chemistry",
+                    "course_code": "CHEM 562",
+                    "apply_assignment_group_weights": True,
+                    "enrollments": [
+                        {"type": "student", "computed_current_score": 85.0}
+                    ],
+                },
+                {"id": 102, "access_restricted_by_date": True},
+            ],
+            "/api/v1/courses/101/assignment_groups": [
+                {
+                    "id": 1,
+                    "name": "Homework",
+                    "group_weight": 40,
+                    "assignments": [assignment("HW1", 10, 9)],
+                }
+            ],
+            "/api/v1/courses/101/modules": [],
+            "/api/v1/courses/101/pages": [
+                {"url": "entropy", "title": "Entropy", "updated_at": "2026-09-01"}
+            ],
+            "/api/v1/courses/101/pages/entropy": {"body": "<p>fresh</p>"},
+            "/api/v1/announcements": [],
+            "/api/v1/courses/101/files": 403,
+            "/api/v1/users/self/missing_submissions": [
+                {"id": 5, "name": "Lab", "course_id": 101}
+            ],
+        }
+
+    def test_snapshot_records_hidden_tabs_and_archives_old_terms(self) -> None:
+        api, _ = client(self.routes())
+        previous = {"courses": [{"id": 90, "name": "Old", "course_code": "MATH 234"}]}
+        snapshot = canvas_sync.Syncer(api, self.config, NOW).run(previous)
+        by_id = {c["id"]: c for c in snapshot["courses"]}
+        self.assertEqual(set(by_id), {101, 90})
+        self.assertTrue(by_id[90]["archived"])
+        self.assertEqual(by_id[101]["errors"], {"files": "HTTP 403"})
+        self.assertEqual(by_id[101]["score"]["current_score"], 85.0)
+        self.assertEqual(by_id[101]["pages"][0]["body"], "<p>fresh</p>")
+        self.assertNotIn("bio", snapshot["profile"])
+
+    def test_unchanged_pages_are_not_refetched(self) -> None:
+        routes = self.routes()
+        del routes["/api/v1/courses/101/pages/entropy"]
+        api, opener = client(routes)
+        old = {
+            "courses": [
+                {
+                    "id": 101,
+                    "pages": [
+                        {
+                            "url": "entropy",
+                            "updated_at": "2026-09-01",
+                            "body": "<p>kept</p>",
+                        }
+                    ],
+                }
+            ]
+        }
+        snapshot = canvas_sync.Syncer(api, self.config, NOW).run(old)
+        self.assertEqual(snapshot["courses"][0]["pages"][0]["body"], "<p>kept</p>")
+        self.assertFalse(any("pages/entropy" in r.full_url for r in opener.requests))
+
+    def test_missing_token_reports_without_calling_canvas(self) -> None:
+        state = canvas_sync.State()
+        self.assertFalse(canvas_sync.sync_once(self.config, state))
+        self.assertIn("canvas_token_configured 0", state.render())
+        status = json.loads((self.config.data / "status.json").read_text())
+        self.assertEqual(status["state"], "token missing")
+
+    def test_rejected_token_keeps_the_last_snapshot(self) -> None:
+        (self.config.credentials / "token").write_text("expired\n")
+        (self.config.credentials / "expires").write_text("2026-12-20")
+        self.config.data.mkdir()
+        snapshot = self.config.data / "snapshot.json"
+        snapshot.write_text(json.dumps({"schema": canvas_data.SCHEMA, "courses": []}))
+        original = canvas_sync.CanvasClient
+
+        class Rejecting(original):  # type: ignore[misc, valid-type]
+            def __init__(self, base: str, token: str) -> None:
+                super().__init__(
+                    base, token, opener=Opener({"/api/v1/users/self/profile": 401})
+                )
+
+        canvas_sync.CanvasClient = Rejecting
+        self.addCleanup(setattr, canvas_sync, "CanvasClient", original)
+        state = canvas_sync.State()
+        self.assertFalse(canvas_sync.sync_once(self.config, state))
+        metrics = state.render()
+        self.assertIn("canvas_token_configured 1", metrics)
+        self.assertIn("canvas_token_valid 0", metrics)
+        self.assertIn("canvas_token_expires_timestamp_seconds 1797724800", metrics)
+        self.assertEqual(json.loads(snapshot.read_text())["courses"], [])
+        self.assertEqual(
+            json.loads((self.config.data / "status.json").read_text())["state"],
+            "token rejected",
+        )
+
+    def test_oversized_files_are_listed_but_not_downloaded(self) -> None:
+        self.config.max_file_bytes = 10
+        api, opener = client({})
+        syncer = canvas_sync.Syncer(api, self.config, NOW)
+        raw = {
+            "id": 3,
+            "display_name": "slides.pdf",
+            "size": 11,
+            "url": "https://canvas.example.edu/files/3/download",
+        }
+        self.assertIsNone(syncer.cached_file(101, raw, None))
+        self.assertEqual(opener.requests, [])
+
+
+class DataTests(unittest.TestCase):
+    snapshot: ClassVar[dict[str, Any]] = {
+        "schema": canvas_data.SCHEMA,
+        "synced_at": NOW.isoformat(),
+        "courses": [COURSE],
+        "missing": [],
+    }
+
+    def test_weighted_projection(self) -> None:
+        result = canvas_data.project_grade(COURSE)
+        # Homework 9/10 at 40%, exams 80/100 at 60% -> 84.
+        self.assertEqual(result["current_percent"], 84.0)
+        # Zero on the rest: 0.4*9/20 + 0.6*80/200 = 42; perfect: 0.4*19/20 + 0.6*180/200 = 92.
+        self.assertEqual(result["if_zero_on_remaining"], 42.0)
+        self.assertEqual(result["if_perfect_on_remaining"], 92.0)
+        needed = result["needed_average_on_remaining_percent"]
+        self.assertEqual(needed["A"], "out of reach")
+        self.assertEqual(needed["B"], 82.0)
+
+    def test_unweighted_projection_and_secured_targets(self) -> None:
+        course = {**COURSE, "apply_group_weights": False}
+        result = canvas_data.project_grade(course, {"pass": 40.0})
+        self.assertAlmostEqual(result["current_percent"], 80.91, places=2)
+        self.assertEqual(
+            result["needed_average_on_remaining_percent"]["pass"], "secured"
+        )
+
+    def test_course_lookup_by_code_and_ambiguity(self) -> None:
+        other = {**COURSE, "id": 102, "course_code": "CHEM 563", "name": "Lab"}
+        snapshot = {"courses": [COURSE, other]}
+        self.assertEqual(canvas_data.find_course(snapshot, "chem562")["id"], 101)
+        self.assertEqual(canvas_data.find_course(snapshot, "102")["id"], 102)
+        with self.assertRaises(canvas_data.CanvasLookupError):
+            canvas_data.find_course(snapshot, "CHEM")
+
+    def test_upcoming_and_announcements_respect_the_window(self) -> None:
+        upcoming = canvas_data.upcoming_assignments(self.snapshot, NOW, 7)
+        self.assertEqual([row["assignment"] for row in upcoming], ["HW2"])
+        recent = canvas_data.recent_announcements(self.snapshot, NOW, 7)
+        self.assertEqual(recent[0]["text"], "Room 1315")
+
+    def test_search_requires_every_term(self) -> None:
+        hits = canvas_data.search_materials(self.snapshot, "gibbs energy")
+        self.assertEqual(
+            [(h["kind"], h["title"]) for h in hits], [("page", "Entropy notes")]
+        )
+        self.assertEqual(
+            canvas_data.search_materials(self.snapshot, "gibbs midterm"), []
+        )
+
+    def test_html_to_text(self) -> None:
+        self.assertEqual(
+            canvas_data.html_to_text(COURSE["syllabus_html"]),
+            "Grading\n\n- Homework 40%",
+        )
+
+
+class McpTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.data = Path(temporary.name)
+        files = self.data / "files/101"
+        files.mkdir(parents=True)
+        (files / "1-notes.txt").write_text("Carnot cycle")
+        course = {
+            **COURSE,
+            "files": [
+                {
+                    "id": 1,
+                    "display_name": "notes.txt",
+                    "content_type": "text/plain",
+                    "local_path": "files/101/1-notes.txt",
+                },
+                {
+                    "id": 2,
+                    "display_name": "escape",
+                    "content_type": "text/plain",
+                    "local_path": "../../etc/passwd",
+                },
+            ],
+        }
+        (self.data / "snapshot.json").write_text(
+            json.dumps(
+                {
+                    "schema": canvas_data.SCHEMA,
+                    "synced_at": NOW.isoformat(),
+                    "courses": [course],
+                    "missing": [],
+                }
+            )
+        )
+        self.server = canvas_mcp.Server(self.data, clock=lambda: NOW)
+
+    def exchange(self, *messages: dict[str, Any]) -> list[dict[str, Any]]:
+        stdin = io.StringIO("".join(json.dumps(m) + "\n" for m in messages))
+        stdout = io.StringIO()
+        canvas_mcp.serve(self.server, stdin, stdout)
+        return [json.loads(line) for line in stdout.getvalue().splitlines()]
+
+    def call(self, name: str, **arguments: Any) -> dict[str, Any]:
+        [reply] = self.exchange(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "tools/call",
+                "params": {"name": name, "arguments": arguments},
+            }
+        )
+        return reply["result"]
+
+    def test_handshake_and_tool_list(self) -> None:
+        replies = self.exchange(
+            {
+                "jsonrpc": "2.0",
+                "id": 1,
+                "method": "initialize",
+                "params": {"protocolVersion": "2025-06-18"},
+            },
+            {"jsonrpc": "2.0", "method": "notifications/initialized"},
+            {"jsonrpc": "2.0", "id": 2, "method": "tools/list"},
+            {"jsonrpc": "2.0", "id": 3, "method": "resources/list"},
+        )
+        self.assertEqual([r["id"] for r in replies], [1, 2, 3])
+        self.assertEqual(replies[0]["result"]["protocolVersion"], "2025-06-18")
+        names = {t["name"] for t in replies[1]["result"]["tools"]}
+        self.assertIn("project_grade", names)
+        self.assertFalse(names & {"submit_assignment", "send_message"})
+        self.assertEqual(replies[2]["error"]["code"], -32601)
+
+    def test_tool_results_carry_the_sync_time(self) -> None:
+        result = self.call("get_upcoming_assignments", days=7)
+        payload = json.loads(result["content"][0]["text"])
+        self.assertEqual(payload["synced_at"], NOW.isoformat())
+        self.assertEqual(payload["result"][0]["assignment"], "HW2")
+
+    def test_errors_are_tool_errors(self) -> None:
+        self.assertTrue(self.call("project_grade", course="BIO 101")["isError"])
+        self.assertTrue(self.call("project_grade")["isError"])
+
+    def test_reads_cached_files_inside_the_store_only(self) -> None:
+        self.assertEqual(
+            self.call("read_course_file", file_id=1)["content"][1]["text"],
+            "Carnot cycle",
+        )
+        self.assertTrue(self.call("read_course_file", file_id=2)["isError"])
+
+    def test_no_snapshot_points_at_status(self) -> None:
+        (self.data / "snapshot.json").unlink()
+        result = self.call("list_courses")
+        self.assertTrue(result["isError"])
+        self.assertIn("canvas_status", result["content"][0]["text"])
+
+
+class TokenScriptTests(unittest.TestCase):
+    def test_secret_shape(self) -> None:
+        secret = json.loads(canvas_token.render_secret("abc", dt.date(2026, 12, 29)))
+        self.assertEqual(
+            secret["metadata"], {"name": "canvas-api-token", "namespace": "canvas"}
+        )
+        self.assertEqual(
+            secret["stringData"], {"token": "abc", "expires": "2026-12-29"}
+        )
+
+    def test_kustomization_listing_is_idempotent(self) -> None:
+        text = "kind: Kustomization\nresources:\n  - a.yaml\n  - b.yaml\n"
+        once = canvas_token.list_secret(text, "canvas-api-token.sops.yaml")
+        self.assertTrue(once.endswith("  - b.yaml\n  - canvas-api-token.sops.yaml\n"))
+        self.assertEqual(
+            canvas_token.list_secret(once, "canvas-api-token.sops.yaml"), once
+        )
+
+    def test_expiry_defaults_to_the_policy_cap(self) -> None:
+        today = dt.date(2026, 11, 29)
+        self.assertEqual(canvas_token.parse_expiry("", today), dt.date(2026, 12, 29))
+        with self.assertRaises(ValueError):
+            canvas_token.parse_expiry("2026-11-01", today)
+
+
+class ManifestTests(unittest.TestCase):
+    def test_configmap_ships_every_app_module(self) -> None:
+        kustomization = yaml.safe_load(
+            (ROOT / "gitops/canvas/kustomization.yaml").read_text()
+        )
+        [generator] = kustomization["configMapGenerator"]
+        shipped = {Path(f).name for f in generator["files"]}
+        self.assertEqual(shipped, {p.name for p in APP.glob("*.py")})
+
+    def test_pod_has_no_api_access_and_only_metrics_ingress(self) -> None:
+        docs = list(
+            yaml.safe_load_all((ROOT / "gitops/canvas/workload.yaml").read_text())
+        )
+        [deployment] = [d for d in docs if d["kind"] == "Deployment"]
+        self.assertFalse(
+            deployment["spec"]["template"]["spec"]["automountServiceAccountToken"]
+        )
+        policy = yaml.safe_load(
+            (ROOT / "gitops/canvas/network-policy.yaml").read_text()
+        )
+        [rule] = policy["spec"]["ingress"]
+        self.assertEqual(rule["ports"], [{"protocol": "TCP", "port": 9464}])
+
+
+if __name__ == "__main__":
+    unittest.main()
