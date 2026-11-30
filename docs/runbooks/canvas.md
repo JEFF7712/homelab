@@ -1,0 +1,97 @@
+# Canvas cache and MCP server
+
+`gitops/canvas/` keeps a read-only cache of the operator's UW–Madison Canvas
+courses and serves it to AI clients as an MCP server. The worker pulls
+courses, grades, assignments, modules, pages, announcements, missing work and
+course files every 30 minutes. The MCP server answers from that cache only.
+Neither part can submit work, send messages or change anything in Canvas. The
+client makes only GET requests, and no write tools exist.
+
+## Service
+
+| Item | Value |
+| --- | --- |
+| Source | `gitops/canvas/app/` (`canvas_client.py` HTTP, `canvas_sync.py` worker, `canvas_data.py` pure reads and grade projection, `canvas_mcp.py` stdio MCP) |
+| Workload | Deployment `canvas/canvas` on the shared `python:3.14.7` image; code ships as ConfigMap `canvas-code` |
+| Storage | PVC `canvas-data` (NFS, 10 GiB): `snapshot.json`, `status.json`, `files/<course>/<file>` |
+| Token | Secret `canvas/canvas-api-token` (`token`, `expires`) from `gitops/secrets/canvas-api-token.sops.yaml` |
+| Network | Ingress only from `observability` to metrics port 9464; egress DNS and public HTTPS |
+| Alerts | `gitops/canvas/monitoring.yaml` (`canvas.rules`), routed to ntfy |
+| Tests | `python -m unittest tests.test_canvas -v` |
+
+Files over 50 MiB, locked files and anything beyond an 8 GiB total are listed
+but not downloaded (`CANVAS_MAX_FILE_MB`, `CANVAS_FILES_BUDGET_GB`). A course
+that leaves the active enrollment list at the end of a term stays in the
+snapshot marked `archived`, and its cached files stay with it.
+
+The namespace is excluded from orchestrator evidence
+(`config/orchestrator/evidence-namespaces.json`) because its logs and data
+are academic records.
+
+## Connecting a client
+
+The MCP server has no network listener. Clients start it over Kubernetes
+exec, so the kubeconfig is the access control:
+
+```sh
+kubectl -n canvas exec -i deploy/canvas -c canvas -- python /app/canvas_mcp.py
+```
+
+For Claude Code (user scope, so the tools do not appear for every agent in
+this repository):
+
+```sh
+claude mcp add --scope user canvas -- kubectl -n canvas exec -i deploy/canvas -c canvas -- python /app/canvas_mcp.py
+```
+
+Tools: `canvas_status`, `list_courses`, `get_upcoming_assignments`,
+`get_missing_assignments`, `get_grades`, `project_grade`,
+`get_recent_announcements`, `get_course_modules`, `get_page`, `get_syllabus`,
+`list_course_files`, `read_course_file`, `search_course_materials`. Every
+result carries `synced_at`.
+
+`project_grade` takes group weights and graded points from Canvas and solves
+for the average needed on the remaining ungraded work to reach each cutoff.
+The default cutoffs are the UW scale: A 93, AB 88, B 83, BC 78, C 70. Pass
+`targets` when a syllabus uses other cutoffs. The projection ignores
+drop-lowest rules and says so in its notes.
+
+## Installing or rotating the token
+
+UW–Madison caps student tokens at 30 days, so rotation is routine:
+
+1. In Canvas, open Account > Settings > New Access Token. Set the expiry
+   to at most 30 days out.
+2. In a worktree on the agent VM, run `just canvas-token`. It prompts for
+   the token without echo and asks for the expiry date. It checks the token
+   against `/users/self/profile`, then writes
+   `gitops/secrets/canvas-api-token.sops.yaml` encrypted to the Flux
+   recipient. On the first install it also lists the file in
+   `gitops/secrets/kustomization.yaml`. The plaintext only reaches sops on
+   stdin.
+3. Ship the change. Flux applies the Secret, and the kubelet refreshes the
+   mounted file within about a minute. The worker re-reads the token every
+   cycle, so no restart is needed. Run a sync immediately with
+   `kubectl -n canvas exec deploy/canvas -- python /app/canvas_sync.py once`.
+4. Delete the old token in Canvas.
+
+`CanvasTokenExpiringSoon` warns four days before the entered expiry.
+`CanvasTokenRejected` fires when Canvas returns 401. Until a new token is
+installed, MCP answers come from the last snapshot.
+
+## Checks
+
+```sh
+kubectl -n canvas logs deploy/canvas --tail=20      # "Synced N courses ..."
+kubectl -n canvas exec deploy/canvas -- cat /data/status.json
+kubectl -n canvas exec deploy/canvas -- python -c 'import urllib.request as u; print(u.urlopen("http://127.0.0.1:9464/metrics").read().decode())'
+```
+
+## Failures
+
+- `token missing`: the Secret is not installed yet. Run `just canvas-token`.
+- `token rejected`: the token expired or was deleted in Canvas. Rotate it.
+- `sync failed: HTTP 5xx`: Canvas is having an outage. The next cycle retries,
+  and `CanvasSyncStale` fires after six hours.
+- `errors: {"files": "HTTP 403"}` on a course in the snapshot: the instructor
+  hid that tab. This is expected and does not count as a failure.

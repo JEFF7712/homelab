@@ -1,0 +1,352 @@
+"""Read-only Canvas MCP server over stdio.
+
+Clients start it through Kubernetes exec, so it has no network listener:
+
+    kubectl -n canvas exec -i deploy/canvas -c canvas -- python /app/canvas_mcp.py
+
+Every tool reads the snapshot the sync worker wrote; none calls Canvas,
+and none can submit, message or change anything there.
+"""
+
+from __future__ import annotations
+
+import base64
+import datetime as dt
+import json
+import os
+import sys
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any, TextIO
+
+import canvas_data as data
+
+PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
+MAX_BLOB_BYTES = 10 * 2**20
+MAX_TEXT_CHARS = 200_000
+TEXT_TYPES = ("text/", "application/json", "application/xml")
+
+COURSE = {
+    "type": "string",
+    "description": "Course id, code (e.g. 'CHEM 562') or part of its name",
+}
+
+
+def _schema(
+    properties: dict[str, Any], required: tuple[str, ...] = ()
+) -> dict[str, Any]:
+    return {"type": "object", "properties": properties, "required": list(required)}
+
+
+TOOLS: list[dict[str, Any]] = [
+    {
+        "name": "canvas_status",
+        "description": "When Canvas data was last synced and whether the API token still works.",
+        "inputSchema": _schema({}),
+    },
+    {
+        "name": "list_courses",
+        "description": "Courses in the cache with their current Canvas score; archived courses are from past terms.",
+        "inputSchema": _schema({}),
+    },
+    {
+        "name": "get_upcoming_assignments",
+        "description": "Assignments due in the next N days, with submission status.",
+        "inputSchema": _schema(
+            {
+                "days": {"type": "integer", "minimum": 1, "maximum": 120, "default": 7},
+                "course": COURSE,
+            }
+        ),
+    },
+    {
+        "name": "get_missing_assignments",
+        "description": "Assignments Canvas marks as missing.",
+        "inputSchema": _schema({}),
+    },
+    {
+        "name": "get_grades",
+        "description": "Canvas current scores for every course, or graded work for one course.",
+        "inputSchema": _schema({"course": COURSE}),
+    },
+    {
+        "name": "project_grade",
+        "description": (
+            "Current percentage for a course and the average needed on remaining "
+            "ungraded work to reach each letter cutoff (UW scale by default)."
+        ),
+        "inputSchema": _schema(
+            {
+                "course": COURSE,
+                "targets": {
+                    "type": "object",
+                    "additionalProperties": {"type": "number"},
+                    "description": 'Optional letter -> cutoff percent, e.g. {"A": 92}',
+                },
+            },
+            ("course",),
+        ),
+    },
+    {
+        "name": "get_recent_announcements",
+        "description": "Announcements posted in the last N days.",
+        "inputSchema": _schema(
+            {
+                "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 120,
+                    "default": 14,
+                },
+                "course": COURSE,
+            }
+        ),
+    },
+    {
+        "name": "get_course_modules",
+        "description": "A course's modules and their items, in order (weekly structure, readings).",
+        "inputSchema": _schema({"course": COURSE}, ("course",)),
+    },
+    {
+        "name": "get_page",
+        "description": "The text of a course page by its title or URL slug (from get_course_modules).",
+        "inputSchema": _schema(
+            {"course": COURSE, "page": {"type": "string"}}, ("course", "page")
+        ),
+    },
+    {
+        "name": "get_syllabus",
+        "description": "A course's syllabus text.",
+        "inputSchema": _schema({"course": COURSE}, ("course",)),
+    },
+    {
+        "name": "list_course_files",
+        "description": "Files in a course (slides, PDFs, notes), optionally filtered by name or folder.",
+        "inputSchema": _schema(
+            {"course": COURSE, "query": {"type": "string"}}, ("course",)
+        ),
+    },
+    {
+        "name": "read_course_file",
+        "description": "Contents of a cached course file by id: text for text files, the document itself for PDFs and others up to 10 MiB.",
+        "inputSchema": _schema({"file_id": {"type": "integer"}}, ("file_id",)),
+    },
+    {
+        "name": "search_course_materials",
+        "description": "Keyword search over syllabi, pages, assignment instructions, announcements, module items and file names.",
+        "inputSchema": _schema(
+            {
+                "query": {"type": "string"},
+                "course": COURSE,
+                "limit": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 50,
+                    "default": 20,
+                },
+            },
+            ("query",),
+        ),
+    },
+]
+
+
+class ToolError(Exception):
+    pass
+
+
+class Server:
+    def __init__(
+        self, data_dir: Path, clock: Callable[[], dt.datetime] | None = None
+    ) -> None:
+        self.data_dir = data_dir
+        self.clock = clock or (lambda: dt.datetime.now(dt.UTC))
+
+    def snapshot(self) -> dict[str, Any]:
+        snapshot = data.load_snapshot(self.data_dir / "snapshot.json")
+        if snapshot is None:
+            raise ToolError(
+                "No Canvas snapshot yet: the first sync has not finished. Call canvas_status."
+            )
+        return snapshot
+
+    def status(self) -> dict[str, Any]:
+        try:
+            status = json.loads((self.data_dir / "status.json").read_text())
+        except (FileNotFoundError, ValueError):
+            status = {"state": "never synced"}
+        return status
+
+    def call(self, name: str, args: dict[str, Any]) -> list[dict[str, Any]]:
+        if name == "canvas_status":
+            return [_text(self.status())]
+        if name == "read_course_file":
+            return self.read_file(int(args["file_id"]))
+        snapshot = self.snapshot()
+        now = self.clock()
+        course = args.get("course") or None
+        if name == "list_courses":
+            result: Any = data.course_summary(snapshot)
+        elif name == "get_upcoming_assignments":
+            result = data.upcoming_assignments(
+                snapshot, now, int(args.get("days", 7)), course
+            )
+        elif name == "get_missing_assignments":
+            result = data.missing_assignments(snapshot)
+        elif name == "get_grades":
+            result = (
+                data.course_grades(data.find_course(snapshot, course))
+                if course
+                else data.course_summary(snapshot)
+            )
+        elif name == "project_grade":
+            targets = args.get("targets") or None
+            result = data.project_grade(
+                data.find_course(snapshot, args["course"]),
+                {str(k): float(v) for k, v in targets.items()} if targets else None,
+            )
+        elif name == "get_recent_announcements":
+            result = data.recent_announcements(
+                snapshot, now, int(args.get("days", 14)), course
+            )
+        elif name == "get_course_modules":
+            result = data.course_modules(data.find_course(snapshot, args["course"]))
+        elif name == "get_page":
+            page = data.find_page(
+                data.find_course(snapshot, args["course"]), args["page"]
+            )
+            result = {
+                "title": page.get("title"),
+                "updated_at": page.get("updated_at"),
+                "text": data.html_to_text(page.get("body")),
+            }
+        elif name == "get_syllabus":
+            found = data.find_course(snapshot, args["course"])
+            result = {
+                "course": found.get("course_code"),
+                "text": data.html_to_text(found.get("syllabus_html")),
+            }
+        elif name == "list_course_files":
+            result = data.course_files(
+                data.find_course(snapshot, args["course"]), args.get("query")
+            )
+        elif name == "search_course_materials":
+            result = data.search_materials(
+                snapshot, args["query"], course, int(args.get("limit", 20))
+            )
+        else:
+            raise ToolError(f"unknown tool {name!r}")
+        return [_text({"synced_at": snapshot.get("synced_at"), "result": result})]
+
+    def read_file(self, file_id: int) -> list[dict[str, Any]]:
+        course, entry = data.find_file(self.snapshot(), file_id)
+        if not entry.get("local_path"):
+            raise ToolError(
+                f"{entry.get('display_name')} is not cached (locked, over the size cap or not yet downloaded)"
+            )
+        root = (self.data_dir / "files").resolve()
+        path = (self.data_dir / entry["local_path"]).resolve()
+        if not path.is_relative_to(root) or not path.is_file():
+            raise ToolError(f"cached copy of file {file_id} is missing")
+        mime = entry.get("content_type") or "application/octet-stream"
+        header = _text(
+            {
+                "course": course.get("course_code"),
+                "name": entry.get("display_name"),
+                "content_type": mime,
+                "size": path.stat().st_size,
+            }
+        )
+        if mime.startswith(TEXT_TYPES):
+            text = path.read_text(errors="replace")
+            if "html" in mime:
+                text = data.html_to_text(text)
+            return [header, {"type": "text", "text": text[:MAX_TEXT_CHARS]}]
+        if path.stat().st_size > MAX_BLOB_BYTES:
+            raise ToolError(
+                f"{entry.get('display_name')} is larger than {MAX_BLOB_BYTES >> 20} MiB"
+            )
+        blob = base64.b64encode(path.read_bytes()).decode()
+        uri = f"canvas://files/{file_id}"
+        return [
+            header,
+            {
+                "type": "resource",
+                "resource": {"uri": uri, "mimeType": mime, "blob": blob},
+            },
+        ]
+
+
+def _text(value: Any) -> dict[str, Any]:
+    return {"type": "text", "text": json.dumps(value, indent=1, default=str)}
+
+
+def handle(server: Server, message: dict[str, Any]) -> dict[str, Any] | None:
+    method = message.get("method")
+    if "id" not in message:
+        return None  # notification (initialized, cancelled)
+    reply: dict[str, Any] = {"jsonrpc": "2.0", "id": message["id"]}
+    params = message.get("params") or {}
+    if method == "initialize":
+        requested = params.get("protocolVersion")
+        reply["result"] = {
+            "protocolVersion": requested
+            if requested in PROTOCOL_VERSIONS
+            else PROTOCOL_VERSIONS[0],
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": "canvas", "version": "1"},
+            "instructions": (
+                "Read-only cache of the user's UW–Madison Canvas courses, synced every 30 minutes. "
+                "Results carry synced_at; call canvas_status when data looks stale."
+            ),
+        }
+    elif method == "ping":
+        reply["result"] = {}
+    elif method == "tools/list":
+        reply["result"] = {"tools": TOOLS}
+    elif method == "tools/call":
+        try:
+            content = server.call(params.get("name", ""), params.get("arguments") or {})
+            reply["result"] = {"content": content}
+        except (
+            ToolError,
+            data.CanvasLookupError,
+            KeyError,
+            ValueError,
+            TypeError,
+        ) as error:
+            text = (
+                f"missing argument {error}"
+                if isinstance(error, KeyError)
+                else str(error)
+            )
+            reply["result"] = {
+                "content": [{"type": "text", "text": text}],
+                "isError": True,
+            }
+    else:
+        reply["error"] = {"code": -32601, "message": f"method not found: {method}"}
+    return reply
+
+
+def serve(server: Server, stdin: TextIO, stdout: TextIO) -> None:
+    for line in stdin:
+        if not line.strip():
+            continue
+        try:
+            message = json.loads(line)
+        except ValueError:
+            reply: dict[str, Any] | None = {
+                "jsonrpc": "2.0",
+                "id": None,
+                "error": {"code": -32700, "message": "parse error"},
+            }
+        else:
+            reply = handle(server, message) if isinstance(message, dict) else None
+        if reply is not None:
+            stdout.write(json.dumps(reply) + "\n")
+            stdout.flush()
+
+
+if __name__ == "__main__":
+    serve(Server(Path(os.environ.get("CANVAS_DATA", "/data"))), sys.stdin, sys.stdout)

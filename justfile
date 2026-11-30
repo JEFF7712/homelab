@@ -34,6 +34,10 @@ worktree-gc *args:
 task-gc *args:
     python -m scripts.agent.task_gc {{args}}
 
+# Install or rotate the Canvas API token (hidden prompt, encrypted in place).
+canvas-token *args:
+    python -m scripts.canvas_token {{args}}
+
 # Read-only one-shot diagnosis of a Flux Kustomization or namespace.
 diag name *args:
     python -m scripts.agent.diag {{name}} {{args}}

@@ -1,0 +1,84 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: canvas
+  namespace: canvas
+  labels:
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app: canvas
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 60s
+---
+# UW–Madison student tokens last at most 30 days; rotation is
+# `just canvas-token` (docs/runbooks/canvas.md).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: canvas
+  namespace: canvas
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: canvas.rules
+      rules:
+        - alert: CanvasTokenMissing
+          expr: max(canvas_token_configured) == 0
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: No Canvas API token is installed
+            description: >-
+              The canvas cache has no token to sync with. Create one in Canvas
+              (Account > Settings > New Access Token) and install it with
+              `just canvas-token`.
+        - alert: CanvasTokenRejected
+          expr: max(canvas_token_configured) == 1 and max(canvas_token_valid) == 0
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: Canvas rejected the API token
+            description: >-
+              The token expired or was revoked; MCP answers come from the last
+              snapshot. Create a new token in Canvas and install it with
+              `just canvas-token`.
+        - alert: CanvasTokenExpiringSoon
+          expr: >-
+            max(canvas_token_expires_timestamp_seconds) - time() < 4 * 86400
+            and max(canvas_token_valid) == 1
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: Canvas API token expires within four days
+            description: >-
+              Create a new token in Canvas before it lapses and install it with
+              `just canvas-token`.
+        - alert: CanvasSyncStale
+          expr: >-
+            time() - max(canvas_sync_last_success_timestamp_seconds) > 6 * 3600
+            and max(canvas_token_valid) == 1
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: Canvas cache has not synced for six hours
+            description: >-
+              The token works but syncs fail. Check
+              `kubectl -n canvas logs deploy/canvas`.
+        - alert: CanvasCacheDown
+          expr: absent(up{namespace="canvas", job="canvas-metrics"} == 1)
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: The canvas cache worker is not being scraped
+            description: >-
+              Check `kubectl -n canvas get pods` and the pod's logs.
