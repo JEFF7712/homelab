@@ -1,0 +1,60 @@
+# song-timeline: All-In-One on CUDA 12.6 (torch 2.6, NATTEN 0.17.5).
+# Built by service_release with network (build_network): the builder stage
+# verifies every wheel against requirements.txt hashes, builds madmom from a
+# pinned commit and antlr4 from its hashed sdist with hashed build tools,
+# and fetches the pinned weights. The runtime installs offline from that
+# wheelhouse.
+ARG PYTHON_BASE=registry.rupan.dev/upstream/docker.io/library/python:3.12-slim-bookworm@sha256:34386ef0cb081344d7ec1c103ba398e6e9f64e9ab3a1509accc92a4e24a07258
+
+FROM ${PYTHON_BASE} AS builder
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends gcc g++ git ca-certificates \
+  && rm -rf /var/lib/apt/lists/*
+COPY requirements-build.txt requirements.txt /build/
+RUN pip install --no-cache-dir --require-hashes -r /build/requirements-build.txt
+# Hash-checked download of every runtime wheel and sdist, then wheels for the
+# sdists (antlr4) without build isolation, so only hashed tools build them.
+RUN pip download --no-cache-dir --require-hashes --no-deps --dest /dl \
+    --extra-index-url https://download.pytorch.org/whl/cu126 \
+    --find-links https://whl.natten.org \
+    -r /build/requirements.txt \
+  && mkdir /wheels \
+  && mv /dl/*.whl /wheels/ \
+  && for sdist in /dl/*.tar.gz; do \
+       pip wheel --no-cache-dir --no-deps --no-build-isolation -w /wheels "$sdist"; \
+     done
+# madmom has no wheel for current Python: build it from pinned commits of the
+# library and its models submodule (git checks the commit hashes).
+ARG MADMOM_COMMIT=27f032e8947204902c675e5e341a3faf5dc86dae
+ARG MADMOM_MODELS_COMMIT=7e3dc1b0cad499792767074d03c38b194b9b0a79
+RUN git init -q /src/madmom \
+  && git -C /src/madmom fetch -q --depth 1 https://github.com/CPJKU/madmom.git "$MADMOM_COMMIT" \
+  && git -C /src/madmom checkout -q FETCH_HEAD \
+  && test "$(git -C /src/madmom rev-parse HEAD)" = "$MADMOM_COMMIT" \
+  && rm -rf /src/madmom/madmom/models \
+  && git init -q /src/madmom/madmom/models \
+  && git -C /src/madmom/madmom/models fetch -q --depth 1 https://github.com/CPJKU/madmom_models.git "$MADMOM_MODELS_COMMIT" \
+  && git -C /src/madmom/madmom/models checkout -q FETCH_HEAD \
+  && test "$(git -C /src/madmom/madmom/models rev-parse HEAD)" = "$MADMOM_MODELS_COMMIT" \
+  && pip wheel --no-cache-dir --no-deps --no-build-isolation -w /wheels /src/madmom
+COPY fetch_weights.py /build/
+RUN python /build/fetch_weights.py /models
+
+FROM ${PYTHON_BASE}
+RUN apt-get update \
+  && apt-get install -y --no-install-recommends ffmpeg \
+  && rm -rf /var/lib/apt/lists/*
+RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
+  pip install --no-cache-dir --no-index --find-links /wheels /wheels/*.whl
+COPY --from=builder /models /models
+WORKDIR /app
+COPY timeline.py jobs.py natten_compat.py analyzer.py server.py /app/
+ENV PYTHONUNBUFFERED=1 \
+    HOME=/tmp \
+    TORCH_HOME=/models/torch \
+    HF_HUB_OFFLINE=1 \
+    MPLCONFIGDIR=/tmp/matplotlib \
+    NUMBA_CACHE_DIR=/tmp/numba
+USER 1000:1000
+EXPOSE 8890
+ENTRYPOINT ["python", "/app/server.py"]

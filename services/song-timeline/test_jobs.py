@@ -1,0 +1,89 @@
+from __future__ import annotations
+
+import tempfile
+import unittest
+from pathlib import Path
+
+import jobs
+
+
+class TestWindow(unittest.TestCase):
+    def test_window_spans_and_wraps(self) -> None:
+        window = jobs.parse_window("2-10")
+        self.assertEqual(
+            [h for h in range(24) if jobs.in_window(h, window)], list(range(2, 10))
+        )
+        night = jobs.parse_window("22-6")
+        self.assertTrue(jobs.in_window(23, night))
+        self.assertTrue(jobs.in_window(5, night))
+        self.assertFalse(jobs.in_window(12, night))
+
+    def test_bad_windows_are_rejected(self) -> None:
+        for spec in ("5-5", "25-3", "x-2"):
+            with self.subTest(spec=spec), self.assertRaises(ValueError):
+                jobs.parse_window(spec)
+
+
+class TestLibraryPaths(unittest.TestCase):
+    def test_paths_stay_inside_the_library(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "music"
+            (root / "Artist").mkdir(parents=True)
+            song = root / "Artist" / "song.flac"
+            song.write_bytes(b"")
+            self.assertEqual(
+                jobs.library_path(root, "Artist/song.flac"), song.resolve()
+            )
+            # Navidrome may report absolute paths under its music folder.
+            self.assertEqual(
+                jobs.library_path(root, (root / "Artist/song.flac").as_posix()),
+                song.resolve(),
+            )
+            self.assertIsNone(jobs.library_path(root, "../secret"))
+            self.assertIsNone(jobs.library_path(root, "/etc/passwd"))
+            self.assertIsNone(jobs.library_path(root, ""))
+            (root / "escape").symlink_to("/etc")
+            self.assertIsNone(jobs.library_path(root, "escape/passwd"))
+
+
+class TestStore(unittest.TestCase):
+    def setUp(self) -> None:
+        self._directory = tempfile.TemporaryDirectory()
+        self.path = Path(self._directory.name)
+        self.store = jobs.Store(self.path)
+
+    def tearDown(self) -> None:
+        self._directory.cleanup()
+
+    def test_on_demand_runs_first_and_at_any_hour(self) -> None:
+        self.store.ask_batch(["a", "b"])
+        self.store.ask_now("c")
+        self.assertEqual(self.store.next(batch_open=False), "c")
+        self.assertIsNone(self.store.next(batch_open=False))
+        self.assertEqual(self.store.next(batch_open=True), "a")
+
+    def test_batch_queue_survives_a_restart_and_skips_finished_songs(self) -> None:
+        self.assertEqual(self.store.ask_batch(["a", "b", "a"]), 2)
+        self.store.save("a", {"version": 1})
+        restarted = jobs.Store(self.path)
+        self.assertEqual(restarted.next(batch_open=True), "b")
+        self.assertEqual(restarted.ask_batch(["a"]), 0)
+        self.assertEqual(restarted.timeline("a"), {"version": 1})
+
+    def test_repeated_failures_leave_the_batch_until_asked_for(self) -> None:
+        for _ in range(jobs.MAX_FAILURES):
+            self.store.fail("bad")
+        self.assertEqual(self.store.ask_batch(["bad"]), 0)
+        self.assertEqual(self.store.status().failed, 1)
+        self.store.ask_now("bad")
+        self.assertEqual(self.store.next(batch_open=False), "bad")
+
+    def test_status_counts_timelines_not_bookkeeping(self) -> None:
+        self.store.ask_batch(["a", "b"])
+        self.store.save("a", {"version": 1})
+        status = self.store.status()
+        self.assertEqual((status.done, status.queued_batch), (1, 2))
+
+
+if __name__ == "__main__":
+    unittest.main()
