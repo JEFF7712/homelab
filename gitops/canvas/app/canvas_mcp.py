@@ -1,12 +1,11 @@
 """Read-only Canvas MCP server over stdio or streamable HTTP.
 
-Local clients start it through Kubernetes exec:
+Local clients start it as a subprocess, e.g. through Kubernetes exec:
 
     kubectl -n canvas exec -i deploy/canvas -c canvas -- python /app/canvas_mcp.py
 
-Remote clients (ChatGPT) reach `python canvas_mcp.py serve-http` at
-https://canvas-mcp.rupan.dev/mcp through the tunnel. Cloudflare Access
-signs the owner in with managed OAuth, and every request must carry a
+Remote clients (ChatGPT) reach `python canvas_mcp.py serve-http` at /mcp
+behind Cloudflare Access with managed OAuth; every request must carry a
 valid Access JWT for an allowed email (canvas_access.py).
 
 Every tool reads the snapshot the sync worker wrote; none calls Canvas,
@@ -38,7 +37,7 @@ JSON_HEADERS = {"Content-Type": "application/json"}
 
 COURSE = {
     "type": "string",
-    "description": "Course id, code (e.g. 'CHEM 562', 'CS 354') or part of its name",
+    "description": "Course id, code (e.g. 'CHEM 343', 'CS 252') or part of its name",
 }
 INCLUDE_OTHER = {
     "type": "boolean",
@@ -612,7 +611,7 @@ def handle(server: Server, message: dict[str, Any]) -> dict[str, Any] | None:
             "capabilities": {"tools": {"listChanged": False}},
             "serverInfo": {"name": "canvas", "version": "1"},
             "instructions": (
-                "Read-only cache of the user's UW–Madison Canvas courses, synced every 30 minutes. "
+                "Read-only cache of the user's Canvas courses, synced periodically. "
                 "Results carry synced_at; call canvas_status when data looks stale."
             ),
         }

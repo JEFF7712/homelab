@@ -1,0 +1,43 @@
+{
+  "repository": "JEFF7712/canvas-mcp",
+  "tag": "v0.1.0",
+  "commit": "9c82b418e9c493e6a34daf45eb49148de8eb7252",
+  "files": [
+    {
+      "path": "app/canvas_access.py",
+      "sha256": "015404eb365827de9041240f60f291a702bf259c66dc3ef7082be6a764fece4c"
+    },
+    {
+      "path": "app/canvas_client.py",
+      "sha256": "504eec5d039e74103e2ef270c726c86a5693dea587861d904d1464045f41dd17"
+    },
+    {
+      "path": "app/canvas_data.py",
+      "sha256": "852698b4fe94b1f4c08690f46ff698c300c60f10346babee117f80e6dec9c5c8"
+    },
+    {
+      "path": "app/canvas_mcp.py",
+      "sha256": "61ef46842be9f98bab5138e7371d9539ef517dd206abc4062c5ddc3ab0fd84bb"
+    },
+    {
+      "path": "app/canvas_notify.py",
+      "sha256": "0e29571a74b7eb2d710600d2de26df0b7ae4176e5a6eaee2eeacea4a9c451050"
+    },
+    {
+      "path": "app/canvas_semantic.py",
+      "sha256": "b20d21072e211f34c23e0b7e6aa984ea687d24e2bc3bf4a625ea43f75d9ec16a"
+    },
+    {
+      "path": "app/canvas_sync.py",
+      "sha256": "8ffa0dd5a1a3533bdd996592f69525c28ce6319ac4e5ef3e4c1ceff23d7b6bc1"
+    },
+    {
+      "path": "vendor/manifest.json",
+      "sha256": "e8680b3e95c8056466241e0e50745645f1a28865e6db9e3075da394cd57004e7"
+    },
+    {
+      "path": "vendor/pypdf-7.1.0-py3-none-any.whl",
+      "sha256": "47cca6b24bdcf4c4d65b5f7b8b972535c61710a061261e737688777cfd9a7bfb"
+    }
+  ]
+}

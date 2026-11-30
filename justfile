@@ -38,6 +38,10 @@ task-gc *args:
 canvas-token *args:
     python -m scripts.canvas_token {{args}}
 
+# Vendor a tagged JEFF7712/canvas-mcp release into gitops/canvas.
+canvas-vendor tag *args:
+    python -m scripts.canvas_vendor {{tag}} {{args}}
+
 # Read-only one-shot diagnosis of a Flux Kustomization or namespace.
 diag name *args:
     python -m scripts.agent.diag {{name}} {{args}}

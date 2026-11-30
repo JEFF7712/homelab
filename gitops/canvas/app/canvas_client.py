@@ -18,7 +18,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-USER_AGENT = "homelab-canvas-cache/1 (read-only)"
+USER_AGENT = "canvas-mcp/0.1 (read-only)"
 LINK_NEXT = re.compile(r'<([^>]+)>;\s*rel="next"')
 
 
