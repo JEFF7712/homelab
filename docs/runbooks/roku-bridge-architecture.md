@@ -1,6 +1,6 @@
 # Roku Bulb Bridge Architecture
 
-The bedroom Roku bulbs (`light.desk_lamp_desk_lamp`, `light.floor_lamp_floor_lamp`, `light.light_strip_light_strip`) are **not** on Z2M and **not** on the HA Roku integration. They are Wyze-derived Roku BC1000X / RK_BA19C hardware controlled by a custom MQTT bridge daemon that translates HA light commands into encrypted HTTP requests on TCP 88. If you are debugging bulb behavior and reach for the Z2M UI, you are looking at the wrong system.
+The bedroom Roku bulbs (`light.desk_lamp_desk_lamp`, `light.floor_lamp_floor_lamp`) are **not** on Z2M and **not** on the HA Roku integration. They are Wyze-derived Roku BC1000X / RK_BA19C hardware controlled by a custom MQTT bridge daemon that translates HA light commands into encrypted HTTP requests on TCP 88. If you are debugging bulb behavior and reach for the Z2M UI, you are looking at the wrong system.
 
 ## Data flow
 
@@ -48,7 +48,6 @@ HA's MQTT JSON light integration drifted from `rgb_color: [r, g, b]` (flat list)
 
 - `flake/modules/adguard-netbird/roku-bridge.nix` — systemd unit, sops-nix secrets, and bridge user; loads the pinned script below. `mosquitto.nix` in the same directory sets up the broker user/ACL.
 - `flake/modules/adguard-netbird/roku-bridge.py` — bridge Python vendored from `github.com/JEFF7712/roku-bulb-local@7b71741` (`scripts/bridge.py`); canonical source for the deployed closure. Re-pin by copying the file and updating the rev in `roku-bridge.nix` (`tests/test_roku_bridge_contract.py` enforces the hash).
-- `flake/modules/adguard-netbird/roku-cloud-bridge.nix` + `roku-cloud-bridge.py` — cloud fallback for bulbs whose firmware closed the LAN port-88 server (LS1016X strip on 1.2.1.13, zero LAN ports on a full 1-1024 sweep). Speaks the same MQTT topics and discovery identity as the LAN bridge, so HA needs no changes. Only list a bulb here after REMOVING it from the LAN bridge config. Reuses the roku-bridge broker credential. Session cookies self-renew into `/var/lib/roku-cloud-bridge/cookies.json`; the daemon falls back to the `roku-cloud-cookies` seed only when that state is missing or invalid.
 - `/home/rupan/projects/roku-bulb-local/scripts/local_set.py` — single-PID tester, useful for bypassing HA and the bridge entirely.
 - `/home/rupan/projects/roku-bulb-local/tests/test_bridge.py` — unit tests for `ha_to_plist` and `commanded_state`.
 - `/home/rupan/projects/roku-bulb-local/docs/local-http-api.md` — full protocol reference (encryption, pids, OUI checks, crash warning about nested-object `characteristics`).
@@ -160,9 +159,7 @@ frame stream rather than the docs:
   intended RGB instead of squaring it with the level.
 
 Pixel order is desk, floor and must match the LedFx group-virtual
-segment order. The bedroom light strip (`7C67AB2A0505`) is excluded from
-both: a firmware update broke its local control, and `roku-cloud-bridge`
-now owns it separately. Do not add it to the per-frame music relay. Slugs (`7C67AB0A83AB`, `7C67AB1623B7`) are
+segment order. Slugs (`7C67AB0A83AB`, `7C67AB1623B7`) are
 MAC-derived topic fragments, already visible as retained discovery topics,
 so they live in the plain store config in `ledfx-roku-bridge.nix`. The relay
 reuses the `roku-bridge` broker credential, so no new mosquitto user or
@@ -202,12 +199,6 @@ For rollback, revert the gateway source change and deploy it through the
 fleet workflow. Reactivate the old virtual only when deliberately restoring
 the legacy music-lighting behaviour; doing so restores the competing writer.
 
-Coordination note for the strip cloud bridge: keep music frames off the
-`roku/light/7C67AB2A0505/set` topic or throttle there. If that topic ever
-drives cloud calls, this relay's per-frame output would become per-frame
-cloud API calls and hit rate limits. The relay only publishes for its
-configured pixels, so today that topic is silent from music mode.
-
 API gotchas, learned live: create devices with `POST /api/devices` **with**
 `id`; create virtuals/scenes with `POST` **without** `id` (the id slugifies
 from `name`); set virtual segments with `POST /api/virtuals/<id>`
@@ -232,56 +223,21 @@ The `virtuals` list on a device is derived: one entry per segment referencing
 it. A music virtual with two segments on one device therefore lists that device
 twice, which is expected and not a duplicate-registration bug.
 
-## Bulb ownership must stay disjoint
+## Retired Roku light strip
 
-A MAC belongs to exactly one bridge. The local bridge serves the
-`roku-bridge-bulbs` secret, the cloud bridge serves `roku-cloud-bulbs`, and
-they must not overlap: both subscribe to `roku/light/<slug>/set` and publish
-`roku/light/<slug>/state`, so an overlap means two writers on one bulb and
-flapping optimistic state. Current split: desk and floor on the local bridge,
-the LS1016X strip on the cloud bridge.
-
-Both lists live in `secrets/hosts/adguard-netbird-01.sops.yaml` (edit with
-`sops` on that path) and reach the daemons through sops-nix. Each secret's
-`restartUnits` restarts its bridge whenever activation changes the list. Before
-that, a `RemainAfterExit` staging oneshot left a daemon serving the previous
-list from memory: the strip stayed double-answered after being moved to the
-cloud bridge, and the local bridge logged a 3s timeout per command for every
-strip command the cloud bridge handled correctly.
-
-To confirm the split without exposing bulb encryption material, run this on
-`adguard-netbird-01`. Discover the interpreter from the active unit rather than
-copying a Nix store hash from an old generation:
-
-```bash
-bridge_python=$(systemctl show roku-bridge.service -p ExecStart --value | sed -n 's/.*path=\([^ ;]*\).*/\1/p')
-test -x "$bridge_python"
-sudo "$bridge_python" - <<'PYROKU'
-from pathlib import Path
-import yaml
-
-members = {}
-for name in ("roku-bridge-bulbs", "roku-cloud-bulbs"):
-    config = yaml.safe_load((Path("/run/secrets") / name).read_text())
-    macs = {row["mac"].replace(":", "").upper() for row in config["bulbs"]}
-    members[name] = macs
-    print(name, ", ".join(sorted(macs)))
-overlap = members["roku-bridge-bulbs"] & members["roku-cloud-bulbs"]
-print("overlap:", ", ".join(sorted(overlap)) or "none")
-raise SystemExit(bool(overlap))
-PYROKU
-```
-
-Only MAC-derived topic identifiers are printed. Never `cat` the bulb config,
-cloud cookie seed, or broker environment: they contain credentials. Compare the
-reported ownership with the units' current discovery/subscribe log entries;
-a daemon logging a MAC outside its configured set can be serving stale state.
+The bedroom also had a Roku LS1016X light strip (`7C67AB2A0505`). A firmware
+update (1.2.1.13) closed its LAN port-88 server, so it ran on a separate
+`roku-cloud-bridge` that drove it through the Roku cloud. A WLED strip in the
+bedroom replaced it on 2026-11-30, and the cloud bridge, its unit and its
+`roku-cloud-bulbs` and `roku-cloud-cookies` secrets were removed from the host. The local
+bridge serves only the desk and floor lamps; do not add another bridge that
+answers the same `roku/light/<slug>/set` topics, because two writers on one
+bulb flap its optimistic state.
 
 ## Debug commands
 
 ```bash
 ssh adguard-netbird-01 'sudo journalctl -u roku-bridge -n 40 --no-pager'
-ssh adguard-netbird-01 'sudo journalctl -u roku-cloud-bridge -n 40 --no-pager'
 ssh adguard-netbird-01 'systemctl show roku-bridge.service -p ExecStart -p EnvironmentFiles'
 ```
 

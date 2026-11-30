@@ -196,13 +196,8 @@ class HostSecretsTest(unittest.TestCase):
             config["secrets"]["roku-bridge-bulbs"]["restartUnits"],
             ["roku-bridge.service"],
         )
-        self.assertEqual(
-            config["secrets"]["roku-cloud-bulbs"]["restartUnits"],
-            ["roku-cloud-bridge.service"],
-        )
         for template, unit in (
             ("roku-bridge-mqtt.env", "roku-bridge.service"),
-            ("roku-cloud-bridge-mqtt.env", "roku-cloud-bridge.service"),
             ("ledfx-roku-bridge-mqtt.env", "ledfx-roku-bridge.service"),
             ("zigbee2mqtt-secret.yaml", "zigbee2mqtt-secrets.service"),
         ):
@@ -213,19 +208,20 @@ class HostSecretsTest(unittest.TestCase):
         config = self.evaluated["adguard-netbird-01"]
         self.assertNotIn("ledfx-zigbee-bridge", config["units"])
         self.assertNotIn("ledfx-zigbee-bridge-mqtt.env", config["templates"])
+        # The Roku light strip was replaced by a WLED strip; its cloud bridge
+        # and both secrets went with it.
+        self.assertNotIn("roku-cloud-bridge", config["units"])
+        self.assertNotIn("roku-cloud-bridge-mqtt.env", config["templates"])
+        self.assertNotIn("roku-cloud-bulbs", config["secrets"])
+        self.assertNotIn("roku-cloud-cookies", config["secrets"])
         self.assertIn("ledfx-roku-bridge", config["units"])
 
     def test_bridges_read_owned_secrets_directly(self) -> None:
         config = self.evaluated["adguard-netbird-01"]
         self.assertEqual(config["secrets"]["roku-bridge-bulbs"]["owner"], "roku-bridge")
-        for name in ("roku-cloud-bulbs", "roku-cloud-cookies"):
-            self.assertEqual(config["secrets"][name]["owner"], "roku-cloud-bridge")
         bridge = config["units"]["roku-bridge"]
         self.assertIn("--config /run/secrets/roku-bridge-bulbs", bridge)
         self.assertIn("/run/secrets/rendered/roku-bridge-mqtt.env", bridge)
-        cloud = config["units"]["roku-cloud-bridge"]
-        self.assertIn("--cookie-seed /run/secrets/roku-cloud-cookies", cloud)
-        self.assertIn("--cookies /var/lib/roku-cloud-bridge/cookies.json", cloud)
 
     def test_service_secrets_restart_their_consumers(self) -> None:
         ci_host = self.evaluated["homelab-04"]
