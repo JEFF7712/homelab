@@ -12,12 +12,6 @@ let
   # where roku-bridge translates to encrypted bulb requests. Pixel order must
   # match the LedFx group-virtual segment order: desk, floor.
   #
-  # The bedroom light strip is intentionally excluded: a firmware update broke
-  # its local control and a separate cloud implementation is in progress.
-  # Driving it through this relay would only error-spam roku-bridge, and if
-  # that cloud path ever subscribes to these same set topics it must throttle
-  # there, per-frame relay output would become per-frame cloud API calls.
-  #
   # Slugs are MAC-derived MQTT topic fragments, already visible on the LAN as
   # retained discovery topics, so they live in a plain store config. The relay
   # reuses the roku-bridge broker credential (whose ACL already covers

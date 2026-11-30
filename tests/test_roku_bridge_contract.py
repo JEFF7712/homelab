@@ -7,7 +7,6 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 MOSQUITTO = ROOT / "flake/modules/adguard-netbird/mosquitto.nix"
 BRIDGE = ROOT / "flake/modules/adguard-netbird/roku-bridge.nix"
-CLOUD_BRIDGE = ROOT / "flake/modules/adguard-netbird/roku-cloud-bridge.nix"
 BRIDGE_PY = ROOT / "flake/modules/adguard-netbird/roku-bridge.py"
 BRIDGE_REV = "7b717417f7b2dda0c5d112163b402b0b8fcd6f03"
 BRIDGE_SHA256 = "eff5614a9a31ecd0aaf113e45acfaa9cbd251184b4d3e559a3f4dddd57d03f9d"

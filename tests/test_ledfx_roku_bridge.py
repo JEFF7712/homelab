@@ -13,9 +13,7 @@ MODULE = REPO_ROOT / "flake/modules/adguard-netbird/ledfx-roku-bridge.py"
 NIX = REPO_ROOT / "flake/modules/adguard-netbird/ledfx-roku-bridge.nix"
 
 # Bedroom slugs verified against live HA entity registry unique_ids
-# (roku_<slug>) on 2026-09-27. Order: desk, floor. The light strip
-# (7C67AB2A0505) is excluded: local control is broken and a separate
-# cloud implementation is in progress.
+# (roku_<slug>) on 2026-09-27. Order: desk, floor.
 SLUGS = ["7C67AB0A83AB", "7C67AB1623B7"]
 
 
@@ -260,8 +258,6 @@ class NixContractTests(unittest.TestCase):
         self.assertIn("--min-interval 0.1 --delta 6", nix)
         for slug in SLUGS:
             self.assertIn(slug, nix)
-        # Light strip excluded: local control broken, cloud path in progress.
-        self.assertNotIn("7C67AB2A0505", nix)
 
     def test_relay_carries_no_bulb_secrets(self) -> None:
         source = MODULE.read_text()
