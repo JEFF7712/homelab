@@ -27,9 +27,8 @@ import timeline
 
 WEIGHTS = Path(os.environ.get("ALLIN1_WEIGHTS", "/models/allinone"))
 MODEL = os.environ.get("ALLIN1_MODEL", "harmonix-all")
-ONSET_SR = 22050
-ONSET_HOP = ONSET_SR // timeline.ENVELOPE_FPS
 ONSET_MELS = 40
+STEMS = ("drums", "bass", "other", "vocals")
 
 
 def _local_checkpoint(repo_id: str, filename: str, **_: Any) -> str:
@@ -58,25 +57,35 @@ def beat_energy(
     return energy
 
 
-def onset_envelope(path: Path) -> tuple[list[float], float]:
-    """Half-wave rectified change in log mel energy at ENVELOPE_FPS, and the
-    duration in seconds."""
-    audio, sr = librosa.load(path, sr=ONSET_SR, mono=True)
+def onset_envelope(audio: np.ndarray, sr: int) -> list[float]:
+    """Half-wave rectified change in log mel energy at ENVELOPE_FPS."""
     mel = librosa.feature.melspectrogram(
-        y=audio, sr=sr, hop_length=ONSET_HOP, n_fft=2048, n_mels=ONSET_MELS
+        y=audio,
+        sr=sr,
+        hop_length=sr // timeline.ENVELOPE_FPS,
+        n_fft=4096,
+        n_mels=ONSET_MELS,
     )
     level = np.log1p(mel.sum(axis=0))
-    onsets = np.maximum(0.0, np.diff(level, prepend=level[:1]))
-    return onsets.tolist(), len(audio) / sr
+    return np.maximum(0.0, np.diff(level, prepend=level[:1])).tolist()
 
 
-def _low_band(stems: Path) -> tuple[np.ndarray, int]:
-    drums, sr = soundfile.read(stems / "drums.wav", always_2d=True)
-    bass, bass_sr = soundfile.read(stems / "bass.wav", always_2d=True)
-    if bass_sr != sr:
+def read_stems(stems: Path) -> tuple[np.ndarray, np.ndarray, int]:
+    """Mono low band (drums and bass) and full mix from demucs' WAV stems.
+    The stems, not the source file: libsndfile fails to seek in some FLACs
+    ("Internal psf_fseek() failed"), and the stems add up to the mix."""
+    tracks = {}
+    rates = set()
+    for name in STEMS:
+        data, sr = soundfile.read(stems / f"{name}.wav", always_2d=True)
+        tracks[name] = data.mean(axis=1)
+        rates.add(sr)
+    if len(rates) != 1:
         raise ValueError("demucs stems disagree on sample rate")
-    length = min(len(drums), len(bass))
-    return (drums[:length] + bass[:length]).mean(axis=1), sr
+    length = min(len(t) for t in tracks.values())
+    low = tracks["drums"][:length] + tracks["bass"][:length]
+    mix = sum(t[:length] for t in tracks.values())
+    return low, mix, rates.pop()
 
 
 def analyze(path: Path, relative: str, work: Path, device: str) -> dict[str, Any]:
@@ -94,8 +103,9 @@ def analyze(path: Path, relative: str, work: Path, device: str) -> dict[str, Any
             keep_byproducts=True,
             multiprocess=False,
         )
-        low, sr = _low_band(work / "demix" / "htdemucs" / path.stem)
-        onsets, duration = onset_envelope(path)
+        low, mix, sr = read_stems(work / "demix" / "htdemucs" / path.stem)
+        onsets = onset_envelope(mix.astype(np.float32), sr)
+        duration = len(mix) / sr
         beats = [float(t) for t in result.beats]
         return timeline.build(
             path=relative,

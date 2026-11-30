@@ -82,10 +82,9 @@ not prove deployment. The following records the initial 2026-10-16 rollout:
 3. Add `SPOTIFY_MATRIX_HA_TOKEN` to `gitops/secrets/homelab-values.sops.yaml`
    using SOPS, without changing unrelated values.
 4. Provision the project-specific `publisher-spotify-matrix` registry identity
-   using `docs/runbooks/local-registry.md`. The candidate lock entry prepares
-   its repository-specific access policy. Do not reuse another application's
-   publisher credential. A new scoped publisher was provisioned with protected rollback files,
-   preserving all unrelated live registry users and policy entries.
+   with the `registry-provision-publishers` operation
+   (`docs/runbooks/local-registry.md`). The lock entry prepares its
+   repository-specific access policy.
 5. Publish the qualified image and both lock-listed tags to
    `registry.rupan.dev/apps/spotify-matrix`. Verify the remote manifest digest
    equals the Deployment pin and record publication evidence in the lock.

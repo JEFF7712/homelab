@@ -238,8 +238,8 @@ access; the recipe sets a fresh password, restarts zot once, verifies the
 credential, installs the deployment-scoped Woodpecker secret
 `registry_<name>_publisher_auth_file`, and prints the rollback htpasswd path.
 
-New service releases (`scripts/ci/service_release.py`) use a builder-held
-credential instead (`auth_variable=None`), so they need no operator step.
+Service releases (`scripts/ci/service_release.py`) use a builder-held
+credential instead, so they need no operator step.
 `just ship --resume <main> --deploy registry-provision-publishers` checks
 that the live policy grants each such release's publisher, leaves a held
 credential that still authenticates alone, and otherwise swaps a fresh
@@ -248,8 +248,8 @@ printed), verifies it and installs the auth file at
 `/persist/service-release-ci/publishers/<release>.json` on homelab-04 for the
 `service-release` account. The run uses the fleet deploy key and creates no
 Woodpecker secret. Because `registry_htpasswd_file` never learns these
-entries, `deploy-registry-platform` merges the live entries of builder-held
-identities the secret lacks before installing it. To rotate one, remove its
+entries, `deploy-registry-platform` replaces whatever the secret holds for a
+builder-held identity with its live entry before installing it. To rotate one, remove its
 auth file on homelab-04 (root) and rerun the operation.
 
 The snapshot command is read-only against the cluster. Review the generated

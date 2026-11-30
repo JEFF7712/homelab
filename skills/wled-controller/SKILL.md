@@ -32,7 +32,7 @@ A factory reset loses every setting and both passwords. Keep the config entry an
 - `/json/cfg` takes OTA fields (`lock`, `lock-wifi`, `aota`, `same-subnet`, the passcode) only while unlocked or with the current passcode; the script sends the Secret's passcode. With `same-subnet` on, uploads from the pod's subnet are refused, so `flash` unlocks first and `apply` locks again.
 - `ota.lock-wifi` makes the Wi-Fi settings page answer 401 while OTA is locked. To move a controller to another network, unlock OTA in Security settings with the passcode first, or factory-reset it.
 - WLED saves a preset from an API body only with `"o": true` (`preset_save_body`); without it WLED saves the live state instead.
-- Colour gamma (`light.gc.col` 2.8) must be on for LedFx colours to look right; realtime gamma (`if.live.no-gc: false`) does nothing without it. Gledopto ships with it off.
+- Colour gamma (`light.gc.col` 2.8) must be on for LedFx colours to look right; realtime gamma (`if.live.no-gc: false`) does nothing without it. Gledopto ships with it off. WLED reports `col` as the gamma value `light.gc.val`, so a board left at the factory 2.2 shows `col` 2.2 however often `col` is set; the baseline sets both.
 - Gledopto's factory firmware is their own fork (`repo: GLEDOPTO/WLED`) and lags upstream; the official ESP32 build works on their boards over OTA.
 - A WLED reboot turns the strip off (`def.on: false`); `apply --reboot` and `flash` put back the on/brightness/segment state they saw before.
 - Renaming in WLED changes the Home Assistant device name only when the device has no `name_by_user`; entity IDs never change.

@@ -1,8 +1,7 @@
 """Provision builder-held service-release publishers from CI.
 
 `provision` runs as the `registry-provision-publishers` operation. For every
-service release whose credential lives on the builder (`auth_variable=None`
-in scripts/ci/service_release.py) it checks that the live zot policy grants
+service release in scripts/ci/service_release.py it checks that the live zot policy grants
 that release's publisher identity, and does nothing when the builder already
 holds a credential that authenticates. Otherwise it generates a password,
 swaps the htpasswd entry on the registry host with one zot restart (guarded by
@@ -12,7 +11,7 @@ account. Passwords are never printed.
 
 The registry_htpasswd_file Woodpecker secret does not learn these entries, so
 deploy-registry-platform runs `merge` to keep the live entries of builder-held
-identities that the secret lacks.
+identities in place of whatever the secret holds for them.
 """
 
 from __future__ import annotations
@@ -41,26 +40,27 @@ BUILDER_HOST = "rupan@10.0.30.14"
 BUILDER_ACCOUNT = "service-release"
 
 
-def host_releases() -> list[Release]:
-    return [release for release in RELEASES.values() if release.auth_variable is None]
-
-
 def host_identities() -> set[str]:
-    return {release.identity for release in host_releases()}
+    return {release.identity for release in RELEASES.values()}
 
 
 def merge(secret: str, live: str, identities: set[str]) -> str:
-    """The secret's htpasswd plus live entries of `identities` it lacks."""
-    entries = secret.splitlines()
-    present = {line.split(":", 1)[0] for line in entries if ":" in line}
-    kept = [
-        line
-        for line in live.splitlines()
-        if ":" in line
-        and line.split(":", 1)[0] in identities
-        and line.split(":", 1)[0] not in present
+    """The secret's htpasswd with the live entries for `identities`.
+
+    The provisioner owns those identities on the registry host, so an entry
+    the secret still holds for one (from before it moved to the builder) is
+    stale. Without a live entry the secret's is kept.
+    """
+
+    def user(line: str) -> str:
+        return line.split(":", 1)[0]
+
+    held = [
+        line for line in live.splitlines() if ":" in line and user(line) in identities
     ]
-    return "\n".join([*entries, *kept]) + "\n"
+    replaced = {user(line) for line in held}
+    kept = [line for line in secret.splitlines() if user(line) not in replaced]
+    return "\n".join([*kept, *held]) + "\n"
 
 
 def held_login(raw: bytes) -> tuple[str, str] | None:
@@ -98,7 +98,7 @@ def provision() -> None:
     users = remote(REGISTRY_HOST, "sudo cat /persist/zot/htpasswd")
     entries = users.decode().splitlines()
     issued: list[tuple[Release, str]] = []
-    for release in host_releases():
+    for release in RELEASES.values():
         if publisher_identity(policy, release.repository) != release.identity:
             raise ValueError(
                 f"{release.repository} policy grants another publisher than "

@@ -21,16 +21,10 @@ shared infrastructure changes. Review the source diff and install the updated
 immutable Woodpecker operation catalog using the existing CI platform procedure.
 Merely merging the operation JSON does not activate the server-owned catalog.
 
-Provision the protected Woodpecker file secret
-`registry_spotify_matrix_publisher_auth_file` with an OCI auth document naming only
-`registry.rupan.dev`, authenticated as `publisher-spotify-matrix`. Scope it to
-the protected homelab deployment workflow using the same event and image-filter
-settings as `registry_jarvis_publisher_auth_file`. Do not replace the global
-Docker login, share another project's publisher, or give agents maintenance
-credentials. Recover the existing credential through its authorized store if
-available. If it cannot be recovered, rotate only this publisher using
-[the registry rotation procedure](local-registry.md#rotating-a-publisher-credential).
-Preserve all other identities, ACL entries, and file ownership.
+The `publisher-spotify-matrix` credential is held by the builder on
+homelab-04, not by the job. Provision or replace it with
+`just ship --resume <main> --deploy registry-provision-publishers`
+([local registry](local-registry.md)); no Woodpecker secret is involved.
 
 The operation also uses the existing node reader password for pulling the
 pinned Python base and `service_release_ssh_key` for its builder; it never
