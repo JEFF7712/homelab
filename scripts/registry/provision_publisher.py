@@ -118,12 +118,12 @@ def woodpecker(method: str, path: str, body: Any = None) -> tuple[int, Any]:
         return error.code, None
 
 
-def verify(identity: str, password: str) -> None:
+def verify(identity: str, password: str, attempts: int = 30) -> None:
     token = base64.b64encode(f"{identity}:{password}".encode()).decode()
     request = urllib.request.Request(
         f"https://{REGISTRY}/v2/", headers={"Authorization": "Basic " + token}
     )
-    for _ in range(30):
+    for _ in range(attempts):
         try:
             with urllib.request.urlopen(request, timeout=10):
                 return

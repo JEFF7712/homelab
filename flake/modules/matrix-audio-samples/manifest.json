@@ -20,50 +20,50 @@
       "sha256": "a313a4283e1481f4de654d57263ae3da25d1890cde01b8115d230f51f1749e95",
       "license": "CC0-1.0"
     },
-    "wick": {
-      "title": "Slow wick 1",
-      "creator": "Joseph SARDIN",
-      "url": "https://bigsoundbank.com/slow-wick-1--s1306.html",
-      "download": "https://bigsoundbank.com/UPLOAD/bwf-en/1306.wav",
-      "sha256": "d94c18ca584c546ef1bd8a41f51da59558c8f15b2f8e0cea2362924d5b5c02f9",
+    "kinoton": {
+      "title": "Firework Single Rocket #1, #2 and #3 (pack Playing With Fire)",
+      "creator": "Kinoton",
+      "url": "https://freesound.org/people/Kinoton/packs/19738/",
+      "download": "https://cdn.freesound.org/previews/347/347163_2247456-hq.mp3, https://cdn.freesound.org/previews/455/455547_2247456-hq.mp3, https://cdn.freesound.org/previews/455/455546_2247456-hq.mp3",
+      "sha256": "per clip in source_file_sha256",
       "license": "CC0-1.0"
     }
   },
-  "preparation": "ffmpeg mono float32 at 48000 Hz; crop; subtract DC mean; linear edge fades (2 ms in, 30 ms out); gain to RMS 0.10 with peak capped at 0.70; round to signed 16-bit little-endian. No pitch shifts, synthesized layers, or runtime downloads.",
+  "preparation": "ffmpeg (launches: FFmpeg 9.0.1 from the public HQ previews) mono float32 at 48000 Hz; crop; subtract DC mean; linear edge fades (2 ms in, 30 ms out); gain to RMS 0.10 with peak capped at 0.70; round to signed 16-bit little-endian. No pitch shifts, synthesized layers, or runtime downloads.",
   "samples": {
     "launch": [
       {
         "file": "launch-1.pcm",
-        "frames": 40800,
-        "sha256": "4c979e1801d03c39999222219d0d7d4a78f0912726f929e38ab20112b8efc335",
-        "source": "wick",
-        "source_file": "wick.wav",
-        "source_file_sha256": "d94c18ca584c546ef1bd8a41f51da59558c8f15b2f8e0cea2362924d5b5c02f9",
-        "start_seconds": 1.73,
-        "duration_seconds": 0.85,
-        "gain": 2.010718046416903
+        "frames": 62400,
+        "sha256": "0123cf0b3d40114e64d0e6d87cc8bea2e070335f13a088e5a91d5e0c5f06b639",
+        "source": "kinoton",
+        "source_file": "347163.mp3",
+        "source_file_sha256": "dbd1161d175cd8d9e1dff3e0353af409245446255cbfca51e662b10ff78f3b81",
+        "start_seconds": 0.0,
+        "duration_seconds": 1.3,
+        "gain": 0.7917191237279864
       },
       {
         "file": "launch-2.pcm",
-        "frames": 40800,
-        "sha256": "8753891c1eb70c417d57a13cb4237132a90667b07b96b37afc9220bdb64264e7",
-        "source": "wick",
-        "source_file": "wick.wav",
-        "source_file_sha256": "d94c18ca584c546ef1bd8a41f51da59558c8f15b2f8e0cea2362924d5b5c02f9",
-        "start_seconds": 3.2,
-        "duration_seconds": 0.85,
-        "gain": 0.8806201897027571
+        "frames": 62400,
+        "sha256": "73be45d376c5f82b62c5fb612b3b317bcbb3e05e2ba1923f48e559a44c847e6d",
+        "source": "kinoton",
+        "source_file": "455547.mp3",
+        "source_file_sha256": "6dff89d75413f846abc7f90ddd734051fa6c790ebe8df3c9eab3057655a6bfe5",
+        "start_seconds": 0.0,
+        "duration_seconds": 1.3,
+        "gain": 0.7889286085619988
       },
       {
         "file": "launch-3.pcm",
-        "frames": 40800,
-        "sha256": "6dd9330da205a61e5125aecda699d7dc26d576d1df82d4650541416c452f17bc",
-        "source": "wick",
-        "source_file": "wick.wav",
-        "source_file_sha256": "d94c18ca584c546ef1bd8a41f51da59558c8f15b2f8e0cea2362924d5b5c02f9",
-        "start_seconds": 6.4,
-        "duration_seconds": 0.85,
-        "gain": 0.7657299434801005
+        "frames": 100800,
+        "sha256": "4f1f48f876ec3c35cd7d11652b6443396277c4f509ef894ab46bc7d33ff6ad37",
+        "source": "kinoton",
+        "source_file": "455546.mp3",
+        "source_file_sha256": "64daf74399d96a66067f8d8e5ff0e0dc27b31aeefb8eb90f590fbe841ff2f415",
+        "start_seconds": 0.0,
+        "duration_seconds": 2.1,
+        "gain": 0.7110895326428766
       }
     ],
     "boom": [

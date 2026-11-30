@@ -12,8 +12,11 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.ci.service_release import (
+    FAILURE_TAIL,
     REGISTRY,
     RELEASES,
+    check_request,
+    execute,
     pinned_base,
     preflight,
     promotion_patch,
@@ -92,6 +95,33 @@ class MatrixReleaseTests(unittest.TestCase):
                     }
                 )
             run.assert_not_called()
+
+    def test_builder_held_release_refuses_a_supplied_credential(self) -> None:
+        request = {
+            "release": "song-timeline",
+            "sha": "a" * 40,
+            "number": 1,
+            "parent": 1,
+            "registry_read_password": "reader",
+        }
+        check_request(request)
+        with self.assertRaisesRegex(ValueError, "builder-held"):
+            check_request(
+                {**request, "publisher_auth": auth("publisher-song-timeline")}
+            )
+
+    def test_a_failed_command_carries_its_log_tail_to_the_ci_log(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "release.log"
+            log.write_text("".join(f"earlier {n}\n" for n in range(200)))
+            script = (
+                "print('pushing layer'); print('error: blob upload unknown'); exit(1)"
+            )
+            with self.assertRaises(RuntimeError) as raised:
+                execute(["python3", "-c", script], log)
+        lines = str(raised.exception).splitlines()
+        self.assertEqual(lines[-2:], ["pushing layer", "error: blob upload unknown"])
+        self.assertEqual(len(lines), FAILURE_TAIL + 1)
 
     def test_preflight_only_reads_registry(self) -> None:
         with patch(
@@ -258,7 +288,13 @@ class MatrixReleaseTests(unittest.TestCase):
             with self.subTest(release=release.name):
                 operation = catalog[release.name.removeprefix("spotify-") + "-publish"]
                 self.assertTrue(operation["mutation"])
-                self.assertIn(release.auth_variable, operation["file_secrets"])
+                if release.auth_variable is None:
+                    # Builder-held: no publisher secret reaches the job.
+                    self.assertFalse(
+                        [n for n in operation["environment"] if "PUBLISHER" in n]
+                    )
+                else:
+                    self.assertIn(release.auth_variable, operation["file_secrets"])
                 self.assertIn(
                     f"python -m scripts.ci.service_release coordinate {release.name}",
                     operation["commands"],

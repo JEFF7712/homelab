@@ -70,16 +70,11 @@ publisher exists.
 1. Deploy the access policy that reserves `apps/song-timeline` for
    `publisher-song-timeline` (`RESERVED_FIRST_PARTY`):
    `just ship --resume <merge-sha> --deploy deploy-registry-platform`.
-2. The operator installs the updated operation catalog (CI platform
-   procedure) and provisions the publisher from a machine with sudo SSH to
-   the registry host and an admin Woodpecker token:
-
-   ```sh
-   just registry-provision-publisher apps/song-timeline
-   ```
-
-   This creates the Woodpecker secret
-   `registry_song_timeline_publisher_auth_file`.
+2. Provision the builder-held publisher:
+   `just ship --resume <main-sha> --deploy registry-provision-publishers`.
+   It installs the `publisher-song-timeline` credential on homelab-04 for
+   the release worker; no Woodpecker secret or operator step is involved
+   ([local registry](local-registry.md)).
 3. Publish: `just ship --resume <main-sha> --deploy song-timeline-publish`.
    The first promotion patch renders `gitops/media/song-timeline.yaml` from
    the template, lists it in `gitops/media/kustomization.yaml` and inserts the
@@ -100,6 +95,13 @@ library takes several nights.
 
 ## Failures
 
+- Push fails with `net/http: timeout awaiting response headers` on a
+  `blobs/uploads/...?digest=` PUT: zot hashes (and dedupes) each blob before
+  it answers the final upload request, and on the NAS's single-HDD pool a
+  multi-GiB layer takes longer than Docker waits. Keep every image layer at
+  about 1 GiB or less; the Dockerfile installs the CUDA wheels, triton and
+  torch in separate layers for this (one 5 GiB layer failed in pipeline
+  23041). The error is in `release.log` on homelab-04, readable only by root.
 - Pod `Pending` with `nvidia.com/gpu`: another workload holds homelab-05's
   GPU, or the device plugin is not running there
   (`gitops/platform/nvidia-device-plugin/`).
