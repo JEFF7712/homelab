@@ -410,6 +410,36 @@ class TestStripEffects(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ledfx.calls[-1][1]["type"], "energy")
 
 
+class TestLedFxManual(unittest.IsolatedAsyncioTestCase):
+    async def test_manual_leaves_ledfx_alone_and_off_resends_in_full(self) -> None:
+        music, hass, ledfx = make_director()
+        await music._apply(song(music))
+        music.set_ledfx_manual(True)
+
+        music.brightness_pct = 40
+        await music._apply(music._recompose(music._decision))
+        await music._clear_strip("strip")
+        await music._strip_on(STRIP, "strip")
+        self.assertFalse(music._flash())
+        self.assertFalse(await music.preview_drop())
+        self.assertEqual(ledfx.methods(), ["POST"])
+        self.assertEqual(ledfx.tools, [])
+        self.assertTrue(hass.states.get(director.SENSOR).attributes["ledfx_manual"])
+
+        # The user may have changed anything: a full POST, not a diff.
+        music.set_ledfx_manual(False)
+        await hass.settle()
+        self.assertEqual(ledfx.methods(), ["POST", "POST"])
+        self.assertEqual(ledfx.calls[-1][1]["config"]["brightness"], 0.36)
+
+    async def test_music_mode_off_in_manual_leaves_the_effect_running(self) -> None:
+        music, hass, ledfx = make_director()
+        await music._apply(song(music))
+        music.set_ledfx_manual(True)
+        await music._stop()
+        self.assertEqual(ledfx.methods(), ["POST"])
+
+
 class TestDropFlash(unittest.IsolatedAsyncioTestCase):
     async def test_no_flash_on_an_effect_ledfx_does_not_run(self) -> None:
         music, hass, ledfx = make_director()

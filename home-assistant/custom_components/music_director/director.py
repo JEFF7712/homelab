@@ -62,7 +62,6 @@ from .palette import (
     gradient,
     named_palette,
     solid_colour,
-    solid_gradient,
     spread_label,
     to_hex,
     triad,
@@ -321,8 +320,8 @@ class Director:
         self._flash_task: asyncio.Task[bool] | None = None
         self.section = NORMAL
         self._audio_task: asyncio.Task[None] | None = None
-        # Music Mode Strip Colours: one solid colour instead of a gradient.
-        self.strip_solid = False
+        # Music Mode LedFx Manual: leave LedFx to the user while it is on.
+        self.ledfx_manual = False
 
     @callback
     def async_start(self) -> None:
@@ -402,6 +401,7 @@ class Director:
         decision = self._decision
         if (
             not self.drop_flash
+            or self.ledfx_manual
             or decision is None
             or (not preview and not decision.title)
             or not self._is_on(self.config.enabled)
@@ -433,6 +433,7 @@ class Director:
                     or not self._same_track(start, self._decision)
                     or not self._is_on(self.config.enabled)
                     or not self.drop_flash
+                    or self.ledfx_manual
                 ):
                     return False
                 taps = []
@@ -627,10 +628,21 @@ class Director:
         )
 
     @callback
-    def set_strip_solid(self, solid: bool) -> None:
-        self.strip_solid = solid
+    def set_ledfx_manual(self, manual: bool) -> None:
+        """Hand LedFx to the user, or take it back and resend the look."""
+        if manual == self.ledfx_manual:
+            return
+        self.ledfx_manual = manual
+        if self._flash_task is not None:
+            self._flash_task.cancel()
+        # LedFx state is unknown after manual control: resend in full.
+        self._sent.clear()
+        self._transition_set.clear()
         async_dispatcher_send(self.hass, CONTROLS_UPDATED)
-        self._reapply()
+        if not manual:
+            self._reapply()
+        elif self._decision is not None and self._is_on(self.config.enabled):
+            self._publish(self._decision)
 
     @callback
     def set_brightness(self, pct: int) -> None:
@@ -678,8 +690,8 @@ class Director:
         mode = "manual" if option in EFFECTS else "pinned" if pinned_effect else "auto"
         drive = SECTION_DRIVE[self.section]
         features = info.features()
-        config = effect_config(effect, palette, features, self.strip_solid, drive)
-        accent = solid_colour(palette) if self.strip_solid else triad(palette)[2]
+        config = effect_config(effect, palette, features, drive)
+        accent = triad(palette)[2]
         config.update(
             brightness=round(
                 self.brightness_pct
@@ -774,7 +786,8 @@ class Director:
             if self._decision is not decision:
                 # A newer decision is queued behind this one.
                 return
-            if self._is_on(self.config.enabled):
+            # LedFx Manual: the user drives LedFx; the bulbs still follow.
+            if self._is_on(self.config.enabled) and not self.ledfx_manual:
                 for virtual in self._active_strips():
                     await self._send(virtual, decision)
 
@@ -836,6 +849,7 @@ class Director:
                 decision is not None
                 and self._is_on(self.config.enabled)
                 and self._is_on(toggle)
+                and not self.ledfx_manual
             ):
                 await self._send(virtual, decision)
 
@@ -1479,12 +1493,8 @@ class Director:
                     area: list(colour)
                     for area, colour in zip(self.config.areas, colours, strict=True)
                 },
-                "strip_style": "solid" if self.strip_solid else "gradient",
-                "gradient": (
-                    solid_gradient(decision.palette)
-                    if self.strip_solid
-                    else gradient(decision.palette)
-                ),
+                "ledfx_manual": self.ledfx_manual,
+                "gradient": gradient(decision.palette),
             },
         )
 
@@ -1524,6 +1534,8 @@ class Director:
         """Set the strip's crossfade between effects. LedFx keeps virtual
         config on POST /api/virtuals with an id, so send the full config back
         with only transition_time changed. Returns True once it is in place."""
+        if self.ledfx_manual:
+            return False
         base = f"{self.config.ledfx_url}/api/virtuals"
         try:
             async with self._session.get(
@@ -1556,7 +1568,8 @@ class Director:
     async def _clear_strip(self, virtual: str) -> None:
         async with self._strip_lock:
             self._sent.pop(virtual, None)
-            await self._ledfx(virtual, "DELETE")
+            if not self.ledfx_manual:
+                await self._ledfx(virtual, "DELETE")
 
     async def _stop(self) -> None:
         self._track_key = None

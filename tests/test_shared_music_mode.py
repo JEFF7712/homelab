@@ -508,8 +508,9 @@ class TestSharedMusicMode(unittest.TestCase):
         # Effect pins: Auto or an effect for the playing album.
         effect_pin = music[entities.index("select.music_mode_effect_pin")]
         self.assertEqual(effect_pin["features"], [{"type": "select-options"}])
-        strip = music[entities.index("select.music_mode_strip_colours")]
-        self.assertEqual(strip["features"], [{"type": "select-options"}])
+        # The strips always show a gradient; LedFx Manual hands them over.
+        self.assertNotIn("select.music_mode_strip_colours", entities)
+        self.assertIn("switch.music_mode_ledfx_manual", entities)
         self.assertNotIn("input_select.music_mode_color", entities)
         # The preview sits under the toggle and only shows while it is on.
         preview = music[2]
