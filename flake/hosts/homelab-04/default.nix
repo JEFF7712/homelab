@@ -89,6 +89,7 @@ in
   homelab.kiosk = {
     enable = true;
     compositor = "sway";
+    frameWatchdog = true;
     drmDevice = "/dev/dri/card1";
     scaleFactor = "1.0";
     swayExtraConfig = ''
