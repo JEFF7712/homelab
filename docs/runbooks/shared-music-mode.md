@@ -357,10 +357,14 @@ only recolour lights that are on (`paint`), so a bulb's own brightness slider
 holds across tracks and a bulb switched off by hand stays off until Music
 Mode next starts.
 
-`select.music_mode_strip_colours` ("LED Strip Colours", `select.py`) shows
-the strip's colours as a Gradient (default), or as one Solid colour (`palette.solid_colour`) in every LedFx colour slot. It applies
-at once, holds across tracks and restores after a restart;
-`sensor.music_director` reports it as `strip_style`. Whites and pastels
+The strips always show the palette as a gradient. **LedFx Manual**
+(`switch.music_mode_ledfx_manual`, `switch.py`) hands LedFx to you: while it
+is on, the director sends no effects, colour updates, drop flashes or
+clears, so whatever you set in the LedFx UI stays. Bulbs keep following the
+music, and turning Music Mode off leaves the LedFx effect running. Turning
+the switch off resends the current track's look to every participating
+strip as a full effect, not a diff. It holds across restarts, and
+`sensor.music_director` reports it as `ledfx_manual`. Whites and pastels
 look poor on the strip, so every strip colour (`palette._strip`) keeps at
 least `STRIP_MIN_CHROMA` saturation and mid lightness (0.58-0.68), and the
 gradient stays within `STRIP_HUE_SPREAD` (8°) of the primary: a slight shift,

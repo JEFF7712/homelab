@@ -607,12 +607,6 @@ def _css(stops: list[tuple[RGB, int]]) -> str:
     return f"linear-gradient(90deg, {parts})"
 
 
-def solid_gradient(palette: Palette) -> str:
-    """A single-colour gradient, for gradient effects on a solid strip."""
-    colour = solid_colour(palette)
-    return _css([(colour, 0), (colour, 100)])
-
-
 def gradient(palette: Palette) -> str:
     """A CSS linear-gradient in the format LedFx gradient effects accept: a
     slight shift of saturated colour, never toward white."""

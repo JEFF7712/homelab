@@ -151,8 +151,8 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
             }
         ),
     )
-    # Music Mode Colour and Pin (lights), Brightness (number), Strip Colours
-    # and Effect Pin (selects), Drop Flash (switch).
+    # Music Mode Colour and Pin (lights), Brightness (number), Effect Pin
+    # (select), Drop Flash and LedFx Manual (switches).
     for platform in (
         Platform.LIGHT,
         Platform.NUMBER,

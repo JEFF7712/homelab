@@ -11,7 +11,7 @@ import zlib
 from dataclasses import dataclass
 from typing import Any
 
-from .palette import Palette, gradient, solid_colour, solid_gradient, to_hex, triad
+from .palette import Palette, gradient, to_hex, triad
 
 FAMILIES: dict[str, tuple[str, ...]] = {
     "calm": ("melt", "lava_lamp"),
@@ -222,17 +222,14 @@ def effect_config(
     effect: str,
     palette: Palette,
     features: Features | None = None,
-    solid: bool = False,
     drive: float = 0.0,
 ) -> dict[str, Any]:
     """Colours plus tempo and energy dynamics for the effect; LedFx fills
-    every other key with its schema default. Solid gives every colour slot
-    the same one colour; drive is the song section's push on the dynamics."""
-    colours = (solid_colour(palette),) * 3 if solid else triad(palette)
+    every other key with its schema default. Drive is the song section's
+    push on the dynamics."""
+    colours = triad(palette)
     if effect in GRADIENT_EFFECTS:
-        config: dict[str, Any] = {
-            "gradient": solid_gradient(palette) if solid else gradient(palette)
-        }
+        config: dict[str, Any] = {"gradient": gradient(palette)}
         if effect == "power":
             config["sparks_color"] = to_hex(colours[2])
     elif effect in TRIAD_EFFECTS:
