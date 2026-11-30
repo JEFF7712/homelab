@@ -77,7 +77,7 @@ class PrintProgressRenderer(ModeRenderer):
         )
         draw_fitted_text(draw, label, (29, 29, size - 1, 37), color, preferred_size=7)
 
-        self._draw_bar(draw, printer, ctx.tick, color, size)
+        self._draw_bar(draw, printer, color, size)
 
         if printer.status == "prepare" and printer.stage:
             draw_fitted_text(
@@ -189,17 +189,11 @@ class PrintProgressRenderer(ModeRenderer):
         self,
         draw: ImageDraw.ImageDraw,
         printer: PrinterState,
-        tick: float,
         color: Color,
         size: int,
     ) -> None:
         left, right, top, bottom = 2, size - 3, 40, 43
         draw.rectangle((left, top, right, bottom), fill=(18, 20, 28))
         width = round((right - left + 1) * self._fraction(printer))
-        if width <= 0:
-            return
-        draw.rectangle((left, top, left + width - 1, bottom), fill=color)
-        if printer.status == "running":
-            # A highlight travels along the filled part of the bar.
-            x = left + round((tick * 18) % max(1, width))
-            draw.line([(x, top), (x, bottom)], fill=(255, 255, 255))
+        if width > 0:
+            draw.rectangle((left, top, left + width - 1, bottom), fill=color)

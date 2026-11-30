@@ -197,6 +197,15 @@ class RendererTest(unittest.TestCase):
         self.assertLess(lit(10), lit(50))
         self.assertLess(lit(50), lit(100))
 
+    def test_progress_bar_is_solid_while_running(self) -> None:
+        printer = PrinterState(status="running", progress=50)
+        bars = [
+            self.render(printer, tick=tick).crop((2, 40, 62, 44))
+            for tick in (0.0, 0.7, 1.9)
+        ]
+        self.assertEqual(len({bar.tobytes() for bar in bars}), 1)
+        self.assertNotIn((255, 255, 255), bars[0].getdata())
+
     def test_running_animation_moves(self) -> None:
         printer = PrinterState(status="running", progress=30)
         self.assertNotEqual(
