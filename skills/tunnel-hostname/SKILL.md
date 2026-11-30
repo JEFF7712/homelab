@@ -19,16 +19,19 @@ The tunnel `homelab` (`0f08d8c5-6f2c-409e-ba80-dc0601e0227e`) is remote-configur
 
 Never edit ingress rules in the Zero Trust dashboard; the next apply reverts them.
 
-## Access gating (dashboard-managed, pick one)
+## Access gating (declared in `tofu/cloudflare-access/inventory.nix`, pick one)
+
+A new host with no application of its own inherits the owner-only wildcard `*.rupan.dev` app. Add an application only to change that; run `just tofu-render` after editing, and the Access route plans and applies it (`docs/runbooks/cloudflare-access.md`).
 
 - Public site: Bypass policy (as on `rupan.dev`, `flux-webhook-bypass`).
 - Anything sensitive (dashboards that approve/publish, pre-launch sites, owner desks): Allow policy on the owner email only. Never Bypass. A wildcard `*` app must not gain Bypass covering it.
 - Double-gate where the runbook says so (e.g. `pod.rupan.dev`: Access login outer, `DASHBOARD_TOKEN` cookie inner).
+- MCP servers for remote AI clients: owner Allow plus `oauth_configuration` (managed OAuth) limited to the client's redirect URI, and have the origin verify `Cf-Access-Jwt-Assertion` (as `canvas-mcp.rupan.dev` does).
 
 ## Gotchas
 
 - Origins must be in-cluster Service DNS (`http://svc.namespace:port`), never a Cilium LB VIP (`10.0.40.x`) which `cloudflared` blackholes.
-- Access applications and DNS stay out of tofu deliberately (provider v5 detaches policies on empty `policies` lists; a bad first apply locks out rather than causing downtime). If the runbook's "Known gaps" section changes, this skill follows it.
+- DNS stays out of tofu. A wildcard `*.rupan.dev` record already resolves new names (check with `getent hosts <host>`), so step 6 is only needed for hosts outside it. If the runbook's "Known gaps" section changes, this skill follows it.
 - A 404 on a new hostname usually means a missing rule (remote had fewer rules than the mirror) or rule order, not DNS.
 
 ## Maintaining this skill

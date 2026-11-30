@@ -73,6 +73,34 @@ spec:
             - {name: credentials, mountPath: /credentials, readOnly: true}
             - {name: data, mountPath: /data}
             - {name: tmp, mountPath: /tmp}
+        # Streamable-HTTP MCP for remote clients (ChatGPT) behind Cloudflare
+        # Access managed OAuth; reads the same snapshot, holds no token.
+        - name: mcp-http
+          image: registry.rupan.dev/upstream/docker.io/library/python@sha256:be8ccd085666c34273c9dc5607c9842f8b2e3116128aae45148ce164c07ce09d  # yamllint disable-line rule:line-length
+          command: [python, /app/canvas_mcp.py, serve-http]
+          env:
+            - {name: CANVAS_DATA, value: /data}
+            - {name: CANVAS_MCP_PORT, value: '8080'}
+            - {name: CANVAS_ACCESS_TEAM, value: rupan.cloudflareaccess.com}
+            - {name: CANVAS_ACCESS_EMAILS, value: rupanpandyan@gmail.com}
+            - {name: PYTHONDONTWRITEBYTECODE, value: '1'}
+            - {name: TZ, value: America/Chicago}
+          ports:
+            - {name: mcp, containerPort: 8080}
+          resources:
+            requests: {cpu: 10m, memory: 48Mi}
+            limits: {cpu: 500m, memory: 256Mi}
+          readinessProbe:
+            httpGet: {path: /healthz, port: mcp}
+            periodSeconds: 30
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - {name: code, mountPath: /app, readOnly: true}
+            - {name: data, mountPath: /data, readOnly: true}
       volumes:
         - name: code
           configMap: {name: canvas-code}
@@ -96,3 +124,15 @@ spec:
     app: canvas
   ports:
     - {name: metrics, port: 9464, targetPort: metrics}
+---
+# Tunnel origin for https://canvas-mcp.rupan.dev (Access app canvas_mcp).
+apiVersion: v1
+kind: Service
+metadata:
+  name: canvas-mcp
+  namespace: canvas
+spec:
+  selector:
+    app: canvas
+  ports:
+    - {name: mcp, port: 8080, targetPort: mcp}

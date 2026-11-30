@@ -1,5 +1,7 @@
+import base64
 import datetime as dt
 import fcntl
+import hashlib
 import importlib
 import io
 import json
@@ -20,6 +22,7 @@ ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "gitops/canvas/app"
 # The app modules import each other by bare name, as they do from /app.
 sys.path.insert(0, str(APP))
+canvas_access: Any = importlib.import_module("canvas_access")
 canvas_client: Any = importlib.import_module("canvas_client")
 canvas_data: Any = importlib.import_module("canvas_data")
 canvas_mcp: Any = importlib.import_module("canvas_mcp")
@@ -601,8 +604,229 @@ class ManifestTests(unittest.TestCase):
         policy = yaml.safe_load(
             (ROOT / "gitops/canvas/network-policy.yaml").read_text()
         )
-        [rule] = policy["spec"]["ingress"]
-        self.assertEqual(rule["ports"], [{"protocol": "TCP", "port": 9464}])
+        metrics, mcp = policy["spec"]["ingress"]
+        self.assertEqual(metrics["ports"], [{"protocol": "TCP", "port": 9464}])
+        self.assertEqual(mcp["ports"], [{"protocol": "TCP", "port": 8080}])
+        # The tunnel pods only: the LAN gateway shares their namespace.
+        [source] = mcp["from"]
+        self.assertEqual(source["podSelector"], {"matchLabels": {"app": "cloudflared"}})
+
+    def test_http_mcp_container_cannot_write_the_cache(self) -> None:
+        docs = list(
+            yaml.safe_load_all((ROOT / "gitops/canvas/workload.yaml").read_text())
+        )
+        [deployment] = [d for d in docs if d["kind"] == "Deployment"]
+        containers = deployment["spec"]["template"]["spec"]["containers"]
+        [http] = [c for c in containers if c["name"] == "mcp-http"]
+        mounts = {m["name"]: m for m in http["volumeMounts"]}
+        self.assertTrue(mounts["data"]["readOnly"])
+        self.assertNotIn("credentials", mounts)
+
+
+# Throwaway 1024-bit test key (e = 65537); it signs fixtures only.
+TEST_N = 0x841CC08A18E6F3149373262234AC4316416FF12E6E4A86D3DA59770A4311125358DE34372EFDAF211CE153FDB1287B1A71303F34F09DBF2950B70FCBD9B1997F28A263783A81EBB218470A6BE7B89795B4AB54D0FCA1A59DFC47B5E5A032CF575BE585A7E25FD68D47BF25CFFC0683D371C44B3B1EEE55AA6134A6DDA5F24541
+TEST_D = 0x7421FA36EB1109998ACC6C37216A5446DA1B173E2381ABE7CB475DD74D815244A6181E7A6BFA60DA90D29ACCA5D0D9F6328DA0E25EA9AC831B0AF0FDD74DC189AFA940EB5E3EBB9DAD9358369466936250A0986480A618DFB67F5CD4DB133FD30B1F5320B3D2DD8AE0F2161A87CF36510E2D8AEF78D2A662B78A4827B6394801
+TEAM = "team.example.com"
+OWNER = "owner@example.org"
+CLOCK = 1_800_000_000.0
+
+
+def _b64(raw: bytes) -> str:
+    return base64.urlsafe_b64encode(raw).rstrip(b"=").decode()
+
+
+def access_token(claims: dict[str, Any], kid: str = "k1", d: int = TEST_D) -> str:
+    """Sign like Access does: RS256, PKCS#1 v1.5 over SHA-256."""
+    header = _b64(json.dumps({"alg": "RS256", "kid": kid}).encode())
+    payload = _b64(json.dumps(claims).encode())
+    size = (TEST_N.bit_length() + 7) // 8
+    digest = (
+        canvas_access.SHA256_PREFIX
+        + hashlib.sha256(f"{header}.{payload}".encode()).digest()
+    )
+    block = b"\x00\x01" + b"\xff" * (size - len(digest) - 3) + b"\x00" + digest
+    signature = pow(int.from_bytes(block, "big"), d, TEST_N).to_bytes(size, "big")
+    return f"{header}.{payload}.{_b64(signature)}"
+
+
+def owner_claims(**overrides: Any) -> dict[str, Any]:
+    return {
+        "iss": f"https://{TEAM}",
+        "aud": ["app-aud"],
+        "email": OWNER,
+        "exp": CLOCK + 600,
+        "iat": CLOCK,
+        **overrides,
+    }
+
+
+class AccessVerifierTests(unittest.TestCase):
+    def setUp(self) -> None:
+        self.fetches = 0
+
+        def fetch(team: str) -> dict[str, tuple[int, int]]:
+            self.assertEqual(team, TEAM)
+            self.fetches += 1
+            return {"k1": (TEST_N, 65537)}
+
+        self.verifier = canvas_access.AccessVerifier(
+            TEAM, {OWNER}, fetch=fetch, clock=lambda: CLOCK
+        )
+
+    def denied(self, token: str | None) -> str:
+        with self.assertRaises(canvas_access.AccessDenied) as caught:
+            self.verifier.verify(token)
+        return str(caught.exception)
+
+    def test_accepts_the_owner(self) -> None:
+        claims = self.verifier.verify(access_token(owner_claims()))
+        self.assertEqual(claims["email"], OWNER)
+
+    def test_email_match_ignores_case(self) -> None:
+        self.verifier.verify(access_token(owner_claims(email=OWNER.upper())))
+
+    def test_rejects_tampered_payload(self) -> None:
+        header, _, signature = access_token(owner_claims()).split(".")
+        forged = _b64(json.dumps(owner_claims(email="evil@example.org")).encode())
+        self.assertEqual(
+            self.denied(f"{header}.{forged}.{signature}"), "bad token signature"
+        )
+
+    def test_rejects_a_token_signed_by_another_key(self) -> None:
+        self.assertEqual(
+            self.denied(access_token(owner_claims(), d=TEST_D - 2)),
+            "bad token signature",
+        )
+
+    def test_rejects_missing_malformed_and_unsigned_tokens(self) -> None:
+        self.assertIn("no Cloudflare Access token", self.denied(None))
+        self.assertEqual(self.denied("a.b"), "malformed token")
+        none_alg = _b64(json.dumps({"alg": "none", "kid": "k1"}).encode())
+        body = _b64(json.dumps(owner_claims()).encode())
+        self.assertEqual(
+            self.denied(f"{none_alg}.{body}."), "unexpected token algorithm"
+        )
+
+    def test_rejects_wrong_issuer_expiry_and_identity(self) -> None:
+        self.assertEqual(
+            self.denied(
+                access_token(owner_claims(iss="https://other.cloudflareaccess.com"))
+            ),
+            "token from another Access team",
+        )
+        self.assertEqual(
+            self.denied(access_token(owner_claims(exp=CLOCK - 120))), "token expired"
+        )
+        self.assertEqual(
+            self.denied(access_token(owner_claims(email="friend@example.org"))),
+            "identity not allowed",
+        )
+        # Service tokens carry no email.
+        self.assertEqual(
+            self.denied(access_token(owner_claims(email=None, common_name="svc"))),
+            "identity not allowed",
+        )
+
+    def test_audience_is_enforced_when_configured(self) -> None:
+        self.verifier.audience = "app-aud"
+        self.verifier.verify(access_token(owner_claims()))
+        self.assertEqual(
+            self.denied(access_token(owner_claims(aud=["other"]))),
+            "token for another Access application",
+        )
+
+    def test_unknown_key_refetches_at_most_once_a_minute(self) -> None:
+        self.verifier.verify(access_token(owner_claims()))
+        self.assertEqual(self.fetches, 1)
+        self.assertIn(
+            "unknown key", self.denied(access_token(owner_claims(), kid="k2"))
+        )
+        self.assertIn(
+            "unknown key", self.denied(access_token(owner_claims(), kid="k2"))
+        )
+        self.assertEqual(self.fetches, 1)
+
+    def test_rs256_rejects_signatures_of_the_wrong_length(self) -> None:
+        self.assertFalse(canvas_access.verify_rs256(b"x", b"\x01" * 10, TEST_N, 65537))
+
+
+class HttpTransportTests(unittest.TestCase):
+    def setUp(self) -> None:
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        data = Path(temporary.name)
+        (data / "snapshot.json").write_text(
+            json.dumps(
+                {"schema": canvas_data.SCHEMA, "courses": [COURSE], "missing": []}
+            )
+        )
+        self.server = canvas_mcp.Server(data, clock=lambda: NOW)
+        self.verifier = canvas_access.AccessVerifier(
+            TEAM, {OWNER}, fetch=lambda _: {"k1": (TEST_N, 65537)}, clock=lambda: CLOCK
+        )
+        self.token = access_token(owner_claims())
+
+    def post(self, message: Any, token: str | None = None) -> tuple[int, Any]:
+        headers = {"cf-access-jwt-assertion": token} if token else {}
+        status, _, body = canvas_mcp.http_exchange(
+            self.server,
+            self.verifier,
+            "POST",
+            "/mcp",
+            headers,
+            json.dumps(message).encode(),
+        )
+        return status, json.loads(body) if body else None
+
+    def test_requires_an_access_token(self) -> None:
+        status, body = self.post({"jsonrpc": "2.0", "id": 1, "method": "tools/list"})
+        self.assertEqual(status, 401)
+        self.assertEqual(body["error"], "unauthorized")
+
+    def test_tool_call_over_http(self) -> None:
+        status, body = self.post(
+            {
+                "jsonrpc": "2.0",
+                "id": 7,
+                "method": "tools/call",
+                "params": {"name": "list_courses", "arguments": {}},
+            },
+            self.token,
+        )
+        self.assertEqual(status, 200)
+        self.assertEqual(body["id"], 7)
+        courses = json.loads(body["result"]["content"][0]["text"])["result"]
+        self.assertEqual([c["id"] for c in courses], [101])
+
+    def test_notifications_get_202_and_other_routes_are_closed(self) -> None:
+        status, body = self.post(
+            {"jsonrpc": "2.0", "method": "notifications/initialized"}, self.token
+        )
+        self.assertEqual((status, body), (202, None))
+        get = canvas_mcp.http_exchange(
+            self.server, self.verifier, "GET", "/mcp", {}, b""
+        )
+        self.assertEqual(get[:2], (405, {"Allow": "POST"}))
+        other = canvas_mcp.http_exchange(
+            self.server, self.verifier, "POST", "/x", {}, b""
+        )
+        self.assertEqual(other[0], 404)
+        health = canvas_mcp.http_exchange(
+            self.server, self.verifier, "GET", "/healthz", {}, b""
+        )
+        self.assertEqual(health[0], 200)
+
+    def test_bad_json_and_oversized_bodies(self) -> None:
+        headers = {"cf-access-jwt-assertion": self.token}
+        bad = canvas_mcp.http_exchange(
+            self.server, self.verifier, "POST", "/mcp", headers, b"{"
+        )
+        self.assertEqual(bad[0], 400)
+        big = b" " * (canvas_mcp.MAX_REQUEST_BYTES + 1)
+        huge = canvas_mcp.http_exchange(
+            self.server, self.verifier, "POST", "/mcp", headers, big
+        )
+        self.assertEqual(huge[0], 413)
 
 
 if __name__ == "__main__":

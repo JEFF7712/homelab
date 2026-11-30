@@ -138,4 +138,6 @@ data:
         service: http://audiobookshelf.media:80
       - hostname: binder.rupan.dev
         service: http://bindery.media:8787
+      - hostname: canvas-mcp.rupan.dev
+        service: http://canvas-mcp.canvas:8080
       - service: http_status:404

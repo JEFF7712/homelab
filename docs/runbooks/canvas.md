@@ -69,6 +69,42 @@ The default cutoffs are the UW scale: A 93, AB 88, B 83, BC 78, C 70. Pass
 `targets` when a syllabus uses other cutoffs. The projection ignores
 drop-lowest rules and says so in its notes.
 
+## ChatGPT (remote MCP)
+
+The `mcp-http` container serves the same read-only tools over streamable
+HTTP: `POST /mcp` with JSON responses and no server-initiated stream. It is
+reached at `https://canvas-mcp.rupan.dev/mcp` through the tunnel. The path is
+gated at three layers:
+
+1. **Access app `Canvas MCP - owner`** (`tofu/cloudflare-access/inventory.nix`):
+   the `Main - Rupan` owner-only policy with managed OAuth. MCP clients get a
+   `401` that points to Access's OAuth discovery, register dynamically, and
+   send the owner through the normal Access login. Dynamic registration
+   accepts only ChatGPT's redirect
+   `https://chatgpt.com/connector_platform_oauth_redirect`. Access tokens last
+   15 minutes and refresh for 14 days, after which you sign in again.
+2. **The pod** (`canvas_access.py`): every request must carry a
+   `Cf-Access-Jwt-Assertion` that verifies against the
+   `rupan.cloudflareaccess.com` signing keys, with the right issuer, an
+   unexpired `exp` and an email in `CANVAS_ACCESS_EMAILS`. Set
+   `CANVAS_ACCESS_AUD` to the app's AUD tag to also pin the audience.
+3. **Network policy:** only `cloudflared` pods reach port 8080. The LAN
+   gateway in the same namespace cannot, and the host is not in
+   `config/lan-gateway.json`.
+
+The container mounts the cache read-only and never sees the Canvas token.
+
+Connect in ChatGPT: Settings → Apps & Connectors → Advanced → developer mode
+on, then create a connector with the URL
+`https://canvas-mcp.rupan.dev/mcp` and OAuth authentication. ChatGPT opens
+the Access login; sign in as the owner.
+
+Check from outside: an unauthenticated
+`curl -si https://canvas-mcp.rupan.dev/mcp -X POST` returns `401` with a
+`WWW-Authenticate` header from Access, not from the pod.
+`kubectl -n canvas logs deploy/canvas -c mcp-http` shows one line per
+request with its status, and never the request body.
+
 ## Installing or rotating the token
 
 UW–Madison caps student tokens at 30 days, so rotation is routine:
