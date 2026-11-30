@@ -178,11 +178,10 @@ views:
             show_color_control: true
             collapsible_controls: true
           - type: custom:mushroom-light-card
-            entity: light.light_strip_light_strip
-            name: Light Strip
+            entity: light.bedroom_led_strip
+            name: LED Strip
             fill_container: true
             show_brightness_control: true
-            show_color_temp_control: true
             show_color_control: true
             collapsible_controls: true
           - type: custom:mushroom-light-card

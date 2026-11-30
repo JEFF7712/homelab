@@ -14,7 +14,6 @@ triggers:
       - switch.exit_sign
       - light.desk_lamp_desk_lamp
       - light.floor_lamp_floor_lamp
-      - light.light_strip_light_strip
     to: "unavailable"
     for: "00:15:00"
     id: "device"

@@ -25,7 +25,7 @@ triggers:
       - switch.bedroom_mushroom_plug
       - light.desk_lamp_desk_lamp
       - light.floor_lamp_floor_lamp
-      - light.light_strip_light_strip
+      - light.bedroom_led_strip
       - light.bus_display
       - input_boolean.bedroom_matrix_power
     from: "off"
@@ -46,7 +46,7 @@ actions:
                 - switch.bedroom_mushroom_plug
                 - light.desk_lamp_desk_lamp
                 - light.floor_lamp_floor_lamp
-                - light.light_strip_light_strip
+                - light.bedroom_led_strip
                 - light.bus_display
                 - input_boolean.bedroom_matrix_power
           - action: script.bedroom_lights_off

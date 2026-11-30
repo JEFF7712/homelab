@@ -10,7 +10,7 @@ entities:
     state: "on"
     brightness: 102
     color_temp_kelvin: 2200
-  light.light_strip_light_strip:
+  light.bedroom_led_strip:
     state: "on"
     brightness: 102
     color_temp_kelvin: 2200

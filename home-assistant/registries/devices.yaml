@@ -44,6 +44,9 @@
   name_by_user: Bedroom Window Light
 - area_id: living_room
   id: bdcb71dd19e662d59efa0bac03c9d368
+- area_id: bedroom
+  id: c238f7cd68a7b2d00b9c3f5ff51c4bd3
+  name_by_user: Bedroom LED Strip
 - area_id: kitchen
   id: cdbd7f4268e2001a0f97f6f2c859865e
   name_by_user: Kitchen Counter LED Strip
@@ -59,6 +62,3 @@
 - area_id: bedroom
   id: ed7094816e1dd39c94353413de571194
   name_by_user: Floor Lamp
-- area_id: bedroom
-  id: fd51f50aa8ed7e5bb256fffaae8c0237
-  name_by_user: Light Strip

@@ -285,7 +285,6 @@ class NixContractTests(unittest.TestCase):
         for entity in (
             "light.desk_lamp_desk_lamp",
             "light.floor_lamp_floor_lamp",
-            "light.light_strip_light_strip",
         ):
             self.assertIn(entity, core)
 
