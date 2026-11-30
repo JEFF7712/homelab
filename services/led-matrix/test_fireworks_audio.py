@@ -24,6 +24,18 @@ class ClientTests(unittest.TestCase):
         self.assertLessEqual(len(show.sounds), 7)
         self.assertGreaterEqual(len(show.sounds), 6)
 
+    def test_fountains_and_willows_sustain_fizz_for_their_lifetime(self) -> None:
+        show = FireworksShow(np.random.default_rng(1))
+        show.fountain(20, 8.0)
+        self.assertEqual(show.sounds[-1], dict(kind="fizz", strength=0.6, seconds=8.0))
+        show.willow(np.array([32.0, 20.0]), [], 1.0)
+        self.assertEqual(show.sounds[-1]["kind"], "fizz")
+        self.assertGreater(show.sounds[-1]["seconds"], 3)
+        show.sound("fizz", 1, seconds=60)
+        self.assertEqual(show.sounds[-1]["seconds"], 12)
+        show.sound("boom")
+        self.assertNotIn("seconds", show.sounds[-1])
+
     def test_loopback_sends_real_events_and_stop_packet_in_order(self) -> None:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as receiver:
             receiver.bind(("127.0.0.1", 0))
