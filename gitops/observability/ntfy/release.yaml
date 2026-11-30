@@ -23,22 +23,47 @@ spec:
     ntfy:
       baseUrl: https://ntfy.rupan.dev
       authDefaultAccess: deny-all
+      # Each list is the shared entries from homelab-values plus service
+      # publishers from their own SOPS secrets (canvas-publisher may only
+      # write topic `canvas`; docs/runbooks/canvas.md). Kubernetes expands
+      # $(VAR) from variables defined earlier in this list.
       extraEnv:
-        - name: NTFY_AUTH_USERS
+        - name: NTFY_SHARED_USERS
           valueFrom:
             secretKeyRef:
               name: ntfy-auth
               key: auth-users
-        - name: NTFY_AUTH_TOKENS
+        - name: NTFY_SHARED_TOKENS
           valueFrom:
             secretKeyRef:
               name: ntfy-auth
               key: auth-tokens
-        - name: NTFY_AUTH_ACCESS
+        - name: NTFY_SHARED_ACCESS
           valueFrom:
             secretKeyRef:
               name: ntfy-auth
               key: auth-access
+        - name: NTFY_CANVAS_USERS
+          valueFrom:
+            secretKeyRef:
+              name: ntfy-canvas-publisher
+              key: users
+        - name: NTFY_CANVAS_TOKENS
+          valueFrom:
+            secretKeyRef:
+              name: ntfy-canvas-publisher
+              key: tokens
+        - name: NTFY_CANVAS_ACCESS
+          valueFrom:
+            secretKeyRef:
+              name: ntfy-canvas-publisher
+              key: access
+        - name: NTFY_AUTH_USERS
+          value: $(NTFY_SHARED_USERS),$(NTFY_CANVAS_USERS)
+        - name: NTFY_AUTH_TOKENS
+          value: $(NTFY_SHARED_TOKENS),$(NTFY_CANVAS_TOKENS)
+        - name: NTFY_AUTH_ACCESS
+          value: $(NTFY_SHARED_ACCESS),$(NTFY_CANVAS_ACCESS)
       extraConfig: |
         template-dir: /etc/ntfy-templates
     extraVolumes:
