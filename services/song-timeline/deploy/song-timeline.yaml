@@ -8,6 +8,9 @@ kind: PersistentVolumeClaim
 metadata:
   name: song-timeline-data
   namespace: media
+  annotations:
+    # Timelines take nights of GPU time to rebuild: never prune them.
+    kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   accessModes:
     - ReadWriteOnce
