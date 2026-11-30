@@ -232,6 +232,12 @@ in
       # concurrent lookups the parallel AAAA query is intermittently lost and
       # glibc waits out a 4s timeout per lookup; A-only lookups never stall.
       daemon.settings."dns-opts" = [ "no-aaaa" ];
+      # Docker pushes each layer as one PUT and then waits for zot, which
+      # hashes and dedupes the blob on nas-01's single-HDD pool before it
+      # answers. Five large layers at once took longer than Docker waits for
+      # the response headers (song-timeline, pipelines 23041 and 23064);
+      # one at a time each answer comes back in seconds.
+      daemon.settings."max-concurrent-uploads" = 1;
       # Without --all, system prune only drops dangling images, so tagged CI
       # build images accumulated to ~90G on the shared /persist disk.
       autoPrune = {
