@@ -139,6 +139,8 @@ def _route(path: str) -> list[tuple[str, str]]:
         ]
     if path.startswith("config/agent-workspaces/"):
         return [("workspace-validate", f"{path} changes the workspace manifest")]
+    if path.startswith("config/wled/"):
+        return [("unit-test_wled", f"{path} changes the WLED controller settings")]
     if path.startswith(("scripts/agent_workspaces/", "tests/test_agent_workspace")):
         return [
             ("workspace-validate", f"{path} changes agent workspace behavior"),

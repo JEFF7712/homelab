@@ -68,8 +68,8 @@ The kitchen controller has a DHCP reservation at `10.0.20.113`
 device and virtual both use ID `kitchen-counter-led-strip`, with DDP and one
 virtual segment `["kitchen-counter-led-strip", 0, 165, false]`. LedFx stores
 the device and virtual on its `ledfx-data` volume. WLED has one 166-LED
-output on GPIO 16, realtime gamma correction, and UDP state sync receive
-disabled. Each strip has its own
+WS2815 output on GPIO 16 (12 V 6 A supply); its settings are under WLED
+controller settings below. Each strip has its own
 virtual so either can leave Music Mode while the other continues.
 
 ### Ending a session
@@ -406,24 +406,46 @@ each participating strip on at full WLED brightness, so
 `number.music_mode_brightness` sets the output level. The snapshot restores
 each strip's original brightness when Music Mode ends.
 
-WLED (`10.0.20.181`, Gledopto) must apply gamma correction to realtime data
-(Config → Sync Interfaces → Realtime, "Skip gamma correction" unticked;
-`/json/cfg` `if.live.no-gc: false`, set 2026-11-14). Without it the weaker
-channels of LedFx's colours show far too bright and the strip drifts toward
-white. This device setting is not managed from the repo; after a WLED reset
-or replacement, set it again and check with
-`curl -s http://10.0.20.181/json/cfg` from a host on the IoT VLAN (the agent
-VM reaches it through the Home Assistant pod).
+### WLED controller settings
 
-Other WLED settings, also set live on 2026-11-14 and not managed from the
-repo:
+Both Gledopto controllers run official WLED firmware and take their settings
+from `config/wled/controllers.json`: a shared baseline plus per-controller
+name, hostname, LED output, power limit and boot preset.
+`python -m scripts.wled check` compares every controller with it (through the
+Home Assistant pod, since the agent VM has no route to the IoT VLAN), `apply
+<name> --reboot` fixes drift and `flash <name>` installs the pinned firmware.
+Procedure for a new or replaced controller: `skills/wled-controller/SKILL.md`.
 
-- One output: 103 WS2812B LEDs on GPIO 16 (WLED segment 0-103). A phantom
-  second output (30 LEDs on GPIO 2, nothing attached) took 902 mA of the
-  limit until it was removed on 2026-11-14.
-- Power limiter 4000 mA (55 mA per LED), all on that output, with a 5 V 5 A
-  supply fed from one end: keep it there; above ~4.5 A the first connector
-  and strip copper carry too much without power injection.
+Settings that matter for Music Mode and why:
+
+- Colour gamma 2.8 (`light.gc.col`) with realtime gamma on (`if.live.no-gc:
+  false`). Without both, the weaker channels of LedFx's colours show far too
+  bright and the strip drifts toward white.
+- UDP sync receive off, so other WLED devices cannot change a strip.
+- Stays off at power-on (`def.on: false`); Home Assistant turns it on.
+- OTA lock on with a passcode, Arduino OTA off, uploads only from the same
+  subnet, and a fallback AP (`WLED-AP`) password. Both passwords are in
+  `gitops/secrets/<secret>.sops.yaml` (Secret `home-assistant/<secret>`, keys
+  `ota-passcode`, `ap-password`); `check` compares their lengths.
+- DNS `10.0.20.1` (OPNsense), NTP on (US Central), Wi-Fi sleep off, 42 fps.
+
+Living room (`10.0.20.181`, `wled-living-room`, Secret `wled-living-room`):
+
+- One output: 103 WS2812B LEDs on GPIO 16. A phantom second output (30 LEDs
+  on GPIO 2, nothing attached) took 902 mA of the limit until it was removed
+  on 2026-11-14.
+- Power limiter 4000 mA (55 mA per LED) with a 5 V 5 A supply fed from one
+  end: keep it there; above ~4.5 A the first connector and strip copper
+  carry too much without power injection.
+- Boot preset 1 "Default 51-52" restores the two WLED segments matching the
+  strip's sections, 0-51 and 51-103, saved with segment bounds and without
+  brightness or power, so it does not turn the strip on. WLED forgets
+  segments on reboot without it. LedFx's stream ignores WLED segments. HA's
+  WLED integration makes one light per segment, so
+  `light.living_room_led_strip` is a light group of
+  `light.living_room_wled_gledopto_segment_0` and `_segment_1`
+  (`home-assistant/core/configuration.yaml`); controlling one segment alone
+  leaves the other half running its effect.
 - LedFx device `living-room-led-strip` has 103 pixels; its virtual uses two
   segments, 0-50 and 51-102, in `copy` mode as a 52-pixel virtual.
   Segment 0 is reversed so that both strips start from the inner window
@@ -432,27 +454,12 @@ repo:
   `POST /api/virtuals/living-room-led-strip`
   `{"segments": [["living-room-led-strip", 0, 50, true],
   ["living-room-led-strip", 51, 102, false]]}`.
-- OTA lock on with a passcode and Arduino OTA off, so firmware cannot be
-  flashed from the network without the passcode. The fallback access point
-  (`WLED-AP`, opened when Wi-Fi fails after boot) has its own password. Both
-  are in `gitops/secrets/wled-living-room.sops.yaml` (Secret
-  `home-assistant/wled-living-room`, keys `ota-passcode`, `ap-password`);
-  enter the passcode in WLED's Security settings to update firmware.
-- Stays off at power-on (`def.on: false`). Boot preset 1 "Default 51-52"
-  restores the two WLED segments matching the strip's sections, 0-51 and
-  51-103, saved with segment bounds and without brightness or power, so it
-  does not turn the strip on. WLED forgets segments on reboot without it.
-  LedFx's stream ignores WLED segments. HA's WLED integration makes one light
-  per segment, so `light.living_room_led_strip` is a light group of
-  `light.living_room_wled_gledopto_segment_0` and `_segment_1`
-  (`home-assistant/core/configuration.yaml`); controlling one segment alone
-  leaves the other half running its effect.
-- UDP sync receive off, so other WLED devices cannot change it.
-- DNS `10.0.20.1` (OPNsense), Wi-Fi sleep off.
-- Firmware WLED 16.0.1 (official `WLED_16.0.1_ESP32.bin`, flashed over the
-  network on 2026-11-14 from 0.15.4; every setting above survived). To
-  update: unlock OTA in Security settings with the passcode, upload the
-  ESP32 build, check the settings above, lock OTA again.
+
+Kitchen counter (`10.0.20.113`, `wled-kitchen-counter`, Secret
+`wled-kitchen-counter`): one output of 166 WS2815 LEDs (12 mA per LED) on
+GPIO 16 with a 12 V 6 A supply. The strip draws at most about 2 A, so the
+5000 mA limit only guards against a wrong LED count or type. It shipped with
+Gledopto's 0.15.4 build and moved to official 16.0.1 on 2026-11-29.
 
 ### Album pins
 
