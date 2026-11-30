@@ -13,9 +13,10 @@ import tempfile
 import time
 import unittest
 import urllib.request
-from array import array
 from pathlib import Path
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
+
+import numpy as np
 
 SCRIPT = Path(__file__).resolve().parents[1] / "flake/modules/matrix-audio.py"
 SAMPLES = SCRIPT.with_name("matrix-audio-samples")
@@ -63,10 +64,14 @@ class SessionTests(unittest.TestCase):
             packet(seq=True),
             packet(seq=2, events=[None]),
             packet(seq=2, events=[{}]),
+            packet(seq=2, events=[dict(kind="boom", strength=1, seconds=2)]),
+            packet(seq=2, events=[dict(kind="fizz", strength=1, seconds=0)]),
+            packet(seq=2, events=[dict(kind="fizz", strength=1, seconds=13)]),
+            packet(seq=2, events=[dict(kind="fizz", strength=1, seconds="8")]),
         ):
             self.assertEqual(session.receive(value, 2, 100), [])
             self.assertFalse(session.enabled(2))
-        self.assertEqual(session.rejected, 10)
+        self.assertEqual(session.rejected, 14)
 
     def test_old_sequences_and_retired_sessions_cannot_resume_playback(self) -> None:
         session = audio.Session()
@@ -76,41 +81,46 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(session.receive(packet(seq=3), 1.3, 100), [])
         self.assertFalse(session.enabled(1.3))
 
+    def test_sustained_fizz_carries_its_duration(self) -> None:
+        session = audio.Session()
+        event = dict(kind="fizz", strength=0.6, seconds=8.0)
+        self.assertEqual(session.receive(packet(events=[event]), 1, 100), [event])
+
     def test_deeply_nested_invalid_packet_does_not_crash_receiver(self) -> None:
         session = audio.Session()
         self.assertEqual(session.receive(b"[" * 2000 + b"]" * 2000, 1, 100), [])
         self.assertEqual(session.rejected, 1)
 
 
-class PlayerTests(unittest.TestCase):
+class LibraryTests(unittest.TestCase):
     def test_shipped_recordings_are_distinct_bounded_pcm_with_silent_edges(
         self,
     ) -> None:
-        player = audio.Player(SAMPLES)
+        library = audio.Library(SAMPLES)
         manifest = json.loads((SAMPLES / "manifest.json").read_text())
         sounds = []
         total = 0
-        for kind, paths in player.samples.items():
-            self.assertGreaterEqual(len(paths), 3)
-            for path, entry in zip(paths, manifest["samples"][kind], strict=True):
-                data = path.read_bytes()
+        for kind, names in library.files.items():
+            self.assertGreaterEqual(len(names), 3)
+            for name, clip, entry in zip(
+                names, library.samples[kind], manifest["samples"][kind], strict=True
+            ):
+                data = (SAMPLES / name).read_bytes()
                 total += len(data)
-                samples = array("h", data)
-                if sys.byteorder != "little":
-                    samples.byteswap()
-                self.assertGreater(len(samples), audio.RATE // 4)
-                self.assertLessEqual(len(samples), audio.RATE * 3)
-                self.assertLessEqual(max(abs(n) for n in samples), 22938)
-                self.assertEqual(samples[0], 0)
-                self.assertEqual(samples[-1], 0)
-                self.assertGreater(sum(abs(n) for n in samples[:480]), 1000)
-                self.assertGreater(sum(abs(n) for n in samples), 10000)
+                self.assertEqual(len(clip), entry["frames"])
+                self.assertGreater(len(clip), audio.RATE // 4)
+                self.assertLessEqual(len(clip), audio.RATE * 3)
+                self.assertLessEqual(float(np.max(np.abs(clip))), 22938 / 32768)
+                self.assertEqual(clip[0], 0)
+                self.assertEqual(clip[-1], 0)
+                self.assertGreater(float(np.sum(np.abs(clip[:480]))), 1000 / 32768)
+                self.assertGreater(float(np.sum(np.abs(clip))), 10000 / 32768)
                 self.assertIn(entry["source"], manifest["sources"])
                 sounds.append(data)
         self.assertEqual(len(set(sounds)), len(sounds))
         self.assertLessEqual(total, 8 * 1024 * 1024)
         self.assertEqual(
-            player.library,
+            library.library,
             hashlib.sha256((SAMPLES / "manifest.json").read_bytes()).hexdigest(),
         )
 
@@ -138,60 +148,113 @@ class PlayerTests(unittest.TestCase):
                     entry["file"] = "../outside.pcm"
                 (root / "manifest.json").write_text(json.dumps(manifest))
                 with self.assertRaises((ValueError, FileNotFoundError)):
-                    audio.Player(root)
+                    audio.Library(root)
 
+
+LIBRARY = audio.Library(SAMPLES)
+
+
+def pcm(data: bytes) -> np.ndarray:
+    return np.frombuffer(data, "<i2").astype(np.float64) / 32767
+
+
+def drain(mixer: audio.Mixer, seconds: float) -> np.ndarray:
+    blocks = int(seconds * audio.RATE) // audio.BLOCK
+    return np.concatenate([pcm(mixer.render()) for _ in range(blocks)])
+
+
+class MixerTests(unittest.TestCase):
     def test_each_kind_rotates_independently(self) -> None:
-        with patch.object(
-            audio.subprocess,
-            "Popen",
-            side_effect=lambda *a, **kw: MagicMock(poll=lambda: 0),
-        ) as popen:
-            player = audio.Player(SAMPLES)
-            for kind in ("boom", "launch", "boom", "launch", "boom", "boom"):
-                player.play(dict(kind=kind, strength=1), 0.25, "bedroom")
-            files = [Path(call.args[0][-1]).name for call in popen.call_args_list]
-            self.assertEqual(
-                files,
-                [
-                    "boom-1.pcm",
-                    "launch-1.pcm",
-                    "boom-2.pcm",
-                    "launch-2.pcm",
-                    "boom-3.pcm",
-                    "boom-1.pcm",
-                ],
+        mixer = audio.Mixer(LIBRARY)
+        order = ("boom", "launch", "boom", "launch", "boom", "boom")
+        for kind in order:
+            mixer.add(dict(kind=kind, strength=1), 0.5)
+        expected = (0, 0, 1, 1, 2, 0)
+        gain = np.float32(0.5 * audio.VOICE_GAIN)
+        for voice, kind, index in zip(mixer.voices, order, expected, strict=True):
+            np.testing.assert_array_equal(
+                voice.data, LIBRARY.samples[kind][index] * gain
             )
-            self.assertIn("--rate=48000", popen.call_args.args[0])
 
-    def test_voice_budget_and_immediate_stop(self) -> None:
-        with (
-            patch.object(audio.subprocess, "Popen") as popen,
-        ):
-            popen.side_effect = lambda *a, **kw: MagicMock(poll=lambda: None)
-            player = audio.Player(SAMPLES)
-            for _ in range(20):
-                player.play(dict(kind="boom", strength=1), 0.25, "bedroom")
-            self.assertEqual(len(player.voices), audio.MAX_VOICES)
-            self.assertEqual(player.dropped, 20 - audio.MAX_VOICES)
-            voices = list(player.voices)
-            player.silence()
-            self.assertEqual(player.voices, [])
-            for voice in voices:
-                voice.kill.assert_called_once()
-                voice.wait.assert_called_once()
+    def test_overlapping_cues_sum_sample_accurately_in_one_stream(self) -> None:
+        mixer = audio.Mixer(LIBRARY)
+        mixer.add(dict(kind="boom", strength=1), 0.2)
+        mixer.add(dict(kind="crackle", strength=1), 0.2)
+        out = drain(mixer, 0.5)
+        gain = 0.2 * audio.VOICE_GAIN
+        frames = len(out)
+        expected = (
+            LIBRARY.samples["boom"][0][:frames] + LIBRARY.samples["crackle"][0][:frames]
+        ) * gain
+        self.assertLess(float(np.max(np.abs(expected))), audio.LIMIT)
+        np.testing.assert_allclose(out, expected, atol=1.5 / 32767)
 
-    def test_pulse_failure_is_counted_and_reaped(self) -> None:
-        with (
-            patch.object(
-                audio.subprocess, "Popen", return_value=MagicMock(poll=lambda: 1)
-            ),
-        ):
-            player = audio.Player(SAMPLES)
-            player.play(dict(kind="boom", strength=1), 0.25, "bedroom")
-            player.reap()
-            self.assertEqual(player.failed, 1)
-            self.assertEqual(player.voices, [])
+    def test_dense_finale_is_limited_instead_of_clipping(self) -> None:
+        mixer = audio.Mixer(LIBRARY)
+        for kind in ("boom", "salute", "crackle") * 8:
+            mixer.add(dict(kind=kind, strength=1), 1.0)
+        out = drain(mixer, 1.0)
+        self.assertLessEqual(float(np.max(np.abs(out))), audio.CEILING + 1e-4)
+        # Limited, not crushed: the burst stays loud.
+        self.assertGreater(float(np.sqrt(np.mean(out[: audio.RATE // 4] ** 2))), 0.1)
+        # The limiter recovers once the burst has decayed.
+        mixer.voices.clear()
+        drain(mixer, 2.0)
+        self.assertGreater(mixer.gain, 0.99)
 
+    def test_voice_budget_steals_the_nearest_finished_voice(self) -> None:
+        mixer = audio.Mixer(LIBRARY)
+        for _ in range(audio.MAX_VOICES):
+            mixer.add(dict(kind="boom", strength=1), 0.1)
+        mixer.render()
+        mixer.add(dict(kind="fizz", strength=1, seconds=8), 0.1)
+        self.assertEqual(mixer.dropped, 1)
+        self.assertEqual(mixer.played, audio.MAX_VOICES + 1)
+        self.assertEqual(sum(not v.stolen for v in mixer.voices), audio.MAX_VOICES)
+        self.assertEqual(mixer.voices[-1].kind, "fizz")
+        stolen = next(v for v in mixer.voices if v.stolen)
+        self.assertEqual(stolen.remaining, audio.STEAL_FADE)
+        self.assertAlmostEqual(float(stolen.data[-1]), 0)
+        for _ in range(4):
+            mixer.add(dict(kind="boom", strength=1), 0.1)
+        self.assertEqual(sum(not v.stolen for v in mixer.voices), audio.MAX_VOICES)
+        drain(mixer, 0.05)
+        self.assertFalse(any(v.stolen for v in mixer.voices))
+
+    def test_fountain_fizz_lasts_its_whole_duration_without_gaps(self) -> None:
+        mixer = audio.Mixer(LIBRARY)
+        mixer.add(dict(kind="fizz", strength=1, seconds=8.0), 1.0)
+        self.assertEqual(len(mixer.voices[0].data), 8 * audio.RATE)
+        out = drain(mixer, 8.5)
+        window = audio.RATE // 4
+        levels = [
+            float(np.sqrt(np.mean(out[i : i + window] ** 2)))
+            for i in range(audio.RATE // 2, int(7.2 * audio.RATE), window)
+        ]
+        self.assertGreater(min(levels), 0.25 * max(levels))
+        self.assertEqual(out[0], 0)
+        self.assertLess(float(np.max(np.abs(out[8 * audio.RATE - 48 :]))), 1e-3)
+        self.assertEqual(mixer.voices, [])
+
+    def test_unsustained_fizz_plays_its_clip_once(self) -> None:
+        mixer = audio.Mixer(LIBRARY)
+        mixer.add(dict(kind="fizz", strength=1), 1.0)
+        self.assertEqual(len(mixer.voices[0].data), len(LIBRARY.samples["fizz"][0]))
+        short = audio.Mixer(LIBRARY)
+        short.add(dict(kind="fizz", strength=1, seconds=0.5), 1.0)
+        self.assertEqual(len(short.voices[0].data), audio.RATE // 2)
+
+    def test_clear_stops_every_voice_and_counts_it(self) -> None:
+        mixer = audio.Mixer(LIBRARY)
+        mixer.add(dict(kind="boom", strength=1), 0.25)
+        mixer.clear()
+        mixer.clear()
+        self.assertEqual(mixer.voices, [])
+        self.assertEqual(mixer.stops, 1)
+        self.assertFalse(np.any(pcm(mixer.render())))
+
+
+class MonitorTests(unittest.TestCase):
     def test_monitor_yields_to_music_and_only_selects_bose_sink(self) -> None:
         monitor = audio.SpeakerMonitor("AA:BB")
         sinks = [dict(name="bluez_output.AA_BB.1", index=7)]
@@ -257,7 +320,19 @@ class ReceiverTests(unittest.TestCase):
             inputs.write_text("[]")
             for name, code in {
                 "pactl": "import json,sys; from pathlib import Path; print(Path(sys.argv[0]).with_name('inputs.json').read_text() if sys.argv[-1]=='sink-inputs' else json.dumps([dict(name='bluez_output.AA_BB.1',index=7)]))",
-                "pacat": "import time; time.sleep(10)",
+                # Records its arguments and drains stdin at roughly real
+                # time, like a stream connected to a speaker.
+                "pacat": (
+                    "import json, sys, time\n"
+                    "from pathlib import Path\n"
+                    "root = Path(sys.argv[0]).parent\n"
+                    "(root / 'args.json').write_text(json.dumps(sys.argv[1:]))\n"
+                    "with open(root / 'out.pcm', 'ab') as out:\n"
+                    "    while block := sys.stdin.buffer.read(960):\n"
+                    "        out.write(block)\n"
+                    "        out.flush()\n"
+                    "        time.sleep(0.01)\n"
+                ),
             }.items():
                 script = root / name
                 script.write_text(f"#!{sys.executable}\n{code}\n")
@@ -315,7 +390,18 @@ class ReceiverTests(unittest.TestCase):
                         )
 
                     send(1)
-                    until(lambda h: h["played"] == 1 and h["voices"] == 1)
+                    until(lambda h: h["played"] == 1 and h["streaming"])
+                    deadline = time.monotonic() + 8
+                    while time.monotonic() < deadline:
+                        heard = (root / "out.pcm").read_bytes()
+                        if np.any(np.frombuffer(heard[: len(heard) // 2 * 2], "<i2")):
+                            break
+                        time.sleep(0.05)
+                    else:
+                        self.fail("mixed boom never reached the stream")
+                    args = json.loads((root / "args.json").read_text())
+                    self.assertIn("--device=bluez_output.AA_BB.1", args)
+                    self.assertIn(f"--client-name={audio.APP}", args)
                     inputs.write_text(
                         json.dumps(
                             [
@@ -327,18 +413,28 @@ class ReceiverTests(unittest.TestCase):
                             ]
                         )
                     )
-                    until(lambda h: h["yielding"] and h["voices"] == 0)
+                    until(
+                        lambda h: (
+                            h["yielding"] and not h["streaming"] and h["voices"] == 0
+                        )
+                    )
                     send(2)
                     self.assertEqual(health()["played"], 1)
                     inputs.write_text("[]")
                     until(lambda h: not h["yielding"])
                     send(3)
                     until(lambda h: h["played"] == 2)
-                    until(lambda h: not h["active"] and h["voices"] == 0)
+                    until(lambda h: not h["active"] and not h["streaming"])
                     send(4)
-                    until(lambda h: h["played"] == 3)
+                    until(lambda h: h["played"] == 3 and h["streaming"])
                     send(5, active=False)
-                    until(lambda h: not h["active"] and h["voices"] == 0)
+                    stopped = until(
+                        lambda h: (
+                            not h["active"] and not h["streaming"] and h["voices"] == 0
+                        )
+                    )
+                    self.assertEqual(stopped["failed"], 0)
+                    self.assertEqual(stopped["streams"], 3)
             finally:
                 process.terminate()
                 _, errors = process.communicate(timeout=5)

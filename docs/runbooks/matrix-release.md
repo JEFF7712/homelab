@@ -124,17 +124,26 @@ with three variations per cue and independent rotation. Sources, licenses,
 crop positions, and SHA256 hashes live beside the clips in
 [`matrix-audio-samples`](../../flake/modules/matrix-audio-samples/CREDITS.md).
 Launches use recorded fuse ignition; fizz uses a close sparkler recording.
-A dedicated unprivileged user plays raw PCM through `pacat` and the
-existing PulseAudio socket, targeting only the paired bedroom Bose Bluetooth
-sink. It never falls back to a different speaker. The service has eight voices,
-a 128 MiB memory limit, and a 25% CPU quota. No sound downloads or new Python
-dependencies are required at runtime. Missing, malformed, or corrupt samples
+A dedicated unprivileged user mixes every cue with numpy into one persistent
+`pacat` stream on the existing PulseAudio socket, targeting only the paired
+bedroom Bose Bluetooth sink. It never falls back to a different speaker.
+Overlapping cues sum sample-accurately; a block limiter with a soft-clip
+ceiling keeps finales from distorting. Up to 32 voices play at once; past that
+the voice nearest its end fades out in 10 ms so the newest cue still sounds.
+Fizz events may carry `seconds` (at most 12): the receiver chains the three
+sparkler clips with 300 ms equal-power crossfades to that length, so a fountain
+or willow sounds for as long as it burns. The stream is held open, writing
+silence, while effects are enabled, which keeps the speaker awake between
+bursts, and is written through a one-page pipe so queued audio stays near
+43 ms. The service has a 128 MiB memory limit and a 25% CPU quota. No sound
+downloads are required at runtime. Missing, malformed, or corrupt samples
 fail startup instead of falling back to synthetic audio.
 
 The matrix sends nonblocking UDP event packets on port 8891, admitted only
 from the pod network and inventory-defined cluster nodes (Cilium can masquerade
 pod traffic to the sending node's address). Packets carry a session, increasing sequence, timestamp,
-active flag, volume, and at most 16 fixed sound events. Malformed packets,
+active flag, volume, and at most 16 fixed sound events, each a kind, a
+strength, and for fizz an optional duration. Malformed packets,
 packets over two seconds old, replayed sequences, and retired sessions are
 ignored. An 800 ms lease stops voices when heartbeats disappear. Mode exits,
 power off, the audio toggle, zero volume, music playback, and HA disconnection
@@ -142,11 +151,14 @@ send an inactive state. The NAS checks the Bose sink every 500 ms and kills
 effects if another playback stream uses it or monitoring fails.
 
 Read-only receiver health is at `http://10.0.30.20:8891/health`: `connected`,
-`yielding`, `monitor_error`, `received`, `rejected`, `played`, `failed`, `voices`,
-and `stops` distinguish packet receipt from playback attempts. `library` is the
+`yielding`, `monitor_error`, `streaming`, `streams`, `received`, `rejected`,
+`played`, `dropped`, `failed`, `voices`, and `stops` distinguish packet receipt
+from playback. `played` counts cues mixed, `dropped` voices stolen at the
+32-voice budget, `streams` pacat streams opened, and `failed` streams that died
+or could not start. `library` is the
 SHA256 of the installed sample manifest, verified with every clip at startup.
 A zero `failed`
-count and completed pacat streams establish delivery to PulseAudio, not physical
+count with `streaming` true establishes delivery to PulseAudio, not physical
 audibility. Inspect the service journal as `agent-observer` for systemd failures.
 The matrix health file also reports its audio packet and send-error counts.
 

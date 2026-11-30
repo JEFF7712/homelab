@@ -31,6 +31,8 @@ STAR_GRAVITY = 12.0
 # Sparks and crackle pops are only shed below this; burst stars always spawn.
 MAX_PARTICLES = 2600
 SKY_DECAY = 0.74  # afterglow per reference frame
+# The audio receiver's longest sustained cue.
+MAX_SOUND_SECONDS = 12.0
 
 COLORS: dict[str, tuple[float, float, float]] = {
     "red": (255, 40, 40),
@@ -241,12 +243,19 @@ class FireworksShow:
         y = -(13 * np.cos(t) - 5 * np.cos(2 * t) - 2 * np.cos(3 * t) - np.cos(4 * t))
         return np.column_stack((x, y)) / 17 * speed
 
-    def sound(self, kind: str, strength: float = 1.0) -> None:
+    def sound(
+        self, kind: str, strength: float = 1.0, seconds: float | None = None
+    ) -> None:
+        """Queue a sound cue; `seconds` asks the receiver to sustain a fizz
+        for as long as its fountain or willow stays lit."""
         if kind == "crackle":
             if self.elapsed < self.next_crackle:
                 return
             self.next_crackle = self.elapsed + 0.15
-        self.sounds.append({"kind": kind, "strength": float(np.clip(strength, 0, 1))})
+        event = {"kind": kind, "strength": float(np.clip(strength, 0, 1))}
+        if seconds is not None:
+            event["seconds"] = float(np.clip(seconds, 0.1, MAX_SOUND_SECONDS))
+        self.sounds.append(event)
 
     def _flash(self, amount: float) -> None:
         self.flash = min(1.0, self.flash + amount)
@@ -311,7 +320,8 @@ class FireworksShow:
             spark_rate=16,
             end_rgb=color("orange") * 0.7,
         )
-        self.sound("fizz", scale)
+        # The gold trails hang for most of the star life.
+        self.sound("fizz", scale, seconds=3.4)
         self._flash(0.2 * scale)
 
     def palm(
@@ -536,7 +546,7 @@ class FireworksShow:
             rgb = color(str(name))
         if crackle is None:
             crackle = bool(self.rng.random() < 0.25)
-        self.sound("fizz", 0.6)
+        self.sound("fizz", 0.6, seconds=seconds)
         self.fountains.append(
             Fountain(
                 x=x,
