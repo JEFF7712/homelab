@@ -93,7 +93,11 @@ cannot know about an unposted exam. When little work remains, the notes say
 so, and the caller passes it from the syllabus as
 `future_work: [{"name": "Final", "points": 100}]`, or `{"weight": 30}` in a
 weighted course. The projection ignores drop-lowest rules and says so in its
-notes.
+notes. The result carries machine-readable flags for agents:
+`projection_complete` is true only when nothing needs checking against the
+syllabus and no drop rule applies. `requires_future_work` marks the unweighted
+cases above. `estimated_unpublished_weight` is the weight assumed for groups
+with nothing posted.
 
 ## ChatGPT (remote MCP)
 

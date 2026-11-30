@@ -539,6 +539,7 @@ def project_grade(
     added = [g["name"] for g in groups if g.get("added")]
     if added:
         notes.append(f"Includes future work you supplied: {', '.join(added)}.")
+    requires_future_work = False
     if not weighted:
         empty = [g["name"] for g in groups if g["possible"] + g["remaining"] == 0]
         if empty:
@@ -548,16 +549,29 @@ def project_grade(
             )
         total = sum(g["possible"] + g["remaining"] for g in groups)
         left = sum(g["remaining"] for g in groups)
-        if total and left / total < 0.15 and not added:
+        low = bool(total) and left / total < 0.15
+        if low and not added:
             notes.append(
                 f"Only {left:g} of {total:g} points remain in Canvas. If the syllabus "
                 "has an exam Canvas does not list yet, pass it as future_work "
                 '({"name": "Final", "points": N}) for a realistic projection.'
             )
+        # Unsized work, or too little left to be the whole term: the caller
+        # must confirm against the syllabus before trusting the letters.
+        requires_future_work = not added and (bool(empty) or low)
     if not any(g["remaining"] for g in groups) and not unpublished and not added:
         notes.append("No ungraded counted work remains in Canvas.")
+    drop_rules = any(g["rules"] for g in groups)
     return {
         "course": course.get("course_code"),
+        # Machine-readable trust: present the letters as definitive only when
+        # projection_complete is true; otherwise read the notes first.
+        "projection_complete": not requires_future_work and not drop_rules,
+        "requires_future_work": requires_future_work,
+        "ignores_drop_rules": drop_rules,
+        "estimated_unpublished_weight": sum(
+            g["weight"] for g in groups if g["unpublished"]
+        ),
         "weighted_groups": weighted,
         "current_percent": None if current is None else round(current, 2),
         "if_zero_on_remaining": None if floor is None else round(floor, 2),

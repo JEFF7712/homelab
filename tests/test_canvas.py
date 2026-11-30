@@ -613,6 +613,8 @@ class DataTests(unittest.TestCase):
         self.assertEqual(result["needed_average_on_remaining_percent"]["B"], 76.0)
         self.assertTrue(any("Final Exam (50%)" in note for note in result["notes"]))
         self.assertFalse(any("No ungraded" in note for note in result["notes"]))
+        self.assertEqual(result["estimated_unpublished_weight"], 50.0)
+        self.assertTrue(result["projection_complete"])
 
     def test_unweighted_empty_group_is_flagged(self) -> None:
         course = {
@@ -623,9 +625,22 @@ class DataTests(unittest.TestCase):
                 {"name": "Final", "assignments": []},
             ],
         }
-        notes = canvas_data.project_grade(course)["notes"]
+        result = canvas_data.project_grade(course)
+        notes = result["notes"]
         self.assertTrue(any("left out: Final" in note for note in notes))
         self.assertTrue(any("future_work" in note for note in notes))
+        self.assertEqual(
+            (result["projection_complete"], result["requires_future_work"]),
+            (False, True),
+        )
+        # Supplying the exam from the syllabus completes the projection.
+        supplied = canvas_data.project_grade(
+            course, future_work=[{"name": "Final exam", "points": 50}]
+        )
+        self.assertEqual(
+            (supplied["projection_complete"], supplied["requires_future_work"]),
+            (True, False),
+        )
 
     def test_future_work_from_the_syllabus(self) -> None:
         unweighted = {

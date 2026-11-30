@@ -93,8 +93,9 @@ TOOLS: list[dict[str, Any]] = [
             "Current percentage for a course and the average needed on remaining "
             "ungraded work to reach each letter cutoff (UW scale by default). "
             "Weighted groups with nothing posted yet count as remaining work. Add "
-            "exams the syllabus lists but Canvas does not with future_work; read "
-            "the notes before trusting the numbers."
+            "exams the syllabus lists but Canvas does not with future_work. Present "
+            "letters as definitive only when projection_complete is true; if "
+            "requires_future_work is true, read the syllabus and call again."
         ),
         "inputSchema": _schema(
             {
