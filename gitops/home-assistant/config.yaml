@@ -308,7 +308,7 @@ data:
             unique_id: laptop_playback
             icon: mdi:laptop
             state: "{{ trigger.event.data.state }}"
-            picture: "{{ (trigger.event.data.attributes or {}).get('entity_picture') }}"
+            picture: "{{ (trigger.event.data.attributes or {}).get('entity_picture') or '' }}"
             attributes:
               media_title: "{{ (trigger.event.data.attributes or {}).get('media_title') }}"
               media_artist: "{{ (trigger.event.data.attributes or {}).get('media_artist') }}"
