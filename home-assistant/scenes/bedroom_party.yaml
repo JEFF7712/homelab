@@ -10,10 +10,8 @@ entities:
     state: "on"
     brightness: 255
     rgb_color: [0, 0, 255]
-  light.bedroom_led_strip:
-    state: "on"
-    brightness: 255
-    rgb_color: [0, 255, 0]
+  # The strip's WLED library preset (config/wled/controllers.json).
+  select.bedroom_led_strip_preset: "Party"
   switch.bedroom_window_plug:
     state: "on"
   switch.bedroom_mushroom_plug:

@@ -34,7 +34,6 @@ sequence:
           lights:
             - light.desk_lamp_desk_lamp
             - light.floor_lamp_floor_lamp
-            - light.bedroom_led_strip
           manual_control: true
       - action: scene.turn_on
         target:

@@ -1,0 +1,58 @@
+id: bedroom_strip_matrix_theme
+alias: "Bedroom: Strip Follows the Matrix"
+description: >-
+  Theme the bedroom LED strip after what the LED matrix shows
+  (sensor.bedroom_matrix_active_mode, published by the matrix, so Auto's
+  choices count too): Spotify vinyl gives the Vinyl preset, Clock & Weather
+  the Clock preset, Fireworks the Fireworks preset, and Arcade or AI Arcade
+  the Arcade preset (config/wled/controllers.json, library). Other modes
+  leave the strip as it is. Only while
+  input_boolean.bedroom_strip_follows_matrix is on, the strip is on and
+  Bedroom Music Mode is off, and only over the evening Sunset look or
+  another theme: a look picked by hand or by a scene (Movie, Relax, ...)
+  stays when the matrix cycles.
+triggers:
+  - trigger: state
+    entity_id: sensor.bedroom_matrix_active_mode
+    not_to:
+      - unknown
+      - unavailable
+  - trigger: state
+    entity_id: input_boolean.bedroom_strip_follows_matrix
+    to: "on"
+conditions:
+  - condition: state
+    entity_id: input_boolean.bedroom_strip_follows_matrix
+    state: "on"
+  - condition: state
+    entity_id: light.bedroom_led_strip
+    state: "on"
+  - condition: state
+    entity_id: input_boolean.bedroom_music_mode
+    state: "off"
+actions:
+  - variables:
+      themes:
+        Spotify: Vinyl
+        Clock & Weather: Clock
+        Fireworks: Fireworks
+        Arcade: Arcade
+        AI Arcade: Arcade
+      # Looks the strip may leave for a theme; anything else was chosen.
+      replaceable:
+        - Sunset
+        - Vinyl
+        - Clock
+        - Fireworks
+        - Arcade
+      theme: "{{ themes.get(states('sensor.bedroom_matrix_active_mode')) }}"
+      current: "{{ states('select.bedroom_led_strip_preset') }}"
+  - condition: template
+    value_template: "{{ theme and current in replaceable and current != theme }}"
+  - action: select.select_option
+    target:
+      entity_id: select.bedroom_led_strip_preset
+    data:
+      option: "{{ theme }}"
+mode: queued
+max: 3

@@ -13,6 +13,13 @@ from pathlib import Path
 from typing import Any
 
 from fireworks_audio import FireworksAudio
+from ha_publish import (
+    ACTIVE_MODE_ENTITY,
+    LAPTOP_PLAYBACK_ENTITY,
+    StatePublisher,
+    active_mode_state,
+    laptop_playback_state,
+)
 from ha_source import (
     ArtworkCache,
     HomeAssistantSource,
@@ -267,12 +274,18 @@ def main() -> None:
             flush=True,
         )
 
+    # The active mode and the laptop's player, back to Home Assistant.
+    publisher = StatePublisher(args.ha_url, token)
+    publisher.set(LAPTOP_PLAYBACK_ENTITY, *laptop_playback_state(None))
+    publisher.start()
+
     multiplayer_hub = MultiplayerHub()
     if isinstance(source, HybridPlaybackSource):
         hybrid = source
 
         def on_playback(data: dict[str, Any] | None) -> None:
             hybrid.apply_push(None if data is None else parse_push_message(data))
+            publisher.set(LAPTOP_PLAYBACK_ENTITY, *laptop_playback_state(data))
 
         multiplayer_hub.on_playback = on_playback
     ledfx_receiver = LedFxReceiver(port=args.ledfx_port)
@@ -327,6 +340,7 @@ def main() -> None:
     last_playing: bool | None = None
     last_mode: str | None = None
     last_power: bool | None = None
+    last_published_mode: tuple[str, str] | None = None
     print(
         f"Target Pico: {args.pico_ip}:{args.port}; {args.fps:g} FPS",
         flush=True,
@@ -351,6 +365,11 @@ def main() -> None:
                 cache.prefetch(upcoming())
 
             active_mode = select_active_mode(ha_state, spotify_state, time.time())
+            if (active_mode, ha_state.mode) != last_published_mode:
+                last_published_mode = (active_mode, ha_state.mode)
+                publisher.set(
+                    ACTIVE_MODE_ENTITY, *active_mode_state(active_mode, ha_state.mode)
+                )
 
             if ha_state.power != last_power:
                 power_str = "ON" if ha_state.power else "OFF"
@@ -520,6 +539,7 @@ def main() -> None:
         streamer.close()
         ledfx_receiver.stop()
         prometheus.close()
+        publisher.close()
         source.close()
         cache.close()
         stats = {

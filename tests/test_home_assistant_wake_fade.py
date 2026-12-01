@@ -69,7 +69,7 @@ class BedroomWakeFadeTests(unittest.TestCase):
         template = next(
             action["data"]["brightness_pct"]
             for action in fade
-            if action["action"] == "light.turn_on" and "data" in action
+            if action.get("action") == "light.turn_on" and "data" in action
         )
         for minutes, expected in [(-20, 1), (-19, 1), (-10, 15), (-1, 28), (0, 30)]:
             with self.subTest(minutes=minutes):

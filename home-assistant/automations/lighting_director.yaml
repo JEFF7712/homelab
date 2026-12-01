@@ -8,6 +8,8 @@ description: >-
   Guest Mode gates the signs and the exit sign; Vacation Mode gates the bedroom.
   Sunrise turns the bedroom off only when the auto-on flag says the lights
   went on via automation, never when they were turned on by hand.
+  The evening switch-on (sunset, or arriving after dark) hands each WLED
+  strip it lit to the Sunset preset (script.evening_strips).
   Bedroom lights-off on departure is owned by Bedroom: Lights Off While Away,
   which snapshots first, so this director never races that snapshot.
 triggers:
@@ -81,11 +83,17 @@ actions:
                   entity_id:
                     - light.kitchen_lights
                     - light.living_room_lights
+              - action: script.evening_strips
+                data:
+                  room: shared
           - if:
               - condition: template
                 value_template: "{{ rupan_home and vacation_off }}"
             then:
               - action: script.bedroom_lights_on
+              - action: script.evening_strips
+                data:
+                  room: bedroom
           - if:
               - condition: template
                 value_template: "{{ anyone_home and guest_off }}"
@@ -113,11 +121,17 @@ actions:
               entity_id:
                 - light.kitchen_lights
                 - light.living_room_lights
+          - action: script.evening_strips
+            data:
+              room: shared
           - if:
               - condition: template
                 value_template: "{{ rupan_home and vacation_off }}"
             then:
               - action: script.bedroom_lights_on
+              - action: script.evening_strips
+                data:
+                  room: bedroom
           - if:
               - condition: template
                 value_template: "{{ guest_off }}"

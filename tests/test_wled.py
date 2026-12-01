@@ -228,6 +228,70 @@ class PresetTest(unittest.TestCase):
                     self.assertIn(boot, entry.get("presets", {}))
 
 
+class LibraryTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.config = wled.load_config(ROOT)
+        self.names = {body["n"] for body in self.config["library"].values()}
+
+    def test_every_controller_gets_the_library_on_each_segment(self) -> None:
+        for name, entry in self.config["controllers"].items():
+            presets = wled.controller(self.config, name).presets
+            segments = entry.get("segments", [0])
+            with self.subTest(controller=name):
+                for pid, body in self.config["library"].items():
+                    self.assertEqual(presets[pid]["n"], body["n"])
+                    self.assertEqual(
+                        [seg["id"] for seg in presets[pid]["seg"]], segments
+                    )
+                    for seg in presets[pid]["seg"]:
+                        self.assertEqual(seg["fx"], body["seg"]["fx"])
+        living = wled.controller(self.config, "living-room").presets
+        self.assertEqual(len(living["16"]["seg"]), 2)
+        # The boot preset is still the controller's own.
+        self.assertEqual(living["1"]["n"], "Default 51-52")
+
+    def test_library_ids_cannot_shadow_a_controller_preset(self) -> None:
+        config = json.loads((ROOT / wled.CONFIG).read_text())
+        config["controllers"]["kitchen-counter"]["presets"] = {"10": {"n": "x"}}
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / wled.CONFIG).parent.mkdir(parents=True)
+            (root / wled.CONFIG).write_text(json.dumps(config))
+            with self.assertRaisesRegex(ValueError, "reuse library IDs"):
+                wled.load_config(root)
+
+    def test_library_looks_turn_the_strip_on_and_names_are_unique(self) -> None:
+        bodies = self.config["library"].values()
+        self.assertEqual(len(self.names), len(self.config["library"]))
+        for body in bodies:
+            with self.subTest(preset=body["n"]):
+                self.assertIs(body["on"], True)
+                self.assertGreater(body["bri"], 0)
+
+    def test_home_assistant_names_only_library_presets(self) -> None:
+        """A renamed preset would otherwise fail its scene or automation."""
+        used: set[str] = set()
+        ha = ROOT / "home-assistant"
+        for path in sorted(ha.glob("scenes/*.yaml")):
+            for entity, value in yaml.safe_load(path.read_text())["entities"].items():
+                if entity.endswith("_led_strip_preset"):
+                    used.add(value)
+        for path in [*ha.glob("automations/*.yaml"), *ha.glob("scripts/*.yaml")]:
+            text = path.read_text()
+            if "_led_strip_preset" not in text:
+                continue
+            used.update(re.findall(r"option: ([A-Z][A-Za-z ]+)\n", text))
+            used.update(re.findall(r"'(Sunrise|Bedtime)'", text))
+        theme = yaml.safe_load(
+            (ha / "automations/bedroom_strip_matrix_theme.yaml").read_text()
+        )
+        variables = theme["actions"][0]["variables"]
+        used.update(variables["themes"].values())
+        used.update(variables["replaceable"])
+        self.assertGreaterEqual(len(used), 10)
+        self.assertLessEqual(used, self.names)
+
+
 class ReportTest(unittest.TestCase):
     CONFIG = {"firmware": {"version": "16.0.1"}}
     INFO = {"ver": "16.0.1"}

@@ -459,6 +459,45 @@ CI's weekly schedule runs the same check (`wled-drift-weekly`, read-only) and
 posts drift or an unreachable controller to ntfy.
 Procedure for a new or replaced controller: `skills/wled-controller/SKILL.md`.
 
+#### Preset library
+
+`library` in `config/wled/controllers.json` gives every controller the same
+named looks under the same IDs (10-22): Sunset, Sunrise, Bedtime, Night
+Light, Relax, Bright, Movie, Party, Pink, and the matrix themes Vinyl,
+Clock, Fireworks and Arcade. Each is written once and applied to every
+segment the controller lists in `segments` (the living room strip has two);
+`apply` saves missing or changed ones and the weekly check reports drift.
+Home Assistant picks them by name through each strip's preset select
+(`select.living_room_led_strip_preset`, `select.kitchen_counter_led_strip_preset`,
+`select.bedroom_led_strip_preset`, renamed live from the integration's
+names on 2026-11-30). `tests/test_wled.py` checks that every preset name used
+in scenes, scripts and automations exists in the library. Design a new look
+in the WLED dashboard, copy its effect, palette, speed, intensity and colour
+into the library, and `apply`.
+
+Users of the library:
+
+- Scenes: the bedroom scenes (Bright, Movie, Night Light, Party, Pink,
+  Relax) and the living room Movie scene set their strip's preset; the shared
+  Party script sets Party on both shared strips.
+- `script.evening_strips`: the lighting director's evening switch-on
+  (sunset, or arriving after dark) gives each strip it lit the Sunset look,
+  unless that room's Music Mode is on.
+- The bedroom wake-up fade starts the Sunrise preset (WLED's Sunrise effect,
+  speed 20 = 20 minutes) instead of ramping the strip like a lamp.
+- `script.bedroom_bedtime_nudge`: the phone bedtime reminder breathes the
+  strip amber (Bedtime) for five minutes, then puts back what it showed, only
+  while the strip is on and Bedroom Music Mode is off.
+- `bedroom_strip_matrix_theme`: with `input_boolean.bedroom_strip_follows_matrix`
+  on, the bedroom strip follows `sensor.bedroom_matrix_active_mode` (published
+  by the matrix, see `services/led-matrix/DEPLOYMENT.md`): Spotify gives Vinyl,
+  Clock & Weather gives Clock, Fireworks gives Fireworks, and Arcade or AI
+  Arcade give Arcade. It replaces only Sunset or another theme, so a look
+  picked by hand or by a scene stays.
+
+The bedroom strip left Adaptive Lighting on 2026-11-30: its interval
+adaptation recoloured and dimmed whatever preset ran. The lamps stay in it.
+
 Settings that matter for Music Mode and why:
 
 - Colour gamma 2.8 (`light.gc.col`) with realtime gamma on (`if.live.no-gc:
@@ -602,9 +641,8 @@ Differences from the shared spaces:
 - The Adaptive Lighting switch `all_dimmable_lights` also covers shared
   lights, so the bedroom never switches it off. Its lamps and the strip are
   marked manually controlled instead, and a lamp switched back on
-  mid-session is marked again before it is painted. The strip is in
-  Adaptive Lighting (it took the Roku strip's place), which would otherwise
-  rescale WLED and with it the LedFx stream.
+  mid-session is marked again before it is painted. The strip is not in
+  Adaptive Lighting: it runs WLED presets (see Preset library).
 - The LED matrix keeps its own LedFx scene `bedroom-music-mode`
   (`equalizer2d`), switched on and off with the mode as before.
 - `script.bedroom_music_mode_end` runs first in Bedroom Lights Off and Lights

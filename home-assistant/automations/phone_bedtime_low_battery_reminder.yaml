@@ -5,7 +5,9 @@ description: >-
   below the Phone Bedtime Battery Threshold in the evening, if the phone is
   not charging. A latch helper prevents the time and threshold triggers
   from double-notifying the same evening; it resets at 6 AM, and the
-  reminder window closes then too so it never nags in the morning.
+  reminder window closes then too so it never nags in the morning. The
+  reminder also breathes amber on the bedroom LED strip for five minutes
+  while it is on (script.bedroom_bedtime_nudge).
 triggers:
   - trigger: time
     at: "22:30:00"
@@ -57,4 +59,8 @@ actions:
               title: "Low Battery Reminder"
               message: >-
                 Your phone is at {{ states('sensor.rupan_phone_battery_level') }}%. Remember to plug it in before bed!
+          # And on the bedroom strip, while it is on.
+          - action: script.turn_on
+            target:
+              entity_id: script.bedroom_bedtime_nudge
 mode: single

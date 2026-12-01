@@ -10,10 +10,8 @@ entities:
     state: "on"
     brightness: 102
     color_temp_kelvin: 2200
-  light.bedroom_led_strip:
-    state: "on"
-    brightness: 102
-    color_temp_kelvin: 2200
+  # The strip's WLED library preset (config/wled/controllers.json).
+  select.bedroom_led_strip_preset: "Relax"
   switch.bedroom_window_plug:
     state: "on"
   switch.bedroom_mushroom_plug:

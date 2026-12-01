@@ -1,7 +1,8 @@
 alias: "Effects: Party Mode"
 description: >-
-  Run the Zigbee color loop effect on all shared bulbs and WLED's Colorloop
-  on the living room and kitchen counter LED strips. Re-tap any static scene or toggle a bulb off
+  Run the Zigbee color loop effect on all shared bulbs and the WLED Party
+  preset (config/wled/controllers.json, library) on the living room and
+  kitchen counter LED strips. Re-tap any static scene or toggle a bulb off
   and on to return it to Adaptive Lighting.
 sequence:
   - action: light.turn_on
@@ -9,11 +10,11 @@ sequence:
       entity_id: light.shared_zigbee_lights
     data:
       effect: colorloop
-  - action: light.turn_on
+  - action: select.select_option
     target:
       entity_id:
-        - light.living_room_led_strip
-        - light.kitchen_counter_led_strip
+        - select.living_room_led_strip_preset
+        - select.kitchen_counter_led_strip_preset
     data:
-      effect: Colorloop
+      option: Party
 mode: single

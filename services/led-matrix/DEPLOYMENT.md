@@ -21,7 +21,18 @@ user service there follows the player's MPRIS signals and holds a WebSocket to
 reports playing, its state wins and the matrix stops polling Spotify. A paused
 laptop keeps its cover unless another player is playing. `Stopped` or a closed
 connection hands back to Spotify polling and Home Assistant. Logs show
-`[Push] Laptop connected` and `[Push] Laptop disconnected`. Like the rest of the
+`[Push] Laptop connected` and `[Push] Laptop disconnected`. The push may also
+carry `album` and `length` (seconds); older laptops without them still work.
+
+The renderer publishes two states back to Home Assistant through
+`POST /api/states` with its token (`ha_publish.py`): `sensor.bedroom_matrix_active_mode`
+(the mode it shows, Auto's choices included, with `selected` holding the
+mode asked for), which themes the bedroom LED strip, and `sensor.laptop_playback`
+(`playing`, `paused` or `idle`, with `media_title`, `media_artist`,
+`media_album_name`, `entity_picture` and `media_duration`), which lets
+Bedroom Music Mode follow the laptop's player. Each is sent on change and
+every five minutes, since such states vanish when Home Assistant restarts.
+A failed post logs `[Publish] <entity> failed` and is retried. Like the rest of the
 web controller, the endpoint is unauthenticated and reachable only from the
 LAN ranges in the network policy. Spotify's MPRIS cover links on
 `open.spotify.com/image/` are rewritten to `i.scdn.co`, the allowed artwork host. Frames render via local Pillow and stream

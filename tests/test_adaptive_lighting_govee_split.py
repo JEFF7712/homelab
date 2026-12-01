@@ -22,7 +22,6 @@ SWITCH_LIGHTS = {
     "switch.adaptive_lighting_all_dimmable_lights": {
         "light.desk_lamp_desk_lamp",
         "light.floor_lamp_floor_lamp",
-        "light.bedroom_led_strip",
         "light.kitchen_ceiling_light_1",
         "light.kitchen_ceiling_light_2",
         "light.living_room_floor_lamp",
