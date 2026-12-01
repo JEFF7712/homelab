@@ -660,6 +660,45 @@ class TestZones(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bedroom_ledfx.methods(), ["POST", "DELETE"])
         self.assertEqual(shared_ledfx.methods(), ["POST"])
 
+    def test_a_zone_follows_whichever_of_its_players_is_playing(self) -> None:
+        hass = Hass()
+        config = director.DirectorConfig(
+            player="media_player.bedroom_speaker",
+            spotify="media_player.spotify",
+            enabled="input_boolean.bedroom_music_mode",
+            strips={},
+            ledfx_url="http://bedroom-ledfx",
+            library_url="http://library",
+            areas=(),
+            effect_select="input_select.bedroom_music_mode_effect",
+            transition_time=1.5,
+            audio_delay=1.0,
+            other_players={"sensor.laptop_playback": 0.0},
+            zone="bedroom",
+        )
+        music = director.Director(hass, config)  # type: ignore[arg-type]
+
+        def playing(entity: str, title: str) -> None:
+            hass.states.async_set(
+                entity, "playing", {"media_title": title, "media_artist": "A"}
+            )
+
+        hass.states.async_set("media_player.bedroom_speaker", "idle")
+        hass.states.async_set("sensor.laptop_playback", "idle")
+        state, delay = music._player()
+        self.assertEqual(state.entity_id, "media_player.bedroom_speaker")
+        playing("sensor.laptop_playback", "From the laptop")
+        state, delay = music._player()
+        self.assertEqual(
+            (state.attributes["media_title"], delay), ("From the laptop", 0.0)
+        )
+        # Both playing: the main player, first in order, wins.
+        playing("media_player.bedroom_speaker", "From the speaker")
+        state, delay = music._player()
+        self.assertEqual(
+            (state.attributes["media_title"], delay), ("From the speaker", 1.0)
+        )
+
     def test_zone_controls_are_named_by_zone(self) -> None:
         shared, hass, _ = make_director()
         bedroom, _ = make_zone(hass, shared)

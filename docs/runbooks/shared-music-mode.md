@@ -660,6 +660,32 @@ The bedroom LedFx device and virtual `bedroom-led-strip` live on nas-01's
 instance (`/var/lib/ledfx-bedroom/config`); see
 [Roku bridge architecture](roku-bridge-architecture.md) for that instance.
 
+### Music from the laptop
+
+Bedroom Music Mode also follows Rupan's laptop, whatever it plays on (its
+speakers, headphones or the Bose over its own Bluetooth). Two paths carry it:
+
+- **The song.** The laptop pushes its Spotify player (title, artist, album,
+  cover, length) to the LED matrix, which publishes it to Home Assistant as
+  `sensor.laptop_playback` (`services/led-matrix/DEPLOYMENT.md`). The bedroom
+  zone lists it under `other_players` with no audio delay: the zone follows
+  the first playing player in order, the speaker first, so the speaker wins
+  when both play. Music Mode's 15-minute idle end waits for both.
+- **The sound.** The laptop streams a copy of its output to nas-01 over ROC
+  (UDP 10001-10003, Reed-Solomon FEC for Wi-Fi loss, about 100 ms). On
+  nas-01, `flake/modules/ledfx-bedroom.nix` mixes that stream and the
+  speaker's monitor into the `bedroom-music-mix` null sink, whose monitor is
+  what the bedroom LedFx analyses. Nothing plays the mix out loud. Only the
+  laptop's address (its DHCP reservation, `laptop_nixos`) may send to those
+  ports.
+
+The laptop side (the ROC sender and the extra push fields) is in Rupan's own
+NixOS configuration, not in this repository. Check it from here: while the
+laptop plays, `sensor.laptop_playback` is `playing` with its title, and the
+bedroom LedFx's audio feed moves (`sensor.music_director_bedroom`
+`ledfx_status` stays `ok` and the strip reacts) with the Bose disconnected
+from nas-01.
+
 ## Verify and troubleshoot
 
 1. Turn on Music Mode and play a track on the soundbar. Read

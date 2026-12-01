@@ -184,6 +184,10 @@ class DirectorConfig:
     overrides: tuple[SongOverride, ...] = ()
     # Seconds between the player's title change and the song being audible.
     audio_delay: float = 0.0
+    # More players this zone follows, each with its own audio delay (the
+    # laptop's pushed playback for the bedroom). The first playing one in
+    # order, the main player first, is the one followed.
+    other_players: dict[str, float] = field(default_factory=dict)
     # The song-timeline service (docs/runbooks/song-timeline.md), or None.
     timeline_url: str | None = None
     lastfm_key: str | None = field(default=None, repr=False)
@@ -387,6 +391,7 @@ class Director:
             self.hass,
             [
                 self.config.player,
+                *self.config.other_players,
                 self.config.enabled,
                 *self.config.strips,
                 *self._effect_selects,
@@ -1027,12 +1032,23 @@ class Director:
             ):
                 await self._send(virtual, decision)
 
+    def _player(self) -> tuple[State | None, float]:
+        """The followed player's state and audio delay: the first playing one,
+        the main player first, else the main player."""
+        players = {self.config.player: self.config.audio_delay}
+        players.update(self.config.other_players)
+        for entity_id, delay in players.items():
+            state = self.hass.states.get(entity_id)
+            if _track_key(state) is not None:
+                return state, delay
+        return self.hass.states.get(self.config.player), self.config.audio_delay
+
     async def _run(self, force: bool) -> None:
         # The player's title changes when the next song starts decoding; the
         # soundbar plays it about audio_delay seconds later.
         observed = time.monotonic()
         new_track = False
-        player = self.hass.states.get(self.config.player)
+        player, audio_delay = self._player()
         key = _track_key(player)
         if key is None:
             if self._decision is not None and not force:
@@ -1058,7 +1074,7 @@ class Director:
             # Hold the new song's look until it is audible (a newer track or
             # Music Mode turning off cancels this task), then start its
             # loudness baseline from there.
-            hold = self.config.audio_delay - (time.monotonic() - observed)
+            hold = audio_delay - (time.monotonic() - observed)
             if hold > 0:
                 await asyncio.sleep(hold)
             self.sections.reset(time.monotonic())
@@ -1599,7 +1615,7 @@ class Director:
         title; otherwise the player's. Retries only while no art can be
         downloaded, and gives up if the track changes."""
         for attempt in range(COVER_ATTEMPTS):
-            player = self.hass.states.get(self.config.player)
+            player, _ = self._player()
             if _track_key(player) != key:
                 return None
             assert player is not None

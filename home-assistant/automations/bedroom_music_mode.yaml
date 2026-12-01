@@ -3,7 +3,7 @@ alias: "Lighting: Bedroom Music Mode"
 description: >-
   Bedroom twin of the shared spaces' Music Mode, driven by the
   music_director integration's bedroom zone (sensor.music_director_bedroom)
-  from the Bluetooth speaker, through the bedroom's own LedFx instance on
+  from the Bluetooth speaker or the laptop, through the bedroom's own LedFx instance on
   nas-01. While Bedroom Music Mode is on, only the bedroom lights whose
   input_boolean.bedroom_music_mode_<light> toggle is on are lit. Starting it
   snapshots the LED strip and the desk and floor lamps and marks the lamps
@@ -17,8 +17,8 @@ description: >-
   lights or switches it off at once. The LED matrix display is powered on
   and runs its LedFx music scene as before. Turning Bedroom Music Mode off
   restores the lamps and the strip, hands the lamps back to Adaptive
-  Lighting and stops the matrix scene. It ends itself after the speaker has not played
-  for 15 minutes. Nothing here touches the shared spaces.
+  Lighting and stops the matrix scene. It ends itself after neither the
+  speaker nor the laptop has played for 15 minutes. Nothing here touches the shared spaces.
 mode: queued
 max: 10
 triggers:
@@ -52,7 +52,8 @@ triggers:
   - trigger: template
     value_template: >-
       {{ is_state('input_boolean.bedroom_music_mode', 'on')
-         and not is_state('media_player.bedroom_speaker', 'playing') }}
+         and not is_state('media_player.bedroom_speaker', 'playing')
+         and not is_state('sensor.laptop_playback', 'playing') }}
     for: "00:15:00"
     id: "idle"
 # The sensor's attributes change for many reasons (next song ready, LedFx
