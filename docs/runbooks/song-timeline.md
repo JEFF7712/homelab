@@ -102,6 +102,12 @@ library takes several nights.
   about 1 GiB or less; the Dockerfile installs the CUDA wheels, triton and
   torch in separate layers for this (one 5 GiB layer failed in pipeline
   23041). The error is in `release.log` on homelab-04, readable only by root.
+- Every song failing within seconds with `torch.OutOfMemoryError: CUDA out of
+  memory` in demucs: GPU memory held by a long-lived process. Each analysis
+  runs in a fresh child process (`server._in_child`) for this; the first
+  night (2026-11-30) ran ~130 songs in one process and then failed the rest.
+  `nvidia-smi` in the pod should show almost nothing in use between songs.
+  Songs that failed are queued again by the next nightly playlist run.
 - Pod `Pending` with `nvidia.com/gpu`: another workload holds homelab-05's
   GPU, or the device plugin is not running there
   (`gitops/platform/nvidia-device-plugin/`).
