@@ -104,7 +104,9 @@ class AdaptiveLightingSwitchSplitTests(unittest.TestCase):
             Loader=DuplicateKeySafeLoader,
         )
         switches = {
-            s["unique_id"]: s for block in core["template"] for s in block["switch"]
+            s["unique_id"]: s
+            for block in core["template"]
+            for s in block.get("switch", [])
         }
         dashboard = (HA / "dashboards/shared-spaces.yaml").read_text(encoding="utf-8")
         for key in ("sleep_mode", "adapt_brightness", "adapt_color"):
