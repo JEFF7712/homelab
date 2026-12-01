@@ -205,8 +205,13 @@ in
 
     laptopAddresses = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      # laptop_nixos's DHCP reservation in tofu/opnsense/inventory.nix.
-      default = [ "10.0.20.50" ];
+      # The laptop's reservations in tofu/opnsense/inventory.nix: Wi-Fi
+      # (laptop_nixos) and its management USB Ethernet (laptop_nixos_mgmt),
+      # which it routes the infrastructure VLAN through when plugged in.
+      default = [
+        "10.0.20.50"
+        "10.0.10.50"
+      ];
       description = ''
         Sources allowed to stream audio into the mix over ROC (UDP
         ${toString rocPorts.source}-${toString rocPorts.control}): the laptop,
