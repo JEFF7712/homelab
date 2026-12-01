@@ -25,13 +25,13 @@ connection hands back to Spotify polling and Home Assistant. Logs show
 carry `album` and `length` (seconds); older laptops without them still work.
 
 The renderer publishes two states back to Home Assistant through
-`POST /api/states` with its token (`ha_publish.py`): `sensor.bedroom_matrix_active_mode`
+`script.matrix_publish` with its token (`ha_publish.py`; that user may call services but not set states, which needs an administrator): `sensor.bedroom_matrix_active_mode`
 (the mode it shows, Auto's choices included, with `selected` holding the
 mode asked for), which themes the bedroom LED strip, and `sensor.laptop_playback`
 (`playing`, `paused` or `idle`, with `media_title`, `media_artist`,
 `media_album_name`, `entity_picture` and `media_duration`), which lets
 Bedroom Music Mode follow the laptop's player. Each is sent on change and
-every five minutes, since such states vanish when Home Assistant restarts.
+every five minutes. The script fires `matrix_state`, which trigger-based template sensors in `home-assistant/core/configuration.yaml` turn into the two sensors; they keep their last value across restarts.
 A failed post logs `[Publish] <entity> failed` and is retried. Like the rest of the
 web controller, the endpoint is unauthenticated and reachable only from the
 LAN ranges in the network policy. Spotify's MPRIS cover links on

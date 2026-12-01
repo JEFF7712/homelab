@@ -1,10 +1,13 @@
-"""Publish matrix state back to Home Assistant as plain entity states.
+"""Publish matrix state back to Home Assistant.
 
 Home Assistant automations follow what the matrix shows (the bedroom LED
 strip's themes), and music_director follows the laptop's Spotify player,
-which pushes to the matrix rather than to Home Assistant. States set through
-POST /api/states live until Home Assistant restarts, so the publisher sends
-each state when it changes and again every `refresh` seconds.
+which pushes to the matrix rather than to Home Assistant. The matrix's token
+belongs to a user that may call services but not set states (POST
+/api/states needs an administrator and answered 401), so each state goes
+through script.matrix_publish, which fires the event two trigger-based
+template sensors read. The publisher sends each state when it changes and
+again every `refresh` seconds.
 """
 
 from __future__ import annotations
@@ -18,6 +21,9 @@ from ha_source import push_artwork_url
 
 ACTIVE_MODE_ENTITY = "sensor.bedroom_matrix_active_mode"
 LAPTOP_PLAYBACK_ENTITY = "sensor.laptop_playback"
+# script.matrix_publish's kind for each sensor.
+KINDS = {ACTIVE_MODE_ENTITY: "active_mode", LAPTOP_PLAYBACK_ENTITY: "laptop_playback"}
+SCRIPT_PATH = "/api/services/script/matrix_publish"
 POST_TIMEOUT = 5.0
 
 
@@ -65,7 +71,7 @@ class StatePublisher:
         refresh: float = 300.0,
         session: Any = requests,
     ) -> None:
-        self._url = base_url.rstrip("/") + "/api/states/"
+        self._url = base_url.rstrip("/") + SCRIPT_PATH
         self._headers = {"Authorization": f"Bearer {token}"}
         self._refresh = refresh
         self._session = session
@@ -93,9 +99,13 @@ class StatePublisher:
         for entity, (state, attributes) in pending.items():
             try:
                 response = self._session.post(
-                    self._url + entity,
+                    self._url,
                     headers=self._headers,
-                    json={"state": state, "attributes": attributes},
+                    json={
+                        "kind": KINDS[entity],
+                        "state": state,
+                        "attributes": attributes,
+                    },
                     timeout=POST_TIMEOUT,
                 )
                 response.raise_for_status()

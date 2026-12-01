@@ -276,6 +276,37 @@ intent_script:
 # The Govee dining bulbs have their own entry (2700K floor), so each switch
 # drives both entries and reads on only when both are on.
 template:
+  # State the LED matrix reports through script.matrix_publish (its token's
+  # user may call services but not set states). Trigger-based, so both keep
+  # their last value across restarts.
+  - trigger:
+      - trigger: event
+        event_type: matrix_state
+        event_data:
+          kind: active_mode
+    sensor:
+      - name: Bedroom Matrix Active Mode
+        unique_id: bedroom_matrix_active_mode
+        icon: mdi:view-dashboard-outline
+        state: "{{ trigger.event.data.state }}"
+        attributes:
+          selected: "{{ (trigger.event.data.attributes or {}).get('selected') }}"
+  - trigger:
+      - trigger: event
+        event_type: matrix_state
+        event_data:
+          kind: laptop_playback
+    sensor:
+      - name: Laptop Playback
+        unique_id: laptop_playback
+        icon: mdi:laptop
+        state: "{{ trigger.event.data.state }}"
+        picture: "{{ (trigger.event.data.attributes or {}).get('entity_picture') }}"
+        attributes:
+          media_title: "{{ (trigger.event.data.attributes or {}).get('media_title') }}"
+          media_artist: "{{ (trigger.event.data.attributes or {}).get('media_artist') }}"
+          media_album_name: "{{ (trigger.event.data.attributes or {}).get('media_album_name') }}"
+          media_duration: "{{ (trigger.event.data.attributes or {}).get('media_duration') }}"
   - switch:
       - name: Shared Spaces Sleep Mode
         unique_id: shared_spaces_sleep_mode
