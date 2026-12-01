@@ -1,2 +1,2 @@
 profile: static
-image: registry.rupan.dev/apps/nix-agent-site@sha256:86c420f2bf56197cd44cd73bc402f8612d8e32d3871e8618ff7dbb62f0c72ecc
+image: registry.rupan.dev/apps/nix-agent-site@sha256:32f83f513b2f65629fcb6469d2b96b9e689faa50fff5e171f8829d592446c478
