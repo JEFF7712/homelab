@@ -13,9 +13,11 @@ from __future__ import annotations
 
 import json
 import logging
+import multiprocessing
 import os
 import threading
 import time
+from concurrent.futures import ProcessPoolExecutor
 from dataclasses import asdict
 from datetime import datetime
 from http import HTTPStatus
@@ -25,6 +27,9 @@ from typing import Any
 from urllib.parse import parse_qs, urlparse
 
 import jobs
+
+# demucs and allin1 draw progress bars that filled the pod log in minutes.
+os.environ.setdefault("TQDM_DISABLE", "1")
 
 LOGGER = logging.getLogger("song_timeline")
 LIBRARY = Path(os.environ.get("LIBRARY_ROOT", "/media/music"))
@@ -120,9 +125,35 @@ def make_handler(
     return Handler
 
 
-def work_loop(store: jobs.Store, wake: threading.Event, device: str) -> None:
-    import analyzer  # torch and allin1 load here, after the server is up
+def _device() -> str:
+    """Import the analyzer (allin1, NATTEN: a missing GPU fails here) and
+    name the device it will use."""
+    import analyzer  # noqa: F401
+    import torch
 
+    return "cuda" if torch.cuda.is_available() else "cpu"
+
+
+def _analyze(relative: str, device: str) -> dict[str, Any]:
+    import analyzer
+
+    return analyzer.analyze(LIBRARY / relative, relative, WORK, device)
+
+
+def _in_child(function: Any, *args: Any) -> Any:
+    """Run function in a fresh process: PyTorch's caching allocator keeps
+    every model's GPU memory in a long-lived process, and after about 130
+    songs the T600 (3.6 GiB) had none left for demucs. A child per song
+    hands all of it back when it exits."""
+    context = multiprocessing.get_context("spawn")
+    with ProcessPoolExecutor(max_workers=1, mp_context=context) as pool:
+        return pool.submit(function, *args).result()
+
+
+def work_loop(store: jobs.Store, wake: threading.Event) -> None:
+    # An analyzer that cannot load ends this thread, so /healthz fails.
+    device = _in_child(_device)
+    LOGGER.info("Analyser ready on %s", device)
     while True:
         relative = store.next(jobs.in_window(datetime.now().hour, BATCH_WINDOW))
         if relative is None:
@@ -131,9 +162,7 @@ def work_loop(store: jobs.Store, wake: threading.Event, device: str) -> None:
             continue
         started = time.monotonic()
         try:
-            store.save(
-                relative, analyzer.analyze(LIBRARY / relative, relative, WORK, device)
-            )
+            store.save(relative, _in_child(_analyze, relative, device))
             LOGGER.info("Analysed %s in %.0f s", relative, time.monotonic() - started)
         except Exception:  # noqa: BLE001 - one bad file must not stop the queue
             LOGGER.exception("Analysis failed for %s", relative)
@@ -144,13 +173,10 @@ def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s"
     )
-    import torch
-
-    device = "cuda" if torch.cuda.is_available() else "cpu"
-    LOGGER.info("song-timeline on %s, batch window %s", device, BATCH_WINDOW)
+    LOGGER.info("song-timeline, batch window %s", BATCH_WINDOW)
     store = jobs.Store(STORE)
     wake = threading.Event()
-    worker = threading.Thread(target=work_loop, args=(store, wake, device), daemon=True)
+    worker = threading.Thread(target=work_loop, args=(store, wake), daemon=True)
     worker.start()
     ThreadingHTTPServer(
         ("0.0.0.0", PORT), make_handler(store, wake, worker)
