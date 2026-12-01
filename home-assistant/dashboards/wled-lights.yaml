@@ -1,0 +1,32 @@
+title: WLED
+icon: mdi:led-strip-variant
+require_admin: false
+show_in_sidebar: true
+# Each WLED controller's own web UI, served on the LAN only by the LAN
+# gateway (docs/runbooks/lan-gateway.md, LAN-only hosts): away from home
+# these tabs stay blank.
+views:
+  - title: Living Room
+    path: living-room
+    icon: mdi:sofa
+    type: panel
+    cards:
+      - type: iframe
+        url: https://wled-living-room.rupan.dev
+        aspect_ratio: 100%
+  - title: Kitchen Counter
+    path: kitchen-counter
+    icon: mdi:countertop
+    type: panel
+    cards:
+      - type: iframe
+        url: https://wled-kitchen-counter.rupan.dev
+        aspect_ratio: 100%
+  - title: Bedroom
+    path: bedroom
+    icon: mdi:bed
+    type: panel
+    cards:
+      - type: iframe
+        url: https://wled-rupan-bedroom.rupan.dev
+        aspect_ratio: 100%

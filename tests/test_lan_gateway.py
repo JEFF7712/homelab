@@ -32,6 +32,15 @@ def enabled_hosts() -> list[str]:
     return [host["name"] for host in config()["hosts"] if host.get("enabled", True)]
 
 
+def lan_only_hosts() -> dict[str, str]:
+    """Enabled hosts with their own origin, which the tunnel never serves."""
+    return {
+        host["name"]: host["origin"]
+        for host in config()["hosts"]
+        if host.get("enabled", True) and "origin" in host
+    }
+
+
 def access_applications() -> list[dict[str, Any]]:
     """Rendered Access applications; `just tofu-check` keeps them current."""
     rendered_json = json.loads(
@@ -170,6 +179,26 @@ class RendererTest(unittest.TestCase):
                 [{"hostname": "a.rupan.dev", "service": "http://api.example.com:80"}],
             )
 
+    def test_lan_only_host_goes_to_its_own_origin(self) -> None:
+        conf = self.render(
+            [{"name": "a.rupan.dev", "origin": "http://a.ns:80"}],
+            [{"hostname": "b.rupan.dev", "service": "http://b.ns:80"}],
+        )
+        block = server_block(conf, "a.rupan.dev")
+        self.assertIn("set $upstream http://a.ns.svc.cluster.local:80;", block)
+        self.assertNotIn("b.rupan.dev", conf)
+
+    def test_rejects_lan_only_hosts_the_tunnel_also_serves(self) -> None:
+        with self.assertRaisesRegex(ValueError, "LAN-only host must have no"):
+            self.render(
+                [{"name": "a.rupan.dev", "origin": "http://a.ns:80"}],
+                [{"hostname": "a.rupan.dev", "service": "http://a.ns:80"}],
+            )
+
+    def test_rejects_lan_only_origins_outside_the_cluster(self) -> None:
+        with self.assertRaisesRegex(ValueError, "not a cluster Service"):
+            self.render([{"name": "a.rupan.dev", "origin": "http://10.0.20.5:80"}], [])
+
     def test_rejects_duplicate_hosts(self) -> None:
         with self.assertRaisesRegex(ValueError, "unique"):
             self.render(
@@ -183,6 +212,8 @@ class ExposureTest(unittest.TestCase):
         """Access never sees LAN traffic, so a gated host would lose its login."""
         applications = access_applications()
         for name in enabled_hosts():
+            if name in lan_only_hosts():
+                continue
             with self.subTest(host=name):
                 matching = [
                     app
@@ -195,6 +226,43 @@ class ExposureTest(unittest.TestCase):
                     self.assertEqual(
                         [policy["id"] for policy in app["policies"]], [BYPASS]
                     )
+
+    def test_lan_only_hosts_and_their_origins_stay_off_the_tunnel(self) -> None:
+        """WLED has no login: neither its names nor its Services reach the tunnel."""
+        rules = lan_gateway.tunnel_rules(ROOT)
+        hostnames = {rule.get("hostname") for rule in rules}
+        services = {rule.get("service", "") for rule in rules}
+        self.assertEqual(
+            sorted(lan_only_hosts()),
+            sorted(
+                [
+                    "wled-kitchen-counter.rupan.dev",
+                    "wled-living-room.rupan.dev",
+                    "wled-rupan-bedroom.rupan.dev",
+                ]
+            ),
+        )
+        for name, origin in lan_only_hosts().items():
+            with self.subTest(host=name):
+                self.assertNotIn(name, hostnames)
+                service = origin.split("//", 1)[1].split(":", 1)[0]
+                self.assertFalse(any(service in s for s in services))
+
+    def test_wled_origins_point_at_the_controllers_reservations(self) -> None:
+        from scripts import wled
+
+        controllers = wled.load_config(ROOT)["controllers"]
+        endpoints = {
+            name: doc["subsets"][0]["addresses"][0]["ip"]
+            for (kind, name), doc in objects().items()
+            if kind == "Endpoints"
+        }
+        for name, entry in controllers.items():
+            with self.subTest(controller=name):
+                self.assertEqual(
+                    endpoints[f"wled-{name}"], wled.address(entry["device"], ROOT)
+                )
+                self.assertIn(f"wled-{name}.rupan.dev", lan_only_hosts())
 
     def test_wildcard_certificate_covers_every_host(self) -> None:
         names = objects()[("Certificate", "lan-gateway")]["spec"]["dnsNames"]
