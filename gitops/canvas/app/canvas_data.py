@@ -65,6 +65,41 @@ def clean_url(url: str) -> str:
     return urllib.parse.urlunsplit(parts._replace(query=urllib.parse.urlencode(kept)))
 
 
+VOID_TAGS = frozenset(
+    {
+        "area",
+        "base",
+        "br",
+        "col",
+        "embed",
+        "hr",
+        "img",
+        "input",
+        "link",
+        "meta",
+        "source",
+        "track",
+        "wbr",
+    }
+)
+HIDDEN_STYLE = re.compile(
+    r"display\s*:\s*none|visibility\s*:\s*hidden|font-size\s*:\s*0(?![.\d])|opacity\s*:\s*0(?![.\d])",
+    re.IGNORECASE,
+)
+# Zero-width and bidirectional controls: invisible to a reader, readable by a model.
+INVISIBLE = re.compile("[\u200b-\u200f\u202a-\u202e\u2060-\u2064\u2066-\u2069\ufeff]")
+
+
+def _hidden(attrs: dict[str, str | None]) -> bool:
+    """Markup a person never sees: a classic place to hide instructions
+    meant for an AI reading the page."""
+    return (
+        "hidden" in attrs
+        or (attrs.get("aria-hidden") or "").lower() == "true"
+        or bool(HIDDEN_STYLE.search(attrs.get("style") or ""))
+    )
+
+
 class _Text(HTMLParser):
     BLOCK = frozenset(
         {"p", "div", "br", "li", "tr", "h1", "h2", "h3", "h4", "h5", "h6"}
@@ -77,20 +112,33 @@ class _Text(HTMLParser):
         self.links: list[dict[str, Any]] = []
         self.href: str | None = None
         self.anchor: list[str] = []
+        # Open elements and whether each hides its content.
+        self.stack: list[tuple[str, bool]] = []
+
+    @property
+    def concealed(self) -> bool:
+        return self.skip > 0 or any(hidden for _, hidden in self.stack)
 
     def handle_starttag(self, tag: str, attrs: Any) -> None:
+        if tag not in VOID_TAGS:
+            self.stack.append((tag, _hidden(dict(attrs))))
         if tag in {"script", "style"}:
             self.skip += 1
         elif tag in self.BLOCK:
             self.parts.append("\n")
-        if tag == "li":
+        if tag == "li" and not self.concealed:
             self.parts.append("- ")
-        if tag == "a":
+        if tag == "a" and not self.concealed:
             href = dict(attrs).get("href")
             self.href = clean_url(href) if href else None
             self.anchor = []
 
     def handle_endtag(self, tag: str) -> None:
+        # Pop to the matching element; tolerates unclosed children.
+        for index in range(len(self.stack) - 1, -1, -1):
+            if self.stack[index][0] == tag:
+                del self.stack[index:]
+                break
         if tag in {"script", "style"} and self.skip:
             self.skip -= 1
         elif tag in self.BLOCK:
@@ -109,7 +157,7 @@ class _Text(HTMLParser):
             self.href = None
 
     def handle_data(self, data: str) -> None:
-        if not self.skip:
+        if not self.concealed:
             self.parts.append(data)
             if self.href:
                 self.anchor.append(data)
@@ -125,7 +173,7 @@ def _parse(markup: str | None) -> _Text:
 def html_to_text(markup: str | None) -> str:
     if not markup:
         return ""
-    text = html.unescape("".join(_parse(markup).parts))
+    text = INVISIBLE.sub("", html.unescape("".join(_parse(markup).parts)))
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
     return re.sub(r"\n\s*\n+", "\n\n", text).strip()
 
@@ -1644,6 +1692,15 @@ def recent_changes(
                 title=item.get("title"),
                 url=item.get("html_url"),
             )
+        for topic in c.get("discussions", []):
+            add(
+                c,
+                "discussion reply",
+                topic.get("last_reply_at"),
+                title=topic.get("title"),
+                topic_id=topic.get("id"),
+                url=topic.get("html_url"),
+            )
     return sorted(rows, key=lambda r: r["at"], reverse=True)
 
 
@@ -1681,6 +1738,29 @@ def documents(
         )
         for a in course.get("announcements", [])
     ]
+    front = course.get("front_page")
+    if front:
+        docs.append(
+            (
+                "front page",
+                front.get("title") or "Front page",
+                html_to_text(front.get("body")),
+                {},
+            )
+        )
+    for topic in course.get("discussions", []):
+        thread = "\n".join(
+            [html_to_text(topic.get("message"))]
+            + [html_to_text(e.get("message")) for e in topic.get("entries", [])]
+        )
+        docs.append(
+            (
+                "discussion",
+                topic.get("title") or "",
+                thread,
+                {"topic_id": topic.get("id"), "url": topic.get("html_url")},
+            )
+        )
     docs += [
         (
             "module item",
@@ -1865,3 +1945,207 @@ def _keyword_hits(
                     }
                 )
     return sorted(hits, key=lambda h: h["score"], reverse=True)
+
+
+def list_discussions(course: dict[str, Any]) -> list[dict[str, Any]]:
+    return [
+        {
+            "topic_id": t.get("id"),
+            "title": t.get("title"),
+            "author": t.get("author"),
+            "posted_at": t.get("posted_at"),
+            "last_reply_at": t.get("last_reply_at"),
+            "replies": len(t.get("entries", [])),
+            "locked": bool(t.get("locked")),
+            "url": t.get("html_url"),
+        }
+        for t in sorted(
+            course.get("discussions", []),
+            key=lambda t: t.get("last_reply_at") or t.get("posted_at") or "",
+            reverse=True,
+        )
+    ]
+
+
+def discussion_detail(course: dict[str, Any], topic: str | int) -> dict[str, Any]:
+    text = str(topic).strip()
+    topics = course.get("discussions", [])
+    found = next((t for t in topics if str(t.get("id")) == text), None)
+    if found is None:
+        wanted = _norm(text)
+        matches = [
+            t for t in topics if wanted and wanted in _norm(t.get("title") or "")
+        ]
+        if len(matches) != 1:
+            names = ", ".join(
+                f"{t.get('title')} ({t.get('id')})" for t in (matches or topics)[:20]
+            )
+            raise CanvasLookupError(
+                f"no single discussion matches {text!r}; topics: {names}"
+            )
+        found = matches[0]
+    return {
+        "topic_id": found.get("id"),
+        "title": found.get("title"),
+        "author": found.get("author"),
+        "posted_at": found.get("posted_at"),
+        "text": html_to_text(found.get("message")),
+        "replies": [
+            {
+                "id": e.get("id"),
+                "parent_id": e.get("parent_id"),
+                "author": e.get("author"),
+                "created_at": e.get("created_at"),
+                "text": html_to_text(e.get("message")),
+            }
+            for e in found.get("entries", [])
+        ],
+        "url": found.get("html_url"),
+    }
+
+
+def inbox(
+    snapshot: dict[str, Any], unread_only: bool = False, limit: int = 20
+) -> list[dict[str, Any]]:
+    rows = []
+    for c in snapshot.get("inbox", []):
+        if unread_only and c.get("workflow_state") != "unread":
+            continue
+        last = (c.get("messages") or [{}])[0]
+        rows.append(
+            {
+                "conversation_id": c.get("id"),
+                "subject": c.get("subject"),
+                "course": c.get("context_name"),
+                "participants": c.get("participants"),
+                "unread": c.get("workflow_state") == "unread",
+                "last_message_at": c.get("last_message_at"),
+                "messages": c.get("message_count"),
+                "preview": html_to_text(last.get("body"))[:200],
+            }
+        )
+    return rows[:limit]
+
+
+def conversation_detail(
+    snapshot: dict[str, Any], conversation_id: int
+) -> dict[str, Any]:
+    for c in snapshot.get("inbox", []):
+        if c.get("id") == conversation_id:
+            return {
+                "conversation_id": c.get("id"),
+                "subject": c.get("subject"),
+                "course": c.get("context_name"),
+                "participants": c.get("participants"),
+                "messages": [
+                    {
+                        "author": m.get("author"),
+                        "created_at": m.get("created_at"),
+                        "text": html_to_text(m.get("body")),
+                    }
+                    for m in c.get("messages", [])
+                ],
+                "note": "Read from the cache; Canvas still shows it unread if it was (never marked read).",
+            }
+    raise CanvasLookupError(f"no cached conversation {conversation_id}")
+
+
+def quizzes(
+    snapshot: dict[str, Any],
+    now: dt.datetime,
+    course: str | None = None,
+    include_past: bool = False,
+) -> list[dict[str, Any]]:
+    rows = []
+    for c in _courses(snapshot, course):
+        for q in c.get("quizzes", []):
+            due = parse_time(q.get("due_at"))
+            if not include_past and due is not None and due < now:
+                continue
+            allowed = q.get("allowed_attempts")
+            used = q.get("attempts_used") or 0
+            rows.append(
+                {
+                    "course": c.get("course_code"),
+                    "quiz_id": q.get("id"),
+                    "title": q.get("title"),
+                    "due_at": q.get("due_at"),
+                    "unlock_at": q.get("unlock_at"),
+                    "lock_at": q.get("lock_at"),
+                    "time_limit_minutes": q.get("time_limit"),
+                    "points_possible": q.get("points_possible"),
+                    "questions": q.get("question_count"),
+                    "attempts_used": used,
+                    # Canvas uses -1 for unlimited attempts.
+                    "attempts_remaining": None
+                    if allowed in (None, -1)
+                    else max(allowed - used, 0),
+                    "kept_score": q.get("kept_score"),
+                    "url": q.get("html_url"),
+                }
+            )
+    return sorted(rows, key=lambda r: r["due_at"] or "9999")
+
+
+def todo_items(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
+    by_id = {c["id"]: c.get("course_code") for c in snapshot.get("courses", [])}
+    return [
+        {
+            "course": by_id.get(item.get("course_id"), item.get("course_id")),
+            "kind": "peer review"
+            if item.get("type") == "reviewing"
+            else item.get("type"),
+            "name": item.get("name"),
+            "due_at": item.get("due_at"),
+            "points_possible": item.get("points_possible"),
+            "url": item.get("html_url"),
+        }
+        for item in snapshot.get("todo", [])
+    ]
+
+
+def recent_activity(
+    snapshot: dict[str, Any], now: dt.datetime, days: int
+) -> list[dict[str, Any]]:
+    start = now - dt.timedelta(days=days)
+    by_id = {c["id"]: c.get("course_code") for c in snapshot.get("courses", [])}
+    rows = []
+    for item in snapshot.get("activity", []):
+        moment = parse_time(item.get("updated_at") or item.get("created_at"))
+        if moment is None or moment < start:
+            continue
+        rows.append(
+            {
+                "course": by_id.get(item.get("course_id"), item.get("course_id")),
+                "type": item.get("type"),
+                "title": item.get("title"),
+                "text": html_to_text(item.get("message"))[:500],
+                "at": item.get("updated_at") or item.get("created_at"),
+                "unread": item.get("read_state") is False,
+                "url": item.get("html_url"),
+            }
+        )
+    return sorted(rows, key=lambda r: r["at"], reverse=True)
+
+
+def course_staff(course: dict[str, Any]) -> dict[str, Any]:
+    return {
+        "course": course.get("course_code"),
+        "staff": course.get("staff", []),
+        "note": "Emails appear only where Canvas shows them to students; office hours are usually in the syllabus.",
+    }
+
+
+def front_page(snapshot: dict[str, Any], course: dict[str, Any]) -> dict[str, Any]:
+    page = course.get("front_page")
+    if not page:
+        raise CanvasLookupError(
+            f"{course.get('course_code')} has no front page (or it is hidden)"
+        )
+    return {
+        "title": page.get("title"),
+        "updated_at": page.get("updated_at"),
+        "text": html_to_text(page.get("body")),
+        "links": html_links(page.get("body")),
+        "url": page_url(snapshot, course, page["url"]) if page.get("url") else None,
+    }

@@ -68,8 +68,12 @@ _pypdf: Any = None
 
 
 def load_pypdf(deps: Path) -> Any:
-    """Import the vendored pypdf wheel after checking its pinned digest."""
+    """Import pypdf: the vendored wheel (digest checked) when deps holds a
+    manifest, as in the container; otherwise the installed package
+    (`pip install canvas-mcp` pins it)."""
     global _pypdf
+    if _pypdf is None and not (deps / "manifest.json").exists():
+        _pypdf = importlib.import_module("pypdf")
     if _pypdf is None:
         for dependency in json.loads((deps / "manifest.json").read_text()):
             wheel = deps / dependency["filename"]
@@ -165,6 +169,32 @@ def _section(course: dict[str, Any], name: str, fetch: Any) -> Any:
         return None
 
 
+MAX_DISCUSSION_ENTRIES = 300
+
+
+def _thread(view: dict[str, Any]) -> list[dict[str, Any]]:
+    """Flatten a discussion view's nested replies, keeping parent ids."""
+    names = {p.get("id"): p.get("display_name") for p in view.get("participants") or []}
+    entries: list[dict[str, Any]] = []
+    pending = [(item, None) for item in view.get("view") or []]
+    while pending and len(entries) < MAX_DISCUSSION_ENTRIES:
+        item, parent = pending.pop(0)
+        if item.get("deleted"):
+            continue
+        entries.append(
+            {
+                "id": item.get("id"),
+                "parent_id": parent,
+                "author": names.get(item.get("user_id")),
+                "created_at": item.get("created_at"),
+                "message": item.get("message"),
+            }
+        )
+        # Replies come right after their parent, as Canvas shows them.
+        pending[:0] = [(reply, item.get("id")) for reply in item.get("replies") or []]
+    return entries
+
+
 def _score(raw: dict[str, Any]) -> dict[str, Any] | None:
     for enrollment in raw.get("enrollments") or []:
         if enrollment.get("type") in {"student", "StudentEnrollment"}:
@@ -213,6 +243,7 @@ class Syncer:
             )
             for item in self.client.paginate("/users/self/missing_submissions")
         ]
+        account: dict[str, Any] = {}
         return {
             "schema": SCHEMA,
             "base_url": self.config.base_url,
@@ -220,7 +251,122 @@ class Syncer:
             "profile": pick(profile, ("id", "name", "short_name", "primary_email")),
             "courses": courses,
             "missing": missing,
+            "todo": self.todo(account),
+            "activity": self.activity(account),
+            "inbox": self.inbox(account, (previous or {}).get("inbox", [])),
+            "errors": account.get("errors", {}),
         }
+
+    def todo(self, account: dict[str, Any]) -> list[dict[str, Any]]:
+        """Canvas's own To Do list (submissions and peer reviews it expects)."""
+        items = _section(
+            account,
+            "todo",
+            lambda: list(self.client.paginate("/users/self/todo", limit=100)),
+        )
+        rows = []
+        for item in items or []:
+            assignment = item.get("assignment") or item.get("quiz") or {}
+            rows.append(
+                {
+                    "type": item.get("type"),
+                    "course_id": item.get("course_id"),
+                    "name": assignment.get("name") or assignment.get("title"),
+                    "due_at": assignment.get("due_at"),
+                    "points_possible": assignment.get("points_possible"),
+                    "html_url": item.get("html_url") or assignment.get("html_url"),
+                }
+            )
+        return rows
+
+    def activity(self, account: dict[str, Any]) -> list[dict[str, Any]]:
+        """The recent activity stream: grades, comments, replies, messages."""
+        items = _section(
+            account,
+            "activity",
+            lambda: list(
+                self.client.paginate("/users/self/activity_stream", limit=100)
+            ),
+        )
+        return [
+            pick(
+                item,
+                (
+                    "id",
+                    "type",
+                    "title",
+                    "message",
+                    "created_at",
+                    "updated_at",
+                    "course_id",
+                    "html_url",
+                    "read_state",
+                ),
+            )
+            for item in items or []
+        ]
+
+    def inbox(
+        self, account: dict[str, Any], old: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Recent conversations with their messages, never marked as read.
+
+        Listing does not change read state; each conversation is fetched with
+        auto_mark_as_read=false, and only when its last message is new.
+        """
+        listed = _section(
+            account,
+            "inbox",
+            lambda: list(
+                self.client.paginate("/conversations", {"scope": "inbox"}, limit=50)
+            ),
+        )
+        if listed is None:
+            return old
+        cached = {c["id"]: c for c in old}
+        conversations = []
+        for raw in listed:
+            entry = {
+                **pick(
+                    raw,
+                    (
+                        "id",
+                        "subject",
+                        "last_message_at",
+                        "message_count",
+                        "workflow_state",
+                        "context_name",
+                    ),
+                ),
+                "participants": [p.get("name") for p in raw.get("participants") or []],
+            }
+            previous = cached.get(raw["id"])
+            if previous and previous.get("last_message_at") == raw.get(
+                "last_message_at"
+            ):
+                entry["messages"] = previous.get("messages", [])
+            else:
+                full = _section(
+                    account,
+                    f"conversation {raw['id']}",
+                    lambda cid=raw["id"]: self.client.get(
+                        f"/conversations/{cid}", {"auto_mark_as_read": "false"}
+                    ),
+                )
+                names = {
+                    p.get("id"): p.get("name")
+                    for p in (full or {}).get("participants") or []
+                }
+                entry["messages"] = [
+                    {
+                        "author": names.get(m.get("author_id")),
+                        "created_at": m.get("created_at"),
+                        "body": m.get("body"),
+                    }
+                    for m in (full or {}).get("messages") or []
+                ][:50]
+            conversations.append(entry)
+        return conversations
 
     def course(self, raw: dict[str, Any], old: dict[str, Any] | None) -> dict[str, Any]:
         course_id = raw["id"]
@@ -306,6 +452,43 @@ class Syncer:
             self.ensure_text(entry)
         course["calendar"] = self.calendar(course, course_id)
         self.feedback(course, base)
+        course["discussions"] = self.discussions(
+            course, base, (old or {}).get("discussions", [])
+        )
+        course["quizzes"] = self.quizzes(course, base)
+        staff = _section(
+            course,
+            "staff",
+            lambda: list(
+                self.client.paginate(
+                    f"{base}/users",
+                    {
+                        "enrollment_type[]": ["teacher", "ta"],
+                        "include[]": ["email", "enrollments"],
+                    },
+                )
+            ),
+        )
+        course["staff"] = [
+            {
+                "name": person.get("name"),
+                "email": person.get("email"),
+                "role": sorted(
+                    {
+                        e.get("type")
+                        for e in person.get("enrollments") or []
+                        if e.get("type")
+                    }
+                ),
+            }
+            for person in staff or []
+        ]
+        front = _section(
+            course, "front page", lambda: self.client.get(f"{base}/front_page")
+        )
+        course["front_page"] = (
+            pick(front, ("url", "title", "updated_at", "body")) if front else None
+        )
         return course
 
     def calendar(self, course: dict[str, Any], course_id: int) -> list[dict[str, Any]]:
@@ -344,6 +527,105 @@ class Syncer:
             )
             for e in events or []
         ]
+
+    def discussions(
+        self, course: dict[str, Any], base: str, old: list[dict[str, Any]]
+    ) -> list[dict[str, Any]]:
+        """Discussion topics and their reply threads, refetched only when a
+        topic has a new reply. The view endpoint does not mark entries read."""
+        topics = _section(
+            course,
+            "discussions",
+            lambda: list(
+                self.client.paginate(
+                    f"{base}/discussion_topics",
+                    {"order_by": "recent_activity"},
+                    limit=100,
+                )
+            ),
+        )
+        if topics is None:
+            return old
+        cached = {t["id"]: t for t in old}
+        out = []
+        for raw in topics:
+            entry = {
+                **pick(
+                    raw,
+                    (
+                        "id",
+                        "title",
+                        "message",
+                        "posted_at",
+                        "last_reply_at",
+                        "html_url",
+                        "locked",
+                        "discussion_subentry_count",
+                    ),
+                ),
+                "author": (raw.get("author") or {}).get("display_name"),
+            }
+            previous = cached.get(raw["id"])
+            if (
+                previous
+                and previous.get("last_reply_at") == raw.get("last_reply_at")
+                and "entries" in previous
+            ):
+                entry["entries"] = previous["entries"]
+            else:
+                view = _section(
+                    course,
+                    f"discussion {raw['id']}",
+                    lambda tid=raw["id"]: self.client.get(
+                        f"{base}/discussion_topics/{tid}/view"
+                    ),
+                )
+                entry["entries"] = _thread(view or {})
+            out.append(entry)
+        return out
+
+    def quizzes(self, course: dict[str, Any], base: str) -> list[dict[str, Any]]:
+        """Classic quizzes with attempts used and remaining. New Quizzes are
+        assignments in Canvas and appear with the other assignments."""
+        listed = _section(
+            course,
+            "quizzes",
+            lambda: list(self.client.paginate(f"{base}/quizzes", limit=200)),
+        )
+        out = []
+        for raw in listed or []:
+            entry = pick(
+                raw,
+                (
+                    "id",
+                    "title",
+                    "due_at",
+                    "unlock_at",
+                    "lock_at",
+                    "allowed_attempts",
+                    "time_limit",
+                    "points_possible",
+                    "question_count",
+                    "quiz_type",
+                    "html_url",
+                    "published",
+                ),
+            )
+            mine = _section(
+                course,
+                f"quiz {raw['id']} attempts",
+                lambda qid=raw["id"]: self.client.get(
+                    f"{base}/quizzes/{qid}/submission"
+                ),
+            )
+            submissions = (mine or {}).get("quiz_submissions") or []
+            if submissions:
+                latest = submissions[0]
+                entry["attempts_used"] = latest.get("attempt")
+                entry["kept_score"] = latest.get("kept_score")
+                entry["workflow_state"] = latest.get("workflow_state")
+            out.append(entry)
+        return out
 
     def feedback(self, course: dict[str, Any], base: str) -> None:
         """Attach submission comments and rubric scores to each assignment."""
@@ -791,5 +1073,10 @@ def main(argv: list[str]) -> int:
         time.sleep(config.interval)
 
 
-if __name__ == "__main__":
+def cli() -> None:
+    """Console entry point (`canvas-sync once|serve`)."""
     sys.exit(main(sys.argv))
+
+
+if __name__ == "__main__":
+    cli()
