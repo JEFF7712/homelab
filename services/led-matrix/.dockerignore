@@ -6,6 +6,7 @@
 !wheelhouse/*.whl
 !spotify_matrix_streamer.py
 !ha_source.py
+!ha_publish.py
 !ha_matrix_streamer.py
 !fireworks_audio.py
 !modes/
