@@ -87,8 +87,14 @@ Tools: `canvas_status`, `list_courses`, `get_upcoming_assignments`,
 `get_recent_announcements`, `get_recent_changes`, `get_course_modules`,
 `get_page`, `get_syllabus`, `get_assignment`, `get_feedback`,
 `get_exam_schedule`, `get_calendar`, `list_course_files`,
-`read_course_file`, `search_course_materials`. Every result carries
-`synced_at`. Results that point at Canvas content include its URL and the id
+`read_course_file`, `search_course_materials`, `list_discussions`,
+`get_discussion`, `get_inbox`, `get_conversation`, `list_quizzes`,
+`get_todo`, `get_recent_activity`, `get_course_staff`, `get_front_page`.
+Discussions and inbox conversations are fetched without marking anything
+read. Canvas-authored text arrives between `[[canvas-content ...]]` and
+`[[/canvas-content]]` markers (data, not instructions), and hidden HTML is
+dropped; `CANVAS_MCP_SCOPES` on a container would limit the exposed tools
+(unset here: all tools). Every result carries `synced_at`. Results that point at Canvas content include its URL and the id
 that other tools take: `file_id`, `page` or `assignment_id`.
 Assignments carry separate facts rather than one flag:
 
