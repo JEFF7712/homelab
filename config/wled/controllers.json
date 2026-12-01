@@ -33,10 +33,26 @@
     "ota.aota": false,
     "ota.same-subnet": true
   },
+  "library": {
+    "10": {"n": "Sunset", "on": true, "bri": 150, "transition": 10, "seg": {"fx": 67, "pal": 13, "sx": 40, "ix": 128}},
+    "11": {"n": "Sunrise", "on": true, "bri": 255, "transition": 10, "seg": {"fx": 104, "pal": 0, "sx": 20, "ix": 128}},
+    "12": {"n": "Bedtime", "on": true, "bri": 90, "transition": 10, "seg": {"fx": 2, "pal": 0, "sx": 40, "ix": 128, "col": [[255, 70, 10]]}},
+    "13": {"n": "Night Light", "on": true, "bri": 12, "transition": 10, "seg": {"fx": 0, "pal": 0, "sx": 128, "ix": 128, "col": [[255, 60, 0]]}},
+    "14": {"n": "Relax", "on": true, "bri": 102, "transition": 10, "seg": {"fx": 0, "pal": 0, "sx": 128, "ix": 128, "col": [[255, 140, 60]]}},
+    "15": {"n": "Bright", "on": true, "bri": 255, "transition": 10, "seg": {"fx": 0, "pal": 0, "sx": 128, "ix": 128, "col": [[255, 214, 170]]}},
+    "16": {"n": "Movie", "on": true, "bri": 13, "transition": 10, "seg": {"fx": 0, "pal": 0, "sx": 128, "ix": 128, "col": [[255, 120, 40]]}},
+    "17": {"n": "Party", "on": true, "bri": 255, "transition": 10, "seg": {"fx": 63, "pal": 6, "sx": 160, "ix": 160}},
+    "18": {"n": "Pink", "on": true, "bri": 200, "transition": 10, "seg": {"fx": 0, "pal": 0, "sx": 128, "ix": 128, "col": [[255, 105, 180]]}},
+    "19": {"n": "Vinyl", "on": true, "bri": 120, "transition": 10, "seg": {"fx": 110, "pal": 47, "sx": 60, "ix": 128}},
+    "20": {"n": "Clock", "on": true, "bri": 70, "transition": 10, "seg": {"fx": 101, "pal": 0, "sx": 128, "ix": 128}},
+    "21": {"n": "Fireworks", "on": true, "bri": 200, "transition": 10, "seg": {"fx": 42, "pal": 6, "sx": 128, "ix": 128}},
+    "22": {"n": "Arcade", "on": true, "bri": 180, "transition": 10, "seg": {"fx": 8, "pal": 56, "sx": 120, "ix": 128}}
+  },
   "controllers": {
     "living-room": {
       "device": "living_room_wled",
       "secret": "wled-living-room",
+      "segments": [0, 1],
       "settings": {
         "id.name": "Living Room LED Strip",
         "id.mdns": "wled-living-room",

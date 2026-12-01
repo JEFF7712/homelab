@@ -6,8 +6,9 @@ description: >-
   from the Bluetooth speaker, through the bedroom's own LedFx instance on
   nas-01. While Bedroom Music Mode is on, only the bedroom lights whose
   input_boolean.bedroom_music_mode_<light> toggle is on are lit. Starting it
-  snapshots the desk and floor lamps and the LED strip and marks them
-  manually controlled for Adaptive Lighting (script.bedroom_music_area);
+  snapshots the LED strip and the desk and floor lamps and marks the lamps
+  manually controlled for Adaptive Lighting (script.bedroom_music_area; the
+  strip is not in Adaptive Lighting, it runs WLED presets);
   taking-part lamps get their shade of the track's palette, repainted on
   every new track and on colour or brightness changes, and the rest are
   switched off. The strip's colours and effects come from the integration
@@ -15,8 +16,8 @@ description: >-
   scales the LedFx stream) or off. Toggling a lamp or the strip mid-session
   lights or switches it off at once. The LED matrix display is powered on
   and runs its LedFx music scene as before. Turning Bedroom Music Mode off
-  restores the lamps and the strip, hands them back to Adaptive Lighting and
-  stops the matrix scene. It ends itself after the speaker has not played
+  restores the lamps and the strip, hands the lamps back to Adaptive
+  Lighting and stops the matrix scene. It ends itself after the speaker has not played
   for 15 minutes. Nothing here touches the shared spaces.
 mode: queued
 max: 10
@@ -97,13 +98,6 @@ actions:
               scene_id: pre_bedroom_music_led_strip
               snapshot_entities:
                 - light.bedroom_led_strip
-          # Adaptive Lighting would rescale WLED, and with it the stream.
-          - action: adaptive_lighting.set_manual_control
-            data:
-              entity_id: switch.adaptive_lighting_all_dimmable_lights
-              lights:
-                - light.bedroom_led_strip
-              manual_control: true
           - if:
               - condition: state
                 entity_id: input_boolean.bedroom_music_mode_led_strip
@@ -147,12 +141,6 @@ actions:
               - action: scene.turn_on
                 target:
                   entity_id: scene.pre_bedroom_music_led_strip
-          - action: adaptive_lighting.set_manual_control
-            data:
-              entity_id: switch.adaptive_lighting_all_dimmable_lights
-              lights:
-                - light.bedroom_led_strip
-              manual_control: false
       - conditions:
           - condition: trigger
             id: "area"
@@ -175,12 +163,6 @@ actions:
               - condition: template
                 value_template: "{{ trigger.to_state.state == 'on' }}"
             then:
-              - action: adaptive_lighting.set_manual_control
-                data:
-                  entity_id: switch.adaptive_lighting_all_dimmable_lights
-                  lights:
-                    - light.bedroom_led_strip
-                  manual_control: true
               - action: light.turn_on
                 target:
                   entity_id: light.bedroom_led_strip

@@ -448,6 +448,11 @@ data:
       bedroom_music_mode_floor_lamp:
         name: "Bedroom Music Mode: Floor Lamp"
         icon: mdi:floor-lamp
+      # The bedroom LED strip takes a theme from the LED matrix's mode
+      # (automation bedroom_strip_matrix_theme); keeps its last value.
+      bedroom_strip_follows_matrix:
+        name: Bedroom Strip Follows Matrix
+        icon: mdi:led-strip-variant
 
     input_select:
       music_mode_effect:

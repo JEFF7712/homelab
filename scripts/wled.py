@@ -7,7 +7,11 @@ and fallback AP password live in a SOPS Secret per controller
 (home-assistant/<secret>, keys ota-passcode and ap-password); WLED reports
 only their lengths, so those are what the check compares. A controller's
 `presets` must be contained in its presets.json (keys not listed are free),
-so a boot preset survives a factory reset.
+so a boot preset survives a factory reset. The shared `library` adds the
+same named looks (Sunset, Movie, ...) to every controller under the same IDs,
+so Home Assistant can pick them by name; each library preset's `seg` is
+written once and applied to every segment the controller lists in
+`segments` (default [0]).
 
 The agent VM has no route to the IoT VLAN, so every request runs inside the
 Home Assistant pod (host networking) through kubectl exec. Secrets travel on
@@ -95,7 +99,27 @@ def load_config(root: Path = ROOT) -> dict[str, Any]:
             raise ValueError(
                 f"{CONFIG}: {name!r} repeats baseline paths {sorted(overlap)}"
             )
+        shared = set(entry.get("presets", {})) & set(config.get("library", {}))
+        if shared:
+            raise ValueError(
+                f"{CONFIG}: {name!r} presets reuse library IDs {sorted(shared)}"
+            )
+    for pid, body in config.get("library", {}).items():
+        if not isinstance(body.get("n"), str) or not isinstance(body.get("seg"), dict):
+            raise ValueError(f"{CONFIG}: library preset {pid} needs n and a seg object")
     return config
+
+
+def library_presets(
+    library: dict[str, dict[str, Any]], segments: list[int]
+) -> dict[str, dict[str, Any]]:
+    """The library for one controller: each preset's seg on every segment."""
+    expanded = {}
+    for pid, body in library.items():
+        preset = {key: value for key, value in body.items() if key != "seg"}
+        preset["seg"] = [{"id": segment, **body["seg"]} for segment in segments]
+        expanded[pid] = preset
+    return expanded
 
 
 def controller(config: dict[str, Any], name: str) -> Controller:
@@ -109,7 +133,10 @@ def controller(config: dict[str, Any], name: str) -> Controller:
         device=entry["device"],
         secret=entry["secret"],
         settings={**config["baseline"], **entry["settings"]},
-        presets=entry.get("presets", {}),
+        presets={
+            **library_presets(config.get("library", {}), entry.get("segments", [0])),
+            **entry.get("presets", {}),
+        },
     )
 
 

@@ -3,7 +3,8 @@ alias: "Bedroom Lights: Morning Wake-Up Fade"
 description: >-
   Ramp bedroom lamps from 1 to 30 percent warm over the 20 minutes before
   the Bedroom Wake Time helper, which is held at 08:00 and shared with the
-  morning weather briefing. No phone sensor is read: iOS exposes no
+  morning weather briefing. The LED strip runs WLED's Sunrise preset over
+  the same 20 minutes instead (config/wled/controllers.json, library). No phone sensor is read: iOS exposes no
   next-alarm sensor, and the only one in HA belongs to a housemate's phone
   and also reports calendar reminders.
   Adaptive Lighting is paused during the fade so its interval adaptation
@@ -113,12 +114,22 @@ actions:
           - action: input_boolean.turn_on
             target:
               entity_id: input_boolean.bedroom_matrix_power
+          # The strip runs WLED's own 20-minute Sunrise preset, started once:
+          # a tick while it already runs it leaves it alone.
+          - if:
+              - condition: template
+                value_template: "{{ not is_state('select.bedroom_led_strip_preset', 'Sunrise') }}"
+            then:
+              - action: select.select_option
+                target:
+                  entity_id: select.bedroom_led_strip_preset
+                data:
+                  option: Sunrise
           - action: light.turn_on
             target:
               entity_id:
                 - light.desk_lamp_desk_lamp
                 - light.floor_lamp_floor_lamp
-                - light.bedroom_led_strip
             data:
               brightness_pct: >-
                 {% set t = target_ts | float(0) %}

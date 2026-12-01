@@ -566,6 +566,16 @@ views:
             icon: mdi:view-dashboard-outline
             icon_color: blue
           - type: custom:mushroom-entity-card
+            entity: input_boolean.bedroom_strip_follows_matrix
+            name: Strip follows matrix
+            icon: mdi:led-strip-variant
+            tap_action:
+              action: toggle
+          - type: custom:mushroom-select-card
+            entity: select.bedroom_led_strip_preset
+            name: Strip look
+            icon: mdi:palette
+          - type: custom:mushroom-entity-card
             entity: input_boolean.bedroom_matrix_fireworks_audio
             name: Fireworks Audio
             icon: mdi:volume-high

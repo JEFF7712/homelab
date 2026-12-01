@@ -1,0 +1,48 @@
+alias: "Lighting: Evening Strips"
+description: >-
+  Sunset handoff for the WLED strips: after the lighting director's evening
+  switch-on, each strip of the room that is on gets the Sunset preset
+  (config/wled/controllers.json, library) instead of its last plain colour.
+  A room whose Music Mode is on is left alone, since Music Mode owns its
+  strips, and a strip that stayed off is not lit.
+mode: parallel
+max: 4
+fields:
+  room:
+    description: shared (living room and kitchen counter) or bedroom.
+    required: true
+    example: shared
+    selector:
+      select:
+        options:
+          - shared
+          - bedroom
+sequence:
+  - variables:
+      rooms:
+        shared:
+          music_mode: input_boolean.shared_music_mode
+          strips:
+            light.living_room_led_strip: select.living_room_led_strip_preset
+            light.kitchen_counter_led_strip: select.kitchen_counter_led_strip_preset
+        bedroom:
+          music_mode: input_boolean.bedroom_music_mode
+          strips:
+            light.bedroom_led_strip: select.bedroom_led_strip_preset
+      config: "{{ rooms.get(room) }}"
+  - condition: template
+    value_template: "{{ config is mapping and not is_state(config.music_mode, 'on') }}"
+  - variables:
+      lit: >-
+        {% set ns = namespace(selects=[]) %}
+        {% for light, preset in config.strips.items() if is_state(light, 'on') %}
+        {% set ns.selects = ns.selects + [preset] %}
+        {% endfor %}
+        {{ ns.selects }}
+  - condition: template
+    value_template: "{{ lit | length > 0 }}"
+  - action: select.select_option
+    target:
+      entity_id: "{{ lit }}"
+    data:
+      option: Sunset

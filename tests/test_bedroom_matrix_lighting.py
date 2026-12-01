@@ -112,10 +112,16 @@ class TestBedroomMatrixLighting(unittest.TestCase):
             if trigger.get("id") == "manual_off":
                 self.assertEqual(trigger.get("to"), "off")
                 watched.update(trigger["entity_id"])
+        # The LED strip is lit by starting its Sunrise preset.
+        presets = {
+            target.replace("select.", "light.").removesuffix("_preset")
+            for target in action_targets(automation, "select.select_option")
+        }
         lit = (
             action_targets(automation, "switch.turn_on")
             | action_targets(automation, "light.turn_on")
             | action_targets(automation, "input_boolean.turn_on")
+            | presets
         ) - {"switch.adaptive_lighting_all_dimmable_lights", dismissed}
         self.assertEqual(lit, watched)
 

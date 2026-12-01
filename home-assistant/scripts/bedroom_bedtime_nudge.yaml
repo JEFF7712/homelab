@@ -1,0 +1,51 @@
+alias: "Bedroom: Bedtime Nudge"
+description: >-
+  A gentle reminder on the bedroom LED strip when the phone bedtime reminder
+  fires: five minutes of the Bedtime preset (a slow amber breathe, from
+  config/wled/controllers.json), then the strip goes back to what it showed
+  before. Only while the strip is already on and Bedroom Music Mode is off,
+  so it never lights a dark room or interrupts the music. A preset chosen
+  during the nudge is kept: the strip is only put back while Bedtime still
+  shows.
+mode: single
+max_exceeded: silent
+sequence:
+  - condition: state
+    entity_id: light.bedroom_led_strip
+    state: "on"
+  - condition: state
+    entity_id: input_boolean.bedroom_music_mode
+    state: "off"
+  - variables:
+      prior_preset: "{{ states('select.bedroom_led_strip_preset') }}"
+  - action: scene.create
+    data:
+      scene_id: pre_bedtime_nudge
+      snapshot_entities:
+        - light.bedroom_led_strip
+  - action: select.select_option
+    target:
+      entity_id: select.bedroom_led_strip_preset
+    data:
+      option: Bedtime
+  - delay:
+      minutes: 5
+  - condition: state
+    entity_id: select.bedroom_led_strip_preset
+    state: Bedtime
+  # A library preset comes back by name; anything else from the snapshot.
+  - if:
+      - condition: template
+        value_template: >-
+          {{ prior_preset != 'Bedtime'
+             and prior_preset in (state_attr('select.bedroom_led_strip_preset', 'options') or []) }}
+    then:
+      - action: select.select_option
+        target:
+          entity_id: select.bedroom_led_strip_preset
+        data:
+          option: "{{ prior_preset }}"
+    else:
+      - action: scene.turn_on
+        target:
+          entity_id: scene.pre_bedtime_nudge
