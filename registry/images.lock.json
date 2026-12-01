@@ -173,6 +173,47 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/media/song-timeline.yaml:55"
+      ],
+      "destination_repository": "apps/song-timeline",
+      "destination_tags": [
+        "ci-23480-accac91bdd6e",
+        "retention-candidate-fa282df8294eb347"
+      ],
+      "digest": "sha256:fa282df8294eb3476563dbfb29a429a34bcf39b2d4fe590e471aab4a7387ecb3",
+      "id": "first-party-apps-song-timeline",
+      "kind": "first-party",
+      "media_type": "application/vnd.oci.image.manifest.v1+json",
+      "platforms": [
+        "linux/amd64"
+      ],
+      "producer": {
+        "location": "services/song-timeline/Dockerfile",
+        "owner": "JEFF7712/homelab",
+        "pipeline_status": "verified-ci-build-published"
+      },
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "candidate",
+      "source": {
+        "digest": "sha256:fa282df8294eb3476563dbfb29a429a34bcf39b2d4fe590e471aab4a7387ecb3",
+        "reference": "registry.rupan.dev/apps/song-timeline:ci-23480-accac91bdd6e@sha256:fa282df8294eb3476563dbfb29a429a34bcf39b2d4fe590e471aab4a7387ecb3",
+        "registry": "registry.rupan.dev",
+        "repository": "apps/song-timeline",
+        "tag": "ci-23480-accac91bdd6e"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "gitops/websites/sovereign/deployment.yaml:26"
       ],
       "destination_repository": "apps/sovereign-site",
@@ -701,10 +742,10 @@
       ],
       "destination_repository": "apps/nix-agent-site",
       "destination_tags": [
-        "0.0.1000065",
-        "retention-deployed-86c420f2bf56197c"
+        "0.0.1000071",
+        "retention-deployed-32f83f513b2f6562"
       ],
-      "digest": "sha256:86c420f2bf56197cd44cd73bc402f8612d8e32d3871e8618ff7dbb62f0c72ecc",
+      "digest": "sha256:32f83f513b2f65629fcb6469d2b96b9e689faa50fff5e171f8829d592446c478",
       "id": "first-party-jeff7712-nix-agent-site-6727a36d7b92",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -724,11 +765,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:86c420f2bf56197cd44cd73bc402f8612d8e32d3871e8618ff7dbb62f0c72ecc",
-        "reference": "registry.rupan.dev/apps/nix-agent-site:0.0.1000065@sha256:86c420f2bf56197cd44cd73bc402f8612d8e32d3871e8618ff7dbb62f0c72ecc",
+        "digest": "sha256:32f83f513b2f65629fcb6469d2b96b9e689faa50fff5e171f8829d592446c478",
+        "reference": "registry.rupan.dev/apps/nix-agent-site:0.0.1000071@sha256:32f83f513b2f65629fcb6469d2b96b9e689faa50fff5e171f8829d592446c478",
         "registry": "registry.rupan.dev",
         "repository": "apps/nix-agent-site",
-        "tag": "0.0.1000065"
+        "tag": "0.0.1000071"
       }
     },
     {
@@ -12845,47 +12886,6 @@
         "registry": "docker.io",
         "repository": "woodpeckerci/plugin-git",
         "tag": "2.10.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/song-timeline.yaml:55"
-      ],
-      "destination_repository": "apps/song-timeline",
-      "destination_tags": [
-        "ci-23480-accac91bdd6e",
-        "retention-candidate-fa282df8294eb347"
-      ],
-      "digest": "sha256:fa282df8294eb3476563dbfb29a429a34bcf39b2d4fe590e471aab4a7387ecb3",
-      "id": "first-party-apps-song-timeline",
-      "kind": "first-party",
-      "media_type": "application/vnd.oci.image.manifest.v1+json",
-      "platforms": [
-        "linux/amd64"
-      ],
-      "producer": {
-        "location": "services/song-timeline/Dockerfile",
-        "owner": "JEFF7712/homelab",
-        "pipeline_status": "verified-ci-build-published"
-      },
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "candidate",
-      "source": {
-        "digest": "sha256:fa282df8294eb3476563dbfb29a429a34bcf39b2d4fe590e471aab4a7387ecb3",
-        "reference": "registry.rupan.dev/apps/song-timeline:ci-23480-accac91bdd6e@sha256:fa282df8294eb3476563dbfb29a429a34bcf39b2d4fe590e471aab4a7387ecb3",
-        "registry": "registry.rupan.dev",
-        "repository": "apps/song-timeline",
-        "tag": "ci-23480-accac91bdd6e"
       }
     }
   ],
