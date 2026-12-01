@@ -140,6 +140,9 @@ class BedroomLedFxModuleTests(unittest.TestCase):
         self.assertIn('"target.object" = cfg.speakerSink;', module)
         self.assertIn('name = "libpipewire-module-roc-source";', module)
         self.assertEqual(module.count('"target.object" = mixSink;'), 2)
+        # Full level whatever volume WirePlumber gives the mix sink.
+        self.assertIn('"monitor.channel-volumes" = false;', module)
+        self.assertNotIn('"monitor.channel-volumes" = true;', module)
         self.assertIn("PULSECLIENTMODE=true", module)
         self.assertIn("PULSE_SERVER=unix:/run/pulse/native", module)
         # The shared instance taps the SPDIF monitor on a different host; the
