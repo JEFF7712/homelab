@@ -676,8 +676,14 @@ speakers, headphones or the Bose over its own Bluetooth). Two paths carry it:
   nas-01, `flake/modules/ledfx-bedroom.nix` mixes that stream and the
   speaker's monitor into the `bedroom-music-mix` null sink, whose monitor is
   what the bedroom LedFx analyses. Nothing plays the mix out loud. Only the
-  laptop's address (its DHCP reservation, `laptop_nixos`) may send to those
-  ports.
+  laptop's two reserved addresses may send to those ports: Wi-Fi
+  (`laptop_nixos`, 10.0.20.50) and the management USB Ethernet
+  (`laptop_nixos_mgmt`, 10.0.10.50), which the laptop routes the
+  infrastructure VLAN through while it is plugged in. If the strip changes
+  colour per song but does not react, check that packets arrive: nas-01's
+  `Udp:` InDatagrams in `/proc/net/snmp` should climb by hundreds a second
+  while the laptop plays, and `ip route get 10.0.30.20` on the laptop names
+  the source address it sends from.
 
 The laptop side (the ROC sender and the extra push fields) is in Rupan's own
 NixOS configuration, not in this repository. Check it from here: while the

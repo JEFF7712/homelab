@@ -147,16 +147,23 @@ class BedroomLedFxModuleTests(unittest.TestCase):
         self.assertNotIn("SPDIF", module)
 
     def test_only_the_laptop_may_stream_into_the_mix(self) -> None:
+        # Both of the laptop's reservations: it reaches nas-01 from its
+        # management USB Ethernet when plugged in (10.0.10.50), and the ROC
+        # stream was dropped while only the Wi-Fi address was allowed.
         inventory = (REPO_ROOT / "tofu/opnsense/inventory.nix").read_text()
-        laptop = re.search(r'laptop_nixos = \{[^}]*address = "([0-9.]+)";', inventory)
-        self.assertIsNotNone(laptop)
+        addresses = [
+            re.search(rf'{device} = \{{[^}}]*address = "([0-9.]+)";', inventory)
+            for device in ("laptop_nixos", "laptop_nixos_mgmt")
+        ]
+        self.assertTrue(all(addresses))
         rules = [
             line.strip()
             for line in nas_input_rules().splitlines()
             if "10001-10003" in line
         ]
+        allowed = ", ".join(match.group(1) for match in addresses if match)
         self.assertEqual(
-            rules, [f"ip saddr {{ {laptop.group(1)} }} udp dport 10001-10003 accept"]
+            rules, [f"ip saddr {{ {allowed} }} udp dport 10001-10003 accept"]
         )
 
     def test_shairport_audio_plays_directly_without_delay(self) -> None:
