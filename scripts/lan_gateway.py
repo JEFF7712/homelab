@@ -4,6 +4,10 @@ config/lan-gateway.json selects which tunnel hostnames also resolve on the LAN.
 The router reproduces each selected hostname's tunnel rules in order, path
 rules included, so a LAN request reaches the same origin, or the same status
 response, that the tunnel would give it.
+
+A host with its own "origin" is LAN-only: it must have no tunnel rule, so it
+never reaches the internet, and the router sends all of it to that origin
+(the WLED controllers' web UIs, which have no login of their own).
 """
 
 from __future__ import annotations
@@ -66,6 +70,19 @@ def select_hosts(config: dict[str, Any], rules: list[dict[str, Any]]) -> list[Ho
             continue
         name = entry["name"]
         matching = [rule for rule in rules if rule.get("hostname") == name]
+        if "origin" in entry:
+            if matching:
+                raise ValueError(
+                    f"{name}: a LAN-only host must have no Cloudflare Tunnel rule"
+                )
+            hosts.append(
+                Host(
+                    name=name,
+                    forward_client_address=entry.get("forwardClientAddress", True),
+                    rules=(Rule(path=None, service=entry["origin"]),),
+                )
+            )
+            continue
         if not matching:
             raise ValueError(f"{name}: no Cloudflare Tunnel ingress rule serves it")
         selected: list[Rule] = []
