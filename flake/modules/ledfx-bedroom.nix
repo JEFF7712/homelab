@@ -34,7 +34,10 @@ let
           "node.description" = "Bedroom music mix (LedFx input)";
           "media.class" = "Audio/Sink";
           "audio.position" = "FL,FR";
-          "monitor.channel-volumes" = true;
+          # The monitor LedFx reads must not follow the sink's volume:
+          # WirePlumber gives a new sink about 40% (cubic, so ~6% of the
+          # signal), and the strip barely reacted to the laptop.
+          "monitor.channel-volumes" = false;
         };
       }
     ];
