@@ -49,8 +49,24 @@ def appliance_input_rules() -> str:
     )
 
 
-# Bluetooth sink that carries all bedroom playback on the NAS.
-BEDROOM_PULSE_SOURCE = "bluez_output.E4_58_BC_10_CA_C9.1.monitor"
+# Bluetooth sink that carries the NAS's bedroom playback; its monitor feeds
+# the bedroom music mix that LedFx analyses.
+BEDROOM_SPEAKER_SINK = "bluez_output.E4_58_BC_10_CA_C9.1"
+NAS_RULES = "nixosConfigurations.nas-01.config.networking.firewall.extraInputRules"
+
+
+def nas_input_rules() -> str:
+    if shutil.which("nix") is None:
+        raise unittest.SkipTest("nix is required for configuration evaluation")
+    return json.loads(
+        subprocess.run(
+            ["nix", "eval", "--json", f"path:{REPO_ROOT}?dir=flake#{NAS_RULES}"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    )
+
 
 BEDROOM_LIGHTS = (
     "light.desk_lamp_desk_lamp",
@@ -113,14 +129,35 @@ class BedroomLedFxModuleTests(unittest.TestCase):
         self.assertIn("@sha256:", SHARED_LEDFX.read_text())
         self.assertNotIn("@sha256:", module)
 
-    def test_listens_to_the_bluetooth_tap_not_the_shared_tap(self) -> None:
+    def test_listens_to_the_bedroom_mix_not_the_shared_tap(self) -> None:
+        # LedFx hears the bedroom music mix: the speaker's monitor plus the
+        # laptop's ROC stream, so Bedroom Music Mode follows either.
         module = MODULE.read_text()
-        self.assertIn(BEDROOM_PULSE_SOURCE, module)
+        self.assertIn('mixSink = "bedroom-music-mix";', module)
+        self.assertIn('default = "${mixSink}.monitor";', module)
+        self.assertIn(f'default = "{BEDROOM_SPEAKER_SINK}";', module)
+        self.assertIn('"stream.capture.sink" = true;', module)
+        self.assertIn('"target.object" = cfg.speakerSink;', module)
+        self.assertIn('name = "libpipewire-module-roc-source";', module)
+        self.assertEqual(module.count('"target.object" = mixSink;'), 2)
         self.assertIn("PULSECLIENTMODE=true", module)
         self.assertIn("PULSE_SERVER=unix:/run/pulse/native", module)
         # The shared instance taps the SPDIF monitor on a different host; the
         # bedroom instance must not reference it.
         self.assertNotIn("SPDIF", module)
+
+    def test_only_the_laptop_may_stream_into_the_mix(self) -> None:
+        inventory = (REPO_ROOT / "tofu/opnsense/inventory.nix").read_text()
+        laptop = re.search(r'laptop_nixos = \{[^}]*address = "([0-9.]+)";', inventory)
+        self.assertIsNotNone(laptop)
+        rules = [
+            line.strip()
+            for line in nas_input_rules().splitlines()
+            if "10001-10003" in line
+        ]
+        self.assertEqual(
+            rules, [f"ip saddr {{ {laptop.group(1)} }} udp dport 10001-10003 accept"]
+        )
 
     def test_shairport_audio_plays_directly_without_delay(self) -> None:
         host = NAS_HOST.read_text()

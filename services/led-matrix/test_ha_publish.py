@@ -83,8 +83,11 @@ class PublisherTests(unittest.TestCase):
         publisher.set(LAPTOP_PLAYBACK_ENTITY, *laptop_playback_state(None))
         self.assertEqual(publisher.flush(), 2)
         url, kwargs = session.posts[0]
-        self.assertEqual(url, "http://ha:8123/api/states/" + ACTIVE_MODE_ENTITY)
+        # A service call: the matrix's user may not set states (401).
+        self.assertEqual(url, "http://ha:8123/api/services/script/matrix_publish")
         self.assertEqual(kwargs["headers"], {"Authorization": "Bearer token"})
+        self.assertEqual(kwargs["json"]["kind"], "active_mode")
+        self.assertEqual(session.posts[1][1]["json"]["kind"], "laptop_playback")
         self.assertEqual(kwargs["json"]["state"], "Spotify")
         self.assertEqual(kwargs["json"]["attributes"]["selected"], "Auto")
         # Nothing changed: nothing sent, until a refresh resends everything.

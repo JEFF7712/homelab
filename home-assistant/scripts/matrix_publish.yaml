@@ -1,0 +1,40 @@
+alias: "Matrix: Publish State"
+description: >-
+  Called by the LED matrix (services/led-matrix/ha_publish.py) to report
+  what it shows and the laptop's pushed Spotify player. Its token's user may
+  call services but not set states directly, so this fires matrix_state for
+  the trigger-based template sensors sensor.bedroom_matrix_active_mode
+  (kind active_mode) and sensor.laptop_playback (kind laptop_playback) in
+  configuration.yaml.
+mode: queued
+max: 10
+fields:
+  kind:
+    description: active_mode or laptop_playback.
+    required: true
+    example: active_mode
+    selector:
+      select:
+        options:
+          - active_mode
+          - laptop_playback
+  state:
+    description: The sensor's new state.
+    required: true
+    example: Spotify
+    selector:
+      text:
+  attributes:
+    description: The sensor's attributes.
+    required: false
+    example: '{"selected": "Auto"}'
+    selector:
+      object:
+sequence:
+  - condition: template
+    value_template: "{{ kind in ['active_mode', 'laptop_playback'] }}"
+  - event: matrix_state
+    event_data:
+      kind: "{{ kind }}"
+      state: "{{ state }}"
+      attributes: "{{ attributes | default({}) }}"

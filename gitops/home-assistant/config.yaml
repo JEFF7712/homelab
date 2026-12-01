@@ -283,6 +283,37 @@ data:
     # The Govee dining bulbs have their own entry (2700K floor), so each switch
     # drives both entries and reads on only when both are on.
     template:
+      # State the LED matrix reports through script.matrix_publish (its token's
+      # user may call services but not set states). Trigger-based, so both keep
+      # their last value across restarts.
+      - trigger:
+          - trigger: event
+            event_type: matrix_state
+            event_data:
+              kind: active_mode
+        sensor:
+          - name: Bedroom Matrix Active Mode
+            unique_id: bedroom_matrix_active_mode
+            icon: mdi:view-dashboard-outline
+            state: "{{ trigger.event.data.state }}"
+            attributes:
+              selected: "{{ (trigger.event.data.attributes or {}).get('selected') }}"
+      - trigger:
+          - trigger: event
+            event_type: matrix_state
+            event_data:
+              kind: laptop_playback
+        sensor:
+          - name: Laptop Playback
+            unique_id: laptop_playback
+            icon: mdi:laptop
+            state: "{{ trigger.event.data.state }}"
+            picture: "{{ (trigger.event.data.attributes or {}).get('entity_picture') }}"
+            attributes:
+              media_title: "{{ (trigger.event.data.attributes or {}).get('media_title') }}"
+              media_artist: "{{ (trigger.event.data.attributes or {}).get('media_artist') }}"
+              media_album_name: "{{ (trigger.event.data.attributes or {}).get('media_album_name') }}"
+              media_duration: "{{ (trigger.event.data.attributes or {}).get('media_duration') }}"
       - switch:
           - name: Shared Spaces Sleep Mode
             unique_id: shared_spaces_sleep_mode
@@ -390,6 +421,11 @@ data:
           # Music Assistant streams to the speaker over Bluetooth; set like the
           # soundbar's until measured.
           audio_delay: 1.0
+          # The laptop's Spotify app, pushed through the LED matrix
+          # (services/led-matrix/ha_publish.py); its audio reaches the bedroom
+          # LedFx over ROC as it plays, so no delay.
+          other_players:
+            sensor.laptop_playback: 0.0
       overrides:
         - artist: The Weeknd
           album: Dawn FM
@@ -2670,6 +2706,11 @@ data:
         vol.Optional("audio_delay", default=0.0): vol.All(
             vol.Coerce(float), vol.Range(min=0, max=10)
         ),
+        # More players to follow, each with its own audio delay; the first one
+        # playing (the main player first) wins.
+        vol.Optional("other_players", default={}): {
+            cv.entity_id: vol.All(vol.Coerce(float), vol.Range(min=0, max=10))
+        },
     }
 
     CONFIG_SCHEMA = vol.Schema(
@@ -2712,6 +2753,7 @@ data:
             overrides=tuple(SongOverride(**item) for item in conf["overrides"]),
             transition_time=zone["transition_time"],
             audio_delay=zone["audio_delay"],
+            other_players=dict(zone["other_players"]),
             lastfm_key=os.environ.get("LASTFM_API_KEY") or None,
             zone=name,
         )
@@ -3166,6 +3208,10 @@ data:
         overrides: tuple[SongOverride, ...] = ()
         # Seconds between the player's title change and the song being audible.
         audio_delay: float = 0.0
+        # More players this zone follows, each with its own audio delay (the
+        # laptop's pushed playback for the bedroom). The first playing one in
+        # order, the main player first, is the one followed.
+        other_players: dict[str, float] = field(default_factory=dict)
         # The song-timeline service (docs/runbooks/song-timeline.md), or None.
         timeline_url: str | None = None
         lastfm_key: str | None = field(default=None, repr=False)
@@ -3369,6 +3415,7 @@ data:
                 self.hass,
                 [
                     self.config.player,
+                    *self.config.other_players,
                     self.config.enabled,
                     *self.config.strips,
                     *self._effect_selects,
@@ -4009,12 +4056,23 @@ data:
                 ):
                     await self._send(virtual, decision)
 
+        def _player(self) -> tuple[State | None, float]:
+            """The followed player's state and audio delay: the first playing one,
+            the main player first, else the main player."""
+            players = {self.config.player: self.config.audio_delay}
+            players.update(self.config.other_players)
+            for entity_id, delay in players.items():
+                state = self.hass.states.get(entity_id)
+                if _track_key(state) is not None:
+                    return state, delay
+            return self.hass.states.get(self.config.player), self.config.audio_delay
+
         async def _run(self, force: bool) -> None:
             # The player's title changes when the next song starts decoding; the
             # soundbar plays it about audio_delay seconds later.
             observed = time.monotonic()
             new_track = False
-            player = self.hass.states.get(self.config.player)
+            player, audio_delay = self._player()
             key = _track_key(player)
             if key is None:
                 if self._decision is not None and not force:
@@ -4040,7 +4098,7 @@ data:
                 # Hold the new song's look until it is audible (a newer track or
                 # Music Mode turning off cancels this task), then start its
                 # loudness baseline from there.
-                hold = self.config.audio_delay - (time.monotonic() - observed)
+                hold = audio_delay - (time.monotonic() - observed)
                 if hold > 0:
                     await asyncio.sleep(hold)
                 self.sections.reset(time.monotonic())
@@ -4581,7 +4639,7 @@ data:
             title; otherwise the player's. Retries only while no art can be
             downloaded, and gives up if the track changes."""
             for attempt in range(COVER_ATTEMPTS):
-                player = self.hass.states.get(self.config.player)
+                player, _ = self._player()
                 if _track_key(player) != key:
                     return None
                 assert player is not None

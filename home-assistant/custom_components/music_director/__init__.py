@@ -77,6 +77,11 @@ ZONE_FIELDS = {
     vol.Optional("audio_delay", default=0.0): vol.All(
         vol.Coerce(float), vol.Range(min=0, max=10)
     ),
+    # More players to follow, each with its own audio delay; the first one
+    # playing (the main player first) wins.
+    vol.Optional("other_players", default={}): {
+        cv.entity_id: vol.All(vol.Coerce(float), vol.Range(min=0, max=10))
+    },
 }
 
 CONFIG_SCHEMA = vol.Schema(
@@ -119,6 +124,7 @@ def _director_config(conf: ConfigType, zone: ConfigType, name: str) -> DirectorC
         overrides=tuple(SongOverride(**item) for item in conf["overrides"]),
         transition_time=zone["transition_time"],
         audio_delay=zone["audio_delay"],
+        other_players=dict(zone["other_players"]),
         lastfm_key=os.environ.get("LASTFM_API_KEY") or None,
         zone=name,
     )
