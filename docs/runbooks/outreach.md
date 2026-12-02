@@ -105,3 +105,17 @@ Cutover order: ship and converge the workload, import state once, run doctor
 and a dry-run send, verify backup/restore, install the client at the existing
 laptop CLI path, then disable `outreach-sender.timer`. Keep the original laptop
 state and sender code as recovery artifacts. Never enable both senders.
+
+## Second contacts
+
+Set `"second_contact": true` on a batch email to request the final outreach
+after one unanswered follow-up. Use the tracker’s existing company name and
+key, a different sourced work address on that domain, and a reconciled first
+follow-up date at least seven weekdays old. The regular queue dedupe still
+applies to initial outreach.
+
+The sender checks the tracker and Gmail again before delivery. Inbound
+company-domain mail or a previous send to the alternate address holds the
+item for review. The queue shows the pending send. On confirmed delivery the
+tracker updates the original row, preserves the first-send date, and retains
+the former address in prior contacts.

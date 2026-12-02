@@ -73,6 +73,55 @@ class SenderTests(unittest.TestCase):
     def run_sender(self):
         outreach.cmd_send_due(self.args)
 
+    def configure_second_contact(self):
+        self.item["email"] = {
+            "second_contact": True,
+            "company": self.item["company"],
+            "key": self.item["key"],
+            "to": self.item["to"],
+            "contact_status": "published",
+            "contact_source": "https://example.org/team",
+        }
+        queue = json.loads(self.queue.read_text())
+        queue["items"] = [self.item]
+        self.queue.write_text(json.dumps(queue))
+        row = {
+            "Company": self.item["company"],
+            "Company key": self.item["key"],
+            "Status": "Waiting",
+            "Last human reply": None,
+            "Follow-ups sent": 1,
+            "First sent": dt.datetime(2026, 10, 20, tzinfo=outreach.TZ),
+            "Last outreach": dt.datetime(2026, 11, 2, tzinfo=outreach.TZ),
+            "Contact": "original@example.org",
+            "Aliases / prior contact": None,
+            "Blocked addresses": None,
+        }
+        patcher = patch.object(outreach, "master_rows", return_value=[row])
+        patcher.start()
+        self.addCleanup(patcher.stop)
+        self.mailbox.search_raw.return_value = []
+
+    def test_second_contact_stops_on_company_reply(self):
+        self.configure_second_contact()
+        self.mailbox.search_raw.return_value = [b"reply"]
+        self.run_sender()
+        outreach.smtp_send.assert_not_called()
+        outreach.master_update.assert_not_called()
+        self.assertEqual(outreach.read_queue()["items"][0]["state"], "held")
+
+    def test_second_contact_updates_original_row_and_preserves_first_send(self):
+        self.configure_second_contact()
+        self.run_sender()
+        outreach.smtp_send.assert_called_once()
+        op = outreach.master_update.call_args.args[0][0]
+        self.assertEqual((op["op"], op["key"]), ("set", self.item["key"]))
+        self.assertEqual(op["fields"]["Follow-ups sent"], 2)
+        self.assertEqual(
+            op["fields"]["+Aliases / prior contact"], "original@example.org"
+        )
+        self.assertNotIn("First sent", op["fields"])
+
     def test_success_is_durable_before_smtp_and_cleanup(self):
         def submit(msg):
             item = self.stored()
