@@ -671,20 +671,33 @@ speakers, headphones or the Bose over its own Bluetooth). Two paths carry it:
   zone lists it under `other_players` with no audio delay: the zone follows
   the first playing player in order, the speaker first, so the speaker wins
   when both play. Music Mode's 15-minute idle end waits for both.
-- **The sound.** The laptop streams a copy of its output to nas-01 over ROC
-  (UDP 10001-10003, Reed-Solomon FEC for Wi-Fi loss, about 100 ms). On
-  nas-01, `flake/modules/ledfx-bedroom.nix` mixes that stream and the
-  speaker's monitor into the `bedroom-music-mix` null sink, whose monitor is
-  what the bedroom LedFx analyses. Nothing plays the mix out loud. Only the
-  laptop's address (its DHCP reservation, `laptop_nixos`) may send to those
-  ports.
+- **The lights.** The laptop's own LedFx, which hears the laptop's audio
+  directly, drives the bedroom strip while the laptop plays. The laptop
+  entry has `external_ledfx: true`: while it is the followed player the
+  Director deletes its effect on nas-01's LedFx (so the two never stream to
+  the strip together), skips drop flashes, and publishes on
+  `sensor.music_director_bedroom`: `player` (the followed entity),
+  `external_ledfx`, and `strip_looks` (`{virtual: {type, config}}` for each
+  taking-part strip, ready to `POST /api/virtuals/<id>/effects`). A service
+  on the laptop applies `strip_looks` to its LedFx while `external_ledfx` is
+  true and Bedroom Music Mode is on, and deletes the effect otherwise. Only
+  outbound connections: the laptop reads Home Assistant and sends DDP to
+  the WLED strip on its own network.
 
-The laptop side (the ROC sender and the extra push fields) is in Rupan's own
-NixOS configuration, not in this repository. Check it from here: while the
-laptop plays, `sensor.laptop_playback` is `playing` with its title, and the
-bedroom LedFx's audio feed moves (`sensor.music_director_bedroom`
-`ledfx_status` stays `ok` and the strip reacts) with the Bose disconnected
-from nas-01.
+Tried first and removed on 2026-12-01: streaming the laptop's audio to
+nas-01 over ROC and mixing it with the speaker's monitor. The stream arrived
+(once the laptop's management address was allowed), but the bedroom LedFx
+heard almost no dynamics and neither the strip nor the matrix reacted; with
+no read access to nas-01's PipeWire there was no way to see why. nas-01 is
+back to analysing only the speaker's monitor.
+
+The laptop side (the mirror service, its LedFx device for the strip, the
+extra push fields) is in Rupan's own NixOS configuration, not in this
+repository. Check it from here: while the laptop plays with Bedroom Music
+Mode on, `sensor.laptop_playback` is `playing`, `sensor.music_director_bedroom`
+has `external_ledfx: true` and a `strip_looks` entry, nas-01's
+`bedroom-led-strip` virtual has no effect, and the strip's WLED
+`/json/info` reports `live: true` with `lip` the laptop's address.
 
 ## Verify and troubleshoot
 
