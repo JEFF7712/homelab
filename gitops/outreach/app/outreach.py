@@ -356,9 +356,11 @@ class Mailbox:
         if typ != "OK":
             raise RuntimeError(f"cannot select {kind}")
 
-    def search_raw(self, kind: str, query: str) -> list[bytes]:
+    def search_raw(self, kind: str, query: str, *, strict: bool = False) -> list[bytes]:
         self.select(kind)
         typ, data = self.imap.uid("SEARCH", "X-GM-RAW", f'"{query}"')
+        if strict and typ != "OK":
+            raise RuntimeError(f"Gmail search failed in {kind}")
         return data[0].split() if typ == "OK" and data and data[0] else []
 
     def headers(self, uids: list[bytes]) -> list[dict]:
@@ -535,7 +537,7 @@ def lint(
         errs.append(f"{e['to']} is a blocked address")
     k = norm(e["key"])
     for cand in {k, norm(domain_of(e["to"])), norm(e["company"])}:
-        if cand in known:
+        if cand in known and not e.get("second_contact"):
             errs.append(f"already in master/queue as {known[cand]!r}")
             break
     if k in seen:
@@ -816,6 +818,58 @@ def load_spec(path: str) -> dict:
     return spec
 
 
+def second_contact_row(e: dict) -> dict:
+    rows = [r for r in master_rows() if norm(r["Company key"]) == norm(e["key"])]
+    if len(rows) != 1 or norm(rows[0]["Company"]) != norm(e["company"]):
+        raise ValueError("second contact requires the original company key and name")
+    row = rows[0]
+    if (
+        row["Status"] != "Waiting"
+        or row["Last human reply"]
+        or row["Follow-ups sent"] != 1
+    ):
+        raise ValueError("company must be waiting after one unanswered follow-up")
+    last = row["Last outreach"]
+    if not isinstance(last, dt.datetime) or not isinstance(
+        row["First sent"], dt.datetime
+    ):
+        raise ValueError("original send and first follow-up dates are required")
+    eligible = last.date()
+    for _ in range(7):
+        eligible += dt.timedelta(days=1)
+        while eligible.weekday() >= 5:
+            eligible += dt.timedelta(days=1)
+    if now().date() < eligible:
+        raise ValueError(f"first follow-up waiting period ends {eligible}")
+    prior = {
+        a.lower()
+        for field in ("Contact", "Aliases / prior contact", "Blocked addresses")
+        for a in re.findall(r"[\w.+-]+@[\w.-]+", row[field] or "")
+    }
+    address = e["to"].lower()
+    if not re.fullmatch(r"[a-z0-9._+-]+@[a-z0-9.-]+", address):
+        raise ValueError("second contact requires a plain work email address")
+    if address in prior or domain_of(address) != row["Company key"].strip().lower():
+        raise ValueError("use a new work address at the original company domain")
+    if e.get("contact_status") not in {"found", "published"} or not e.get(
+        "contact_source"
+    ):
+        raise ValueError("second contact requires a sourced work address")
+    return row
+
+
+def second_contact_mail_check(mb: Mailbox, e: dict, row: dict) -> None:
+    address = e["to"].lower()
+    first = row["First sent"].date() - dt.timedelta(days=1)
+    domain = domain_of(address)
+    if mb.search_raw(
+        "All", f"in:anywhere after:{first:%Y/%m/%d} from:{domain} -from:me", strict=True
+    ):
+        raise ValueError("company has inbound Gmail mail that needs review")
+    if mb.search_raw("Sent", f"to:{address}", strict=True):
+        raise ValueError("Gmail Sent already has mail to the alternate contact")
+
+
 def cmd_lint(args) -> int:
     spec = load_spec(args.spec)
     known, blocked = known_companies()
@@ -824,6 +878,18 @@ def cmd_lint(args) -> int:
     bad = 0
     for e, t in zip(spec["emails"], times):
         errs, warns = lint(e, known, blocked, seen)
+        if e.get("second_contact") and not errs:
+            try:
+                second_contact_row(e)
+                if any(
+                    norm(it["key"]) == norm(e["key"])
+                    and it["state"]
+                    in {"queued", "sending", "uncertain", "held", "missed", "failed"}
+                    for it in read_queue()["items"]
+                ):
+                    raise ValueError("company already has an active queue item")
+            except ValueError as exc:
+                errs.append(str(exc))
         if t < now() + dt.timedelta(minutes=5):
             errs.append(f"send time {t:%a %b %d %H:%M} is in the past or too soon")
         if t.weekday() not in SEND_WEEKDAYS:
@@ -866,6 +932,17 @@ def cmd_queue(args) -> None:
         die("close the master workbook first (lock file present)")
     mb = Mailbox()
     for e in spec["emails"]:
+        if e.get("second_contact"):
+            try:
+                second_contact_mail_check(mb, e, second_contact_row(e))
+                if mb.search_raw("Drafts", f"to:{e['to']}", strict=True):
+                    raise ValueError(
+                        "Gmail already has a draft to the alternate contact"
+                    )
+            except (ValueError, RuntimeError) as exc:
+                mb.close()
+                die(f"{e['company']}: {exc}")
+            continue
         dom = domain_of(e["to"])
         hits = mb.search_raw("All", f"to:{dom} OR from:{dom}") + mb.search_raw(
             "Drafts", f"to:{dom}"
@@ -905,6 +982,8 @@ def cmd_queue(args) -> None:
             q["items"].extend(item for item, _ in queued)
     ops = []
     for item, e in queued:
+        if e.get("second_contact"):
+            continue
         ops.append(
             {
                 "op": "add",
@@ -1130,6 +1209,14 @@ def record_sent(
             ),
         },
     }
+    if it.get("email", {}).get("second_contact"):
+        fields.pop("First sent")
+        fields["Follow-ups sent"] = 2
+        fields["+Aliases / prior contact"] = it["prior_contact"]
+        fields["Next action"] = "Second contact sent; pause routine follow-ups"
+        fields["+Notes"] = (
+            f"Second contact {to_addrs}; source {it['email']['contact_source']}"
+        )
     with queue_lock() as q:
         for item in q["items"]:
             if item["id"] == it["id"]:
@@ -1229,6 +1316,17 @@ def cmd_send_due(args) -> None:
                     )
                 held.append(it)
                 continue
+            second = it.get("email", {}).get("second_contact")
+            if second:
+                try:
+                    row = second_contact_row(it["email"])
+                    second_contact_mail_check(mb, it["email"], row)
+                except (ValueError, RuntimeError) as exc:
+                    if not args.dry_run:
+                        _set(it["id"], state="held", note=str(exc))
+                        lines.append(f"HELD {it['company']}: {exc}")
+                    continue
+                it["prior_contact"] = row["Contact"]
             uid = mb.find_draft(it["id"], it["to"])
             if uid is None:
                 if args.dry_run:
@@ -1239,6 +1337,8 @@ def cmd_send_due(args) -> None:
                     state="cancelled",
                     note="draft not found in Gmail at send time",
                 )
+                if second:
+                    continue
                 _master_set(
                     it,
                     {
@@ -1264,8 +1364,16 @@ def cmd_send_due(args) -> None:
                 print(f"would send {it['company']} -> {msg['To']}")
                 continue
             to_addrs = ", ".join(a for _, a in getaddresses([msg["To"]]))
+            if second and (to_addrs.lower() != it["to"].lower() or msg["Cc"]):
+                _set(
+                    it["id"],
+                    state="held",
+                    note="second-contact draft recipients changed",
+                )
+                continue
             _set(
                 it["id"],
+                **({"prior_contact": it["prior_contact"]} if second else {}),
                 state="sending",
                 sent_message_id=sent_id,
                 attempt_started_at=now().isoformat(),
@@ -1382,6 +1490,9 @@ def cmd_reschedule(args) -> None:
     for i, it in enumerate(sorted(items, key=lambda x: x["send_at"])):
         t = (base + step * i).replace(second=0, microsecond=0)
         _set(it["id"], state="queued", send_at=t.isoformat(), note=None)
+        if it.get("email", {}).get("second_contact"):
+            print(f"{it['company']} -> {t:%a %b %d %H:%M} CT")
+            continue
         _master_set(
             it,
             {
@@ -1401,6 +1512,9 @@ def cmd_cancel(args) -> None:
         die(f"nothing queued matching {args.target!r}")
     for it in items:
         _set(it["id"], state="cancelled", note="cancelled via CLI; Gmail draft kept")
+        if it.get("email", {}).get("second_contact"):
+            print(f"cancelled {it['company']} (draft left in Gmail)")
+            continue
         _master_set(
             it,
             {
