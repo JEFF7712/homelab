@@ -6069,6 +6069,46 @@
       ],
       "destination_repository": "upstream/docker.io/library/mariadb",
       "destination_tags": [
+        "retention-deployed-f9c8e1499321d4fe"
+      ],
+      "digest": "sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24",
+      "id": "upstream-library-mariadb-9196ec65b217",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/s390x",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24",
+        "reference": "docker.io/library/mariadb:11.8@sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24",
+        "registry": "docker.io",
+        "repository": "library/mariadb",
+        "tag": "11.8"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/romm/registry-sources.yaml:8"
+      ],
+      "destination_repository": "upstream/docker.io/library/mariadb",
+      "destination_tags": [
         "11.8",
         "retention-deployed-e1d5495f44565413"
       ],
