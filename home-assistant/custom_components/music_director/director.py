@@ -155,6 +155,17 @@ PREPARE_PAUSE_SECONDS = 0.2
 
 
 @dataclass(frozen=True)
+class OtherPlayer:
+    """A zone's extra player: its audio delay, and whether its own LedFx
+    (the laptop's) shows the look while it plays."""
+
+    audio_delay: float = 0.0
+    # The Director then publishes each strip's look (strip_looks) for that
+    # LedFx to apply and leaves its own LedFx dark.
+    external_ledfx: bool = False
+
+
+@dataclass(frozen=True)
 class StripProfile:
     effect_select: str
     default_effect: str | None = None
@@ -184,10 +195,10 @@ class DirectorConfig:
     overrides: tuple[SongOverride, ...] = ()
     # Seconds between the player's title change and the song being audible.
     audio_delay: float = 0.0
-    # More players this zone follows, each with its own audio delay (the
-    # laptop's pushed playback for the bedroom). The first playing one in
-    # order, the main player first, is the one followed.
-    other_players: dict[str, float] = field(default_factory=dict)
+    # More players this zone follows (the laptop's pushed playback for the
+    # bedroom). The first playing one in order, the main player first, is
+    # the one followed.
+    other_players: dict[str, OtherPlayer] = field(default_factory=dict)
     # The song-timeline service (docs/runbooks/song-timeline.md), or None.
     timeline_url: str | None = None
     lastfm_key: str | None = field(default=None, repr=False)
@@ -377,6 +388,9 @@ class Director:
         self._sign_hold = False
         # Music Mode LedFx Manual: leave LedFx to the user while it is on.
         self.ledfx_manual = False
+        # The followed player, and whether its own LedFx shows the look.
+        self.followed = config.player
+        self.external_ledfx = False
 
     def entity_name(self, name: str) -> str:
         """A control's name: "Music Mode Colour", "Bedroom Music Mode Colour"."""
@@ -966,9 +980,17 @@ class Director:
                 # A newer decision is queued behind this one.
                 return
             # LedFx Manual: the user drives LedFx; the bulbs still follow.
-            if self._is_on(self.config.enabled) and not self.ledfx_manual:
-                for virtual in self._active_strips():
-                    await self._send(virtual, decision)
+            if not self._is_on(self.config.enabled) or self.ledfx_manual:
+                return
+            if self.external_ledfx:
+                # The player's own LedFx shows strip_looks: stop this
+                # LedFx's stream so the two never fight over the strip.
+                for virtual in list(self._sent):
+                    self._sent.pop(virtual, None)
+                    await self._ledfx(virtual, "DELETE")
+                return
+            for virtual in self._active_strips():
+                await self._send(virtual, decision)
 
     def _active_strips(self) -> list[str]:
         return [
@@ -1029,19 +1051,25 @@ class Director:
                 and self._is_on(self.config.enabled)
                 and self._is_on(toggle)
                 and not self.ledfx_manual
+                and not self.external_ledfx
             ):
                 await self._send(virtual, decision)
 
     def _player(self) -> tuple[State | None, float]:
         """The followed player's state and audio delay: the first playing one,
         the main player first, else the main player."""
-        players = {self.config.player: self.config.audio_delay}
+        players = {self.config.player: OtherPlayer(self.config.audio_delay)}
         players.update(self.config.other_players)
-        for entity_id, delay in players.items():
+        for entity_id, profile in players.items():
             state = self.hass.states.get(entity_id)
             if _track_key(state) is not None:
-                return state, delay
+                return state, profile.audio_delay
         return self.hass.states.get(self.config.player), self.config.audio_delay
+
+    def _external(self, player: State | None) -> bool:
+        """Whether that player's own LedFx shows the look."""
+        profile = self.config.other_players.get(player.entity_id) if player else None
+        return profile is not None and profile.external_ledfx
 
     async def _run(self, force: bool) -> None:
         # The player's title changes when the next song starts decoding; the
@@ -1055,6 +1083,8 @@ class Director:
                 return
             decision = self._idle_decision()
             self._track_key = None
+            self.external_ledfx = False
+            self.followed = self.config.player
         else:
             if key == self._track_key and not force:
                 return
@@ -1069,6 +1099,8 @@ class Director:
                 self._drop_timeline()
             self._track_key = key
             assert player is not None
+            self.external_ledfx = self._external(player)
+            self.followed = player.entity_id
             decision = await self._decide(player, key)
         if new_track:
             # Hold the new song's look until it is audible (a newer track or
@@ -1696,6 +1728,16 @@ class Director:
                 "effect_mode": decision.primary.mode,
                 "strip_effects": {
                     virtual: look.effect for virtual, look in decision.outputs.items()
+                },
+                # For a player whose own LedFx shows the look (the laptop):
+                # which player is followed, and each taking-part strip's
+                # LedFx effect, ready to POST to /api/virtuals/<id>/effects.
+                "player": self.followed,
+                "external_ledfx": self.external_ledfx,
+                "strip_looks": {
+                    virtual: {"type": look.effect, "config": look.config}
+                    for virtual, look in decision.outputs.items()
+                    if virtual in self._active_strips()
                 },
                 "drop_flash_count": self.drop_flash_count,
                 "effect_config": {

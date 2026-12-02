@@ -415,10 +415,12 @@ music_director:
       # soundbar's until measured.
       audio_delay: 1.0
       # The laptop's Spotify app, pushed through the LED matrix
-      # (services/led-matrix/ha_publish.py); its audio reaches the bedroom
-      # LedFx over ROC as it plays, so no delay.
+      # (services/led-matrix/ha_publish.py). The laptop's own LedFx hears
+      # its audio and shows the look from strip_looks while it plays
+      # (docs/runbooks/shared-music-mode.md, Music from the laptop).
       other_players:
-        sensor.laptop_playback: 0.0
+        sensor.laptop_playback:
+          external_ledfx: true
   overrides:
     - artist: The Weeknd
       album: Dawn FM

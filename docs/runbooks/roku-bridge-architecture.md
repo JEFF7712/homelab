@@ -62,8 +62,7 @@ state, and the bedroom cannot reach living-room state.
 ```
 Shairport Sync on nas-01 (Music Assistant bedroom output)
   ↓ Bluetooth Bose Flex 2 (direct playback, no delay)
-  ├─ monitor → bedroom-music-mix ← laptop audio over ROC (UDP 10001-10003)
-  │    └─ bedroom-music-mix.monitor → LedFx instance
+  ├─ monitor bluez_output.E4_58_BC_10_CA_C9.1.monitor → LedFx instance
   └─ pw-record → bedroom-audio-fft → LED matrix display (DDP/FFT)
 LedFx instance on nas-01 (scene bedroom-music-mode, 2D matrix effects;
 virtual bedroom-led-strip, set per track by music_director's bedroom zone)
