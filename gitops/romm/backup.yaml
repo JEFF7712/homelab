@@ -23,7 +23,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: assets
-              image: registry.rupan.dev/upstream/docker.io/library/python@sha256:e4bc83a3314d078d651f06c8440e9a03ba892ee2f6577437f174abd8731fb343  # yamllint disable-line rule:line-length
+              image: registry.rupan.dev/upstream/docker.io/library/python@sha256:9a432b7f5e2d651c668113227e93fac71728470ccc792061e903c2f074741028  # yamllint disable-line rule:line-length
               command:
                 - python
                 - /scripts/backup.py
