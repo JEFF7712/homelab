@@ -12,7 +12,14 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.discovery import async_load_platform
 from homeassistant.helpers.typing import ConfigType
 
-from .director import DOMAIN, ZONES, Director, DirectorConfig, StripProfile
+from .director import (
+    DOMAIN,
+    ZONES,
+    Director,
+    DirectorConfig,
+    OtherPlayer,
+    StripProfile,
+)
 from .metadata import SongOverride
 from .palette import NAMED_HUES, hex_rgb
 from .panel import async_setup_panel
@@ -77,10 +84,16 @@ ZONE_FIELDS = {
     vol.Optional("audio_delay", default=0.0): vol.All(
         vol.Coerce(float), vol.Range(min=0, max=10)
     ),
-    # More players to follow, each with its own audio delay; the first one
-    # playing (the main player first) wins.
+    # More players to follow; the first one playing (the main player first)
+    # wins. external_ledfx: that player's own LedFx shows the look (see
+    # strip_looks in director.py).
     vol.Optional("other_players", default={}): {
-        cv.entity_id: vol.All(vol.Coerce(float), vol.Range(min=0, max=10))
+        cv.entity_id: {
+            vol.Optional("audio_delay", default=0.0): vol.All(
+                vol.Coerce(float), vol.Range(min=0, max=10)
+            ),
+            vol.Optional("external_ledfx", default=False): cv.boolean,
+        }
     },
 }
 
@@ -124,7 +137,10 @@ def _director_config(conf: ConfigType, zone: ConfigType, name: str) -> DirectorC
         overrides=tuple(SongOverride(**item) for item in conf["overrides"]),
         transition_time=zone["transition_time"],
         audio_delay=zone["audio_delay"],
-        other_players=dict(zone["other_players"]),
+        other_players={
+            entity: OtherPlayer(**profile)
+            for entity, profile in zone["other_players"].items()
+        },
         lastfm_key=os.environ.get("LASTFM_API_KEY") or None,
         zone=name,
     )

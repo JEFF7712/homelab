@@ -15,73 +15,6 @@ let
   # import pipeline republishes it under a retention tag that embeds the
   # upstream digest, which is the stable local handle. tests assert the two
   # stay tied together.
-  # The bedroom music mix: a null sink that LedFx listens to. The Bluetooth
-  # speaker's monitor and the laptop's ROC stream both play into it, so the
-  # bedroom effects follow whichever is playing. Nothing plays it out loud.
-  mixSink = "bedroom-music-mix";
-  rocPorts = {
-    source = 10001;
-    repair = 10002;
-    control = 10003;
-  };
-  mixConfig = {
-    "context.objects" = [
-      {
-        factory = "adapter";
-        args = {
-          "factory.name" = "support.null-audio-sink";
-          "node.name" = mixSink;
-          "node.description" = "Bedroom music mix (LedFx input)";
-          "media.class" = "Audio/Sink";
-          "audio.position" = "FL,FR";
-          # The monitor LedFx reads must not follow the sink's volume:
-          # WirePlumber gives a new sink about 40% (cubic, so ~6% of the
-          # signal), and the strip barely reacted to the laptop.
-          "monitor.channel-volumes" = false;
-        };
-      }
-    ];
-    "context.modules" = [
-      {
-        # The speaker's monitor into the mix. Passive, so it never keeps the
-        # Bluetooth sink awake; it relinks when the speaker reconnects.
-        name = "libpipewire-module-loopback";
-        args = {
-          "node.description" = "Bedroom speaker into the music mix";
-          "capture.props" = {
-            "node.name" = "${mixSink}-speaker-in";
-            "stream.capture.sink" = true;
-            "target.object" = cfg.speakerSink;
-            "node.passive" = true;
-          };
-          "playback.props" = {
-            "node.name" = "${mixSink}-speaker-out";
-            "target.object" = mixSink;
-            "node.passive" = true;
-          };
-        };
-      }
-      {
-        # The laptop's audio, streamed over ROC (FEC repairs Wi-Fi loss).
-        name = "libpipewire-module-roc-source";
-        args = {
-          "local.ip" = "0.0.0.0";
-          "local.source.port" = rocPorts.source;
-          "local.repair.port" = rocPorts.repair;
-          "local.control.port" = rocPorts.control;
-          "fec.code" = "rs8m";
-          "resampler.profile" = "medium";
-          "sess.latency.msec" = 100;
-          "source.name" = "Laptop over ROC";
-          "source.props" = {
-            "node.name" = "${mixSink}-laptop";
-            "target.object" = mixSink;
-          };
-        };
-      }
-    ];
-  };
-
   upstreamDigest = "sha256:a5ff8549a847d1b2a10595a1137cc4e7352f7d29aafb96eff63cef92634b3036";
   image = "registry.rupan.dev/upstream/ghcr.io/ledfx/ledfx:retention-deployed-a5ff8549a847d1b2";
 
@@ -190,35 +123,13 @@ in
 
     pulseSource = lib.mkOption {
       type = lib.types.str;
-      default = "${mixSink}.monitor";
+      default = "bluez_output.E4_58_BC_10_CA_C9.1.monitor";
       description = ''
-        PulseAudio source LedFx analyses: the monitor of the bedroom music mix,
-        which carries the Bluetooth speaker's playback on this host and the
-        laptop's audio streamed over ROC, so Bedroom Music Mode reacts to
-        either. It is deliberately NOT the shared audio tap used by the
-        living-room LedFx instance.
-      '';
-    };
-
-    speakerSink = lib.mkOption {
-      type = lib.types.str;
-      default = "bluez_output.E4_58_BC_10_CA_C9.1";
-      description = "The bedroom Bluetooth speaker's PipeWire sink; its monitor feeds the mix.";
-    };
-
-    laptopAddresses = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      # The laptop's reservations in tofu/opnsense/inventory.nix: Wi-Fi
-      # (laptop_nixos) and its management USB Ethernet (laptop_nixos_mgmt),
-      # which it routes the infrastructure VLAN through when plugged in.
-      default = [
-        "10.0.20.50"
-        "10.0.10.50"
-      ];
-      description = ''
-        Sources allowed to stream audio into the mix over ROC (UDP
-        ${toString rocPorts.source}-${toString rocPorts.control}): the laptop,
-        whatever it plays on (its speakers, headphones or the Bose).
+        PulseAudio source LedFx analyses. This is the monitor of the Bluetooth
+        sink that carries all bedroom playback on this host, so the bedroom
+        effects follow the bedroom speaker directly without delay. It is
+        deliberately NOT the shared audio tap used by the living-room LedFx
+        instance.
       '';
     };
 
@@ -294,15 +205,7 @@ in
 
     networking.firewall.extraInputRules = lib.mkAfter ''
       ip saddr { 10.0.0.0/16, 10.42.0.0/16, 100.64.0.0/10 } tcp dport ${toString cfg.port} accept
-      ip saddr { ${lib.concatStringsSep ", " cfg.laptopAddresses} } udp dport ${toString rocPorts.source}-${toString rocPorts.control} accept
     '';
-
-    services.pipewire.extraConfig.pipewire."40-bedroom-music-mix" = mixConfig;
-    # A switch rewrites the drop-in but leaves PipeWire running the old
-    # graph, so restart it (and, through partOf, LedFx) when the mix changes.
-    # The NixOS module bundles drop-ins into one package, so trigger on the
-    # mix's own content.
-    systemd.services.pipewire.restartTriggers = [ (builtins.toJSON mixConfig) ];
 
     systemd.services.ledfx-bedroom = {
       after = [

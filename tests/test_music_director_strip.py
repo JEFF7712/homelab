@@ -673,7 +673,7 @@ class TestZones(unittest.IsolatedAsyncioTestCase):
             effect_select="input_select.bedroom_music_mode_effect",
             transition_time=1.5,
             audio_delay=1.0,
-            other_players={"sensor.laptop_playback": 0.0},
+            other_players={"sensor.laptop_playback": director.OtherPlayer(0.0)},
             zone="bedroom",
         )
         music = director.Director(hass, config)  # type: ignore[arg-type]
@@ -698,6 +698,58 @@ class TestZones(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             (state.attributes["media_title"], delay), ("From the speaker", 1.0)
         )
+
+    async def test_the_laptops_own_ledfx_takes_the_look_and_this_one_goes_dark(
+        self,
+    ) -> None:
+        hass = Hass()
+        hass.states.async_set("input_boolean.bedroom_music_mode", "on")
+        hass.states.async_set("input_boolean.bedroom_music_mode_led_strip", "on")
+        config = director.DirectorConfig(
+            player="media_player.bedroom_speaker",
+            spotify="media_player.spotify",
+            enabled="input_boolean.bedroom_music_mode",
+            strips={"input_boolean.bedroom_music_mode_led_strip": "bedroom"},
+            ledfx_url="http://bedroom-ledfx",
+            library_url="http://library",
+            areas=(),
+            effect_select="input_select.bedroom_music_mode_effect",
+            transition_time=1.5,
+            other_players={
+                "sensor.laptop_playback": director.OtherPlayer(external_ledfx=True)
+            },
+            zone="bedroom",
+        )
+        music = director.Director(hass, config)  # type: ignore[arg-type]
+        ledfx = LedFx(music)
+        music._ledfx = ledfx
+        self.assertTrue(music._external(State("sensor.laptop_playback", "playing")))
+        self.assertFalse(
+            music._external(State("media_player.bedroom_speaker", "playing"))
+        )
+
+        # The speaker plays: this LedFx runs the strip.
+        await music._apply(song(music))
+        self.assertEqual(ledfx.methods(), ["POST"])
+        # The laptop takes over: this LedFx stops, the sensor carries the look.
+        music.external_ledfx = True
+        music.followed = "sensor.laptop_playback"
+        await music._apply(song(music, "From the laptop"))
+        self.assertEqual(ledfx.methods(), ["POST", "DELETE"])
+        sensor = hass.states.get("sensor.music_director_bedroom").attributes
+        self.assertTrue(sensor["external_ledfx"])
+        self.assertEqual(sensor["player"], "sensor.laptop_playback")
+        look = sensor["strip_looks"]["bedroom"]
+        self.assertEqual(look["type"], sensor["strip_effects"]["bedroom"])
+        self.assertIn("brightness", look["config"])
+        # Nothing more reaches this LedFx while the laptop plays.
+        await music._apply(music._recompose(music._decision))
+        self.assertEqual(ledfx.methods(), ["POST", "DELETE"])
+        # The speaker again: this LedFx starts the effect afresh.
+        music.external_ledfx = False
+        music.followed = "media_player.bedroom_speaker"
+        await music._apply(song(music, "Back on the speaker"))
+        self.assertEqual(ledfx.methods(), ["POST", "DELETE", "POST"])
 
     def test_zone_controls_are_named_by_zone(self) -> None:
         shared, hass, _ = make_director()
