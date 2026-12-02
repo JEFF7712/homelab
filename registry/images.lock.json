@@ -7703,6 +7703,51 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/voice/registry-sources.yaml:21"
+      ],
+      "destination_repository": "upstream/docker.io/library/python",
+      "destination_tags": [
+        "retention-deployed-9a432b7f5e2d651c"
+      ],
+      "digest": "sha256:9a432b7f5e2d651c668113227e93fac71728470ccc792061e903c2f074741028",
+      "id": "upstream-library-python-5cd93fbc54f4",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/386",
+        "linux/amd64",
+        "linux/arm/v5",
+        "linux/arm/v7",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/riscv64",
+        "linux/s390x",
+        "unknown/unknown",
+        "windows/amd64"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:9a432b7f5e2d651c668113227e93fac71728470ccc792061e903c2f074741028",
+        "reference": "docker.io/library/python:3.15.2@sha256:9a432b7f5e2d651c668113227e93fac71728470ccc792061e903c2f074741028",
+        "registry": "docker.io",
+        "repository": "library/python",
+        "tag": "3.15.2"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "gitops/voice/registry-sources.yaml:23"
       ],
       "destination_repository": "upstream/docker.io/library/python",
