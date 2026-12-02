@@ -2673,6 +2673,49 @@
       ],
       "destination_repository": "upstream/docker.io/deluan/navidrome",
       "destination_tags": [
+        "0.65.0",
+        "retention-deployed-9e53a54af883627d"
+      ],
+      "digest": "sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4",
+      "id": "upstream-deluan-navidrome-90b0146621f7",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/386",
+        "linux/amd64",
+        "linux/arm/v6",
+        "linux/arm/v7",
+        "linux/arm64",
+        "linux/riscv64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4",
+        "reference": "docker.io/deluan/navidrome:0.65.0@sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4",
+        "registry": "docker.io",
+        "repository": "deluan/navidrome",
+        "tag": "0.65.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:40"
+      ],
+      "destination_repository": "upstream/docker.io/deluan/navidrome",
+      "destination_tags": [
         "0.64.2",
         "retention-deployed-38dc2727bfcfd5ed"
       ],
