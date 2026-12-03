@@ -542,8 +542,10 @@ Living room (`10.0.20.181`, `wled-living-room`, Secret `wled-living-room`):
 Kitchen counter (`10.0.20.113`, `wled-kitchen-counter`, Secret
 `wled-kitchen-counter`): one output of 179 WS2815 LEDs (12 mA per LED) on
 GPIO 16 with a 12 V 6 A supply. The strip draws at most about 2.2 A, so the
-5000 mA limit only guards against a wrong LED count or type. It shipped with
-Gledopto's 0.15.4 build and moved to official 16.0.1 on 2026-11-29.
+5000 mA global limit only guards against a wrong LED count or type. The
+per-output limit is set to 0 mA because WLED uses the global limit for this
+controller. It shipped with Gledopto's 0.15.4 build and moved to official
+16.0.1 on 2026-11-29.
 
 Rupan's bedroom (`10.0.20.114`, `wled-rupan-bedroom`, Secret
 `wled-rupan-bedroom`): one output of 91 WS2812B LEDs (5 V, 55 mA per LED) on

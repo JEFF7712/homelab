@@ -89,7 +89,7 @@
         "hw.led.ins.0.pin": [16],
         "hw.led.ins.0.len": 179,
         "hw.led.ins.0.ledma": 255,
-        "hw.led.ins.0.maxpwr": 5000
+        "hw.led.ins.0.maxpwr": 0
       }
     },
     "rupan-bedroom": {
