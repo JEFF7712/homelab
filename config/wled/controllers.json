@@ -83,11 +83,11 @@
         "id.name": "Kitchen Counter LED Strip",
         "id.mdns": "wled-kitchen-counter",
         "def.ps": 0,
-        "hw.led.total": 166,
+        "hw.led.total": 179,
         "hw.led.maxpwr": 5000,
         "hw.led.ins.0.type": 22,
         "hw.led.ins.0.pin": [16],
-        "hw.led.ins.0.len": 166,
+        "hw.led.ins.0.len": 179,
         "hw.led.ins.0.ledma": 255,
         "hw.led.ins.0.maxpwr": 5000
       }

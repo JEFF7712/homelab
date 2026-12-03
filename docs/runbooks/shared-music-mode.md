@@ -64,10 +64,10 @@ per track, and on colour or brightness changes, at
 The kitchen controller has a DHCP reservation at `10.0.20.113`
 (`wled-kitchen-counter`) and uses the native Home Assistant WLED light
 `light.kitchen_counter_led_strip` in the Kitchen area with the
-`shared_space` label. Its single segment covers LEDs 0–165. The LedFx WLED
-device and virtual both use ID `kitchen-counter-led-strip`, with DDP and one
-virtual segment `["kitchen-counter-led-strip", 0, 165, false]`. LedFx stores
-the device and virtual on its `ledfx-data` volume. WLED has one 166-LED
+`shared_space` label. Its single segment covers LEDs 0–178. The LedFx WLED
+device and virtual both use ID `kitchen-counter-led-strip` and have 179 pixels,
+with DDP and one virtual segment `["kitchen-counter-led-strip", 0, 178, false]`.
+LedFx stores the device and virtual on its `ledfx-data` volume. WLED has one 179-LED
 WS2815 output on GPIO 16 (12 V 6 A supply); its settings are under WLED
 controller settings below. Each strip has its own
 virtual so either can leave Music Mode while the other continues.
@@ -540,8 +540,8 @@ Living room (`10.0.20.181`, `wled-living-room`, Secret `wled-living-room`):
   ["living-room-led-strip", 51, 102, false]]}`.
 
 Kitchen counter (`10.0.20.113`, `wled-kitchen-counter`, Secret
-`wled-kitchen-counter`): one output of 166 WS2815 LEDs (12 mA per LED) on
-GPIO 16 with a 12 V 6 A supply. The strip draws at most about 2 A, so the
+`wled-kitchen-counter`): one output of 179 WS2815 LEDs (12 mA per LED) on
+GPIO 16 with a 12 V 6 A supply. The strip draws at most about 2.2 A, so the
 5000 mA limit only guards against a wrong LED count or type. It shipped with
 Gledopto's 0.15.4 build and moved to official 16.0.1 on 2026-11-29.
 
