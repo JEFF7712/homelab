@@ -28,6 +28,8 @@ spec:
           env:
             - name: UWAGENT_PUBLIC_URL
               value: https://uwagent.rupan.dev
+            - name: UWAGENT_CHATGPT_URL
+              value: https://chatgpt.com/plugins/plugin_asdk_app_6ad6e65c2dd88191a18144425c0fa6c9
             - name: UWAGENT_CONTACT
               value: rupanpandyan@gmail.com
             # Public ChatGPT plugin domain-verification token, served at /.well-known/openai-apps-challenge.
