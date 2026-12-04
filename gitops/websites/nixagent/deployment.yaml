@@ -21,7 +21,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: web
-          image: registry.rupan.dev/apps/nix-agent-site@sha256:d33ce3f0d045923bc6f7dbd40a7cf665608994a1ebfb6eb8c2a056bbb8fe5c1b  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/apps/nix-agent-site@sha256:5c6cf3dd892566f1a63dc3ad25d7f9de1c346a5f90a742b593c095cb035bafd2  # yamllint disable-line rule:line-length
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
