@@ -128,7 +128,7 @@ class HomeAssistantSource:
         self.on_hub_update = on_hub_update
         self._state = PlaybackState()
         self._states_by_entity: dict[str, PlaybackState] = {}
-        self._hub_state = HAState()
+        self._hub_state = HAState(power=not power_entity)
         self._compact: dict[str, Any] = {}
         self._compact_by_entity: dict[str, dict[str, Any]] = {}
         self._connected = False
@@ -289,7 +289,7 @@ class HomeAssistantSource:
                     if entity_id == self.fireworks_volume_entity:
                         fireworks_volume = 0.0
             elif entity_id == self.power_entity:
-                power = (state_val != "off") if state_val is not None else True
+                power = state_val == "on"
             elif entity_id == self.mode_entity:
                 mode = (
                     str(state_val)
@@ -580,7 +580,9 @@ class HomeAssistantSource:
                 self._socket = None
                 with self._lock:
                     self._connected = False
-                    self._hub_state = replace(self._hub_state, connected=False)
+                    self._hub_state = replace(
+                        self._hub_state, connected=False, power=not self.power_entity
+                    )
             if time.monotonic() - connected_at > 30:
                 retry = 1.0
             if self._stop.wait(retry):

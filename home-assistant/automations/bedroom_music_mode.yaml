@@ -24,6 +24,7 @@ max: 10
 triggers:
   - trigger: state
     entity_id: input_boolean.bedroom_music_mode
+    from: "off"
     to: "on"
     id: "mode_on"
   - trigger: state

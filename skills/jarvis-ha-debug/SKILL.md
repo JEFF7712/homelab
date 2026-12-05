@@ -25,6 +25,8 @@ HA always points at the stable gateway services, never directly at a backend. If
 - Face stuck on CONNECT SATELLITE: kiosk token missing from the browser profile; check `kiosk-ha-token-seed.service` on `homelab-05`. Face shows IDLE but never LISTENING: satellite pod or HA Wyoming host wrong (must be `voice-satellite.voice`).
 - Soundbar silent: default sink must be the USB SPDIF adapter (`wpctl status` on `homelab-05` as kiosk user); reseat USB if the card is missing.
 
+- Bedroom LED matrix lights up after a Home Assistant restart: check that `input_boolean.bedroom_matrix_power` starts off in the live core config, and compare its history with the `led-matrix` pod's power and reconnect logs.
+
 ## Hard boundaries
 
 - HA UI config-entry state (pipelines, Wyoming hosts, conversation agent selection, exposed entities) is observe-only. Report drift, do not silently overwrite it from Git.

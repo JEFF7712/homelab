@@ -7,6 +7,8 @@ from typing import Any
 
 import yaml
 
+from scripts.home_assistant.canonical import parse_yaml
+
 REPO_ROOT = Path(__file__).resolve().parent.parent
 HA_ROOT = REPO_ROOT / "home-assistant"
 MATRIX_POWER = "input_boolean.bedroom_matrix_power"
@@ -49,6 +51,21 @@ def action_targets(document: dict[str, Any], action: str) -> set[str]:
 
 
 class TestBedroomMatrixLighting(unittest.TestCase):
+    def test_matrix_power_starts_off(self) -> None:
+        source = parse_yaml((HA_ROOT / "core/configuration.yaml").read_text())
+        self.assertIs(source["input_boolean"]["bedroom_matrix_power"]["initial"], False)
+
+    def test_bedroom_music_mode_requires_an_off_to_on_transition_to_power_matrix(
+        self,
+    ) -> None:
+        automation = load("automations/bedroom_music_mode.yaml")
+        trigger = next(
+            step for step in automation["triggers"] if step["id"] == "mode_on"
+        )
+        self.assertEqual(trigger["from"], "off")
+        self.assertEqual(trigger["to"], "on")
+        self.assertIn(MATRIX_POWER, action_targets(automation, "input_boolean.turn_on"))
+
     def test_bedroom_lights_off_powers_matrix_down(self) -> None:
         script = load("scripts/bedroom_lights_off.yaml")
         self.assertIn(

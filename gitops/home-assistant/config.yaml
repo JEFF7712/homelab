@@ -470,7 +470,7 @@ data:
       bedroom_matrix_power:
         name: Bedroom Matrix Display
         icon: mdi:led-strip-variant
-        initial: true
+        initial: false
       bedroom_matrix_cycle:
         name: Bedroom Matrix Auto-Cycle
         icon: mdi:sync
