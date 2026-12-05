@@ -49,7 +49,7 @@ spec:
             - name: media
               mountPath: /data
         - name: seed-slskd
-          image: registry.rupan.dev/upstream/docker.io/library/alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/docker.io/library/alpine@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc  # yamllint disable-line rule:line-length
           command: ["/bin/sh", "-c"]
           args:
             - |
