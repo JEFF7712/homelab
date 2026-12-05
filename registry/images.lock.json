@@ -11759,6 +11759,45 @@
       ],
       "destination_repository": "upstream/ghcr.io/umami-software/umami",
       "destination_tags": [
+        "3.5.1",
+        "retention-deployed-3a7d6bc4a873db87"
+      ],
+      "digest": "sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0",
+      "id": "upstream-umami-software-umami-92f3e2e29666",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0",
+        "reference": "ghcr.io/umami-software/umami:3.5.1@sha256:3a7d6bc4a873db874c0674fd38cddb2507d416dc7beccacd19e2d196d02222a0",
+        "registry": "ghcr.io",
+        "repository": "umami-software/umami",
+        "tag": "3.5.1"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/analytics/registry-sources.yaml:13"
+      ],
+      "destination_repository": "upstream/ghcr.io/umami-software/umami",
+      "destination_tags": [
         "3.5.0",
         "retention-deployed-b64f40400d77bcad"
       ],
