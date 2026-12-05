@@ -199,7 +199,15 @@ and HomeKit, Matter, and Govee device behavior.
 5. Deploy desired configuration from `home-assistant/` using `HOMELAB_AUTHORIZED=1 just ha-apply` after reviewing the full `just ha-plan` output. `apply` has no `--all` option; omit `--select` for the full scope.
 6. Verify operational status with `just ha-verify`.
 
-## 8. Apartment Away Automation
+## 8. Bedroom Matrix Power
+
+Home Assistant initializes `input_boolean.bedroom_matrix_power` to off on
+every restart. The dashboard button and bedroom automations can turn it on.
+Bedroom Music Mode powers it on when its helper changes from off to on. The
+matrix streamer blanks the display until its Home Assistant subscription
+reports the power helper on, and blanks it again if that connection drops.
+
+## 9. Apartment Away Automation
 
 Shared lights and switches that report on after reconnecting are switched off
 when nobody is home and Guest Mode is off. Every five minutes Home Assistant

@@ -847,7 +847,7 @@ class HybridPlaybackSourceTests(unittest.TestCase):
         hybrid.on_hub_update = lambda state: hub_updates.append(state)
 
         self.assertFalse(hybrid._wake_event.is_set())
-        ha_source._apply_hub_entity("input_boolean.bedroom_matrix_power", {"s": "off"})
+        ha_source._apply_hub_entity("input_boolean.bedroom_matrix_power", {"s": "on"})
         self.assertTrue(hybrid._wake_event.is_set())
         self.assertEqual(len(hub_updates), 1)
 
@@ -1012,6 +1012,22 @@ class HybridPlaybackSourceTests(unittest.TestCase):
 
 
 class HubModeAndRendererTests(unittest.TestCase):
+    def test_matrix_requires_an_explicit_on_state(self) -> None:
+        power_entity = "input_boolean.bedroom_matrix_power"
+        source = HomeAssistantSource(
+            "http://127.0.0.1:8123", "test-token", ENTITY, power_entity=power_entity
+        )
+        self.assertFalse(source.hub_state().power)
+        for state in ("on", "off", "on", "unavailable", "on", "unknown", "on", None):
+            with self.subTest(state=state):
+                event = (
+                    {"r": [power_entity]}
+                    if state is None
+                    else {"a": {power_entity: {"s": state}}}
+                )
+                source.handle_event({"id": 1, "type": "event", "event": event})
+                self.assertIs(source.hub_state().power, state == "on")
+
     def test_hub_state_multi_entity_parsing_and_deltas(self) -> None:
         source = HomeAssistantSource(
             base_url="http://127.0.0.1:8123",
