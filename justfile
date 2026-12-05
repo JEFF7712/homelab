@@ -106,6 +106,11 @@ deploy-fleet *args:
 fleet-reboot *args:
     python -m scripts.fleet_reboot {{args}}
 
+# Plan a rack or full homelab shutdown from the operator's LAN laptop.
+[positional-arguments]
+lab-shutdown *args:
+    python -m scripts.lab_shutdown "$@"
+
 [positional-arguments]
 deployment-report *args:
     python -m scripts.ci.deployment_report "$@"
