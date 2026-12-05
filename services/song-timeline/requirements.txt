@@ -4,8 +4,9 @@ allin1==1.1.0 \
     --hash=sha256:652897e1d04925df20f1c1a3377cb02d1e10925ca87cd8c773feae6879b3a93e \
     --hash=sha256:90edc464637ce7f71113f518c320359e9fef3c17e71e4940cb3637c4081f800e
     # via -r requirements.in
-antlr4-python3-runtime==4.9.3 \
-    --hash=sha256:f224469b4168294902bb1efa80a8bf7855f24c99aef99cbefc1bcd3cce77881b
+antlr4-python3-runtime==4.13.2 \
+    --hash=sha256:909b647e1d2fc2b70180ac586df3933e38919c85f98ccc656a96cd3f25ef3916 \
+    --hash=sha256:fe3835eb8d33daece0e799090eda89719dbccee7aa39ef94eed3818cafa5a7e8
     # via
     #   hydra-core
     #   omegaconf
