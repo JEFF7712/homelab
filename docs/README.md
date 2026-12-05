@@ -44,6 +44,7 @@ evidence from that time, not permanent health or capacity guarantees.
 - [Orchestrator rehearsal and gate 4](runbooks/orchestrator-rehearsal.md)
 - [Orchestrator credentials (gate 5)](runbooks/orchestrator-credentials.md)
 - [NixOS host deployment](runbooks/nixos-host-deployment.md)
+- [Planned lab shutdown and startup](runbooks/lab-shutdown.md)
 - [NixOS artifact publication](runbooks/nixos-publication.md)
 - [GitHub release synchronization](runbooks/release-mirror.md)
 - [Repository health monitor](runbooks/repo-monitor.md)
