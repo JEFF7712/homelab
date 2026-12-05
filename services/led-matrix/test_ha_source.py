@@ -847,7 +847,7 @@ class HybridPlaybackSourceTests(unittest.TestCase):
         hybrid.on_hub_update = lambda state: hub_updates.append(state)
 
         self.assertFalse(hybrid._wake_event.is_set())
-        ha_source._apply_hub_entity("input_boolean.bedroom_matrix_power", {"s": "off"})
+        ha_source._apply_hub_entity("input_boolean.bedroom_matrix_power", {"s": "on"})
         self.assertTrue(hybrid._wake_event.is_set())
         self.assertEqual(len(hub_updates), 1)
 
