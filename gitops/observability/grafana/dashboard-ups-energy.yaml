@@ -1,0 +1,122 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-ups-energy
+  namespace: observability
+  labels:
+    grafana_dashboard: '1'
+# yamllint disable rule:line-length
+data:
+  ups-energy.json: |-
+    {
+      "uid": "homelab-ups-energy",
+      "title": "Rack UPS Power & Cost",
+      "schemaVersion": 38,
+      "version": 1,
+      "refresh": "30s",
+      "time": {"from": "now-2d", "to": "now"},
+      "tags": ["homelab", "ups", "energy"],
+      "links": [
+        {
+          "type": "link",
+          "title": "MGE residential rates",
+          "url": "https://www.mge.com/my-account/rates/electric-rates/residential-electric-rates",
+          "targetBlank": true
+        }
+      ],
+      "templating": {
+        "list": [
+          {
+            "name": "electricity_rate",
+            "label": "Electricity rate (USD/kWh)",
+            "type": "textbox",
+            "query": "0.18433",
+            "current": {"text": "0.18433", "value": "0.18433"}
+          }
+        ]
+      },
+      "panels": [
+        {
+          "id": 1,
+          "type": "stat",
+          "title": "Current output estimate",
+          "description": "Reported load × 900 W nameplate rating. Covers the UPS-connected load and excludes UPS losses, battery charging, and devices on separate power.",
+          "gridPos": {"x": 0, "y": 0, "w": 8, "h": 5},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "fieldConfig": {"defaults": {"unit": "watt", "decimals": 0}},
+          "targets": [
+            {
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "expr": "network_ups_tools_ups_load{job=\"nas-01-ups\"} * (900 / 100)"
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "type": "stat",
+          "title": "Projected energy per 30 days",
+          "description": "Average UPS output over available samples from the last 24 hours, projected over 30 days.",
+          "gridPos": {"x": 8, "y": 0, "w": 8, "h": 5},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "fieldConfig": {"defaults": {"unit": "suffix:kWh", "decimals": 1}},
+          "targets": [
+            {
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "expr": "avg_over_time(network_ups_tools_ups_load{job=\"nas-01-ups\"}[24h]) * (900 / 100) * (30 * 24 / 1000)"
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "type": "stat",
+          "title": "Projected cost per 30 days",
+          "description": "Projected energy × the selected rate. Defaults to MGE standard residential Rg-1 energy and distribution charges. Excludes fixed fees, taxes, and bill adjustments.",
+          "gridPos": {"x": 16, "y": 0, "w": 8, "h": 5},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "fieldConfig": {"defaults": {"unit": "currencyUSD", "decimals": 2}},
+          "targets": [
+            {
+              "refId": "A",
+              "instant": true,
+              "range": false,
+              "expr": "avg_over_time(network_ups_tools_ups_load{job=\"nas-01-ups\"}[24h]) * (900 / 100) * (30 * 24 / 1000) * ${electricity_rate:raw}"
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "type": "timeseries",
+          "title": "UPS output estimate",
+          "gridPos": {"x": 0, "y": 5, "w": 12, "h": 8},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "fieldConfig": {"defaults": {"unit": "watt", "min": 0}},
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "UPS output",
+              "expr": "network_ups_tools_ups_load{job=\"nas-01-ups\"} * (900 / 100)"
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "type": "timeseries",
+          "title": "Estimated energy over the preceding 24 hours",
+          "description": "Adds estimated output energy from each 30-second Prometheus sample. Missing samples contribute no energy, so gaps reduce the total.",
+          "gridPos": {"x": 12, "y": 5, "w": 12, "h": 8},
+          "datasource": {"type": "prometheus", "uid": "prometheus"},
+          "fieldConfig": {"defaults": {"unit": "suffix:kWh", "min": 0}},
+          "targets": [
+            {
+              "refId": "A",
+              "legendFormat": "Energy from available samples",
+              "expr": "sum_over_time(network_ups_tools_ups_load{job=\"nas-01-ups\"}[24h]) * (900 / 100) * (30 / 3600000)"
+            }
+          ]
+        }
+      ]
+    }

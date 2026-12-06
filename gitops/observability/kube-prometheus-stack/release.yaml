@@ -103,6 +103,7 @@ spec:
                 labels:
                   host: nas-01
           - job_name: nas-01-ups
+            scrape_interval: 30s
             metrics_path: /ups_metrics
             params:
               ups: [apc]

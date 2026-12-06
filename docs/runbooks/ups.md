@@ -15,6 +15,24 @@ disconnects utility input to the UPS should show `OB`, then `OL` after
 utility power returns. Record the load and runtime estimate under the rack's
 normal load and verify the switch stays reachable on battery power.
 
+## Power and cost
+
+The Grafana dashboard [Rack UPS Power & Cost](https://grafana.rupan.dev/d/homelab-ups-energy)
+estimates output watts from the APC's reported load percentage and 900 W
+rating. The estimate covers equipment powered by the UPS. It excludes UPS
+conversion losses, battery charging, and equipment powered separately.
+Use a wall-side energy meter to measure actual consumption at the outlet.
+
+The 30-day projection uses the average of the available samples from the
+past 24 hours. The default rate is $0.18433/kWh for MGE Rg-1, the sum of
+$0.06255/kWh distribution and $0.12178/kWh electricity service, verified
+December 5, 2026. Edit the dashboard rate for a different flat tariff.
+The projection excludes fixed charges, taxes, and bill adjustments. The
+dashboard uses Prometheus's existing seven days of history.
+[MGE residential rates](https://www.mge.com/my-account/rates/electric-rates/residential-electric-rates)
+
+## Coordinated shutdown
+
 Before enabling shutdown, measure the rack's usable runtime and confirm
 which hosts and switches use battery-backed outlets. Stage shutdown so
 k3s workloads and the AdGuard host's backup services finish before the NAS
