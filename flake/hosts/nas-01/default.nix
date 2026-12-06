@@ -32,6 +32,34 @@
 
   networking.hostName = "nas-01";
 
+  power.ups = {
+    enable = true;
+    mode = "standalone";
+    upsd.listen = [
+      {
+        address = "127.0.0.1";
+        port = 3493;
+      }
+    ];
+    ups.apc = {
+      driver = "usbhid-ups";
+      port = "auto";
+      description = "APC Back-UPS XS 1500M";
+      directives = [
+        "vendorid = 051d"
+        "productid = 0002"
+      ];
+    };
+    # Collect telemetry before enabling host shutdown or UPS output control.
+    upsmon.enable = false;
+    upsmon.settings.POWERDOWNFLAG = null;
+  };
+
+  services.prometheus.exporters.nut = {
+    enable = true;
+    listenAddress = fleetInventory.hosts.nas-01.address;
+  };
+
   # Journal to Loki: ZFS, smartd and kernel errors reach the journal alerts.
   homelab.logShipping.enable = true;
 
@@ -217,10 +245,14 @@
     };
   };
 
-  # Open firewall ports for Wyoming protocol and mDNS discovery.
+  # Open firewall ports for Wyoming, mDNS discovery, and UPS metrics.
   networking.firewall.extraInputRules = ''
     ip saddr { 10.0.0.0/16, 10.42.0.0/16, 100.64.0.0/10 } tcp dport 10700 accept
     ip saddr { 10.0.0.0/16, 10.42.0.0/16, 100.64.0.0/10 } udp dport 5353 accept
+    ${lib.concatMapStringsSep "\n" (
+      network:
+      "ip saddr ${network} tcp dport ${toString config.services.prometheus.exporters.nut.port} accept"
+    ) config.services.homelab-zot-registry.metricsAllowedSourceNetworks}
   '';
 
   # AirPlay (shairport-sync) for Music Assistant and phone streaming to Bose speaker
@@ -308,6 +340,7 @@
     alsa-utils
     bluez
     bluez-tools
+    config.power.ups.package
     pipewire
     wireplumber
   ];

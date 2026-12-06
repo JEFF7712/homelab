@@ -102,6 +102,11 @@ spec:
                   - 10.0.30.20:9633
                 labels:
                   host: nas-01
+          - job_name: nas-01-ups
+            static_configs:
+              - targets: [10.0.30.20:9199]
+                labels:
+                  host: nas-01
           - job_name: adguard-netbird-01-node
             static_configs:
               - targets:
