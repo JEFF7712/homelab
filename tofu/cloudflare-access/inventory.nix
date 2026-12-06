@@ -686,6 +686,17 @@
       name = "Friends";
       session_duration = "730h";
     };
+    karakeep_browser_extension = {
+      decision = "non_identity";
+      include = [
+        {
+          service_token = {
+            token_id = "\${local.karakeep_extension_uuid}";
+          };
+        }
+      ];
+      name = "Karakeep Browser Extension";
+    };
     main_rupan = {
       decision = "allow";
       include = [
