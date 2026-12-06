@@ -1,6 +1,21 @@
 {
   "resource": {
     "cloudflare_zero_trust_access_policy": {
+      "approvals_owner": {
+        "account_id": "5d99d63dea23dde67ccb07e5dfb31107",
+        "decision": "allow",
+        "include": [
+          {
+            "email": {
+              "email": "rupanpandyan@gmail.com"
+            }
+          }
+        ],
+        "lifecycle": {
+          "prevent_destroy": true
+        },
+        "name": "Allow Rupan"
+      },
       "bypass": {
         "account_id": "5d99d63dea23dde67ccb07e5dfb31107",
         "decision": "bypass",
@@ -9,11 +24,11 @@
             "everyone": {}
           }
         ],
-        "name": "Bypass",
-        "session_duration": "24h",
         "lifecycle": {
           "prevent_destroy": true
-        }
+        },
+        "name": "Bypass",
+        "session_duration": "24h"
       },
       "friends": {
         "account_id": "5d99d63dea23dde67ccb07e5dfb31107",
@@ -38,11 +53,26 @@
             }
           }
         ],
-        "name": "Friends",
-        "session_duration": "730h",
         "lifecycle": {
           "prevent_destroy": true
-        }
+        },
+        "name": "Friends",
+        "session_duration": "730h"
+      },
+      "karakeep_browser_extension": {
+        "account_id": "5d99d63dea23dde67ccb07e5dfb31107",
+        "decision": "non_identity",
+        "include": [
+          {
+            "service_token": {
+              "token_id": "${local.karakeep_extension_uuid}"
+            }
+          }
+        ],
+        "lifecycle": {
+          "prevent_destroy": true
+        },
+        "name": "Karakeep Browser Extension"
       },
       "main_rupan": {
         "account_id": "5d99d63dea23dde67ccb07e5dfb31107",
@@ -54,11 +84,11 @@
             }
           }
         ],
-        "name": "Main - Rupan",
-        "session_duration": "24h",
         "lifecycle": {
           "prevent_destroy": true
-        }
+        },
+        "name": "Main - Rupan",
+        "session_duration": "24h"
       },
       "roommates": {
         "account_id": "5d99d63dea23dde67ccb07e5dfb31107",
@@ -83,25 +113,10 @@
             }
           }
         ],
-        "name": "Roommates",
         "lifecycle": {
           "prevent_destroy": true
-        }
-      },
-      "approvals_owner": {
-        "account_id": "5d99d63dea23dde67ccb07e5dfb31107",
-        "decision": "allow",
-        "include": [
-          {
-            "email": {
-              "email": "rupanpandyan@gmail.com"
-            }
-          }
-        ],
-        "name": "Allow Rupan",
-        "lifecycle": {
-          "prevent_destroy": true
-        }
+        },
+        "name": "Roommates"
       },
       "sovereign_owner": {
         "account_id": "5d99d63dea23dde67ccb07e5dfb31107",
@@ -113,11 +128,11 @@
             }
           }
         ],
-        "name": "Allow owner",
-        "session_duration": "24h",
         "lifecycle": {
           "prevent_destroy": true
-        }
+        },
+        "name": "Allow owner",
+        "session_duration": "24h"
       }
     }
   }
