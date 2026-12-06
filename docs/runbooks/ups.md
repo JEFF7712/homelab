@@ -33,6 +33,15 @@ dashboard uses Prometheus's existing seven days of history.
 
 ## Coordinated shutdown
 
+The `rack-ups-shutdown-dry-run` service polls NUT on `nas-01` every five
+seconds and records its decisions in the system journal. Read the events with
+`journalctl -u rack-ups-shutdown-dry-run`. The service starts a 60-second
+grace period on battery and clears it when utility power returns. Low battery
+or a reported runtime below five minutes skips the grace period. A lost or
+ambiguous UPS reading restarts any pending timer when valid readings return.
+After logging the proposed sequence, the service waits for utility power
+before logging a new decision. The dry run only reads UPS data and writes logs.
+
 Before enabling shutdown, measure the rack's usable runtime and confirm
 which hosts and switches use battery-backed outlets. Stage shutdown so
 k3s workloads and the AdGuard host's backup services finish before the NAS
