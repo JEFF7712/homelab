@@ -20,15 +20,42 @@ diff --git a/server/forge/gitea/helper.go b/server/forge/gitea/helper.go
  	}
  	return &model.Repo{
  		ForgeRemoteID: model.ForgeRemoteID(fmt.Sprint(from.ID)),
-@@ -54,7 +50,7 @@
+@@ -54,8 +50,9 @@
  		FullName:      from.FullName,
  		Avatar:        avatar,
  		ForgeURL:      from.HTMLURL,
 -		IsSCMPrivate:  visibility != model.VisibilityPublic,
 +		IsSCMPrivate:  private,
  		Visibility:    visibility,
++		VisibilitySync: true,
  		Clone:         from.CloneURL,
  		CloneSSH:      from.SSHURL,
+ 		Branch:        from.DefaultBranch,
+diff --git a/server/forge/gitea/helper_test.go b/server/forge/gitea/helper_test.go
+--- a/server/forge/gitea/helper_test.go
++++ b/server/forge/gitea/helper_test.go
+@@ -211,7 +211,7 @@
+ 		want    model.RepoVisibility
+ 	}{
+ 		{private: false, owner: gitea.VisibleTypePublic, want: model.VisibilityPublic},
+-		{private: false, owner: gitea.VisibleTypeLimited, want: model.VisibilityInternal},
++		{private: false, owner: gitea.VisibleTypeLimited, want: model.VisibilityPrivate},
+ 		{private: false, owner: gitea.VisibleTypePrivate, want: model.VisibilityPrivate},
+ 		{private: true, owner: gitea.VisibleTypeLimited, want: model.VisibilityPrivate},
+ 	} {
+diff --git a/server/model/repo.go b/server/model/repo.go
+--- a/server/model/repo.go
++++ b/server/model/repo.go
+@@ -150,7 +150,8 @@
+ 	// overwrite the authoritative value previously synced from the forge API
+ 	// during activation or repair, breaking netrc-protected clones.
+ 	if from.Visibility != "" {
+-		if r.VisibilitySync {
++		// A forge can require its authoritative visibility to be mirrored.
++		if r.VisibilitySync || from.VisibilitySync {
+ 			r.Visibility = from.Visibility
+ 		}
+ 		r.IsSCMPrivate = from.IsSCMPrivate
 diff --git a/server/forge/gitea/homelab_visibility_test.go b/server/forge/gitea/homelab_visibility_test.go
 new file mode 100644
 --- /dev/null
