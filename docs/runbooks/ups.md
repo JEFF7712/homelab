@@ -31,7 +31,43 @@ The projection excludes fixed charges, taxes, and bill adjustments. The
 dashboard uses Prometheus's existing seven days of history.
 [MGE residential rates](https://www.mge.com/my-account/rates/electric-rates/residential-electric-rates)
 
-## Coordinated shutdown
+## Emergency shutdown
+
+The `rack-ups-shutdown` controller on `nas-01` requests shutdown after
+60 seconds of valid on-battery readings, or earlier if the UPS reports low
+battery or no more than ten minutes of runtime. A return to utility power
+clears the request. Hosts that have already requested poweroff may complete
+their shutdown and need to be started manually.
+
+`rack-ups-client` on homelab-01 through homelab-03 requests a graceful
+kubelet and systemd shutdown. The kubelet can allow up to 30 minutes for
+ordinary pods and two more minutes for critical pods. The shutdown hook
+reports closure after k3s exits, container shims stop, and network filesystems
+unmount. The AdGuard host stops its Immich backup timers and services and
+resumes the previously active timers after authenticated utility status
+returns. Its DNS and NetBird services stay up.
+
+The NAS shuts down early only after all four clients acknowledge the
+current outage and established NFS connections are gone. Homelab-04 and
+homelab-05 keep their own power and their NFS connections count toward that
+check. If confirmations are missing, the UPS low-battery flag or five minutes
+of remaining runtime triggers the NAS fallback. The controller allows up to
+15 seconds for clients to pick up a new emergency request. At one minute or
+less it requests NAS poweroff immediately.
+
+The clients use the NAS's pinned SSH host key and their existing SSH host
+keys for authentication. The NAS account exposes a forced command bound to
+each client's address and identity. This command reads fresh status and accepts
+an acknowledgement for that client and the current outage. Host-key rotations
+must update the pins in `flake/modules/ups-shutdown.nix`.
+
+Read decisions with `journalctl -u rack-ups-shutdown` on the NAS and
+`journalctl -u rack-ups-client -u rack-ups-client-ack` on the clients.
+Test shutdown ordering and restart in a maintenance window. The UPS continues
+to manage its own outlets. After a controlled shutdown, check each host's
+power state and start any hosts still off, beginning with the NAS.
+
+### Dry run
 
 The `rack-ups-shutdown-dry-run` service polls NUT on `nas-01` every five
 seconds and records its decisions in the system journal. Read the events with
@@ -42,10 +78,8 @@ ambiguous UPS reading restarts any pending timer when valid readings return.
 After logging the proposed sequence, the service waits for utility power
 before logging a new decision. The dry run only reads UPS data and writes logs.
 
-Before enabling shutdown, measure the rack's usable runtime and confirm
-which hosts and switches use battery-backed outlets. Stage shutdown so
-k3s workloads and the AdGuard host's backup services finish before the NAS
-stops NFS and shuts down. Keep homelab-04 and homelab-05 outside the
-shutdown group. Test recovery with utility power returning both during and
-after shutdown, including UPS output cycling and each host's AC-restore
-behavior.
+To repeat the physical dry run without triggering host shutdown, stop the
+`rack-ups-shutdown` controller while utility power is present. Confirm
+utility status and wait 20 seconds for the last status to expire before
+removing utility power. Start the controller again once utility power has
+returned. Test UPS output cycling and AC-restore behavior separately.
