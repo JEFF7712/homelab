@@ -7,7 +7,9 @@ scrapes it under `job="nas-01-ups"`.
 
 From the NAS, run `upsc apc@127.0.0.1` to read status, charge, estimated
 runtime, load, and other values the UPS reports. In Prometheus, check
-`up{job="nas-01-ups"}` and inspect the UPS samples from the same job.
+`network_ups_tools_battery_runtime{job="nas-01-ups"}` and
+`network_ups_tools_ups_status{job="nas-01-ups"}`. The exporter serves UPS
+readings at `/ups_metrics` and process metrics at `/metrics`.
 On utility power expect an `OL` status token. A controlled test that briefly
 disconnects utility input to the UPS should show `OB`, then `OL` after
 utility power returns. Record the load and runtime estimate under the rack's
