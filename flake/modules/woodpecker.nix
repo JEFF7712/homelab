@@ -309,13 +309,19 @@ in
     services.woodpecker-server = {
       enable = true;
       package = pkgs.woodpecker-server.overrideAttrs (old: {
+        # Woodpecker 3.21 requires cgo and the sqlite tag for its sqlite3 driver.
+        tags = (old.tags or [ ]) ++ [ "sqlite" ];
+        env = (old.env or { }) // {
+          CGO_ENABLED = "1";
+        };
         patches = (old.patches or [ ]) ++ [
           ../patches/woodpecker-deployment-policy.patch
           ../patches/woodpecker-clone-identity.patch
           ../patches/woodpecker-forgejo-visibility.patch
         ];
         postCheck = (old.postCheck or "") + ''
-          go test ./server/forge/gitea -run '^(TestNetrcCloneAccount|TestForgejoVisibilityReconciliation)$'
+          go test -tags sqlite ./server/forge/gitea -run '^(TestNetrcCloneAccount|TestForgejoVisibilityReconciliation)$'
+          go test -tags sqlite ./server/store/datastore -run '^TestCreatePipelineRetriesSQLiteLocks$'
         '';
       });
       environment = {
