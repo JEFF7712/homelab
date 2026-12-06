@@ -5382,6 +5382,45 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/karakeep/registry-sources.yaml:7"
+      ],
+      "destination_repository": "upstream/ghcr.io/karakeep-app/karakeep",
+      "destination_tags": [
+        "0.36.0",
+        "retention-deployed-b6edd18580d4db13"
+      ],
+      "digest": "sha256:b6edd18580d4db13093fcddc6cd1fafc9787524a265c4060352f34c91ca8c9d2",
+      "id": "upstream-karakeep-app-karakeep-5ba73836f813",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:b6edd18580d4db13093fcddc6cd1fafc9787524a265c4060352f34c91ca8c9d2",
+        "reference": "ghcr.io/karakeep-app/karakeep:0.36.0@sha256:b6edd18580d4db13093fcddc6cd1fafc9787524a265c4060352f34c91ca8c9d2",
+        "registry": "ghcr.io",
+        "repository": "karakeep-app/karakeep",
+        "tag": "0.36.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "gitops/karakeep/registry-sources.yaml:8"
       ],
       "destination_repository": "upstream/ghcr.io/karakeep-app/karakeep-chrome",
