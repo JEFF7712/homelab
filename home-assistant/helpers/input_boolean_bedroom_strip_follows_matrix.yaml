@@ -1,0 +1,3 @@
+name: Bedroom Strip Follows Matrix
+icon: null
+entity_id: input_boolean.bedroom_strip_follows_matrix

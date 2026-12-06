@@ -1,0 +1,3 @@
+name: Fireworks Audio Sync
+icon: null
+entity_id: input_number.bedroom_matrix_fireworks_delay
