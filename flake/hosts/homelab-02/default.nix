@@ -1,6 +1,7 @@
 { fleetInventory, ... }:
 {
   imports = [
+    ../../modules/ups-shutdown.nix
     ./hardware-configuration.nix
     ../../modules/disko-single-disk.nix
     ../../modules/k3s-joiner.nix

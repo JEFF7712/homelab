@@ -7,6 +7,7 @@
 }:
 {
   imports = [
+    ../../modules/ups-shutdown.nix
     ./disk-config.nix
     ./hardware-configuration.nix
     ./tank-config.nix

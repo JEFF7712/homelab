@@ -1,5 +1,6 @@
 {
   imports = [
+    ../../modules/ups-shutdown.nix
     ./disk-config.nix
     ./hardware-configuration.nix
     ../../modules/common-base.nix
