@@ -25,7 +25,7 @@ spec:
       # behind an emptyDir owned by root: s6 rejects that ownership.
       containers:
         - name: karakeep
-          image: registry.rupan.dev/upstream/ghcr.io/karakeep-app/karakeep@sha256:6f7d32ef296ddf1fc7c67ff56b8a201b7006a6a47b92b202afee1338841b353d  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/ghcr.io/karakeep-app/karakeep@sha256:b6edd18580d4db13093fcddc6cd1fafc9787524a265c4060352f34c91ca8c9d2  # yamllint disable-line rule:line-length
           securityContext:
             runAsNonRoot: true
             runAsUser: 1000
