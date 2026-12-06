@@ -63,6 +63,10 @@ must update the pins in `flake/modules/ups-shutdown.nix`.
 
 Read decisions with `journalctl -u rack-ups-shutdown` on the NAS and
 `journalctl -u rack-ups-client -u rack-ups-client-ack` on the clients.
+For a scoped rollout, use
+`just ship --resume <main-sha> --deploy deploy-ups-compute,deploy-switch-runtime`.
+These operations use the fleet deployer and target the three k3s clients,
+then the AdGuard and NAS appliances.
 Test shutdown ordering and restart in a maintenance window. The UPS continues
 to manage its own outlets. After a controlled shutdown, check each host's
 power state and start any hosts still off, beginning with the NAS.
