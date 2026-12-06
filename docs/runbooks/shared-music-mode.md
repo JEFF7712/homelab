@@ -363,9 +363,11 @@ playlist run refills it with paths.
 
 In **Auto**, the windows use Blade Power+ with the beat band, a dim shared
 palette accent between hits, and opposite directions on the window
-segments. The counter runs a continuous Gradient around the corner with
-section-dependent speed and 55% of the window brightness setting. Both use
-the same track palette. Choose **Track Auto** on either strip to use the
+segments. The counter runs LedFx's audio-reactive Energy effect (bars of
+the palette that grow with bass, mids and highs; sensitivity follows the
+song's energy) at 55% of the window brightness setting; until 2026-12-06 it
+ran a slow Gradient, still available from its effect menu. Both use the same
+track palette. Choose **Track Auto** on either strip to use the
 genre-based effects below.
 
 | Family | Chosen when | LedFx effects |
