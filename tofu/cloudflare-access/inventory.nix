@@ -591,6 +591,32 @@
       };
       type = "saas";
     };
+    karakeep = {
+      app_launcher_visible = true;
+      auto_redirect_to_identity = false;
+      destinations = [
+        {
+          type = "public";
+          uri = "karakeep.rupan.dev";
+        }
+      ];
+      domain = "karakeep.rupan.dev";
+      enable_binding_cookie = false;
+      http_only_cookie_attribute = true;
+      name = "Karakeep";
+      options_preflight_bypass = false;
+      policies = [
+        {
+          id = "\${cloudflare_zero_trust_access_policy.karakeep_browser_extension.id}";
+          precedence = 1;
+        }
+        {
+          id = "\${cloudflare_zero_trust_access_policy.main_rupan.id}";
+          precedence = 2;
+        }
+      ];
+      type = "self_hosted";
+    };
     sovereign = {
       app_launcher_visible = true;
       auto_redirect_to_identity = false;
