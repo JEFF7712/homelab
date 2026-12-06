@@ -692,6 +692,12 @@
         "account_id": "5d99d63dea23dde67ccb07e5dfb31107",
         "app_launcher_visible": true,
         "auto_redirect_to_identity": false,
+        "cors_headers": {
+          "allow_all_headers": true,
+          "allow_all_methods": true,
+          "allow_all_origins": true,
+          "max_age": 600
+        },
         "destinations": [
           {
             "type": "public",

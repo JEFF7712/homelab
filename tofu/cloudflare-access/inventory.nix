@@ -594,6 +594,15 @@
     karakeep = {
       app_launcher_visible = true;
       auto_redirect_to_identity = false;
+      # The browser extension's token headers trigger a CORS preflight that
+      # carries no token; Access answers it. Credentials stay off, so other
+      # sites cannot read responses using the owner's Access cookie.
+      cors_headers = {
+        allow_all_headers = true;
+        allow_all_methods = true;
+        allow_all_origins = true;
+        max_age = 600;
+      };
       destinations = [
         {
           type = "public";
