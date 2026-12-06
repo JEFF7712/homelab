@@ -103,7 +103,10 @@ monitor. Four things had to be true, and each one failed silently:
 source the computed level stays under `0.2`, so the effect renders pure black
 (`P1507 000000` at the bridge) while still streaming. Lowering it produces the
 expected cycling palette. The shared instance keeps the default because its USB
-tap reports a higher level.
+tap reports a higher level. LedFx once rewrote it to `0.2` on its own (found
+2026-12-01), so the unit's prepare step now sets it in `config.json` before
+every start (`homelab.ledfxBedroom.audioMinVolume`); a value changed in the UI
+lasts only until the next restart.
 
 Shairport Sync streams directly to the Bose Bluetooth sink without
 any artificial audio delay. LedFx listens to the Bluetooth sink's monitor,

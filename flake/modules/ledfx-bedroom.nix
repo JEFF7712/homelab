@@ -29,6 +29,17 @@ let
     ${pkgs.coreutils}/bin/install -d -m 0700 ${lib.escapeShellArg cfg.storageDir}
     ${pkgs.coreutils}/bin/install -d -m 0755 ${lib.escapeShellArg cfg.storageDir}/run
     test -s ${lib.escapeShellArg cfg.authFile}
+    # LedFx keeps audio settings in its own config.json and once rewrote
+    # min_volume back to its 0.2 default, which leaves this quiet source
+    # rendering black. Pin it before every start; leave an unreadable file
+    # alone rather than refuse to start. cat keeps the file's owner and mode.
+    config=${lib.escapeShellArg cfg.configDir}/config.json
+    if [ -s "$config" ] && ${pkgs.jq}/bin/jq \
+        --argjson v ${lib.escapeShellArg (toString cfg.audioMinVolume)} \
+        '.audio.min_volume = $v' "$config" > "$config.pin"; then
+      ${pkgs.coreutils}/bin/cat "$config.pin" > "$config"
+    fi
+    ${pkgs.coreutils}/bin/rm -f "$config.pin"
   '';
 
   # Podman flags shared by every invocation. Under systemd, podman creates a
@@ -130,6 +141,17 @@ in
         effects follow the bedroom speaker directly without delay. It is
         deliberately NOT the shared audio tap used by the living-room LedFx
         instance.
+      '';
+    };
+
+    audioMinVolume = lib.mkOption {
+      type = lib.types.float;
+      default = 0.02;
+      description = ''
+        LedFx audio.min_volume, set in its config.json before every start.
+        The Bluetooth monitor this instance analyses stays under LedFx's 0.2
+        default, so effects render black at the default
+        (docs/runbooks/roku-bridge-architecture.md).
       '';
     };
 
