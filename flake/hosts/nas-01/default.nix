@@ -55,6 +55,32 @@
     upsmon.settings.POWERDOWNFLAG = null;
   };
 
+  systemd.services.rack-ups-shutdown-dry-run = {
+    description = "Log rack UPS shutdown decisions without applying them";
+    wantedBy = [ "multi-user.target" ];
+    after = [
+      "upsd.service"
+      "upsdrv.service"
+    ];
+    serviceConfig = {
+      ExecStart = "${pkgs.python3}/bin/python3 ${../../modules/ups_shutdown_dry_run.py} ${config.power.ups.package}/bin/upsc apc@127.0.0.1";
+      DynamicUser = true;
+      NoNewPrivileges = true;
+      PrivateDevices = true;
+      ProtectHome = true;
+      ProtectSystem = "strict";
+      RestrictAddressFamilies = [
+        "AF_UNIX"
+        "AF_INET"
+        "AF_INET6"
+      ];
+      IPAddressAllow = "localhost";
+      IPAddressDeny = "any";
+      Restart = "on-failure";
+      RestartSec = "5s";
+    };
+  };
+
   services.prometheus.exporters.nut = {
     enable = true;
     listenAddress = fleetInventory.hosts.nas-01.address;
