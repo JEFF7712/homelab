@@ -32,6 +32,7 @@ resources:
   - grafana/dashboard-autonomy.yaml
   - grafana/dashboard-zfs.yaml
   - grafana/dashboard-omarchy-vm.yaml
+  - grafana/dashboard-ups-energy.yaml
   - ntfy/repository.yaml
   - ntfy/release.yaml
   - ntfy/secret.yaml
