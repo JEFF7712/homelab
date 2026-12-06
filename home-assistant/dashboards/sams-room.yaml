@@ -1,6 +1,6 @@
 title: Sams Room
 icon: mdi:bed
-require_admin: true
+require_admin: false
 show_in_sidebar: true
 views:
   - title: Sams Room
