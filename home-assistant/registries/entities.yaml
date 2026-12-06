@@ -414,6 +414,12 @@
   entity_id: sensor.jayanth_phone_geocoded_location
   labels: []
 - disabled_by: integration
+  entity_id: sensor.jayanth_phone_hinge_angle
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.jayanth_phone_hinge_status
+  labels: []
+- disabled_by: integration
   entity_id: sensor.jayanth_phone_kiosk_brightness
   labels: []
 - disabled_by: integration
@@ -424,6 +430,9 @@
   labels: []
 - disabled_by: integration
   entity_id: sensor.jayanth_phone_location_permission
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.jayanth_phone_pose
   labels: []
 - disabled_by: integration
   entity_id: sensor.jayanth_phone_pressure
