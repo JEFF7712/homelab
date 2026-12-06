@@ -14,10 +14,16 @@ the registry lane before any workload consumes their local digest.
   RetroAchievements and SteamGridDB can be configured later with the owner's
   accounts; these are optional and are not fabricated during installation.
 
-Both hostnames inherit the existing owner-email-only wildcard Cloudflare Access
-application. They also require application login. Browser extensions and mobile
-clients must satisfy Access as well; an app password alone does not bypass it.
-DNS CNAMEs point to the homelab tunnel. Never add an Access bypass for these hosts.
+Karakeep has a dedicated Cloudflare Access application. Web users use the
+owner-email Allow policy. The browser extension uses the
+`Karakeep Browser Extension` service token, which is authorized only for
+`karakeep.rupan.dev`. Enter the token's Client ID and Client Secret in the
+extension's **Custom headers** as `CF-Access-Client-Id` and
+`CF-Access-Client-Secret`. Save the server settings, then sign in to Karakeep
+with the account email and password or a Karakeep API key.
+
+RomM inherits the owner-email-only wildcard Access application and also
+requires a RomM login. DNS CNAMEs for both hostnames point to the homelab tunnel.
 
 Initial application accounts use username `rupan`. Karakeep uses the owner's
 email for login. Bootstrap passwords are stored with the application secrets;

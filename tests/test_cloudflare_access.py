@@ -167,10 +167,8 @@ class AccessPlanTest(unittest.TestCase):
                     actions[address] = ["no-op"] if address in ids else ["create"]
                     values["id"] = ids.get(address, f"new-{name}")
                     for policy in values.get("policies", []):
-                        reference = policy["id"]
-                        policy["id"] = ids[
-                            reference.removeprefix("${").removesuffix(".id}")
-                        ]
+                        target = policy["id"].removeprefix("${").removesuffix(".id}")
+                        policy["id"] = ids.get(target, f"new-{target.split('.')[-1]}")
                     evaluated.append(
                         {"address": address, "type": kind, "values": values}
                     )
