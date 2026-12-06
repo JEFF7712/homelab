@@ -1,37 +1,56 @@
 diff --git a/server/forge/gitea/gitea.go b/server/forge/gitea/gitea.go
 --- a/server/forge/gitea/gitea.go
 +++ b/server/forge/gitea/gitea.go
-@@ -22,6 +22,7 @@
- 	"errors"
+@@ -23,6 +23,7 @@
  	"fmt"
+ 	"io"
  	"net/http"
 +	"os"
  	"strconv"
  	"strings"
- 	"time"
-@@ -339,16 +340,12 @@
+ 	"sync"
+@@ -349,27 +350,25 @@
  	return err
  }
  
--// Netrc returns a netrc file capable of authenticating Gitea requests and
--// cloning Gitea repositories. The netrc will use the global machine account
--// when configured.
+-// Netrc returns a netrc file capable of cloning Gitea repositories.
+-// It uses the deploy token of the repository and falls back to the token of the user.
 -func (c *Gitea) Netrc(u *model.User, r *model.Repo) (*model.Netrc, error) {
--	login := ""
--	token := ""
--
--	if u != nil {
--		login = u.Login
--		token = u.AccessToken
 +// Netrc uses the read-only clone account so queued jobs cannot outlive OAuth.
 +func (c *Gitea) Netrc(_ *model.User, r *model.Repo) (*model.Netrc, error) {
 +	login := os.Getenv("HOMELAB_FORGEJO_CLONE_USERNAME")
 +	token := os.Getenv("HOMELAB_FORGEJO_CLONE_TOKEN")
 +	if login == "" || token == "" {
 +		return nil, errors.New("missing dedicated Forgejo clone credentials")
++	}
++
+ 	host, err := common.ExtractHostFromCloneURL(r.Clone)
+ 	if err != nil {
+ 		return nil, err
  	}
  
- 	host, err := common.ExtractHostFromCloneURL(r.Clone)
+-	netrc := &model.Netrc{
+-		Machine: host,
+-		Type:    model.ForgeTypeGitea,
+-	}
+-	switch {
+-	case r.CloneSecret != nil:
+-		netrc.Login = r.CloneSecret.Login
+-		netrc.Password = r.CloneSecret.Token
+-	case u != nil:
+-		netrc.Login = u.Login
+-		netrc.Password = u.AccessToken
+-	}
+-	return netrc, nil
++	return &model.Netrc{
++		Machine:  host,
++		Login:    login,
++		Password: token,
++		Type:     model.ForgeTypeGitea,
++	}, nil
+ }
+ 
+ // Activate activates the repository by registering post-commit hooks with
 diff --git a/server/forge/gitea/homelab_clone_test.go b/server/forge/gitea/homelab_clone_test.go
 --- /dev/null
 +++ b/server/forge/gitea/homelab_clone_test.go
