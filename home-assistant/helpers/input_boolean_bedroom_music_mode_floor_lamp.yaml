@@ -1,0 +1,3 @@
+name: 'Bedroom Music Mode: Floor Lamp'
+icon: null
+entity_id: input_boolean.bedroom_music_mode_floor_lamp

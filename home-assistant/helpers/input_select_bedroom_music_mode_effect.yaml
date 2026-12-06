@@ -1,0 +1,3 @@
+name: 'Bedroom Music Mode: Effect'
+icon: null
+entity_id: input_select.bedroom_music_mode_effect
