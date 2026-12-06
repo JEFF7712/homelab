@@ -20,7 +20,10 @@ owner-email Allow policy. The browser extension uses the
 `karakeep.rupan.dev`. Enter the token's Client ID and Client Secret in the
 extension's **Custom headers** as `CF-Access-Client-Id` and
 `CF-Access-Client-Secret`. Save the server settings, then sign in to Karakeep
-with the account email and password or a Karakeep API key.
+with the account email and password or a Karakeep API key. Those headers make
+the browser send a CORS preflight without them, so the Access application
+answers preflights itself (`cors_headers`, credentials off); without that the
+extension reports "Couldn't connect to this Karakeep server".
 
 RomM inherits the owner-email-only wildcard Access application and also
 requires a RomM login. DNS CNAMEs for both hostnames point to the homelab tunnel.
