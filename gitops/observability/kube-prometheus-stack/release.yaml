@@ -103,6 +103,11 @@ spec:
                 labels:
                   host: nas-01
           - job_name: nas-01-ups
+            metrics_path: /ups_metrics
+            params:
+              ups: [apc]
+              variables:
+                - ups.status,battery.charge,battery.runtime,ups.load,input.voltage,output.voltage
             static_configs:
               - targets: [10.0.30.20:9199]
                 labels:
