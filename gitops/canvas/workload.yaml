@@ -56,6 +56,12 @@ spec:
             - {name: CANVAS_NTFY_URL, value: 'http://ntfy-ntfy.observability.svc.cluster.local/canvas'}
             - {name: CANVAS_NTFY_TOKEN_FILE, value: /ntfy/token}
             - {name: CANVAS_MODEL, value: /data/models/potion-base-8M}
+            # Transcribes handwritten and scanned PDF pages through the shared
+            # inference gateway, overnight only: after the 00:00-02:00 NAS
+            # backup (models load from NFS) and the 02:17 fleet deploy.
+            - {name: CANVAS_VISION_URL, value: 'http://llm.inference.svc.cluster.local:8080/v1'}
+            - {name: CANVAS_VISION_MODEL, value: qwen3-vl-4b}
+            - {name: CANVAS_VISION_HOURS, value: '3-9'}
             - {name: PYTHONDONTWRITEBYTECODE, value: '1'}
             - {name: TZ, value: America/Chicago}
           ports:
