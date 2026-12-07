@@ -21,7 +21,10 @@ on first use (tens of seconds, read from NFS), keeps one model loaded at a time
 between batches. Weights load straight into GPU memory (`load-mode = none`);
 a memory-mapped GGUF stayed resident in host memory and got the server evicted.
 The server reserves 3.5 GiB of host memory: about 1.8 GiB idle with the model
-loaded and 3 GiB while encoding a page.
+loaded and 3 GiB while encoding a page. The host prompt cache is off
+(`cache-ram = 0`): its 8 GiB default grew with every new page image. DRY
+sampling (`dry-multiplier = 0.8`) is on by default to stop repetition loops;
+a request can override it.
 Context is 8192 tokens and one request runs at a time; images are capped at
 3072 tokens. Clients should treat it as a batch service: send one request at a
 time, allow minutes per request, and retry on 503.
