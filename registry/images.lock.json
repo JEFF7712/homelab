@@ -11606,6 +11606,45 @@
       ],
       "destination_repository": "upstream/docker.io/rommapp/romm",
       "destination_tags": [
+        "5.5.1",
+        "retention-deployed-9cf791699654b73f"
+      ],
+      "digest": "sha256:9cf791699654b73f94de5bb4d2433561023f2038738e9b484fe531a54980264b",
+      "id": "upstream-rommapp-romm-5ec2d885e210",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:9cf791699654b73f94de5bb4d2433561023f2038738e9b484fe531a54980264b",
+        "reference": "docker.io/rommapp/romm:5.5.1@sha256:9cf791699654b73f94de5bb4d2433561023f2038738e9b484fe531a54980264b",
+        "registry": "docker.io",
+        "repository": "rommapp/romm",
+        "tag": "5.5.1"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/romm/registry-sources.yaml:7"
+      ],
+      "destination_repository": "upstream/docker.io/rommapp/romm",
+      "destination_tags": [
         "5.4.1",
         "retention-deployed-8677fb7b81b1d3db"
       ],
