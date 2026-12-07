@@ -140,6 +140,8 @@ kind: PersistentVolumeClaim
 metadata:
   name: models
   namespace: inference
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
 spec:
   accessModes:
     - ReadWriteMany
