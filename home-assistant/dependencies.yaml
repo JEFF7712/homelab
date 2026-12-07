@@ -30,9 +30,9 @@ custom_integrations:
   - domain: adaptive_lighting
     name: Adaptive Lighting
     source: https://github.com/basnijholt/adaptive-lighting
-    version: v1.32.0
-    artifact: https://github.com/basnijholt/adaptive-lighting/archive/refs/tags/v1.32.0.zip
-    sha256: 31275cd1e208f2db8a0ced9b9bc0900ee0699909cc6d2c2ddc7ee4c34d6ea7e7
+    version: v1.34.0
+    artifact: https://github.com/basnijholt/adaptive-lighting/archive/refs/tags/v1.34.0.zip
+    sha256: d2dd025a009e25791ee7c6107e8a42b0ce3b1a05039035c3df3e5c474369c1df
     install_path: /config/custom_components/adaptive_lighting
     connection: local
     status: installed
