@@ -43,11 +43,13 @@ dynamic DHCP pools remain supported, matching existing Kea behavior.
 
 Static routes and their gateways are repository-owned and declared in
 `inventory/static-routes.nix`. They are reconciled via `opnsense_reconciler`:
-- `10.0.40.16/32` via `10.0.30.14` (`homelab-04`, interface `opt3`): routes
+- `10.0.40.16/32` via `10.0.30.15` (`homelab-05`, interface `opt3`): routes
   Jellyfin directly to its pinned backend node. This bypasses the node-to-node
-  SNAT issue where Cilium forward paths from `homelab-01` translate source IPs
-  to the node router address (`10.42.0.x`), which the media ingress NetworkPolicy
-  drops.
+  SNAT issue where Cilium forward paths from another node translate source IPs
+  to a node identity, which the media ingress NetworkPolicy drops. The route
+  must follow Jellyfin's `nodeSelector`; `tests/test_opnsense_reconcile.py`
+  fails when they disagree (LAN playback broke on 2026-12-07 when Jellyfin
+  moved from homelab-04 and the route did not).
 - `100.64.0.0/10` via `10.0.30.10` (`adguard-netbird-01`, interface `opt3`):
   NetBird mesh return path so LAN replies reach tunnel clients directly.
 
