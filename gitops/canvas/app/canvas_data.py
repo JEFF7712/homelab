@@ -1523,23 +1523,235 @@ def course_modules(
     ]
 
 
+# Course files labelled from their names and folders, so a study session
+# can ask for lectures or old exams and leave out their solutions. A file can
+# carry several labels: "Midterm 2 F25 solutions.pdf" is exam, practice and
+# solution.
+FILE_TYPES = (
+    "lecture",
+    "exam",
+    "practice",
+    "homework",
+    "solution",
+    "notes",
+    "syllabus",
+    "image",
+    "video",
+    "other",
+)
+# Search hits that are not files are labelled by their kind.
+KIND_TYPES = ("page", "assignment", "announcement", "discussion", "module item")
+_TOPIC_LABELS = (
+    ("lecture", re.compile(r"\b(?:lectures?|lec|slides?|outline[a-z]*|l(?= \d))\b")),
+    (
+        "homework",
+        re.compile(r"\b(?:hw|homeworks?|problem sets?|psets?|ps(?= \d)|worksheets?)\b"),
+    ),
+    ("exam", re.compile(r"\b(?:exams?|midterms?|finals?|quiz(?:zes)?|tests?)\b")),
+    ("notes", re.compile(r"\b(?:notes|handouts?|discussions?)\b")),
+    ("syllabus", re.compile(r"\bsyllabus\b")),
+)
+_SOLUTION = re.compile(r"\b(?:sol|sols|solns?|solutions?|keys?|answers?)\b")
+# Past or practice papers: "practice", "old", or a term such as F22 or Spring 2026.
+_PRACTICE = re.compile(
+    r"\b(?:practice|old|sample|past|review)\b|\b[fs] \d{2}\b|\b\d{2} [fs]\b"
+    r"|\b(?:spring|fall|summer) \d{4}\b"
+)
+
+
+def _words(text: str) -> str:
+    """Lowercase words with letters and digits split: "22F_Midterm1" -> "22 f midterm 1"."""
+    text = re.sub(r"\.(?:pdf|docx?|pptx?|txt|html?)$", "", text.lower())
+    text = re.sub(r"(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])", " ", text)
+    return " ".join(re.findall(r"[a-z]+|\d+", text))
+
+
+def file_types(entry: dict[str, Any]) -> list[str]:
+    name = _words(entry.get("display_name") or "")
+    folder = _words(entry.get("folder") or "")
+    labels = {label for label, pattern in _TOPIC_LABELS if pattern.search(name)}
+    if not labels:
+        labels = {label for label, pattern in _TOPIC_LABELS if pattern.search(folder)}
+    if "lecture" in labels:
+        labels.discard("exam")  # "Lecture 14 (Midterm Topics)"
+    if _SOLUTION.search(name) or _SOLUTION.search(folder):
+        labels.add("solution")
+    if labels & {"exam", "homework"} and (
+        _PRACTICE.search(name) or _PRACTICE.search(folder)
+    ):
+        labels.add("practice")
+    content_type = entry.get("content_type") or ""
+    if content_type.startswith("image/"):
+        labels.add("image")
+    elif content_type.startswith(("video/", "audio/")):
+        labels.add("video")
+    return [t for t in FILE_TYPES if t in labels] or ["other"]
+
+
+def check_types(*groups: list[str] | None) -> None:
+    known = set(FILE_TYPES) | set(KIND_TYPES)
+    unknown = sorted({t for group in groups for t in group or ()} - known)
+    if unknown:
+        raise CanvasLookupError(
+            f"unknown resource types {unknown}; known: {', '.join(FILE_TYPES + KIND_TYPES)}"
+        )
+
+
+def _wanted(
+    types: list[str],
+    resource_types: list[str] | None,
+    exclude_types: list[str] | None,
+) -> bool:
+    if resource_types and not set(types) & set(resource_types):
+        return False
+    return not (exclude_types and set(types) & set(exclude_types))
+
+
 def course_files(
-    course: dict[str, Any], query: str | None = None
+    course: dict[str, Any],
+    query: str | None = None,
+    resource_types: list[str] | None = None,
+    exclude_types: list[str] | None = None,
 ) -> list[dict[str, Any]]:
+    check_types(resource_types, exclude_types)
     wanted = (query or "").lower()
+    out = []
+    for f in course.get("files", []):
+        types = file_types(f)
+        if not (
+            wanted in (f.get("display_name") or "").lower()
+            or wanted in (f.get("folder") or "").lower()
+        ) or not _wanted(types, resource_types, exclude_types):
+            continue
+        out.append(
+            {
+                "id": f["id"],
+                "name": f.get("display_name"),
+                "folder": f.get("folder"),
+                "types": types,
+                "content_type": f.get("content_type"),
+                "size": f.get("size"),
+                "updated_at": f.get("updated_at"),
+                "cached": bool(f.get("local_path")),
+            }
+        )
+    return out
+
+
+def _pair_key(name: str) -> str:
+    """A file name without solution words or leading zeros, so a paper and
+    its key meet: "PS01_Key.pdf" and "PS01.pdf" -> "ps 1", and terms
+    written out meet their short form: "Spring 2026" -> "s 26"."""
+    text = re.sub(
+        r"\b(spring|summer|fall) \d{2}(\d{2})\b",
+        lambda m: f"{m.group(1)[0]} {m.group(2)}",
+        _words(name),
+    )
+    words = _SOLUTION.sub(" ", text).split()
+    return " ".join(w.lstrip("0") or "0" if w.isdigit() else w for w in words)
+
+
+def _ordinal(name: str) -> float:
+    """The lecture number: "CHEM562_F2026_L12.pdf" -> 12, not 562."""
+    words = _words(name)
+    found = re.search(r"\b(?:lectures?|lec|l) (\d+)\b", words) or re.search(
+        r"\d+", words
+    )
+    return int(found.group(found.lastindex or 0)) if found else math.inf
+
+
+def _natural(text: str) -> str:
+    return re.sub(r"\d+", lambda m: m.group().zfill(6), text)
+
+
+def course_overview(
+    snapshot: dict[str, Any],
+    course: dict[str, Any],
+    now: dt.datetime,
+    file_text: FileText | None = None,
+) -> dict[str, Any]:
+    """Everything a study session starts from, in one call: lectures in
+    order, exams and homework paired with their solutions, the syllabus,
+    upcoming exams, and how much of the course is cached and searchable."""
+    seen: dict[str, dict[str, Any]] = {}
+    for f in course.get("files", []):
+        # The same file uploaded to two folders is listed once.
+        key = f"{f.get('display_name')}|{f.get('size')}"
+        if key in seen:
+            seen[key].setdefault("copies", []).append(f["id"])
+        else:
+            seen[key] = {"entry": f, "types": file_types(f)}
+    lectures, notes, syllabus, other, media = [], [], [], 0, 0
+    papers: dict[str, dict[str, dict[str, Any]]] = {"exam": {}, "homework": {}}
+    cached = extracted = pages = 0
+    for item in seen.values():
+        f, types = item["entry"], item["types"]
+        text = file_text(f) if file_text and f.get("local_path") else None
+        cached += bool(f.get("local_path"))
+        extracted += text is not None
+        pages += len(text or [])
+        brief: dict[str, Any] = {"file_id": f["id"], "name": f.get("display_name")}
+        if text is not None:
+            brief["pages"] = len(text)
+        if item.get("copies"):
+            brief["copies"] = item["copies"]
+        kind = next((t for t in ("exam", "homework") if t in types), None)
+        if {"image", "video"} & set(types):
+            media += 1
+        elif kind:
+            # Old papers stay apart from this term's exam of the same name.
+            practice = "practice" in types
+            group = papers[kind].setdefault(
+                f"{practice}|{_pair_key(f.get('display_name') or '')}",
+                {"practice": practice, "folder": f.get("folder")},
+            )
+            if "solution" in types:
+                group.setdefault("solutions", []).append(brief)
+            else:
+                group.setdefault("papers", []).append(brief)
+        elif "lecture" in types and "solution" not in types:
+            lectures.append({**brief, "folder": f.get("folder")})
+        elif "syllabus" in types:
+            syllabus.append(brief)
+        elif "notes" in types:
+            notes.append({**brief, "folder": f.get("folder")})
+        else:
+            other += 1
+    lectures.sort(key=lambda b: (_ordinal(b["name"] or ""), _natural(b["name"] or "")))
+    schedule = exam_schedule(snapshot, now, str(course["id"]), False, file_text)
+    return {
+        "course": course.get("course_code"),
+        "name": course.get("name"),
+        "syllabus": {
+            "canvas_syllabus": bool(html_to_text(course.get("syllabus_html")).strip()),
+            "files": syllabus,
+        },
+        "upcoming_exams": schedule["exams"],
+        "lectures": lectures,
+        "exams": _paired(papers["exam"]),
+        "homework": _paired(papers["homework"]),
+        "notes": notes,
+        "media_files": media,
+        "other_files": other,
+        "coverage": {
+            "files": len(seen),
+            "cached": cached,
+            "text_extracted": extracted,
+            "extracted_pages": pages,
+        },
+        "hint": (
+            "Read files with read_course_file; filter search_course_materials "
+            "with resource_types and exclude_types (e.g. exclude 'solution')."
+        ),
+    }
+
+
+def _paired(groups: dict[str, dict[str, Any]]) -> list[dict[str, Any]]:
     return [
-        {
-            "id": f["id"],
-            "name": f.get("display_name"),
-            "folder": f.get("folder"),
-            "content_type": f.get("content_type"),
-            "size": f.get("size"),
-            "updated_at": f.get("updated_at"),
-            "cached": bool(f.get("local_path")),
-        }
-        for f in course.get("files", [])
-        if wanted in (f.get("display_name") or "").lower()
-        or wanted in (f.get("folder") or "").lower()
+        {"title": key.split("|", 1)[1], **group}
+        for key, group in sorted(
+            groups.items(), key=lambda kv: (kv[1]["practice"], _natural(kv[0]))
+        )
     ]
 
 
@@ -1812,25 +2024,50 @@ def search_materials(
     file_text: FileText | None = None,
     semantic: SemanticSearch | None = None,
     mode: str = "hybrid",
+    resource_types: list[str] | None = None,
+    exclude_types: list[str] | None = None,
+    folder: str | None = None,
 ) -> list[dict[str, Any]]:
     """Keyword, semantic or hybrid (reciprocal-rank fusion of both) search.
 
     Without a semantic index every mode falls back to keywords; each hit
-    says how it matched.
+    says how it matched. resource_types and exclude_types filter by the
+    labels of file_types (or a hit's kind for pages, assignments and posts),
+    and folder keeps files whose folder contains it.
     """
     if mode not in {"hybrid", "keyword", "semantic"}:
         raise CanvasLookupError("mode must be hybrid, keyword or semantic")
+    check_types(resource_types, exclude_types)
     courses = _courses(snapshot, course, include_other)
+    files = {f["id"]: f for c in courses for f in c.get("files", [])}
+    filtered = bool(resource_types or exclude_types or folder)
+
+    def keep(hit: dict[str, Any]) -> bool:
+        entry = files.get(hit.get("file_id"))
+        if entry is not None:
+            hit["types"] = file_types(entry)
+        else:
+            hit["types"] = ["page" if hit["kind"] == "front page" else hit["kind"]]
+        if folder and (
+            entry is None or folder.lower() not in (entry.get("folder") or "").lower()
+        ):
+            return False
+        return _wanted(hit["types"], resource_types, exclude_types)
+
     keyword = (
         []
         if mode == "semantic" and semantic
-        else _distinct(_keyword_hits(courses, snapshot, query, file_text))
+        else _distinct(
+            [h for h in _keyword_hits(courses, snapshot, query, file_text) if keep(h)]
+        )
     )
     if semantic is None or mode == "keyword":
         return keyword[:limit]
     by_id = {c["id"]: c for c in courses}
     meaning = []
-    for similarity, info in semantic(query, set(by_id), max(limit, 50)):
+    # Filters drop candidates, so they draw from a deeper semantic ranking.
+    depth = 400 if filtered else max(limit, 50)
+    for similarity, info in semantic(query, set(by_id), depth):
         c = by_id[info["course_id"]]
         hit = {
             "course": c.get("course_code"),
@@ -1854,7 +2091,8 @@ def search_materials(
         }
         if hit.get("file_id") and not hit.get("url"):
             hit["url"] = file_url(snapshot, c, hit["file_id"])
-        meaning.append(hit)
+        if keep(hit):
+            meaning.append(hit)
     if mode == "semantic":
         return [{**h, "match": "semantic"} for h in meaning[:limit]]
     fused: dict[tuple[Any, ...], dict[str, Any]] = {}
