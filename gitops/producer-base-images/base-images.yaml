@@ -22,7 +22,7 @@ items:
   # JEFF7712/obsidian-vault quartz/Dockerfile (builder stage)
   - image: docker.io/library/node:24-slim@sha256:f3690d9da7fcdea20facb2f14f08cbd0f6e442164d8b4bae44f11e850597b48f
   # JEFF7712/rupanism Dockerfile (deps stage), JEFF7712/distrojeff-site Dockerfile (builder stage)
-  - image: docker.io/library/node:24-alpine@sha256:da569d43a16b0fb87cfd57abdbf55e8bf7175a19683ebca4328bbddb68061a4c
+  - image: docker.io/library/node:24-alpine@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54
   # JEFF7712/rupanism Dockerfile (deps stage)
   - image: docker.io/oven/bun:1.4-debian@sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa
   # JEFF7712/obsidian-vault quartz/Dockerfile (runner stage)
