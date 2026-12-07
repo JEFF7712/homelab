@@ -975,10 +975,7 @@ def sync_once(config: Config, state: State, now: dt.datetime | None = None) -> b
         semantic_index.build(config.data, snapshot, config.model)
     except Exception:  # noqa: BLE001 - search falls back to keywords
         traceback.print_exc()
-    try:
-        canvas_pdf.fetch(config.deps, config.data / "deps")
-    except Exception:  # noqa: BLE001 - files fall back to extracted text
-        traceback.print_exc()
+    fetch_dependencies(config)
     finished = time.time()
     status.update(
         state="ok",
@@ -1038,6 +1035,13 @@ def sync_lock(path: Path) -> Iterator[None]:
             fcntl.flock(handle, fcntl.LOCK_UN)
 
 
+def fetch_dependencies(config: Config) -> None:
+    try:
+        canvas_pdf.fetch(config.deps, config.data / "deps")
+    except Exception:  # noqa: BLE001 - files fall back to extracted text
+        traceback.print_exc()
+
+
 def main(argv: list[str]) -> int:
     config = Config()
     state = State()
@@ -1049,6 +1053,9 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 2
     serve_metrics(state, config.metrics_port, stale_after=3 * config.interval + 900)
+    # Before the first sync, which can take minutes, so page images work
+    # from the start on a fresh data volume; each sync retries a failure.
+    fetch_dependencies(config)
     while True:
         try:
             with sync_lock(config.lock):
