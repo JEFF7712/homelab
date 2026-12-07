@@ -95,6 +95,11 @@
 - Cabinet: GeeekPi 8U, 10 inch, DeskPi RackMate T1, 7.87" depth — $127.99
 - Patch panel: GeeekPi 12-port Cat6, 10 inch 0.5U — $19.77
 
+## Power — $183.55
+
+- UPS: APC Back-UPS XS 1500M (BX1500M), battery backup + surge protection; USB-monitored by `nas-01` via NUT ([runbook](docs/runbooks/ups.md)) — $158.24
+- Power strip: 8-outlet heavy-duty metal, wall-mount, 6 ft cord, 1825W/125V/15A, black — $25.31
+
 ## Other — $194.56
 
 - Switch: TP-Link TL-SG108E, 8-port gigabit — $26.38
@@ -111,4 +116,4 @@
 - PSU: DC 12V 2A wall adapter, 5.5 mm barrel — $6.97
 - Adapter: USB 3.0 to SATA, 2.5"/3.5" HDD/SSD — $8.91
 
-**Total: $1,772.85**
+**Total: $1,956.40**
