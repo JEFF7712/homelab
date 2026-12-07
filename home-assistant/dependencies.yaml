@@ -51,9 +51,9 @@ custom_integrations:
   - domain: spook
     name: Spook
     source: https://github.com/frenck/spook
-    version: v5.11.1
-    artifact: https://github.com/frenck/spook/releases/download/v5.11.1/spook.zip
-    sha256: c94d517f38ec07b78f9f7f596f94ec39a42a49c16c89b223c4daaa97ca710526
+    version: v5.12.0
+    artifact: https://github.com/frenck/spook/releases/download/v5.12.0/spook.zip
+    sha256: 7643b0c9cdf0a2dba8f5b66c8adbead034e39b816145b007d2db7404fb771e49
     install_path: /config/custom_components/spook
     connection: local
     status: installed
