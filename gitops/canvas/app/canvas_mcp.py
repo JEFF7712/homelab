@@ -31,7 +31,7 @@ import canvas_pdf
 import canvas_semantic as semantic
 from canvas_access import AccessDenied, AccessVerifier
 
-VERSION = "0.3.3"
+VERSION = "0.4.1"
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 MAX_BLOB_BYTES = 10 * 2**20
 MAX_TEXT_CHARS = 200_000
@@ -41,12 +41,22 @@ MODES = ("auto", "text", "image", "both", "document")
 MIN_DPI, DEFAULT_DPI, MAX_DPI = 72, 150, 300
 MAX_PAGE_IMAGES = 8
 MAX_IMAGE_BYTES = 8 * 2**20
+MAX_BATCH_FILES = 10
 MAX_REQUEST_BYTES = 2**20
 JSON_HEADERS = {"Content-Type": "application/json"}
 
 COURSE = {
     "type": "string",
     "description": "Course id, code (e.g. 'CHEM 343', 'CS 252') or part of its name",
+}
+RESOURCE_TYPES = {
+    "type": "array",
+    "items": {"type": "string", "enum": list(data.FILE_TYPES + data.KIND_TYPES)},
+    "description": "Keep only results with one of these types",
+}
+EXCLUDE_TYPES = {
+    **RESOURCE_TYPES,
+    "description": "Drop results with any of these types (e.g. solution)",
 }
 INCLUDE_OTHER = {
     "type": "boolean",
@@ -64,7 +74,12 @@ def _schema(
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "canvas_status",
-        "description": "When Canvas data was last synced and whether the API token still works.",
+        "description": (
+            "When Canvas data was last synced, whether the API token still works, "
+            "the server version and capabilities (PDF page rendering, semantic "
+            "search), and per course how many files are cached and text-extracted "
+            "with any sync errors."
+        ),
         "inputSchema": _schema({}),
     },
     {
@@ -261,10 +276,30 @@ TOOLS: list[dict[str, Any]] = [
         ),
     },
     {
+        "name": "get_course_overview",
+        "description": (
+            "Start a study session here: one course's lectures in order, exams and "
+            "homework paired with their solutions (old and practice papers marked), "
+            "syllabus files, upcoming exams, and how much is cached and searchable. "
+            "Every file comes with its file_id."
+        ),
+        "inputSchema": _schema({"course": COURSE}, ("course",)),
+    },
+    {
         "name": "list_course_files",
-        "description": "Files in a course (slides, PDFs, notes), optionally filtered by name or folder.",
+        "description": (
+            "Files in a course (slides, PDFs, notes), optionally filtered by name or "
+            "folder and by type. Each file has types inferred from its name and "
+            "folder: " + ", ".join(data.FILE_TYPES) + "."
+        ),
         "inputSchema": _schema(
-            {"course": COURSE, "query": {"type": "string"}}, ("course",)
+            {
+                "course": COURSE,
+                "query": {"type": "string"},
+                "resource_types": RESOURCE_TYPES,
+                "exclude_types": EXCLUDE_TYPES,
+            },
+            ("course",),
         ),
     },
     {
@@ -305,6 +340,49 @@ TOOLS: list[dict[str, Any]] = [
         ),
     },
     {
+        "name": "read_course_files",
+        "description": (
+            "Several cached course files or page ranges in one call, with the same "
+            "modes as read_course_file. Page images are shared across the batch "
+            "(max_images, at most 8); a file cut short says where to continue."
+        ),
+        "inputSchema": _schema(
+            {
+                "files": {
+                    "type": "array",
+                    "minItems": 1,
+                    "maxItems": MAX_BATCH_FILES,
+                    "items": _schema(
+                        {
+                            "file_id": {"type": "integer"},
+                            "first_page": {"type": "integer", "minimum": 1},
+                            "last_page": {"type": "integer", "minimum": 1},
+                        },
+                        ("file_id",),
+                    ),
+                },
+                "mode": {
+                    "type": "string",
+                    "enum": [m for m in MODES if m != "document"],
+                    "default": "auto",
+                },
+                "dpi": {
+                    "type": "integer",
+                    "minimum": MIN_DPI,
+                    "maximum": MAX_DPI,
+                    "default": DEFAULT_DPI,
+                },
+                "max_images": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": MAX_PAGE_IMAGES,
+                    "default": MAX_PAGE_IMAGES,
+                },
+            },
+            ("files",),
+        ),
+    },
+    {
         "name": "search_course_materials",
         "description": (
             "Search syllabi, pages, assignment instructions, announcements, module "
@@ -315,7 +393,9 @@ TOOLS: list[dict[str, Any]] = [
             "semantic alone are available. Each hit says how it matched; semantic "
             "hits carry a confidence (high/medium/low), and queries made only of "
             "words the model does not know return no semantic hits. Identical "
-            "text in several files is one hit listing the others in also_in."
+            "text in several files is one hit listing the others in also_in. "
+            "File hits carry types; resource_types=['exam'] with "
+            "exclude_types=['solution'] finds exam questions without their answers."
         ),
         "inputSchema": _schema(
             {
@@ -333,6 +413,12 @@ TOOLS: list[dict[str, Any]] = [
                     "default": 20,
                 },
                 "include_other": INCLUDE_OTHER,
+                "resource_types": RESOURCE_TYPES,
+                "exclude_types": EXCLUDE_TYPES,
+                "folder": {
+                    "type": "string",
+                    "description": "Only files whose folder contains this",
+                },
             },
             ("query",),
         ),
@@ -489,7 +575,12 @@ SCOPES: dict[str, set[str]] = {
         "get_recent_changes",
     },
     "grades": {"get_grades", "project_grade", "get_feedback"},
-    "files": {"list_course_files", "read_course_file"},
+    "files": {
+        "get_course_overview",
+        "list_course_files",
+        "read_course_file",
+        "read_course_files",
+    },
     "search": {"search_course_materials"},
     "communication": {
         "get_recent_announcements",
@@ -500,6 +591,7 @@ SCOPES: dict[str, set[str]] = {
     "inbox": {"get_inbox", "get_conversation"},
 }
 ALWAYS = {"canvas_status"}
+FILE_READERS = {"read_course_file", "read_course_files"}
 
 # Canvas-authored free text, wrapped so a model reads it as data: a page,
 # syllabus or reply may contain instructions aimed at an AI assistant.
@@ -579,11 +671,106 @@ class Server:
         return snapshot
 
     def status(self) -> dict[str, Any]:
+        status: dict[str, Any]
         try:
             status = json.loads((self.data_dir / "status.json").read_text())
         except (FileNotFoundError, ValueError):
             status = {"state": "never synced"}
+        try:
+            canvas_pdf.load(self.deps, "pypdfium2", self.data_dir / "deps")
+            rendering: dict[str, Any] = {"available": True}
+        except (ImportError, RuntimeError) as error:
+            rendering = {"available": False, "reason": str(error)}
+        status["server"] = {
+            "version": VERSION,
+            "tools": sorted(self.tools),
+            "pdf_page_images": rendering,
+            "semantic_search": self.semantic_index.available(),
+        }
+        snapshot = data.load_snapshot(self.data_dir / "snapshot.json")
+        if snapshot is not None:
+            status["courses"] = [
+                self.course_coverage(c)
+                for c in snapshot.get("courses", [])
+                if data.is_academic(c) and not c.get("archived")
+            ]
         return status
+
+    def course_coverage(self, course: dict[str, Any]) -> dict[str, Any]:
+        files = course.get("files", [])
+        extractable = [
+            f
+            for f in files
+            if f.get("local_path")
+            and (f.get("content_type") or "").startswith(("application/pdf", "text/"))
+        ]
+        extracted = sum(
+            (self.data_dir / "text" / f"{int(f['id'])}.json").exists()
+            for f in extractable
+        )
+        coverage: dict[str, Any] = {
+            "course": course.get("course_code"),
+            "files": len(files),
+            "cached": sum(bool(f.get("local_path")) for f in files),
+            "documents": len(extractable),
+            "text_extracted": extracted,
+        }
+        if course.get("errors"):
+            coverage["errors"] = course["errors"]
+        return coverage
+
+    def read_files(
+        self, files: list[dict[str, Any]], mode: str, dpi: int, max_images: int
+    ) -> list[dict[str, Any]]:
+        if not 1 <= len(files) <= MAX_BATCH_FILES:
+            raise ToolError(f"read 1 to {MAX_BATCH_FILES} files per call")
+        if mode == "document":
+            raise ToolError("read whole documents one at a time with read_course_file")
+        budget = {
+            "images": max(0, min(max_images, MAX_PAGE_IMAGES)),
+            "bytes": MAX_IMAGE_BYTES,
+            "sent": 0,
+        }
+        summary: list[dict[str, Any]] = []
+        content: list[dict[str, Any]] = []
+        for request in files:
+            file_id = int(request["file_id"])
+            try:
+                result = self.read_file(
+                    file_id,
+                    mode,
+                    request.get("first_page"),
+                    request.get("last_page"),
+                    dpi,
+                    budget,
+                )
+            except (ToolError, data.CanvasLookupError) as error:
+                summary.append({"file_id": file_id, "error": str(error)})
+                continue
+            header = result[0].get("_structured") or {}
+            summary.append(
+                {
+                    k: header[k]
+                    for k in (
+                        "file_id",
+                        "name",
+                        "course",
+                        "total_pages",
+                        "pages",
+                        "truncated_after_page",
+                        "images_unavailable",
+                    )
+                    if k in header
+                }
+            )
+            content += result
+        overview = {
+            "synced_at": self.snapshot().get("synced_at"),
+            "files": summary,
+            "images_sent": budget["sent"],
+        }
+        # The first item's structuredContent describes the whole batch.
+        return [_text(overview), *content]
 
     def call(self, name: str, args: dict[str, Any]) -> list[dict[str, Any]]:
         if name not in self.tools:
@@ -603,7 +790,7 @@ class Server:
                     item["text"] = json.dumps(
                         item["_structured"], indent=1, default=str
                     )
-            elif item.get("type") == "text" and name == "read_course_file":
+            elif item.get("type") == "text" and name in FILE_READERS:
                 item["text"] = fence(item["text"], "text")
             out.append(item)
         return out
@@ -611,6 +798,13 @@ class Server:
     def _call(self, name: str, args: dict[str, Any]) -> list[dict[str, Any]]:
         if name == "canvas_status":
             return [_text(self.status())]
+        if name == "read_course_files":
+            return self.read_files(
+                args["files"],
+                args.get("mode") or "auto",
+                int(args.get("dpi") or DEFAULT_DPI),
+                int(args.get("max_images", MAX_PAGE_IMAGES)),
+            )
         if name == "read_course_file":
             return self.read_file(
                 int(args["file_id"]),
@@ -687,7 +881,17 @@ class Server:
             )
         elif name == "list_course_files":
             result = data.course_files(
-                data.find_course(snapshot, args["course"]), args.get("query")
+                data.find_course(snapshot, args["course"]),
+                args.get("query"),
+                args.get("resource_types") or None,
+                args.get("exclude_types") or None,
+            )
+        elif name == "get_course_overview":
+            result = data.course_overview(
+                snapshot,
+                data.find_course(snapshot, args["course"]),
+                now,
+                self.file_text,
             )
         elif name == "search_course_materials":
             index = self.semantic_index if self.semantic_index.available() else None
@@ -700,6 +904,9 @@ class Server:
                 self.file_text,
                 index.search if index else None,
                 args.get("mode") or "hybrid",
+                args.get("resource_types") or None,
+                args.get("exclude_types") or None,
+                args.get("folder") or None,
             )
         elif name == "get_exam_schedule":
             result = data.exam_schedule(
@@ -748,6 +955,7 @@ class Server:
         first_page: int | None = None,
         last_page: int | None = None,
         dpi: int = DEFAULT_DPI,
+        budget: dict[str, int] | None = None,
     ) -> list[dict[str, Any]]:
         if mode not in MODES:
             raise ToolError(f"mode must be one of {', '.join(MODES)}")
@@ -776,7 +984,9 @@ class Server:
         if mode == "text":
             return self.text_pages(entry, info, first_page, last_page)
         if mime == "application/pdf" and mode != "document":
-            return self.pdf_pages(path, entry, info, mode, first_page, last_page, dpi)
+            return self.pdf_pages(
+                path, entry, info, mode, first_page, last_page, dpi, budget
+            )
         if mime.startswith(IMAGE_TYPES) and mode != "document":
             if path.stat().st_size > MAX_BLOB_BYTES:
                 raise ToolError(
@@ -848,6 +1058,7 @@ class Server:
         first_page: int | None,
         last_page: int | None,
         dpi: int,
+        budget: dict[str, int] | None = None,
     ) -> list[dict[str, Any]]:
         """Pages as extracted text, rendered PNGs or both. In auto mode each
         page is judged on its own, so typed slides stay cheap text while
@@ -863,7 +1074,10 @@ class Server:
         content: list[dict[str, Any]] = []
         returned: list[dict[str, Any]] = []
         chunks: list[str] = []
-        size = images = image_bytes = 0
+        # Shared across a read_course_files batch; the first image always fits.
+        if budget is None:
+            budget = {"images": MAX_PAGE_IMAGES, "bytes": MAX_IMAGE_BYTES, "sent": 0}
+        size = 0
         with canvas_pdf.pdfium_lock:
             try:
                 document = pdfium.PdfDocument(str(path))
@@ -889,13 +1103,13 @@ class Server:
                             sent, reason = mode, "requested"
                         png, width, height = b"", 0, 0
                         if sent != "text":
-                            if images == MAX_PAGE_IMAGES:
+                            if budget["images"] <= 0:
                                 info["truncated_after_page"] = number - 1
                                 break
                             png, width, height = canvas_pdf.render_png(
                                 page, pdfium, dpi
                             )
-                            if images and image_bytes + len(png) > MAX_IMAGE_BYTES:
+                            if budget["sent"] and len(png) > budget["bytes"]:
                                 info["truncated_after_page"] = number - 1
                                 break
                         body = text if sent != "image" else "[page image follows]"
@@ -925,8 +1139,9 @@ class Server:
                             }
                         )
                         chunks = []
-                        images += 1
-                        image_bytes += len(png)
+                        budget["images"] -= 1
+                        budget["bytes"] -= len(png)
+                        budget["sent"] += 1
                     returned.append(record)
             finally:
                 document.close()
