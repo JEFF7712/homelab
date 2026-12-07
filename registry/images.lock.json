@@ -4401,6 +4401,41 @@
       ],
       "destination_repository": "upstream/ghcr.io/home-assistant/home-assistant",
       "destination_tags": [
+        "2026.12.1",
+        "retention-deployed-0a3a7badf29b52b8"
+      ],
+      "digest": "sha256:0a3a7badf29b52b8dc757e75f655252735d1b90a6858182befbb70a73161662b",
+      "id": "upstream-home-assistant-home-assistant-a8d8a5fc08d9",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.manifest.v1+json",
+      "platforms": [],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:0a3a7badf29b52b8dc757e75f655252735d1b90a6858182befbb70a73161662b",
+        "reference": "ghcr.io/home-assistant/home-assistant:2026.12.1@sha256:0a3a7badf29b52b8dc757e75f655252735d1b90a6858182befbb70a73161662b",
+        "registry": "ghcr.io",
+        "repository": "home-assistant/home-assistant",
+        "tag": "2026.12.1"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/home-assistant/registry-sources.yaml:19"
+      ],
+      "destination_repository": "upstream/ghcr.io/home-assistant/home-assistant",
+      "destination_tags": [
         "retention-deployed-21935614df6d9f24"
       ],
       "digest": "sha256:21935614df6d9f24f680a1ef749f0570d2d6b7936c606c0a44253ae875865c04",
