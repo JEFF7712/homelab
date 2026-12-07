@@ -31,16 +31,31 @@ from typing import Any
 import canvas_data as data
 import canvas_pdf
 
-PROMPT_VERSION = 2
+PROMPT_VERSION = 3
 PROMPT = (
     "Transcribe this course page exactly as written. Use Markdown for structure "
     "and LaTeX between $...$ or $$...$$ for every mathematical expression. Keep "
     "the author's wording: do not solve, explain or add anything. Write "
     "[illegible] for what you cannot read. Replace each diagram, graph or "
-    "drawing with one line, [figure: what it shows], and never write TikZ, "
-    "SVG, plotting code or ASCII art. End with one line, 'Topics: ', naming "
-    "the concepts on the page."
+    "drawing with a single line describing it, for example "
+    "[figure: sine wave over 0 to 2\u03c0 with amplitude 1/\u03c0]. Never write "
+    "TikZ, SVG, plotting code, arrays of blank cells or ASCII art. End with "
+    "one line, 'Topics: ', naming the concepts on the page."
 )
+MAX_TOKENS = 4096
+# Whole-line loops ("&\\text{ } \\\\" rows) slip past DRY, whose sequence
+# breakers include newline; llama.cpp's repeat penalty stops them, and at 1.1
+# it left a dense integral table intact where 1.15 invented constraints.
+DEFAULT_REPEAT_PENALTY = "1.1"
+MAX_REPEATED_LINES = 20
+# Less than this left after cutting a loop is not worth keeping.
+MIN_KEPT_CHARS = 40
+
+
+class RepeatedOutput(Exception):
+    """The model looped before transcribing anything useful."""
+
+
 Opener = Callable[..., Any]
 # A shared gateway answers these while it loads a model or is busy.
 BUSY = {429, 502, 503, 504}
@@ -64,6 +79,7 @@ class Settings:
         timeout: float = 600,
         idle: float = 600,
         hours: tuple[int, int] | None = None,
+        repeat_penalty: float | None = float(DEFAULT_REPEAT_PENALTY),
     ) -> None:
         self.url = url.rstrip("/")
         self.model = model
@@ -74,6 +90,8 @@ class Settings:
         self.idle = idle
         # Local hours [start, end) when transcription may run; None is always.
         self.hours = hours
+        # llama.cpp sampling; None leaves it out for APIs that reject it.
+        self.repeat_penalty = repeat_penalty
 
     def open_now(self, hour: int | None = None) -> bool:
         if self.hours is None:
@@ -89,6 +107,9 @@ class Settings:
             return None
         token_file = os.environ.get("CANVAS_VISION_TOKEN_FILE", "")
         token = Path(token_file).read_text().strip() if token_file else None
+        penalty = os.environ.get(
+            "CANVAS_VISION_REPEAT_PENALTY", DEFAULT_REPEAT_PENALTY
+        ).strip()
         window = os.environ.get("CANVAS_VISION_HOURS", "").strip()
         hours = None
         if window:
@@ -103,6 +124,7 @@ class Settings:
             float(os.environ.get("CANVAS_VISION_TIMEOUT", "600")),
             float(os.environ.get("CANVAS_VISION_IDLE", "600")),
             hours,
+            float(penalty) if penalty else None,
         )
 
 
@@ -112,7 +134,12 @@ def transcribe(settings: Settings, png: bytes, opener: Opener) -> str:
     body = {
         "model": settings.model,
         "temperature": 0,
-        "max_tokens": 2048,
+        "max_tokens": MAX_TOKENS,
+        **(
+            {"repeat_penalty": settings.repeat_penalty, "repeat_last_n": 256}
+            if settings.repeat_penalty
+            else {}
+        ),
         "messages": [
             {
                 "role": "user",
@@ -135,7 +162,22 @@ def transcribe(settings: Settings, png: bytes, opener: Opener) -> str:
     with opener(request, timeout=settings.timeout) as response:
         reply = json.load(response)
     text = reply["choices"][0]["message"]["content"] or ""
-    return re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+    text = re.sub(r"<think>.*?</think>", "", text, flags=re.DOTALL).strip()
+    return cut_loops(text)
+
+
+def cut_loops(text: str) -> str:
+    """Stop at a run of more than MAX_REPEATED_LINES identical lines."""
+    lines = text.split("\n")
+    run = 1
+    for index in range(1, len(lines)):
+        run = run + 1 if lines[index].strip() == lines[index - 1].strip() else 1
+        if run > MAX_REPEATED_LINES and lines[index].strip():
+            kept = lines[: index - MAX_REPEATED_LINES]
+            if sum(c.isalnum() for c in "\n".join(kept)) < MIN_KEPT_CHARS:
+                raise RepeatedOutput(lines[index].strip()[:80])
+            return "\n".join(kept + ["[truncated: the model repeated a line]"])
+    return text
 
 
 class Transcriber:
@@ -266,6 +308,8 @@ class Transcriber:
                         # The endpoint refused this page (too large, bad output):
                         # skip it until the model or prompt changes.
                         failed[str(number)] = f"HTTP {error.code}"
+                    except RepeatedOutput as error:
+                        failed[str(number)] = f"repeated output: {error}"
                     _write_json(path, record)
         return done
 

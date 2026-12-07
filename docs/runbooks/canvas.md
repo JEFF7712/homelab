@@ -35,11 +35,14 @@ copy because the pod runs it from ConfigMaps.
 3. Ship. `tests/test_canvas.py` fails if the vendored files differ from
    `SOURCE.json`, so do not edit them in homelab.
 
-Vision transcription of handwritten and scanned pages (canvas-mcp 0.5.0) is
-off until the sync container sets `CANVAS_VISION_URL`. It is meant to use the
+Vision transcription of handwritten and scanned pages runs through the
 shared inference gateway (`http://llm.inference.svc.cluster.local:8080/v1`,
-model `qwen3-vl-4b`) once that is live and the `canvas` namespace may reach
-it. Transcriptions are stored in `/data/vision/`, apart from extracted text.
+model `qwen3-vl-4b`), one page at a time, from 03:00 to 09:00 local time
+(`CANVAS_VISION_HOURS`), avoiding the NAS backup and the nightly fleet deploy.
+Transcriptions are stored in `/data/vision/`, apart from extracted text, and
+`canvas_status` reports `transcribed_pages` per course. To run a bounded
+pass now: `kubectl -n canvas exec deploy/canvas -c canvas -- python
+/app/canvas_sync.py transcribe 5`.
 
 Move to a released container image (`python-service-v1`) when the app needs
 more native dependencies than one pinned, fetched wheel (PDFium, above). That
