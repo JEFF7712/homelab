@@ -394,9 +394,9 @@ music_director:
       default_effect: blade_power_plus
     kitchen-counter-led-strip:
       effect_select: input_select.music_mode_kitchen_counter_effect
-      # Audio-reactive (bars that grow with bass, mids and highs), not the
-      # slow gradient it ran before 2026-12-06.
-      default_effect: energy
+      # Audio-reactive: bass-driven pulses with sparks on the beat (LedFx
+      # Power), not the slow gradient it ran before 2026-12-06.
+      default_effect: power
       gain: 0.55
   transition_time: 1.5
   # Rupan's bedroom: the Bluetooth speaker on nas-01 and that host's own

@@ -233,7 +233,7 @@ def make_director(
         effect_select=WINDOW_EFFECT,
         profiles={
             "strip": director.StripProfile(WINDOW_EFFECT, "blade_power_plus"),
-            "kitchen": director.StripProfile(COUNTER_EFFECT, "energy", 0.55),
+            "kitchen": director.StripProfile(COUNTER_EFFECT, "power", 0.55),
         }
         if profiles
         else {},
@@ -412,9 +412,8 @@ class TestStripEffects(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(windows["config"]["frequency_range"], "Beat")
         self.assertFalse(windows["config"]["mirror"])
         # The counter reacts to the music too, with its own effect.
-        self.assertEqual(counter["type"], "energy")
-        for band in ("color_lows", "color_mids", "color_high"):
-            self.assertRegex(counter["config"][band], r"^#[0-9a-f]{6}$")
+        self.assertEqual(counter["type"], "power")
+        self.assertIn("gradient", counter["config"])
         self.assertNotIn("gradient_roll", counter["config"])
         self.assertAlmostEqual(
             counter["config"]["brightness"],
