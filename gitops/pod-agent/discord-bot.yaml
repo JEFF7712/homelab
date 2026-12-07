@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: bot
-          image: registry.rupan.dev/apps/pod-agent@sha256:d65adc4c99e8f536d1bd0addd69ba65d365a007d698f8c46f6844bebfc16873f  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/apps/pod-agent@sha256:b0d6396445a06625545930dd3dbc5bc13706f5272745590c2d1998314373fa73  # yamllint disable-line rule:line-length
           imagePullPolicy: IfNotPresent
           args:
             - discord-bot
