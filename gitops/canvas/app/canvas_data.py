@@ -1735,13 +1735,30 @@ def _pair_key(name: str) -> str:
     return " ".join(w.lstrip("0") or "0" if w.isdigit() else w for w in words)
 
 
-def _ordinal(name: str) -> float:
+def lecture_number(name: str) -> float:
     """The lecture number: "CHEM562_F2026_L12.pdf" -> 12, not 562."""
     words = _words(name)
     found = re.search(r"\b(?:lectures?|lec|l) (\d+)\b", words) or re.search(
         r"\d+", words
     )
     return int(found.group(found.lastindex or 0)) if found else math.inf
+
+
+MAX_TOPICS = 15
+
+
+def transcript_topics(transcript: dict[str, Any] | None) -> list[str]:
+    """The model's 'Topics:' lines across a file's transcribed pages, in page
+    order without repeats."""
+    topics: dict[str, str] = {}
+    for _, text in sorted((transcript or {}).get("pages", {}).items()):
+        for line in text.splitlines():
+            if line.strip().lower().startswith("topics:"):
+                for topic in line.split(":", 1)[1].split(","):
+                    topic = topic.strip().strip(".")
+                    if topic and len(topic) <= 80:
+                        topics.setdefault(topic.lower(), topic)
+    return list(topics.values())[:MAX_TOPICS]
 
 
 def _natural(text: str) -> str:
@@ -1776,7 +1793,7 @@ def course_overview(
         cached += bool(f.get("local_path"))
         extracted += text is not None
         pages += len(text or [])
-        transcript = (transcripts(f) if transcripts else None) or {}
+        transcript: dict[str, Any] = (transcripts(f) if transcripts else None) or {}
         transcribed += len(transcript.get("pages", {}))
         brief: dict[str, Any] = {"file_id": f["id"], "name": f.get("display_name")}
         if text is not None:
@@ -1798,7 +1815,11 @@ def course_overview(
             else:
                 group.setdefault("papers", []).append(brief)
         elif "lecture" in types and "solution" not in types:
-            lectures.append({**brief, "folder": f.get("folder")})
+            lecture = {**brief, "folder": f.get("folder")}
+            if transcript.get("pages"):
+                lecture["transcribed_pages"] = len(transcript["pages"])
+                lecture["topics"] = transcript_topics(transcript)
+            lectures.append(lecture)
         elif "syllabus" in types:
             syllabus.append(brief)
         elif "reference" in types:
@@ -1807,7 +1828,9 @@ def course_overview(
             notes.append({**brief, "folder": f.get("folder")})
         else:
             other += 1
-    lectures.sort(key=lambda b: (_ordinal(b["name"] or ""), _natural(b["name"] or "")))
+    lectures.sort(
+        key=lambda b: (lecture_number(b["name"] or ""), _natural(b["name"] or ""))
+    )
     schedule = exam_schedule(snapshot, now, str(course["id"]), False, file_text)
     return {
         "course": course.get("course_code"),
@@ -1833,7 +1856,9 @@ def course_overview(
         },
         "hint": (
             "Read files with read_course_file; filter search_course_materials "
-            "with resource_types and exclude_types (e.g. exclude 'solution')."
+            "with resource_types and exclude_types (e.g. exclude 'solution'). "
+            "Lecture topics come from machine transcriptions of handwritten "
+            "pages: a guide to where things are, not an exact record."
         ),
     }
 

@@ -1,7 +1,7 @@
 {
   "repository": "JEFF7712/canvas-mcp",
-  "tag": "v0.5.2",
-  "commit": "dca95778eda3d63509ae6aea6d8fe9f9728a76ec",
+  "tag": "v0.5.3",
+  "commit": "0623d1aa6d54c2544a68840526d3ad092fbf0030",
   "files": [
     {
       "path": "app/canvas_access.py",
@@ -13,7 +13,7 @@
     },
     {
       "path": "app/canvas_data.py",
-      "sha256": "1af5f8100619ff9b014ae41a2d7045dbd063fb5b911d83b496bca18b06665687"
+      "sha256": "a715e7fe43168b221deb5cc38e62dc8ac82d9e8dbfbdb642c675ec453199b632"
     },
     {
       "path": "app/canvas_demo.py",
@@ -21,7 +21,7 @@
     },
     {
       "path": "app/canvas_mcp.py",
-      "sha256": "2110f0034b3a782c9a4daffcba5acfaa6b5282ba34680df1f11b4e98a731cb39"
+      "sha256": "e059013657b2bf2e25b7d73951fcc36a941655722bcae13977d6c6dd09c20687"
     },
     {
       "path": "app/canvas_notify.py",
@@ -41,7 +41,7 @@
     },
     {
       "path": "app/canvas_vision.py",
-      "sha256": "08a72fd82440c89d0e53b4de419e4f0b8570b01d69b7f79ce0751531e2f5aab2"
+      "sha256": "5459f51f703fe71bea2aece5718f9a9343d27519aa1788c4a2fc562ed8b666f0"
     },
     {
       "path": "vendor/manifest.json",

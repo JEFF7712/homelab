@@ -15,6 +15,7 @@ same page inside a combined deck, is never sent twice.
 from __future__ import annotations
 
 import base64
+import datetime as dt
 import hashlib
 import json
 import os
@@ -196,14 +197,37 @@ class Transcriber:
         slug = re.sub(r"[^A-Za-z0-9._-]+", "_", settings.model)
         self.cache = data_dir / "vision" / "cache" / f"{slug}-p{PROMPT_VERSION}"
 
-    def files(self) -> list[dict[str, Any]]:
-        """Cached PDFs of current academic courses, newest course first."""
+    def files(self, now: dt.datetime | None = None) -> list[dict[str, Any]]:
+        """Cached PDFs of current academic courses: the course with the
+        nearest upcoming exam first, and within a course lectures before
+        other files, in lecture order."""
         snapshot = data.load_snapshot(self.data_dir / "snapshot.json") or {}
+        courses = [
+            c
+            for c in snapshot.get("courses", [])
+            if data.is_academic(c) and not c.get("archived")
+        ]
+        nearest: dict[str, str] = {}
+        try:
+            exams = data.exam_schedule(
+                snapshot, now or dt.datetime.now(dt.UTC), None, False, self.file_text
+            )["exams"]
+        except Exception:  # noqa: BLE001 - ordering is a nicety, never a blocker
+            exams = []
+        for exam in exams:
+            code, date = exam.get("course") or "", str(exam["date"])
+            nearest[code] = min(nearest.get(code, date), date)
+        courses.sort(key=lambda c: nearest.get(c.get("course_code") or "", "9999"))
+
+        def order(entry: dict[str, Any]) -> tuple[bool, float, str]:
+            name = entry.get("display_name") or ""
+            lecture = "lecture" in data.file_types(entry)
+            return (not lecture, data.lecture_number(name), name)
+
         return [
             entry
-            for course in snapshot.get("courses", [])
-            if data.is_academic(course) and not course.get("archived")
-            for entry in course.get("files", [])
+            for course in courses
+            for entry in sorted(course.get("files", []), key=order)
             if entry.get("local_path")
             and entry.get("content_type") == "application/pdf"
         ]
