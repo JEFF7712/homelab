@@ -13728,6 +13728,44 @@
         "repository": "woodpeckerci/plugin-git",
         "tag": "2.10.0"
       }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/canvas/registry-sources.yaml:9"
+      ],
+      "destination_repository": "upstream/ghcr.io/ggml-org/llama.cpp",
+      "destination_tags": [
+        "retention-deployed-a8cf841eef4e9d6e",
+        "server-cuda12-v1.0.0-b12359-b1b770d"
+      ],
+      "digest": "sha256:a8cf841eef4e9d6ea28bb4d88eea1004032a2bf0d1302bff7b8d2100e801ed16",
+      "id": "upstream-ggml-org-llama-cpp-14937c2f6a7b",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:a8cf841eef4e9d6ea28bb4d88eea1004032a2bf0d1302bff7b8d2100e801ed16",
+        "reference": "ghcr.io/ggml-org/llama.cpp:server-cuda12-v1.0.0-b12359-b1b770d@sha256:a8cf841eef4e9d6ea28bb4d88eea1004032a2bf0d1302bff7b8d2100e801ed16",
+        "registry": "ghcr.io",
+        "repository": "ggml-org/llama.cpp",
+        "tag": "server-cuda12-v1.0.0-b12359-b1b770d"
+      }
     }
   ],
   "kind": "registry-image-lock",
