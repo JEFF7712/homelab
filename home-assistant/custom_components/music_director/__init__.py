@@ -77,7 +77,9 @@ ZONE_FIELDS = {
                 vol.Coerce(float), vol.Range(min=0.1, max=1.0)
             ),
             vol.Optional("stems", default=[]): vol.All(
-                cv.ensure_list, [vol.In(["drums", "bass", "vocals", "other"])], tuple
+                cv.ensure_list,
+                [vol.In(["drums", "bass", "vocals", "other"])],
+                vol.Coerce(tuple),
             ),
         },
     },

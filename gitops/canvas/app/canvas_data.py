@@ -110,6 +110,7 @@ class _Text(HTMLParser):
         self.parts: list[str] = []
         self.skip = 0
         self.links: list[dict[str, Any]] = []
+        self.images: list[dict[str, Any]] = []
         self.href: str | None = None
         self.anchor: list[str] = []
         # Open elements and whether each hides its content.
@@ -132,6 +133,31 @@ class _Text(HTMLParser):
             href = dict(attrs).get("href")
             self.href = clean_url(href) if href else None
             self.anchor = []
+        if tag == "img" and not self.concealed:
+            self.image(dict(attrs))
+
+    def image(self, attrs: dict[str, str | None]) -> None:
+        """Equation-editor images become their LaTeX; other images leave a
+        marker in the text and are listed, with a file_id when Canvas hosts them."""
+        latex = attrs.get("data-equation-content")
+        if latex is None and "equation_image" in (attrs.get("class") or ""):
+            latex = (attrs.get("alt") or "").removeprefix("LaTeX: ")
+        if latex:
+            self.parts.append(f" \\({latex}\\) ")
+            return
+        src = attrs.get("src") or ""
+        alt = (attrs.get("alt") or "").strip()
+        match = FILE_LINK.search(src)
+        entry: dict[str, Any] = {"alt": alt or None}
+        if match:
+            entry["file_id"] = int(match.group(1))
+        elif src.startswith(("http://", "https://")):
+            entry["url"] = clean_url(src)
+        else:
+            return  # data: URIs and other inline images carry nothing to fetch
+        self.images.append(entry)
+        where = f"file_id {entry['file_id']}" if match else entry["url"]
+        self.parts.append(f" [image{': ' + alt if alt else ''}; {where}] ")
 
     def handle_endtag(self, tag: str) -> None:
         # Pop to the matching element; tolerates unclosed children.
@@ -181,6 +207,21 @@ def html_to_text(markup: str | None) -> str:
 def html_links(markup: str | None) -> list[dict[str, Any]]:
     """Links in HTML; file_id is set for links to Canvas files."""
     return _parse(markup).links
+
+
+def html_images(
+    markup: str | None, course: dict[str, Any] | None = None
+) -> list[dict[str, Any]]:
+    """Images in HTML. With the course, Canvas-hosted ones carry their file
+    name and whether the cache holds them for read_course_file."""
+    files = {f["id"]: f for f in (course or {}).get("files", [])}
+    images = _parse(markup).images
+    for image in images:
+        entry = files.get(image.get("file_id"))
+        if entry is not None:
+            image["name"] = entry.get("display_name")
+            image["cached"] = bool(entry.get("local_path"))
+    return images
 
 
 def linked_file_ids(markup: str | None) -> list[int]:
@@ -247,6 +288,37 @@ def short_code(course: dict[str, Any]) -> str:
     code = course.get("course_code") or course.get("name") or ""
     match = COURSE_CODE.match(code)
     return f"{match.group(1)} {match.group(2)}" if match else code
+
+
+# (file entry) -> {"model": ..., "pages": {page number: text}}, or None.
+Transcripts = Callable[[dict[str, Any]], dict[str, Any] | None]
+TRANSCRIPT_NOTE = (
+    "machine transcription of the page image; may contain errors, the page "
+    "itself is authoritative"
+)
+
+
+def transcript_loader(data_dir: Path) -> Transcripts:
+    """Reads the vision model's page transcriptions (vision/files/<id>.json),
+    ignoring any made for an older version of the file."""
+
+    def load(entry: dict[str, Any]) -> dict[str, Any] | None:
+        try:
+            record = json.loads(
+                (data_dir / "vision" / "files" / f"{int(entry['id'])}.json").read_text()
+            )
+        except (FileNotFoundError, ValueError):
+            return None
+        if record.get("updated_at") != entry.get("updated_at") or not record.get(
+            "pages"
+        ):
+            return None
+        return {
+            "model": record.get("model"),
+            "pages": {int(n): text for n, text in record["pages"].items()},
+        }
+
+    return load
 
 
 def file_text_loader(data_dir: Path) -> FileText:
@@ -531,6 +603,7 @@ def assignment_detail(
         "allowed_attempts": assignment.get("allowed_attempts"),
         "instructions": html_to_text(assignment.get("description")),
         "links": html_links(assignment.get("description")),
+        "images": html_images(assignment.get("description"), course),
         "rubric": rubric,
         "submission": {
             "submitted_in_canvas": _submitted(submission),
@@ -1473,6 +1546,7 @@ def recent_announcements(
                     "posted_at": item.get("posted_at"),
                     "author": item.get("author"),
                     "text": html_to_text(item.get("message")),
+                    "images": html_images(item.get("message"), c),
                     "url": item.get("html_url"),
                 }
             )
@@ -1534,6 +1608,7 @@ FILE_TYPES = (
     "homework",
     "solution",
     "notes",
+    "reference",
     "syllabus",
     "image",
     "video",
@@ -1549,6 +1624,13 @@ _TOPIC_LABELS = (
     ),
     ("exam", re.compile(r"\b(?:exams?|midterms?|finals?|quiz(?:zes)?|tests?)\b")),
     ("notes", re.compile(r"\b(?:notes|handouts?|discussions?)\b")),
+    (
+        "reference",
+        re.compile(
+            r"\b(?:distributions|integrals|constants|(?:formula|equation|cheat|"
+            r"reference|crib|data) sheets?|tables? of \w+|cover sheet)\b"
+        ),
+    ),
     ("syllabus", re.compile(r"\bsyllabus\b")),
 )
 _SOLUTION = re.compile(r"\b(?:sol|sols|solns?|solutions?|keys?|answers?)\b")
@@ -1560,7 +1642,8 @@ _PRACTICE = re.compile(
 
 
 def _words(text: str) -> str:
-    """Lowercase words with letters and digits split: "22F_Midterm1" -> "22 f midterm 1"."""
+    """Lowercase words, split at digits and camel case: "22F_Midterm1" -> "22 f midterm 1"."""
+    text = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", text)  # "ReferenceSheet"
     text = re.sub(r"\.(?:pdf|docx?|pptx?|txt|html?)$", "", text.lower())
     text = re.sub(r"(?<=[a-z])(?=\d)|(?<=\d)(?=[a-z])", " ", text)
     return " ".join(re.findall(r"[a-z]+|\d+", text))
@@ -1572,8 +1655,9 @@ def file_types(entry: dict[str, Any]) -> list[str]:
     labels = {label for label, pattern in _TOPIC_LABELS if pattern.search(name)}
     if not labels:
         labels = {label for label, pattern in _TOPIC_LABELS if pattern.search(folder)}
-    if "lecture" in labels:
-        labels.discard("exam")  # "Lecture 14 (Midterm Topics)"
+    if labels & {"lecture", "reference"}:
+        # "Lecture 14 (Midterm Topics)", "Midterm 1 formula sheet"
+        labels.discard("exam")
     if _SOLUTION.search(name) or _SOLUTION.search(folder):
         labels.add("solution")
     if labels & {"exam", "homework"} and (
@@ -1669,6 +1753,7 @@ def course_overview(
     course: dict[str, Any],
     now: dt.datetime,
     file_text: FileText | None = None,
+    transcripts: Transcripts | None = None,
 ) -> dict[str, Any]:
     """Everything a study session starts from, in one call: lectures in
     order, exams and homework paired with their solutions, the syllabus,
@@ -1681,15 +1766,18 @@ def course_overview(
             seen[key].setdefault("copies", []).append(f["id"])
         else:
             seen[key] = {"entry": f, "types": file_types(f)}
-    lectures, notes, syllabus, other, media = [], [], [], 0, 0
+    lectures, notes, syllabus, reference = [], [], [], []
+    other = media = 0
     papers: dict[str, dict[str, dict[str, Any]]] = {"exam": {}, "homework": {}}
-    cached = extracted = pages = 0
+    cached = extracted = pages = transcribed = 0
     for item in seen.values():
         f, types = item["entry"], item["types"]
         text = file_text(f) if file_text and f.get("local_path") else None
         cached += bool(f.get("local_path"))
         extracted += text is not None
         pages += len(text or [])
+        transcript = (transcripts(f) if transcripts else None) or {}
+        transcribed += len(transcript.get("pages", {}))
         brief: dict[str, Any] = {"file_id": f["id"], "name": f.get("display_name")}
         if text is not None:
             brief["pages"] = len(text)
@@ -1713,6 +1801,8 @@ def course_overview(
             lectures.append({**brief, "folder": f.get("folder")})
         elif "syllabus" in types:
             syllabus.append(brief)
+        elif "reference" in types:
+            reference.append({**brief, "folder": f.get("folder")})
         elif "notes" in types:
             notes.append({**brief, "folder": f.get("folder")})
         else:
@@ -1731,6 +1821,7 @@ def course_overview(
         "exams": _paired(papers["exam"]),
         "homework": _paired(papers["homework"]),
         "notes": notes,
+        "reference": reference,
         "media_files": media,
         "other_files": other,
         "coverage": {
@@ -1738,6 +1829,7 @@ def course_overview(
             "cached": cached,
             "text_extracted": extracted,
             "extracted_pages": pages,
+            "transcribed_pages": transcribed,
         },
         "hint": (
             "Read files with read_course_file; filter search_course_materials "
@@ -1814,6 +1906,7 @@ def syllabus_detail(snapshot: dict[str, Any], course: dict[str, Any]) -> dict[st
         "course": course.get("course_code"),
         "text": html_to_text(course.get("syllabus_html")),
         "links": links,
+        "images": html_images(course.get("syllabus_html"), course),
         "syllabus_files": named,
         "hint": "Read a linked or named syllabus file with read_course_file(file_id).",
     }
@@ -1917,7 +2010,10 @@ def recent_changes(
 
 
 def documents(
-    snapshot: dict[str, Any], course: dict[str, Any], file_text: FileText | None
+    snapshot: dict[str, Any],
+    course: dict[str, Any],
+    file_text: FileText | None,
+    transcripts: Transcripts | None = None,
 ) -> list[tuple[str, str, str, dict[str, Any]]]:
     """(kind, title, text, reference) for everything searchable in one course."""
     docs: list[tuple[str, str, str, dict[str, Any]]] = [
@@ -2001,6 +2097,20 @@ def documents(
                     {**reference, "page_number": number},
                 )
             )
+        transcript = (transcripts(f) if transcripts else None) or {}
+        for number, text in sorted(transcript.get("pages", {}).items()):
+            docs.append(
+                (
+                    "transcription",
+                    f"{name} p.{number}",
+                    text,
+                    {
+                        **reference,
+                        "page_number": number,
+                        "transcribed_by": transcript.get("model"),
+                    },
+                )
+            )
     return docs
 
 
@@ -2027,6 +2137,7 @@ def search_materials(
     resource_types: list[str] | None = None,
     exclude_types: list[str] | None = None,
     folder: str | None = None,
+    transcripts: Transcripts | None = None,
 ) -> list[dict[str, Any]]:
     """Keyword, semantic or hybrid (reciprocal-rank fusion of both) search.
 
@@ -2058,7 +2169,11 @@ def search_materials(
         []
         if mode == "semantic" and semantic
         else _distinct(
-            [h for h in _keyword_hits(courses, snapshot, query, file_text) if keep(h)]
+            [
+                h
+                for h in _keyword_hits(courses, snapshot, query, file_text, transcripts)
+                if keep(h)
+            ]
         )
     )
     if semantic is None or mode == "keyword":
@@ -2152,13 +2267,16 @@ def _keyword_hits(
     snapshot: dict[str, Any],
     query: str,
     file_text: FileText | None,
+    transcripts: Transcripts | None = None,
 ) -> list[dict[str, Any]]:
     terms = [t for t in re.findall(r"\w+", query.lower()) if len(t) > 1]
     if not terms:
         raise CanvasLookupError("search needs at least one word")
     hits = []
     for c in courses:
-        for kind, title, text, reference in documents(snapshot, c, file_text):
+        for kind, title, text, reference in documents(
+            snapshot, c, file_text, transcripts
+        ):
             haystack_title = title.lower()
             haystack = text.lower()
             score = 0
@@ -2228,6 +2346,7 @@ def discussion_detail(course: dict[str, Any], topic: str | int) -> dict[str, Any
         "author": found.get("author"),
         "posted_at": found.get("posted_at"),
         "text": html_to_text(found.get("message")),
+        "images": html_images(found.get("message"), course),
         "replies": [
             {
                 "id": e.get("id"),
@@ -2235,6 +2354,7 @@ def discussion_detail(course: dict[str, Any], topic: str | int) -> dict[str, Any
                 "author": e.get("author"),
                 "created_at": e.get("created_at"),
                 "text": html_to_text(e.get("message")),
+                "images": html_images(e.get("message"), course),
             }
             for e in found.get("entries", [])
         ],
@@ -2385,5 +2505,6 @@ def front_page(snapshot: dict[str, Any], course: dict[str, Any]) -> dict[str, An
         "updated_at": page.get("updated_at"),
         "text": html_to_text(page.get("body")),
         "links": html_links(page.get("body")),
+        "images": html_images(page.get("body"), course),
         "url": page_url(snapshot, course, page["url"]) if page.get("url") else None,
     }

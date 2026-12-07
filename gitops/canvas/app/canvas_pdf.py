@@ -141,12 +141,14 @@ def profile(page: Any, pdfium: Any) -> dict[str, Any]:
     }
 
 
+def _graphic(drawing: dict[str, Any]) -> bool:
+    return drawing["image_coverage"] >= IMAGE_COVERAGE or drawing["paths"] >= INK_PATHS
+
+
 def classify(text: str, drawing: dict[str, Any]) -> tuple[str, str]:
     """What to send for a page in auto mode: text, image or both, and why."""
     letters = sum(c.isalnum() for c in text)
-    graphic = (
-        drawing["image_coverage"] >= IMAGE_COVERAGE or drawing["paths"] >= INK_PATHS
-    )
+    graphic = _graphic(drawing)
     if graphic and letters >= TEXT_WORTH_SENDING:
         return "both", "drawing, scan or handwriting beside extracted text"
     if graphic:
@@ -158,10 +160,24 @@ def classify(text: str, drawing: dict[str, Any]) -> tuple[str, str]:
     return "text", "extracted text"
 
 
-def render_png(page: Any, pdfium: Any, dpi: int) -> tuple[bytes, int, int]:
-    """Renders a page to an RGB PNG at dpi, capped at MAX_SIDE_PX."""
+def transcription_priority(text: str, drawing: dict[str, Any]) -> int | None:
+    """1 for a page whose text is missing or unusable (handwriting, scans),
+    2 for drawing beside usable text (annotated slides, figures), None when
+    the extracted text already says what the page says."""
+    letters = sum(c.isalnum() for c in text)
+    if _graphic(drawing):
+        return 2 if letters >= TEXT_WORTH_SENDING else 1
+    if letters < SPARSE_TEXT and (drawing["paths"] or drawing["images"]):
+        return 1
+    return None
+
+
+def render_png(
+    page: Any, pdfium: Any, dpi: int, max_side: int = MAX_SIDE_PX
+) -> tuple[bytes, int, int]:
+    """Renders a page to an RGB PNG at dpi, capped at max_side pixels."""
     width, height = page.get_size()
-    scale = min(dpi / 72, MAX_SIDE_PX / max(width, height, 1.0))
+    scale = min(dpi / 72, max_side / max(width, height, 1.0))
     bitmap = page.render(
         scale=scale,
         force_bitmap_format=pdfium.raw.FPDFBitmap_BGR,

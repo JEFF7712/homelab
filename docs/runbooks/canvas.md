@@ -35,6 +35,12 @@ copy because the pod runs it from ConfigMaps.
 3. Ship. `tests/test_canvas.py` fails if the vendored files differ from
    `SOURCE.json`, so do not edit them in homelab.
 
+Vision transcription of handwritten and scanned pages (canvas-mcp 0.5.0) is
+off until the sync container sets `CANVAS_VISION_URL`. It is meant to use the
+shared inference gateway (`http://llm.inference.svc.cluster.local:8080/v1`,
+model `qwen3-vl-4b`) once that is live and the `canvas` namespace may reach
+it. Transcriptions are stored in `/data/vision/`, apart from extracted text.
+
 Move to a released container image (`python-service-v1`) when the app needs
 more native dependencies than one pinned, fetched wheel (PDFium, above). That
 path needs a provisioned registry publisher first.
