@@ -94,5 +94,82 @@ class TestTimeline(unittest.TestCase):
         )
 
 
+class TestStems(unittest.TestCase):
+    def test_stems_share_one_scale(self) -> None:
+        encoded = timeline.encode_stems(
+            {
+                "drums": [0.0, 1.0, 2.0],
+                "vocals": [0.5, 0.5, 0.5],
+                "bass": [],
+                "other": [0.0],
+            }
+        )
+        self.assertEqual(encoded["fps"], timeline.STEM_FPS)
+        drums = timeline.decode_envelope(encoded["drums"])
+        vocals = timeline.decode_envelope(encoded["vocals"])
+        self.assertEqual(drums[-1], 255)
+        # Quiet vocals stay quiet next to loud drums.
+        self.assertTrue(all(v < 100 for v in vocals))
+        self.assertEqual(timeline.decode_envelope(encoded["bass"]), [])
+
+    def test_silence_encodes_as_zeros(self) -> None:
+        encoded = timeline.encode_stems(
+            {name: [0.0] * 4 for name in timeline.STEM_NAMES}
+        )
+        self.assertEqual(timeline.decode_envelope(encoded["vocals"]), [0] * 4)
+
+
+class TestTempo(unittest.TestCase):
+    BEATS = [round(i * 0.84, 3) for i in range(40)]  # about 71 BPM
+
+    def test_half_time_doubles_when_the_offbeats_hit_as_hard(self) -> None:
+        beats, bpm, doubled = timeline.undouble(
+            self.BEATS, 71.0, [1.0] * 40, [0.9] * 39
+        )
+        self.assertTrue(doubled)
+        self.assertEqual(bpm, 142.0)
+        self.assertEqual(len(beats), 79)
+        self.assertAlmostEqual(beats[1], 0.42)
+        self.assertEqual(beats[::2], self.BEATS)
+
+    def test_real_slow_songs_and_fast_songs_stay(self) -> None:
+        # Quiet offbeats: a genuinely slow song.
+        self.assertFalse(timeline.undouble(self.BEATS, 71.0, [1.0] * 40, [0.2] * 39)[2])
+        # Already fast: never doubled.
+        self.assertFalse(
+            timeline.undouble(self.BEATS, 128.0, [1.0] * 40, [1.0] * 39)[2]
+        )
+        # Too few beats or mismatched input: unchanged.
+        self.assertFalse(
+            timeline.undouble(self.BEATS[:4], 71.0, [1.0] * 4, [1.0] * 3)[2]
+        )
+        self.assertFalse(timeline.undouble(self.BEATS, 71.0, [1.0] * 40, [1.0] * 10)[2])
+
+    def test_build_stores_the_fixed_tempo_and_keeps_drops_on_the_original_grid(
+        self,
+    ) -> None:
+        beats = [round(i * 0.5, 3) for i in range(64)]
+        doubled, bpm, _ = timeline.undouble(beats, 60.0, [1.0] * 64, [1.0] * 63)
+        result = timeline.build(
+            path="a.flac",
+            duration=32.0,
+            bpm=60.0,
+            beats=beats,
+            downbeats=beats[::4],
+            segments=[],
+            beat_energy=[0.1] * 32 + [1.0] * 32,
+            onsets=[0.0],
+            stems={"drums": [1.0]},
+            tempo_beats=doubled,
+            tempo_bpm=bpm,
+        )
+        self.assertEqual(result["version"], 2)
+        self.assertTrue(result["tempo_doubled"])
+        self.assertEqual(result["bpm"], 120)
+        self.assertEqual(len(result["beats"]), 127)
+        self.assertEqual([d["time"] for d in result["drops"]], [16.0])
+        self.assertEqual(result["stems"]["fps"], timeline.STEM_FPS)
+
+
 if __name__ == "__main__":
     unittest.main()

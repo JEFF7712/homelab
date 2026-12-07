@@ -3,11 +3,23 @@
 `services/song-timeline` analyses music library files with All-In-One
 (`allin1`) on homelab-05's T600 and serves a timeline per song: beats,
 downbeats, labelled sections (intro, verse, chorus, bridge, inst, outro,
-break), drops with the bar that builds into them, and an onset envelope.
-Shared Music Mode's director schedules cues from it (build-up and drop,
-chorus vs verse looks, bulbs on downbeats, the Good Vibes sign on drops) and
-syncs by matching the envelope against LedFx's live feed. Songs without a
-timeline keep the reactive sections (`docs/runbooks/shared-music-mode.md`).
+break), drops with the bar that builds into them, an onset envelope, and
+(schema 2) each demucs stem's loudness. Shared Music Mode's director
+schedules cues from it (build-up and drop, chorus vs verse looks, bulbs on
+downbeats, the Good Vibes sign on drops) and syncs by matching the envelope
+against LedFx's live feed. Songs without a timeline keep the reactive
+sections (`docs/runbooks/shared-music-mode.md`).
+
+## Timeline schema 2
+
+| Field | Meaning |
+| --- | --- |
+| `stems` | `{"fps": 10, "drums", "bass", "vocals", "other"}`: RMS per 100 ms as base64 bytes, all on one scale (the loudest stem's 99th percentile is 255), so stems compare |
+| `tempo_doubled` | All-In-One counted half-time: below 100 BPM, when the drum stem hits between beats at least 0.6× as hard as on them, the half-beats are added and `bpm` doubled (`timeline.undouble`). Downbeats stay; drops are still found on All-In-One's own grid |
+
+Files are named `<hash>.v<schema>.json`, so a schema bump makes every song
+count as not done: requests get 202 and the nightly batch analyses the
+library again, replacing each old file as it goes.
 
 ## Service
 
