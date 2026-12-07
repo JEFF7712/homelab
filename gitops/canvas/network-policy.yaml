@@ -31,6 +31,17 @@ spec:
         - protocol: TCP
           port: 8080
   egress:
+    # Handwriting transcription: the shared model server.
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: inference
+          podSelector:
+            matchLabels:
+              app: llm
+      ports:
+        - protocol: TCP
+          port: 8080
     # Notifications: the ntfy pod only.
     - to:
         - namespaceSelector:

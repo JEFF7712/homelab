@@ -32,6 +32,7 @@ let
     "observability-storage-loki-*"
     "voice-ollama-models-*"
     "voice-whisper-models-*"
+    "inference-models-*"
     "immich-immich-model-cache-*"
     "media-clamav-db-*"
     "nix-nix-iso-data-*"

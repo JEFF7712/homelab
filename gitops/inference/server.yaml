@@ -1,0 +1,149 @@
+# Shared OpenAI-compatible model server (docs/runbooks/inference.md).
+# llama-server runs as a router: a request's "model" field selects a preset
+# from models.ini, which loads on demand and unloads after ten idle minutes,
+# so the GPU's memory is free between batches. Models live on NFS, so the
+# server can run on whichever GPU node is free.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm
+  namespace: inference
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: llm
+  template:
+    metadata:
+      labels:
+        app: llm
+    spec:
+      runtimeClassName: nvidia
+      nodeSelector:
+        nvidia.com/gpu.present: "true"
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: fetch-models
+          image: registry.rupan.dev/upstream/ghcr.io/ggml-org/llama.cpp@sha256:a8cf841eef4e9d6ea28bb4d88eea1004032a2bf0d1302bff7b8d2100e801ed16  # yamllint disable-line rule:line-length
+          command: ["/bin/sh", "/config/fetch-models.sh"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: models
+              mountPath: /models
+      containers:
+        - name: llm
+          image: registry.rupan.dev/upstream/ghcr.io/ggml-org/llama.cpp@sha256:a8cf841eef4e9d6ea28bb4d88eea1004032a2bf0d1302bff7b8d2100e801ed16  # yamllint disable-line rule:line-length
+          args:
+            - --models-preset
+            - /config/models.ini
+            - --models-max
+            - "1"
+            - --sleep-idle-seconds
+            - "600"
+            - --metrics
+          env:
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: all
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: compute,utility
+            - name: HOME
+              value: /tmp
+            - name: LLAMA_CACHE
+              value: /tmp/cache
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 60
+            failureThreshold: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          # The 8B model keeps the layers that do not fit the 4 GB card in
+          # host memory, hence the limit; idle, the router holds almost none.
+          resources:
+            requests:
+              cpu: 250m
+              memory: 1Gi
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "8"
+              memory: 10Gi
+              nvidia.com/gpu: "1"
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: models
+              mountPath: /models
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: llm-config
+        - name: models
+          persistentVolumeClaim:
+            claimName: models
+        - name: tmp
+          emptyDir:
+            sizeLimit: 1Gi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm
+  namespace: inference
+spec:
+  selector:
+    app: llm
+  ports:
+    - port: 8080
+      targetPort: http
+---
+# Rebuildable from models.txt; nas-data.nix keeps it out of the backup.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: models
+  namespace: inference
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: nfs-cluster
+  resources:
+    requests:
+      storage: 16Gi

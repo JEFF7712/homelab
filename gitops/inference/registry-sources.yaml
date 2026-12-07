@@ -1,9 +1,9 @@
 # Inventory-only source references; not applied by Kustomize.
-# llama.cpp's CUDA 12 server for the canvas vision transcriber on homelab-04's
-# T1000 (Turing, which CUDA 12 builds cover).
+# llama.cpp CUDA 12 server for the shared model server (server.yaml); CUDA 12
+# builds cover both Turing cards (T1000, T600).
 apiVersion: v1
 kind: List
 metadata:
-  name: canvas-registry-sources
+  name: inference-registry-sources
 items:
   - image: ghcr.io/ggml-org/llama.cpp:server-cuda12-v1.0.0-b12359-b1b770d@sha256:a8cf841eef4e9d6ea28bb4d88eea1004032a2bf0d1302bff7b8d2100e801ed16  # yamllint disable-line rule:line-length
