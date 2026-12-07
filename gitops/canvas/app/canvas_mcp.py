@@ -31,7 +31,7 @@ import canvas_pdf
 import canvas_semantic as semantic
 from canvas_access import AccessDenied, AccessVerifier
 
-VERSION = "0.5.3"
+VERSION = "0.5.4"
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 MAX_BLOB_BYTES = 10 * 2**20
 MAX_TEXT_CHARS = 200_000
