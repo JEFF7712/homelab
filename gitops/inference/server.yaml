@@ -91,13 +91,13 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
-          # Measured: about 1.8 GiB idle with the 4B model loaded and 3 GiB
-          # while encoding a page. A request below that got the pod evicted
-          # first whenever CI filled homelab-04.
+          # Measured peak 3.4 GiB over 15 test pages with the prompt cache off
+          # (2026-12-07). A request below real use gets the pod evicted first
+          # whenever CI fills homelab-04.
           resources:
             requests:
               cpu: 250m
-              memory: 3584Mi
+              memory: 4Gi
               nvidia.com/gpu: "1"
             limits:
               cpu: "8"
