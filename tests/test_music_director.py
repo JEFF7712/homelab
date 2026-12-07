@@ -525,6 +525,43 @@ class TestStripColours(unittest.TestCase):
                     span, 2 * palette.STRIP_HUE_SPREAD + 6, (hue, colours)
                 )
 
+    def test_matrix_gradient_is_a_slight_sweep_even_for_one_colour(self) -> None:
+        def stops(gradient: str) -> list[tuple[int, int, int]]:
+            self.assertRegex(gradient, CSS_GRADIENT)
+            return [
+                tuple(int(v) for v in m)
+                for m in re.findall(r"rgb\((\d+), (\d+), (\d+)\)", gradient)
+            ]
+
+        for base in (
+            palette.Palette(hue=27.0, chroma=0.2, source="cover", intensity=0.6),
+            palette.Palette(hue=258.0, chroma=0.05, source="cover", intensity=0.1),
+            palette.chosen_palette((0, 221, 255)),
+        ):
+            colours = stops(palette.matrix_gradient(base))
+            # Not flat: every stop differs, with a deeper and a lighter one.
+            self.assertEqual(len(set(colours)), 4, colours)
+            values = [max(rgb) for rgb in colours]
+            self.assertLess(min(values), 0.6 * 255, colours)
+            whitest = max(min(rgb) / max(rgb) for rgb in colours)
+            self.assertGreater(whitest, 0.3, colours)
+            # Slight: the hues stay near the primary, never toward white.
+            hues = [hue_of(rgb) for rgb in colours]
+            span = max(palette.hue_distance(a, b) for a in hues for b in hues)
+            self.assertLessEqual(span, 2 * palette.MATRIX_HUE_SPREAD + 20, colours)
+            self.assertLess(whitest, 0.6, colours)
+
+    def test_matrix_effects_take_the_matrix_gradient(self) -> None:
+        base = palette.Palette(hue=27.0, chroma=0.2, source="cover")
+        for effect in rules.MATRIX_EFFECTS:
+            self.assertEqual(
+                rules.effect_config(effect, base)["gradient"],
+                palette.matrix_gradient(base),
+            )
+        self.assertEqual(
+            rules.effect_config("melt", base)["gradient"], palette.gradient(base)
+        )
+
     def test_pastel_coral_cover_reads_as_pink(self) -> None:
         # Like Funk Wav Bounces: a pale coral sunset reads as pink.
         sunset = cover(((248, 150, 130), 1400), ((20, 20, 30), 900))
