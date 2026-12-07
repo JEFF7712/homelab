@@ -1,4 +1,5 @@
 import json
+import re
 import unittest
 from dataclasses import dataclass
 from pathlib import Path
@@ -1873,8 +1874,22 @@ class StaticRouteReconciliationTests(unittest.TestCase):
 
         self.assertIsInstance(routes, list)
         by_network = {item["network"]: item for item in routes}
-        self.assertEqual(by_network["10.0.40.16/32"]["gateway_address"], "10.0.30.14")
-        self.assertEqual(by_network["10.0.40.16/32"]["gateway_name"], "GW_HOMELAB_04")
+        # The VIP must route to the node Jellyfin is pinned to: forwarded from
+        # any other node, Cilium SNATs the client to a node identity that the
+        # media ingress policy drops (LAN playback broke on 2026-12-07 when
+        # Jellyfin moved to homelab-05 and this route stayed on homelab-04).
+        jellyfin = Path(__file__).resolve().parents[1] / "gitops/media/jellyfin.yaml"
+        node = re.search(
+            r"kind: Deployment.*?kubernetes\.io/hostname: (\S+)",
+            jellyfin.read_text(),
+            re.S,
+        )
+        assert node is not None
+        self.assertEqual(
+            by_network["10.0.40.16/32"]["gateway_name"],
+            "GW_" + node.group(1).upper().replace("-", "_"),
+        )
+        self.assertEqual(by_network["10.0.40.16/32"]["gateway_address"], "10.0.30.15")
         self.assertEqual(by_network["100.64.0.0/10"]["gateway_address"], "10.0.30.10")
         self.assertEqual(
             by_network["100.64.0.0/10"]["gateway_name"], "GW_ADGUARD_NETBIRD"
