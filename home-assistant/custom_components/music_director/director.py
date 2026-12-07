@@ -81,6 +81,7 @@ from .rules import (
     EFFECTS,
     MATRIX_COUNTERPARTS,
     MATRIX_EFFECTS,
+    MATRIX_VINYL,
     choose_effect,
     classify,
     effect_config,
@@ -835,6 +836,9 @@ class Director:
         if not self._is_on(self.config.enabled):
             return
         if entity_id in self._effect_selects:
+            for virtual in list(self._sent):
+                if self._vinyl(virtual):
+                    self.hass.async_create_task(self._clear_strip(virtual))
             self._reapply()
             return
         if entity_id in self.config.strips:
@@ -1101,8 +1105,18 @@ class Director:
         return [
             virtual
             for toggle, virtual in self.config.strips.items()
-            if self._is_on(toggle)
+            if self._is_on(toggle) and not self._vinyl(virtual)
         ]
+
+    def _vinyl(self, virtual: str) -> bool:
+        """Whether the matrix's effect select pauses LedFx for its own
+        Spotify vinyl."""
+        profile = self._strip_profiles[virtual]
+        if not profile.matrix:
+            return False
+        state = self.hass.states.get(profile.effect_select)
+        option = (state.state if state else "").strip().lower().replace(" ", "_")
+        return option == MATRIX_VINYL
 
     def _local(self, virtual: str) -> bool:
         """Whether this zone's LedFx keeps the output while an external
@@ -1160,6 +1174,7 @@ class Director:
                 decision is not None
                 and self._is_on(self.config.enabled)
                 and self._is_on(toggle)
+                and not self._vinyl(virtual)
                 and not self.ledfx_manual
                 and (not self.external_ledfx or self._local(virtual))
             ):

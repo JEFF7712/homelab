@@ -526,7 +526,8 @@ input_select:
       - Blade Power Plus
       - Gradient
   # Matrix effects are LedFx 2D effects (rules.MATRIX_EFFECTS); Auto plays
-  # the counterpart of the strip's effect.
+  # the counterpart of the strip's effect. Spotify Vinyl pauses LedFx on the
+  # matrix and shows its own vinyl (automation bedroom_music_mode).
   bedroom_music_mode_matrix_effect:
     name: "Bedroom Music Mode: Matrix Effect"
     icon: mdi:grid
@@ -541,6 +542,7 @@ input_select:
       - Soap2d
       - Noise2d
       - Digitalrain2d
+      - Spotify Vinyl
   music_mode_kitchen_counter_effect:
     name: "Music Mode: Kitchen Counter Effect"
     icon: mdi:auto-fix

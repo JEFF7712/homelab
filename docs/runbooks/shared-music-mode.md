@@ -678,7 +678,12 @@ Differences from the shared spaces:
   LedFx 2D effects: Auto plays the 2D counterpart of the strip's effect
   (`MATRIX_COUNTERPARTS` in `rules.py`, e.g. power → `equalizer2d`, melt →
   `soap2d`), and `input_select.bedroom_music_mode_matrix_effect` picks one
-  by hand. `input_boolean.bedroom_music_mode_matrix` switches it in or out,
+  by hand; its last option, Spotify Vinyl, pauses LedFx on the matrix
+  (`rules.MATRIX_VINYL`) and the automation switches
+  `input_select.bedroom_matrix_mode` from Auto to Spotify, so the display
+  shows its own vinyl, then back to Auto when the option, the matrix toggle
+  or the mode ends (a mode picked by hand is left alone).
+  `input_boolean.bedroom_music_mode_matrix` switches it in or out,
   powering the display with it. While the laptop drives the strip
   (`external_ledfx`), the matrix stays on nas-01's LedFx and is left out of
   `strip_looks`, since the laptop's LedFx has no matrix. The old fixed LedFx

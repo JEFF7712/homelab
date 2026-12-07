@@ -17,7 +17,10 @@ description: >-
   lights or switches it off at once. The LED matrix display takes part like
   the strip: while input_boolean.bedroom_music_mode_matrix is on it is
   powered on and the integration sets its LedFx 2D effect and colours;
-  toggling it mid-session powers the display on or off. Turning Bedroom
+  toggling it mid-session powers the display on or off. Its effect select's
+  Spotify Vinyl option pauses LedFx on the matrix and switches the display
+  from Auto to its Spotify vinyl, and back when the option or the mode ends.
+  Turning Bedroom
   Music Mode off restores the lamps and the strip and hands the lamps back
   to Adaptive Lighting; the integration stops the matrix's effect, and the
   display returns to its own modes. It ends itself after neither the
@@ -54,6 +57,9 @@ triggers:
       - "on"
       - "off"
     id: "matrix"
+  - trigger: state
+    entity_id: input_select.bedroom_music_mode_matrix_effect
+    id: "matrix_effect"
   - trigger: state
     entity_id: sensor.music_director_bedroom
     id: "palette"
@@ -228,3 +234,45 @@ actions:
           - action: input_boolean.turn_off
             target:
               entity_id: input_boolean.bedroom_music_mode
+  # Spotify Vinyl on the matrix effect select: the integration pauses the
+  # matrix's LedFx effect, and the display shows its own vinyl through its
+  # Spotify mode. Only Auto is switched to Spotify, and only Spotify set for
+  # the vinyl goes back to Auto, so a mode picked by hand stays.
+  - if:
+      - condition: trigger
+        id:
+          - "mode_on"
+          - "mode_off"
+          - "matrix"
+          - "matrix_effect"
+    then:
+      - variables:
+          vinyl: >-
+            {{ is_state('input_boolean.bedroom_music_mode', 'on')
+               and is_state('input_boolean.bedroom_music_mode_matrix', 'on')
+               and is_state('input_select.bedroom_music_mode_matrix_effect', 'Spotify Vinyl') }}
+          was_vinyl: >-
+            {{ is_state('input_select.bedroom_music_mode_matrix_effect', 'Spotify Vinyl')
+               or (trigger.id == 'matrix_effect'
+                   and trigger.from_state is not none
+                   and trigger.from_state.state == 'Spotify Vinyl') }}
+          matrix_mode: "{{ states('input_select.bedroom_matrix_mode') }}"
+      - choose:
+          - conditions:
+              - condition: template
+                value_template: "{{ vinyl and matrix_mode == 'Auto' }}"
+            sequence:
+              - action: input_select.select_option
+                target:
+                  entity_id: input_select.bedroom_matrix_mode
+                data:
+                  option: Spotify
+          - conditions:
+              - condition: template
+                value_template: "{{ not vinyl and was_vinyl and matrix_mode == 'Spotify' }}"
+            sequence:
+              - action: input_select.select_option
+                target:
+                  entity_id: input_select.bedroom_matrix_mode
+                data:
+                  option: Auto
