@@ -1,0 +1,12 @@
+# Gitleaks: the default rules, plus exact allowlists for known false
+# positives. Keep every entry narrow (one path and the exact matched text);
+# .gitleaksignore fingerprints do not hold on CI's shallow main clone, where
+# the scanned commit changes with every merge.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "canvas-mcp docstring: the example file name PS01_Key.pdf reads as a generic API key (vendored with SHA-256 pins, so not edited here)"
+condition = "AND"
+paths = ['''^gitops/canvas/app/canvas_data\.py$''']
+regexes = ['''^PS01_Key\.pdf$''']
