@@ -327,6 +327,26 @@ class TestStripUpdates(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ledfx.methods(), ["POST", "DELETE", "POST"])
 
 
+class TestInitialSensor(unittest.TestCase):
+    def test_each_zone_sensor_exists_as_off_before_the_first_decision(
+        self,
+    ) -> None:
+        music, hass, _ = make_director()
+        bedroom, _ = make_zone(hass, music)
+        for each in (music, bedroom):
+            each.async_publish_initial()
+        self.assertEqual(
+            {e: hass.states.get(e).state for e in (music.sensor, bedroom.sensor)},
+            {"sensor.music_director": "off", "sensor.music_director_bedroom": "off"},
+        )
+
+    def test_a_published_decision_is_not_overwritten(self) -> None:
+        music, hass, _ = make_director()
+        hass.states.async_set(music.sensor, "energy", {"title": "Song"})
+        music.async_publish_initial()
+        self.assertEqual(hass.states.get(music.sensor).state, "energy")
+
+
 class TestStripParticipation(unittest.IsolatedAsyncioTestCase):
     async def test_each_strip_starts_updates_and_stops_independently(self) -> None:
         music, hass, ledfx = make_director(kitchen=True)

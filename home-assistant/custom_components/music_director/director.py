@@ -1943,14 +1943,25 @@ class Director:
             if not self.ledfx_manual:
                 await self._ledfx(virtual, "DELETE")
 
-    async def _stop(self) -> None:
-        self._track_key = None
-        self._decision = None
-        self._drop_timeline()
+    @callback
+    def async_publish_initial(self) -> None:
+        """Publish the sensor as off until the first decision, so automations
+        and scripts that read it never reference a missing entity (Spook
+        raises a repair for each one after a restart with Music Mode off)."""
+        if self.hass.states.get(self.sensor) is None:
+            self._publish_off()
+
+    def _publish_off(self) -> None:
         self.hass.states.async_set(
             self.sensor,
             "off",
             {"friendly_name": self.friendly_name, "icon": "mdi:palette"},
         )
+
+    async def _stop(self) -> None:
+        self._track_key = None
+        self._decision = None
+        self._drop_timeline()
+        self._publish_off()
         for virtual in self.config.strips.values():
             await self._clear_strip(virtual)
