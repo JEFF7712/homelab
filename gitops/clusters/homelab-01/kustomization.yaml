@@ -31,3 +31,4 @@ resources:
   - lan-gateway.yaml
   - romm.yaml
   - canvas.yaml
+  - inference.yaml

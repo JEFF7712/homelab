@@ -1,0 +1,12 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: inference
+resources:
+  - server.yaml
+  - network-policy.yaml
+configMapGenerator:
+  - name: llm-config
+    files:
+      - models.ini
+      - models.txt
+      - fetch-models.sh
