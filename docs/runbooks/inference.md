@@ -9,8 +9,8 @@ paid inference is involved, and nothing is exposed outside the cluster.
 | --- | --- |
 | Endpoint | `http://llm.inference.svc.cluster.local:8080/v1` (`/v1/chat/completions`, `/v1/models`) |
 | Server | `llama-server` router mode, image `ghcr.io/ggml-org/llama.cpp` server-cuda12 (`registry-sources.yaml`) |
-| Models | `qwen3-vl-4b` (Q4_K_M, Q8_0 vision projector, fully on the GPU); `qwen3-vl-8b` (Q4_K_M, partly offloaded to the CPU, slower, for messy handwriting) |
-| Placement | any node labelled `nvidia.com/gpu.present=true`; one whole GPU |
+| Models | `qwen3-vl-4b` (Q4_K_M, Q8_0 vision projector, fully on the GPU) |
+| Placement | any node labelled `nvidia.com/gpu.present=true`; one whole GPU. Today homelab-04's T1000, since song-timeline holds homelab-05's T600 |
 | Storage | NFS PVC `inference/models`, rebuildable, excluded from the NAS backup (`inference-models-*`) |
 
 ## How it behaves
@@ -18,11 +18,22 @@ paid inference is involved, and nothing is exposed outside the cluster.
 A request's `model` field selects a preset in `models.ini`. The router loads it
 on first use (tens of seconds, read from NFS), keeps one model loaded at a time
 (`--models-max 1`), and unloads it after ten idle minutes, so GPU memory is free
-between batches. `--fit` keeps as many layers on the GPU as fit, leaving 1 GiB
-for the vision projector, and puts the rest of the 8B model in host memory.
+between batches. Weights load straight into GPU memory (`load-mode = none`);
+a memory-mapped GGUF stayed resident in host memory and got the server evicted.
+The server reserves 3.5 GiB of host memory: about 1.8 GiB idle with the model
+loaded and 3 GiB while encoding a page.
 Context is 8192 tokens and one request runs at a time; images are capped at
 3072 tokens. Clients should treat it as a batch service: send one request at a
 time, allow minutes per request, and retry on 503.
+
+## Memory on homelab-04
+
+Kubernetes gets only about 5.7 GiB of homelab-04; the rest is reserved for CI
+and the agent workspace VMs. Jellyfin moved to homelab-05 and map search to
+homelab-01 on 2026-12-07 to make room. A partly offloaded `qwen3-vl-8b` needs
+5-6 GiB of host memory for its CPU layers, which homelab-04 cannot give; offer
+it again only on a node with that headroom (homelab-05's T600 once
+song-timeline releases the GPU between runs).
 
 ## Adding a client
 
