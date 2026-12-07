@@ -54,10 +54,32 @@ spec:
               value: 'false'
             - name: DISABLE_NEW_RELEASE_CHECK
               value: 'true'
+            # Tags and summaries from the shared in-cluster model server
+            # (docs/runbooks/inference.md); no paid provider. llama-server
+            # checks no key, so OPENAI_API_KEY is only a required placeholder.
+            # It loads the model on demand and serves one request at a time,
+            # behind canvas transcription at night, hence the long timeouts.
+            - name: OPENAI_BASE_URL
+              value: http://llm.inference.svc.cluster.local:8080/v1
+            - name: OPENAI_API_KEY
+              value: unused
+            - name: OPENAI_TIMEOUT_SEC
+              value: '600'
+            - name: INFERENCE_TEXT_MODEL
+              value: qwen3-vl-4b
+            - name: INFERENCE_IMAGE_MODEL
+              value: qwen3-vl-4b
+            - name: INFERENCE_CONTEXT_LENGTH
+              value: '4096'
+            - name: INFERENCE_MAX_OUTPUT_TOKENS
+              value: '512'
+            - name: INFERENCE_JOB_TIMEOUT_SEC
+              value: '900'
             - name: INFERENCE_ENABLE_AUTO_TAGGING
-              value: 'false'
+              value: 'true'
             - name: INFERENCE_ENABLE_AUTO_SUMMARIZATION
-              value: 'false'
+              value: 'true'
+            # The server offers no embedding model.
             - name: EMBEDDING_ENABLE_AUTO_INDEXING
               value: 'false'
             - name: LOG_LEVEL

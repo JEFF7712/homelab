@@ -7,8 +7,12 @@ the registry lane before any workload consumes their local digest.
 ## Access and first use
 
 - <https://karakeep.rupan.dev>: bookmark capture, browser archiving, full-text
-  search, notes and uploaded assets. AI tagging, summaries and embeddings are
-  disabled; no paid inference consumer is provisioned.
+  search, notes and uploaded assets. AI tags and summaries come from the shared
+  in-cluster model server (`qwen3-vl-4b`, [inference](inference.md)); no paid
+  provider is involved. Only the app pod may reach it, not the crawler browser.
+  Embeddings stay off because the server offers no embedding model. Tagging
+  can lag by minutes while canvas transcription runs at night (03:00-09:00).
+  Retag existing bookmarks from Karakeep's admin page.
 - <https://romm.rupan.dev>: ROM library management and supported browser emulators.
   Hasheous metadata is enabled without account credentials. ScreenScraper,
   RetroAchievements and SteamGridDB can be configured later with the owner's

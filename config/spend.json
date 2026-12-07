@@ -13,6 +13,12 @@
       "provider": "openai",
       "monthly_cap": 10,
       "note": "Phase 2 supervisor inference (Letta) on a budget-capped API key; rendered manifests, not deployed. The provider-side usage limit must match this cap."
+    },
+    "karakeep": {
+      "manifest": "gitops/karakeep/app.yaml",
+      "provider": "local",
+      "monthly_cap": 0,
+      "note": "Tags and summaries from the in-cluster llama.cpp server (gitops/inference); OPENAI_API_KEY is a placeholder, no paid provider."
     }
   }
 }
