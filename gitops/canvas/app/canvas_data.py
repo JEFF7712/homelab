@@ -1749,15 +1749,26 @@ MAX_TOPICS = 15
 
 def transcript_topics(transcript: dict[str, Any] | None) -> list[str]:
     """The model's 'Topics:' lines across a file's transcribed pages, in page
-    order without repeats."""
+    order without repeats. Formulas the model put there are dropped: a topic
+    is words, not mathematics."""
     topics: dict[str, str] = {}
     for _, text in sorted((transcript or {}).get("pages", {}).items()):
         for line in text.splitlines():
-            if line.strip().lower().startswith("topics:"):
-                for topic in line.split(":", 1)[1].split(","):
-                    topic = topic.strip().strip(".")
-                    if topic and len(topic) <= 80:
-                        topics.setdefault(topic.lower(), topic)
+            if not line.strip().lower().startswith("topics:"):
+                continue
+            body = line.split(":", 1)[1]
+            # Commas inside $...$ belong to a formula, not the list.
+            body = re.sub(r"\$[^$]*\$", "", body)
+            for topic in body.split(","):
+                topic = topic.strip().strip(".;").strip()
+                words = re.findall(r"[A-Za-z]{3,}", topic)
+                if (
+                    not words
+                    or len(topic) > 80
+                    or any(c in topic for c in "\\$^_{}=<>[]")
+                ):
+                    continue
+                topics.setdefault(topic.lower(), topic)
     return list(topics.values())[:MAX_TOPICS]
 
 
