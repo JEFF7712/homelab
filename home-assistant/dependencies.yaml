@@ -96,9 +96,9 @@ custom_integrations:
 custom_frontend_cards:
   - name: Mushroom
     source: https://github.com/piitaya/lovelace-mushroom
-    version: v5.2.3
-    artifact: https://github.com/piitaya/lovelace-mushroom/releases/download/v5.2.3/mushroom.js
-    sha256: 631668268e474d5357e0f17f161322499ea5c93a910431477e112653d7aa456b
+    version: v5.4.0
+    artifact: https://github.com/piitaya/lovelace-mushroom/releases/download/v5.4.0/mushroom.js
+    sha256: f8bf43b55625bdd9214c79436c337901349fe5cac247b53a87d183165b65c680
     install_path: /config/www/community/lovelace-mushroom/mushroom.js
     resource_url: /hacsfiles/lovelace-mushroom/mushroom.js
     status: installed
