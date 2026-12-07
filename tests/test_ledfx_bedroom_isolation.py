@@ -185,6 +185,49 @@ class BedroomLedFxModuleTests(unittest.TestCase):
         module = MODULE.read_text()
         self.assertIn("install -d -m 0700 -o 1000 -g 1000", module)
 
+    def test_min_volume_is_pinned_before_every_start(self) -> None:
+        # LedFx once rewrote min_volume to its 0.2 default, and this quiet
+        # source rendered black; the prepare script pins it on every start.
+        if shutil.which("nix") is None or shutil.which("jq") is None:
+            raise unittest.SkipTest("nix and jq are required")
+        value = json.loads(
+            subprocess.run(
+                [
+                    "nix",
+                    "eval",
+                    "--json",
+                    f"path:{REPO_ROOT}?dir=flake#nixosConfigurations.nas-01"
+                    ".config.homelab.ledfxBedroom.audioMinVolume",
+                ],
+                capture_output=True,
+                text=True,
+                check=True,
+            ).stdout
+        )
+        self.assertEqual(value, 0.02)
+        module = MODULE.read_text()
+        self.assertIn("'.audio.min_volume = $v' \"$config\"", module)
+        config = {"audio": {"min_volume": 0.2, "audio_device": 1}, "devices": []}
+        pinned = subprocess.run(
+            ["jq", "--argjson", "v", str(value), ".audio.min_volume = $v"],
+            input=json.dumps(config),
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+        self.assertEqual(
+            json.loads(pinned),
+            {"audio": {"min_volume": 0.02, "audio_device": 1}, "devices": []},
+        )
+        # An unreadable file fails jq, so the script leaves it alone.
+        broken = subprocess.run(
+            ["jq", "--argjson", "v", str(value), ".audio.min_volume = $v"],
+            input="{not json",
+            capture_output=True,
+            text=True,
+        )
+        self.assertNotEqual(broken.returncode, 0)
+
     def test_rest_api_firewall_allows_home_and_vpn_subnets(self) -> None:
         module = MODULE.read_text()
         rule = re.search(r"tcp dport \$\{toString cfg\.port\} accept", module)

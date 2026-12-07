@@ -851,10 +851,10 @@
       ],
       "destination_repository": "apps/pod-agent",
       "destination_tags": [
-        "0.0.1000087",
-        "retention-deployed-f97222c02e471b99"
+        "0.0.1000091",
+        "retention-deployed-0ce536b5d57a9c31"
       ],
-      "digest": "sha256:f97222c02e471b99c3f856ce3de1023d44b666d855f88e4e7e422dd38605fb47",
+      "digest": "sha256:0ce536b5d57a9c3143123e0462b3df1adf360a2b9fdea3918f3c903a7c5fd08c",
       "id": "first-party-jeff7712-pod-agent-8e7963a1b6d1",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -874,11 +874,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:f97222c02e471b99c3f856ce3de1023d44b666d855f88e4e7e422dd38605fb47",
-        "reference": "registry.rupan.dev/apps/pod-agent:0.0.1000087@sha256:f97222c02e471b99c3f856ce3de1023d44b666d855f88e4e7e422dd38605fb47",
+        "digest": "sha256:0ce536b5d57a9c3143123e0462b3df1adf360a2b9fdea3918f3c903a7c5fd08c",
+        "reference": "registry.rupan.dev/apps/pod-agent:0.0.1000091@sha256:0ce536b5d57a9c3143123e0462b3df1adf360a2b9fdea3918f3c903a7c5fd08c",
         "registry": "registry.rupan.dev",
         "repository": "apps/pod-agent",
-        "tag": "0.0.1000087"
+        "tag": "0.0.1000091"
       }
     },
     {
@@ -9159,6 +9159,45 @@
         "registry": "lscr.io",
         "repository": "linuxserver/prowlarr",
         "tag": "2.5.2.5491-ls157"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:50"
+      ],
+      "destination_repository": "upstream/lscr.io/linuxserver/qbittorrent",
+      "destination_tags": [
+        "5.3.1_v2.1.3-ls492",
+        "retention-deployed-d8a89f6696f87d5c"
+      ],
+      "digest": "sha256:d8a89f6696f87d5c8490cdea6c18ce997841dd86444920c17989eb4faddd345a",
+      "id": "upstream-linuxserver-qbittorrent-12a4aa9a9b8a",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:d8a89f6696f87d5c8490cdea6c18ce997841dd86444920c17989eb4faddd345a",
+        "reference": "lscr.io/linuxserver/qbittorrent:5.3.1_v2.1.3-ls492@sha256:d8a89f6696f87d5c8490cdea6c18ce997841dd86444920c17989eb4faddd345a",
+        "registry": "lscr.io",
+        "repository": "linuxserver/qbittorrent",
+        "tag": "5.3.1_v2.1.3-ls492"
       }
     },
     {
