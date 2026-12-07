@@ -81,6 +81,8 @@ ZONE_FIELDS = {
                 [vol.In(["drums", "bass", "vocals", "other"])],
                 vol.Coerce(tuple),
             ),
+            # An LED matrix virtual (StripProfile.matrix).
+            vol.Optional("matrix", default=False): cv.boolean,
         },
     },
     vol.Optional("transition_time", default=1.5): vol.All(

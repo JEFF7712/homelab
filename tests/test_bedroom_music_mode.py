@@ -77,12 +77,11 @@ class TestBedroomMusicMode(unittest.TestCase):
         self.assertNotIn("delay:", raw_text)
         self.assertNotIn("states.media_player", raw_text)
 
-        # The matrix display keeps its scene on the bedroom LedFx instance.
+        # The matrix display takes part through its toggle; the integration
+        # sets its effect, so no fixed LedFx scene runs any more.
         self.assertIn("input_boolean.bedroom_matrix_power", raw_text)
-        self.assertIn("rest_command.ledfx_bedroom_activate_scene", raw_text)
-        self.assertIn("rest_command.ledfx_bedroom_deactivate_scene", raw_text)
-        self.assertIn("bedroom-music-mode", raw_text)
-        self.assertNotIn('"music-mode"', raw_text)
+        self.assertIn("input_boolean.bedroom_music_mode_matrix", raw_text)
+        self.assertNotIn("rest_command.ledfx", raw_text)
 
         # Bedroom lights follow the bedroom zone, never the shared one.
         self.assertIn("sensor.music_director_bedroom", raw_text)
@@ -125,13 +124,35 @@ class TestBedroomMusicMode(unittest.TestCase):
         self.assertEqual(zone["enabled"], "input_boolean.bedroom_music_mode")
         self.assertEqual(
             zone["strips"],
-            {"input_boolean.bedroom_music_mode_led_strip": "bedroom-led-strip"},
+            {
+                "input_boolean.bedroom_music_mode_led_strip": "bedroom-led-strip",
+                "input_boolean.bedroom_music_mode_matrix": "bedroom-matrix-2d",
+            },
         )
         self.assertEqual(zone["areas"], ["desk_lamp", "floor_lamp"])
         for area in zone["areas"]:
             self.assertIn(f"bedroom_music_mode_{area}", core["input_boolean"])
         self.assertIn("bedroom_music_mode_led_strip", core["input_boolean"])
+        self.assertIn("bedroom_music_mode_matrix", core["input_boolean"])
         self.assertIn("bedroom_music_mode_effect", core["input_select"])
+        from tests.test_music_director import rules
+
+        matrix = zone["profiles"]["bedroom-matrix-2d"]
+        self.assertTrue(matrix["matrix"])
+        helper = matrix["effect_select"].split(".", 1)[1]
+        options = core["input_select"][helper]["options"]
+        self.assertEqual(options[:2], ["Auto", "Track Auto"])
+        self.assertEqual(
+            {option.lower().replace(" ", "_") for option in options[2:]},
+            set(rules.MATRIX_EFFECTS),
+        )
+
+    def test_dashboard_offers_the_matrix_controls(self) -> None:
+        bedroom = (
+            REPO_ROOT / "home-assistant" / "dashboards" / "bedroom-lights.yaml"
+        ).read_text(encoding="utf-8")
+        self.assertIn("input_boolean.bedroom_music_mode_matrix", bedroom)
+        self.assertIn("input_select.bedroom_music_mode_matrix_effect", bedroom)
 
     def test_lights_off_and_on_end_bedroom_music_mode_first(self) -> None:
         for name in ("bedroom_lights_off", "bedroom_lights_on"):

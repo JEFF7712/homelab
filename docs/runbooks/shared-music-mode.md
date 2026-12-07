@@ -660,10 +660,10 @@ album pins, so a pin set in either room shows in both.
 | Player | `media_player.homelab_05_speaker` | `media_player.bedroom_speaker` (Bluetooth, via nas-01) |
 | LedFx | homelab-05 `10.0.30.15` | nas-01 `10.0.30.20` |
 | Sensor | `sensor.music_director` | `sensor.music_director_bedroom` |
-| Strips | living room, kitchen counter | `bedroom-led-strip` (`light.bedroom_led_strip`) |
+| Strips | living room, kitchen counter | `bedroom-led-strip` (`light.bedroom_led_strip`), `bedroom-matrix-2d` (the LED matrix) |
 | Areas | five, `script.shared_music_area` | `desk_lamp`, `floor_lamp` (Roku), `script.bedroom_music_area` |
-| Controls | `light.music_mode_colour`, ... | `light.bedroom_music_mode_colour`, `_pin`, `number.bedroom_music_mode_brightness`, `select.bedroom_music_mode_effect_pin`, `switch.bedroom_music_mode_drop_flash`, `_ledfx_manual`, `input_select.bedroom_music_mode_effect` |
-| Toggles | `input_boolean.music_mode_<area>` | `input_boolean.bedroom_music_mode_led_strip`, `_desk_lamp`, `_floor_lamp` |
+| Controls | `light.music_mode_colour`, ... | `light.bedroom_music_mode_colour`, `_pin`, `number.bedroom_music_mode_brightness`, `select.bedroom_music_mode_effect_pin`, `switch.bedroom_music_mode_drop_flash`, `_ledfx_manual`, `input_select.bedroom_music_mode_effect`, `input_select.bedroom_music_mode_matrix_effect` |
+| Toggles | `input_boolean.music_mode_<area>` | `input_boolean.bedroom_music_mode_led_strip`, `_matrix`, `_desk_lamp`, `_floor_lamp` |
 
 Differences from the shared spaces:
 
@@ -672,8 +672,17 @@ Differences from the shared spaces:
   marked manually controlled instead, and a lamp switched back on
   mid-session is marked again before it is painted. The strip is not in
   Adaptive Lighting: it runs WLED presets (see Preset library).
-- The LED matrix keeps its own LedFx scene `bedroom-music-mode`
-  (`equalizer2d`), switched on and off with the mode as before.
+- The LED matrix is a second output of the zone (LedFx virtual
+  `bedroom-matrix-2d`, profile `matrix: true`). It takes the track's
+  colours, brightness, sections and drop flashes like the strip, but plays
+  LedFx 2D effects: Auto plays the 2D counterpart of the strip's effect
+  (`MATRIX_COUNTERPARTS` in `rules.py`, e.g. power → `equalizer2d`, melt →
+  `soap2d`), and `input_select.bedroom_music_mode_matrix_effect` picks one
+  by hand. `input_boolean.bedroom_music_mode_matrix` switches it in or out,
+  powering the display with it. While the laptop drives the strip
+  (`external_ledfx`), the matrix stays on nas-01's LedFx and is left out of
+  `strip_looks`, since the laptop's LedFx has no matrix. The old fixed LedFx
+  scene `bedroom-music-mode` is no longer activated.
 - `script.bedroom_music_mode_end` runs first in Bedroom Lights Off and Lights
   On, like `shared_music_mode_end`.
 - `bedroom_music_mode_device_alert` covers the bedroom LedFx, the strip and

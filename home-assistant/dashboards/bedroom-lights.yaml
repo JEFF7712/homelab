@@ -304,6 +304,12 @@ views:
             features:
               - type: select-options
             type: tile
+          - entity: input_select.bedroom_music_mode_matrix_effect
+            name: Matrix Effect
+            icon: mdi:grid
+            features:
+              - type: select-options
+            type: tile
           - entity: switch.bedroom_music_mode_ledfx_manual
             name: LedFx Manual
             icon: mdi:tune-vertical
@@ -428,6 +434,33 @@ views:
               {% endif %}
             badge_icon: >-
               {% if is_state('input_boolean.bedroom_music_mode_led_strip', 'on') %}
+                mdi:music-note
+              {% endif %}
+            badge_color: purple
+            tap_action:
+              action: toggle
+            hold_action:
+              action: more-info
+            grid_options:
+              columns: 6
+          - type: custom:mushroom-template-card
+            entity: input_boolean.bedroom_music_mode_matrix
+            primary: Matrix
+            secondary: >-
+              {% if is_state('input_boolean.bedroom_music_mode_matrix', 'on') %}
+                Joins: LedFx 2D effect
+              {% else %}
+                Not in music mode
+              {% endif %}
+            icon: mdi:grid
+            icon_color: >-
+              {% if is_state('input_boolean.bedroom_music_mode_matrix', 'on') %}
+                purple
+              {% else %}
+                disabled
+              {% endif %}
+            badge_icon: >-
+              {% if is_state('input_boolean.bedroom_music_mode_matrix', 'on') %}
                 mdi:music-note
               {% endif %}
             badge_color: purple

@@ -259,20 +259,17 @@ class BedroomIsolationTests(unittest.TestCase):
 
     def test_ledfx_instances_have_distinct_endpoints(self) -> None:
         urls = rest_command_urls()
-        self.assertEqual(
-            urls["ledfx_bedroom_activate_scene"],
-            f"http://{BEDROOM_HOST}:8888/api/scenes",
-        )
-        self.assertEqual(
-            urls["ledfx_bedroom_deactivate_scene"],
-            f"http://{BEDROOM_HOST}:8888/api/scenes",
-        )
-        # The shared instance is driven only by the music_director integration.
+        # Both instances are driven by the music_director integration, each
+        # zone through its own.
         core = yaml.load(
             CORE.read_text(encoding="utf-8"), Loader=DuplicateKeySafeLoader
         )
         self.assertEqual(
             core["music_director"]["ledfx_url"], f"http://{SHARED_HOST}:8888"
+        )
+        self.assertEqual(
+            core["music_director"]["zones"]["bedroom"]["ledfx_url"],
+            f"http://{BEDROOM_HOST}:8888",
         )
         shared = [url for url in urls.values() if SHARED_HOST in url]
         self.assertEqual(shared, [])
@@ -280,8 +277,6 @@ class BedroomIsolationTests(unittest.TestCase):
 
     def test_bedroom_automation_only_uses_bedroom_commands(self) -> None:
         raw = BEDROOM_AUTOMATION.read_text()
-        self.assertIn("rest_command.ledfx_bedroom_activate_scene", raw)
-        self.assertIn("rest_command.ledfx_bedroom_deactivate_scene", raw)
         # The shared commands must not appear anywhere in the bedroom path.
         self.assertNotIn("rest_command.ledfx_activate_scene", raw)
         self.assertNotIn("rest_command.ledfx_deactivate_scene", raw)

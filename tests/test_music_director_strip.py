@@ -25,6 +25,7 @@ STRIP = "input_boolean.music_mode_led_strip"
 KITCHEN = "input_boolean.music_mode_kitchen_counter_strip"
 WINDOW_EFFECT = "select.music_mode_effect"
 COUNTER_EFFECT = "input_select.music_mode_kitchen_counter_effect"
+MATRIX_EFFECT_SELECT = "input_select.bedroom_music_mode_matrix_effect"
 
 
 class State:
@@ -842,6 +843,90 @@ class TestZones(unittest.IsolatedAsyncioTestCase):
         music.followed = "media_player.bedroom_speaker"
         await music._apply(song(music, "Back on the speaker"))
         self.assertEqual(ledfx.methods(), ["POST", "DELETE", "POST"])
+
+    def matrix_zone(self) -> tuple[Any, Hass, LedFx]:
+        hass = Hass()
+        for toggle in (
+            "input_boolean.bedroom_music_mode",
+            "input_boolean.bedroom_music_mode_led_strip",
+            "input_boolean.bedroom_music_mode_matrix",
+        ):
+            hass.states.async_set(toggle, "on")
+        config = director.DirectorConfig(
+            player="media_player.bedroom_speaker",
+            spotify="media_player.spotify",
+            enabled="input_boolean.bedroom_music_mode",
+            strips={
+                "input_boolean.bedroom_music_mode_led_strip": "bedroom",
+                "input_boolean.bedroom_music_mode_matrix": "matrix",
+            },
+            ledfx_url="http://bedroom-ledfx",
+            library_url="http://library",
+            areas=(),
+            effect_select="input_select.bedroom_music_mode_effect",
+            profiles={
+                "matrix": director.StripProfile(
+                    MATRIX_EFFECT_SELECT, default_effect="power", matrix=True
+                )
+            },
+            transition_time=1.5,
+            other_players={
+                "sensor.laptop_playback": director.OtherPlayer(external_ledfx=True)
+            },
+            zone="bedroom",
+        )
+        music = director.Director(hass, config)  # type: ignore[arg-type]
+        ledfx = LedFx(music)
+        music._ledfx = ledfx
+        return music, hass, ledfx
+
+    async def test_the_matrix_plays_the_2d_counterpart_in_the_track_colours(
+        self,
+    ) -> None:
+        music, hass, ledfx = self.matrix_zone()
+        await music._apply(song(music))
+        looks = dict(
+            zip((target for target, _ in ledfx.targets), (p for _, p in ledfx.calls))
+        )
+        # The strip's default "power" maps to the matrix's equalizer.
+        self.assertEqual(looks["bedroom"]["type"], "energy")
+        self.assertEqual(looks["matrix"]["type"], "equalizer2d")
+        self.assertIn("gradient", looks["matrix"]["config"])
+        self.assertEqual(looks["matrix"]["config"]["bands"], 64)
+
+        # Track Auto follows the strip's genre pick instead.
+        hass.states.async_set(MATRIX_EFFECT_SELECT, "Track Auto")
+        await music._apply(music._recompose(music._decision))
+        self.assertEqual(ledfx.targets[-1], ("matrix", "POST"))
+        self.assertEqual(ledfx.calls[-1][1]["type"], "bands_matrix")
+
+        # A picked 2D effect wins; a strip effect name is not offered.
+        hass.states.async_set(MATRIX_EFFECT_SELECT, "Bands Matrix")
+        self.assertEqual(
+            music._recompose(music._decision).outputs["matrix"].mode, "manual"
+        )
+        hass.states.async_set(MATRIX_EFFECT_SELECT, "Plasma2d")
+        await music._apply(music._recompose(music._decision))
+        self.assertEqual(ledfx.calls[-1][1]["type"], "plasma2d")
+        hass.states.async_set(MATRIX_EFFECT_SELECT, "Melt")
+        decision = music._recompose(music._decision)
+        self.assertEqual(decision.outputs["matrix"].effect, "equalizer2d")
+        self.assertEqual(decision.outputs["matrix"].mode, "auto")
+
+    async def test_the_matrix_stays_on_this_ledfx_while_the_laptop_plays(
+        self,
+    ) -> None:
+        music, hass, ledfx = self.matrix_zone()
+        await music._apply(song(music))
+        music.external_ledfx = True
+        music.followed = "sensor.laptop_playback"
+        await music._apply(song(music, "From the laptop"))
+        # Only the strip is handed over; the matrix gets the new track here.
+        self.assertEqual(
+            ledfx.targets[2:], [("bedroom", "DELETE"), ("matrix", "POST")]
+        )
+        sensor = hass.states.get("sensor.music_director_bedroom").attributes
+        self.assertEqual(list(sensor["strip_looks"]), ["bedroom"])
 
     def test_zone_controls_are_named_by_zone(self) -> None:
         shared, hass, _ = make_director()

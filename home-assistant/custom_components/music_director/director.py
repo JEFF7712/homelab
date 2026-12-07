@@ -79,6 +79,8 @@ from .palette import (
 from .pins import KEEP, STORAGE_KEY, STORAGE_VERSION, Keep, PinStore
 from .rules import (
     EFFECTS,
+    MATRIX_COUNTERPARTS,
+    MATRIX_EFFECTS,
     choose_effect,
     classify,
     effect_config,
@@ -178,6 +180,10 @@ class StripProfile:
     gain: float = 1.0
     # Timeline stems whose loudness swells this strip (choreo.Follower.level).
     stems: tuple[str, ...] = ()
+    # An LED matrix virtual: it plays the 2D counterpart of the strip's
+    # effect (rules.MATRIX_COUNTERPARTS) and stays on this zone's LedFx
+    # while an external_ledfx player drives the strips.
+    matrix: bool = False
 
 
 @dataclass(frozen=True)
@@ -965,8 +971,12 @@ class Director:
             else profile.default_effect or natural_effect
         )
         auto = pinned_effect or default
-        effect = option if option in EFFECTS else auto
-        mode = "manual" if option in EFFECTS else "pinned" if pinned_effect else "auto"
+        choices = EFFECTS
+        if profile.matrix:
+            auto = MATRIX_COUNTERPARTS[auto]
+            choices = MATRIX_EFFECTS
+        effect = option if option in choices else auto
+        mode = "manual" if option in choices else "pinned" if pinned_effect else "auto"
         drive = SECTION_DRIVE[self.section]
         features = info.features()
         config = effect_config(effect, palette, features, drive)
@@ -986,6 +996,9 @@ class Director:
             config.update(frequency_range="Beat", mirror=False, multiplier=0.6 + drive)
         elif effect == "gradient":
             config.update(mirror=False, gradient_roll=0.8, speed=1.5 + 4 * drive)
+        elif effect == "equalizer2d":
+            # The matrix's look from before Music Mode drove it.
+            config.update(bands=64, center=True, frequency_range="Lows (beat+bass)")
         return StripLook(auto, effect, config, mode)
 
     def _colour_override(self) -> Palette | None:
@@ -1077,11 +1090,12 @@ class Director:
                 # The player's own LedFx shows strip_looks: stop this
                 # LedFx's stream so the two never fight over the strip.
                 for virtual in list(self._sent):
-                    self._sent.pop(virtual, None)
-                    await self._ledfx(virtual, "DELETE")
-                return
+                    if not self._local(virtual):
+                        self._sent.pop(virtual, None)
+                        await self._ledfx(virtual, "DELETE")
             for virtual in self._active_strips():
-                await self._send(virtual, decision)
+                if not self.external_ledfx or self._local(virtual):
+                    await self._send(virtual, decision)
 
     def _active_strips(self) -> list[str]:
         return [
@@ -1089,6 +1103,11 @@ class Director:
             for toggle, virtual in self.config.strips.items()
             if self._is_on(toggle)
         ]
+
+    def _local(self, virtual: str) -> bool:
+        """Whether this zone's LedFx keeps the output while an external
+        player's LedFx shows the strips: the matrix, which that LedFx lacks."""
+        return self._strip_profiles[virtual].matrix
 
     @staticmethod
     def _same_track(left: Decision, right: Decision) -> bool:
@@ -1142,7 +1161,7 @@ class Director:
                 and self._is_on(self.config.enabled)
                 and self._is_on(toggle)
                 and not self.ledfx_manual
-                and not self.external_ledfx
+                and (not self.external_ledfx or self._local(virtual))
             ):
                 await self._send(virtual, decision)
 
@@ -1829,7 +1848,7 @@ class Director:
                 "strip_looks": {
                     virtual: {"type": look.effect, "config": look.config}
                     for virtual, look in decision.outputs.items()
-                    if virtual in self._active_strips()
+                    if virtual in self._active_strips() and not self._local(virtual)
                 },
                 "drop_flash_count": self.drop_flash_count,
                 "effect_config": {
