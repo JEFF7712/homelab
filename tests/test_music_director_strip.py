@@ -966,7 +966,7 @@ class TestZones(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ledfx.targets[-1], ("matrix", "POST"))
         self.assertEqual(ledfx.calls[-1][1]["type"], "equalizer2d")
 
-    async def test_the_matrix_stays_on_this_ledfx_while_the_laptop_plays(
+    async def test_the_laptops_ledfx_takes_the_strip_and_the_matrix(
         self,
     ) -> None:
         music, hass, ledfx = self.matrix_zone()
@@ -974,8 +974,14 @@ class TestZones(unittest.IsolatedAsyncioTestCase):
         music.external_ledfx = True
         music.followed = "sensor.laptop_playback"
         await music._apply(song(music, "From the laptop"))
-        # Only the strip is handed over; the matrix gets the new track here.
-        self.assertEqual(ledfx.targets[2:], [("bedroom", "DELETE"), ("matrix", "POST")])
+        # This LedFx lets go of both outputs.
+        self.assertEqual(
+            ledfx.targets[2:], [("bedroom", "DELETE"), ("matrix", "DELETE")]
+        )
+        hass.states.async_set("input_boolean.bedroom_music_mode_matrix", "off")
+        hass.states.async_set("input_boolean.bedroom_music_mode_matrix", "on")
+        await music._strip_on("input_boolean.bedroom_music_mode_matrix", "matrix")
+        self.assertEqual(len(ledfx.targets), 4)
         sensor = hass.states.get("sensor.music_director_bedroom").attributes
         self.assertEqual(list(sensor["strip_looks"]), ["bedroom"])
         # The laptop's LedFx gets the matrix's look apart from the strips'.

@@ -182,8 +182,8 @@ class StripProfile:
     # Timeline stems whose loudness swells this strip (choreo.Follower.level).
     stems: tuple[str, ...] = ()
     # An LED matrix virtual: it plays the 2D counterpart of the strip's
-    # effect (rules.MATRIX_COUNTERPARTS) and stays on this zone's LedFx
-    # while an external_ledfx player drives the strips.
+    # effect (rules.MATRIX_COUNTERPARTS), published as matrix_looks for an
+    # external_ledfx player's LedFx.
     matrix: bool = False
 
 
@@ -1091,15 +1091,14 @@ class Director:
             if not self._is_on(self.config.enabled) or self.ledfx_manual:
                 return
             if self.external_ledfx:
-                # The player's own LedFx shows strip_looks: stop this
-                # LedFx's stream so the two never fight over the strip.
+                # The player's own LedFx shows strip_looks and matrix_looks:
+                # stop this LedFx's streams so the two never fight.
                 for virtual in list(self._sent):
-                    if not self._local(virtual):
-                        self._sent.pop(virtual, None)
-                        await self._ledfx(virtual, "DELETE")
+                    self._sent.pop(virtual, None)
+                    await self._ledfx(virtual, "DELETE")
+                return
             for virtual in self._active_strips():
-                if not self.external_ledfx or self._local(virtual):
-                    await self._send(virtual, decision)
+                await self._send(virtual, decision)
 
     def _active_strips(self) -> list[str]:
         return [
@@ -1118,9 +1117,7 @@ class Director:
         option = (state.state if state else "").strip().lower().replace(" ", "_")
         return option == MATRIX_VINYL
 
-    def _local(self, virtual: str) -> bool:
-        """Whether this zone's LedFx keeps the output while an external
-        player's LedFx shows the strips: the matrix, which that LedFx lacks."""
+    def _is_matrix(self, virtual: str) -> bool:
         return self._strip_profiles[virtual].matrix
 
     @staticmethod
@@ -1176,7 +1173,7 @@ class Director:
                 and self._is_on(toggle)
                 and not self._vinyl(virtual)
                 and not self.ledfx_manual
-                and (not self.external_ledfx or self._local(virtual))
+                and not self.external_ledfx
             ):
                 await self._send(virtual, decision)
 
@@ -1863,7 +1860,7 @@ class Director:
                 "strip_looks": {
                     virtual: {"type": look.effect, "config": look.config}
                     for virtual, look in decision.outputs.items()
-                    if virtual in self._active_strips() and not self._local(virtual)
+                    if virtual in self._active_strips() and not self._is_matrix(virtual)
                 },
                 # The matrix's look the same way, kept apart so a player's
                 # LedFx with no matrix virtual can ignore it: the laptop's
@@ -1871,7 +1868,7 @@ class Director:
                 "matrix_looks": {
                     virtual: {"type": look.effect, "config": look.config}
                     for virtual, look in decision.outputs.items()
-                    if virtual in self._active_strips() and self._local(virtual)
+                    if virtual in self._active_strips() and self._is_matrix(virtual)
                 },
                 "drop_flash_count": self.drop_flash_count,
                 "effect_config": {

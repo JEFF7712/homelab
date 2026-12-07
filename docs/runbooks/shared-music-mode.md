@@ -692,10 +692,12 @@ Differences from the shared spaces:
   from `strip_looks`) to a 64x64 virtual sending DDP to 127.0.0.1:4048, so
   the matrix keeps the chosen effect and colours with the laptop's audio.
   `input_boolean.bedroom_music_mode_matrix` switches it in or out,
-  powering the display with it. While the laptop drives the strip
-  (`external_ledfx`), the matrix stays on nas-01's LedFx and is left out of
-  `strip_looks`, since the laptop's LedFx has no matrix. The old fixed LedFx
-  scene `bedroom-music-mode` is no longer activated.
+  powering the display with it. Two modes, by the followed player: with
+  the speaker, nas-01's LedFx drives the strip and the matrix; with the
+  laptop (`external_ledfx`), nas-01 lets go of both and the laptop's LedFx
+  drives them, the strip from `strip_looks` and the matrix from
+  `matrix_looks` (below). The old fixed LedFx scene `bedroom-music-mode` is
+  no longer activated.
 - `script.bedroom_music_mode_end` runs first in Bedroom Lights Off and Lights
   On, like `shared_music_mode_end`.
 - `bedroom_music_mode_device_alert` covers the bedroom LedFx, the strip and
