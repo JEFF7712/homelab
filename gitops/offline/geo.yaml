@@ -208,21 +208,11 @@ spec:
         runAsNonRoot: true
         seccompProfile:
           type: RuntimeDefault
-      affinity:
-        nodeAffinity:
-          requiredDuringSchedulingIgnoredDuringExecution:
-            nodeSelectorTerms:
-              - matchExpressions:
-                  - key: kubernetes.io/hostname
-                    operator: In
-                    values: [homelab-04, homelab-05]
-          preferredDuringSchedulingIgnoredDuringExecution:
-            - weight: 100
-              preference:
-                matchExpressions:
-                  - key: kubernetes.io/hostname
-                    operator: In
-                    values: [homelab-05]
+      # homelab-01 has the NVMe for the index and memory to spare;
+      # homelab-05's goes to Jellyfin and homelab-04's to CI and the
+      # inference server.
+      nodeSelector:
+        kubernetes.io/hostname: homelab-01
       initContainers:
         # Waits (rather than crash-looping) until geo-update has built the
         # first index, then copies the served one to local NVMe.

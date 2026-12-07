@@ -1,10 +1,9 @@
-# Intel GPU device plugin (i915) for homelab-04 UHD Graphics 770.
-# Advertises gpu.intel.com/i915 so Jellyfin QSV gets scoped /dev/dri access
-# without privileged. Pinned to homelab-04: homelab-05 also has an Intel iGPU
-# (UHD 750) but no consumer, so it is left out until one exists.
+# Intel GPU device plugin (i915) for the UHD 770 (homelab-04) and UHD 750
+# (homelab-05). Advertises gpu.intel.com/i915 so Jellyfin QSV gets scoped
+# /dev/dri access without privileged; Jellyfin runs on homelab-05.
 # Upstream: intel/intel-gpu-plugin:0.37.1, adapted with kube-system namespace,
-# system-node-critical priority, and an explicit homelab-04 nodeSelector
-# (upstream selects all amd64 nodes; this cluster has no NFD labels).
+# system-node-critical priority, and explicit node affinity (upstream selects
+# all amd64 nodes; this cluster has no NFD labels).
 # A registration-watchdog sidecar restarts the plugin when its device-plugin
 # socket disappears. Kubelet deletes that socket on restart, and the plugin's
 # fsnotify re-registration is unreliable, which silently drops i915 from the
@@ -38,8 +37,14 @@ spec:
       tolerations:
         - key: CriticalAddonsOnly
           operator: Exists
-      nodeSelector:
-        kubernetes.io/hostname: homelab-04
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values: [homelab-04, homelab-05]
       containers:
         - name: intel-gpu-plugin
           image: registry.rupan.dev/upstream/docker.io/intel/intel-gpu-plugin@sha256:004641b2547d58f1eadce58473fa160ad71377de1eb588cf1f82832387bf3e33  # yamllint disable-line rule:line-length
