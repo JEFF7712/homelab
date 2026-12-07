@@ -20,3 +20,11 @@ bb76e169a777dd921fbaf5db234377b46edf8836:tests/test_fleet_ssh_access.py:generic-
 32f43367b04b0febdc9930d52a1a8d6c3afacef4:tests/test_fleet_ssh_access.py:generic-api-key:12
 # Historical Lidarr template has an empty ntfy token; the match spans into the next setting.
 73dba3f2f12d8682303dac3cb34608d851df2ffd:gitops/media/lidarr-extended/extended.conf.template:generic-api-key:102
+# Cloudflare Access service token ID (an identifier, not the client secret); now read from a local.
+ed06d05a4f2d9725f92552702a56497fcad60361:tofu/cloudflare-access/inventory.nix:generic-api-key:694
+ed06d05a4f2d9725f92552702a56497fcad60361:tofu/cloudflare-access/policies.tf.json:generic-api-key:68
+# Canvas source pins: SHA-256 digests of source and public model files.
+7be39a1780e59a29405fb1199e18b44a4df7a41f:gitops/canvas/SOURCE.json:generic-api-key:6
+5bc26b225409ef4046256b93c99c4fb081e287f0:gitops/canvas/app/canvas_semantic.py:generic-api-key:36
+# Test fixture: _fetch_timeline("key", ...) passes the literal string "key".
+10c3b6bce67dc64bc4bdf9513f37387b1c5a27d3:tests/test_music_director_strip.py:generic-api-key:529
