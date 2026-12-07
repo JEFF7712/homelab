@@ -91,16 +91,17 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
-          # The 8B model keeps the layers that do not fit the 4 GB card in
-          # host memory, hence the limit; idle, the router holds almost none.
+          # Measured: about 1.8 GiB idle with the 4B model loaded and 3 GiB
+          # while encoding a page. A request below that got the pod evicted
+          # first whenever CI filled homelab-04.
           resources:
             requests:
               cpu: 250m
-              memory: 2Gi
+              memory: 3584Mi
               nvidia.com/gpu: "1"
             limits:
               cpu: "8"
-              memory: 10Gi
+              memory: 6Gi
               nvidia.com/gpu: "1"
           volumeMounts:
             - name: config
