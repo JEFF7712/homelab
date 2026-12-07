@@ -21,6 +21,7 @@ RUN pip download --no-cache-dir --require-hashes --no-deps --dest /dl \
   && mkdir /wheels \
   && mv /dl/*.whl /wheels/ \
   && for sdist in /dl/*.tar.gz; do \
+       [ -e "$sdist" ] || continue; \
        pip wheel --no-cache-dir --no-deps --no-build-isolation -w /wheels "$sdist"; \
      done
 # madmom has no wheel for current Python: build it from pinned commits of the
