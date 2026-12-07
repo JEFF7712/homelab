@@ -30,9 +30,9 @@ custom_integrations:
   - domain: adaptive_lighting
     name: Adaptive Lighting
     source: https://github.com/basnijholt/adaptive-lighting
-    version: v1.32.0
-    artifact: https://github.com/basnijholt/adaptive-lighting/archive/refs/tags/v1.32.0.zip
-    sha256: 31275cd1e208f2db8a0ced9b9bc0900ee0699909cc6d2c2ddc7ee4c34d6ea7e7
+    version: v1.34.0
+    artifact: https://github.com/basnijholt/adaptive-lighting/archive/refs/tags/v1.34.0.zip
+    sha256: d2dd025a009e25791ee7c6107e8a42b0ce3b1a05039035c3df3e5c474369c1df
     install_path: /config/custom_components/adaptive_lighting
     connection: local
     status: installed
@@ -51,9 +51,9 @@ custom_integrations:
   - domain: spook
     name: Spook
     source: https://github.com/frenck/spook
-    version: v5.11.1
-    artifact: https://github.com/frenck/spook/releases/download/v5.11.1/spook.zip
-    sha256: c94d517f38ec07b78f9f7f596f94ec39a42a49c16c89b223c4daaa97ca710526
+    version: v5.12.0
+    artifact: https://github.com/frenck/spook/releases/download/v5.12.0/spook.zip
+    sha256: 7643b0c9cdf0a2dba8f5b66c8adbead034e39b816145b007d2db7404fb771e49
     install_path: /config/custom_components/spook
     connection: local
     status: installed
@@ -69,9 +69,9 @@ custom_integrations:
   - domain: browser_mod
     name: Browser Mod
     source: https://github.com/thomasloven/hass-browser_mod
-    version: v3.4.0
-    artifact: https://github.com/thomasloven/hass-browser_mod/archive/refs/tags/v3.4.0.zip
-    sha256: c74e85d92ea91045914b51703ea18de1066493df3d5ff37ca8acbdae1bc0df09
+    version: v3.5.0
+    artifact: https://github.com/thomasloven/hass-browser_mod/archive/refs/tags/v3.5.0.zip
+    sha256: c636927217eb51978d1c08294f781ceb0722f00c6db31cb473ae3242033aa7fc
     install_path: /config/custom_components/browser_mod
     connection: local
     status: installed
@@ -96,9 +96,9 @@ custom_integrations:
 custom_frontend_cards:
   - name: Mushroom
     source: https://github.com/piitaya/lovelace-mushroom
-    version: v5.2.3
-    artifact: https://github.com/piitaya/lovelace-mushroom/releases/download/v5.2.3/mushroom.js
-    sha256: 631668268e474d5357e0f17f161322499ea5c93a910431477e112653d7aa456b
+    version: v5.4.0
+    artifact: https://github.com/piitaya/lovelace-mushroom/releases/download/v5.4.0/mushroom.js
+    sha256: f8bf43b55625bdd9214c79436c337901349fe5cac247b53a87d183165b65c680
     install_path: /config/www/community/lovelace-mushroom/mushroom.js
     resource_url: /hacsfiles/lovelace-mushroom/mushroom.js
     status: installed
@@ -112,9 +112,9 @@ custom_frontend_cards:
     status: installed
   - name: ApexCharts Card
     source: https://github.com/RomRider/apexcharts-card
-    version: v2.2.3
-    artifact: https://github.com/RomRider/apexcharts-card/releases/download/v2.2.3/apexcharts-card.js
-    sha256: 346780707773fb90c45e9eeaf8acb010d16a8089e86563a242cc4e1d8995f718
+    version: v2.2.4
+    artifact: https://github.com/RomRider/apexcharts-card/releases/download/v2.2.4/apexcharts-card.js
+    sha256: 34a904fb1bc672ea0f816971c920a8a431e7fa87cdb26240ae9a6f314802409d
     install_path: /config/www/community/apexcharts-card/apexcharts-card.js
     resource_url: /hacsfiles/apexcharts-card/apexcharts-card.js
     status: installed
@@ -140,9 +140,9 @@ custom_frontend_cards:
     status: planned
   - name: Button Card
     source: https://github.com/custom-cards/button-card
-    version: v7.0.1
-    artifact: https://github.com/custom-cards/button-card/releases/download/v7.0.1/button-card.js
-    sha256: 5d6e9c6afca01e8014653fa56bb5d6aa9248d832c34fb944a7f2c36329bc22d1
+    version: v7.1.1
+    artifact: https://github.com/custom-cards/button-card/releases/download/v7.1.1/button-card.js
+    sha256: c0a6266473621edb052170eb4a8793f634c568115e7ec0f9e928a64d3f290521
     install_path: /config/www/community/button-card/button-card.js
     resource_url: /hacsfiles/button-card/button-card.js
     status: installed

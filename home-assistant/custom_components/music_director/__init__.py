@@ -168,6 +168,7 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     ]
     for each in zones:
         each.zones = zones
+        each.async_publish_initial()
     hass.data[DOMAIN] = director
     hass.data[ZONES] = zones
     await director.pins.async_load(director.config.overrides)
