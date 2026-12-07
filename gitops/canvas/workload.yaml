@@ -96,7 +96,8 @@ spec:
             - {name: mcp, containerPort: 8080}
           resources:
             requests: {cpu: 10m, memory: 48Mi}
-            limits: {cpu: 500m, memory: 256Mi}
+            # Rendering PDF pages to PNG (up to 8 per call, 2000 px a side).
+            limits: {cpu: 500m, memory: 512Mi}
           readinessProbe:
             httpGet: {path: /healthz, port: mcp}
             periodSeconds: 30
@@ -107,6 +108,8 @@ spec:
               drop: [ALL]
           volumeMounts:
             - {name: code, mountPath: /app, readOnly: true}
+            # The manifest pins the PDFium build loaded from /data/deps.
+            - {name: dependencies, mountPath: /deps, readOnly: true}
             - {name: data, mountPath: /data, readOnly: true}
       volumes:
         - name: code

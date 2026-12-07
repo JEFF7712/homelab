@@ -36,7 +36,8 @@ copy because the pod runs it from ConfigMaps.
    `SOURCE.json`, so do not edit them in homelab.
 
 Move to a released container image (`python-service-v1`) when the app needs
-native dependencies. That path needs a provisioned registry publisher first.
+more native dependencies than one pinned, fetched wheel (PDFium, above). That
+path needs a provisioned registry publisher first.
 
 Files over 50 MiB, locked files and anything beyond an 8 GiB total are listed
 but not downloaded (`CANVAS_MAX_FILE_MB`, `CANVAS_FILES_BUDGET_GB`). A course
@@ -61,6 +62,18 @@ parsed with `pypdf`, a pure-Python wheel in canvas-mcp's `vendor/`, copied to
 `tests/test_canvas.py` checks the manifest. To upgrade it, update the wheel and
 manifest in canvas-mcp (verify the PyPI digest), release, and vendor. An unreadable PDF
 records its error in its text file and is not retried until it changes.
+
+`read_course_file` also renders PDF pages to PNG for handwriting, scans,
+diagrams and equations, which text extraction garbles (`mode` auto, text,
+image, both or document; the default auto decides per page). Rendering uses
+PDFium from `pypdfium2`, whose native wheel (about 4 MB) does not fit a
+ConfigMap. `vendor/manifest.json` pins it as a `fetch` entry instead: after
+each sync the worker downloads it from PyPI if absent, refuses any other
+digest and unpacks it into `/data/deps/<digest prefix>/`. The `mcp-http`
+container mounts `canvas-dependencies` at `/deps` for the manifest and loads
+PDFium from the read-only `/data/deps`. Until the first fetch, or if it
+fails (the error is in the sync log), auto mode returns extracted text and
+says `images_unavailable`.
 
 The namespace is excluded from orchestrator evidence
 (`config/orchestrator/evidence-namespaces.json`) because its logs and data
