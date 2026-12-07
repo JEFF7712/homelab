@@ -228,6 +228,70 @@ def set_ha_mode(ha_url: str, token: str, mode: str) -> bool:
         return False
 
 
+MATRIX_POWER_ENTITY = "input_boolean.bedroom_matrix_power"
+MATRIX_MODE_ENTITY = "input_select.bedroom_matrix_mode"
+# On while Bedroom Music Mode is on, the matrix takes part and its effect is
+# not Spotify Vinyl (home-assistant/core/configuration.yaml).
+MATRIX_MUSIC_ENTITY = "binary_sensor.bedroom_matrix_music_mode"
+GATE_POLL_S = 1.0
+
+
+def matrix_is_ours(states: dict[str, str | None]) -> bool | None:
+    """Whether Home Assistant gives the matrix to the laptop: it is powered
+    and Bedroom Music Mode wants it. None while either state is unknown, so
+    the streamer keeps doing what it did."""
+    power = states.get(MATRIX_POWER_ENTITY)
+    music = states.get(MATRIX_MUSIC_ENTITY)
+    if power not in ("on", "off") or music not in ("on", "off"):
+        return None
+    return power == "on" and music == "on"
+
+
+def read_ha_state(ha_url: str, token: str, entity_id: str) -> str | None:
+    req = urllib.request.Request(
+        f"{ha_url.rstrip('/')}/api/states/{entity_id}",
+        headers={"Authorization": f"Bearer {token}"},
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=3.0) as resp:
+            return json.load(resp).get("state")
+    except Exception:
+        return None
+
+
+class HAGate:
+    """Polls Home Assistant for whether the laptop may drive the matrix."""
+
+    def __init__(self, ha_url: str, token: str) -> None:
+        self.ha_url = ha_url
+        self.token = token
+        self.states: dict[str, str | None] = {}
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True, name="ha-gate")
+
+    def start(self) -> None:
+        self._thread.start()
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            self.states = {
+                entity: read_ha_state(self.ha_url, self.token, entity)
+                for entity in (
+                    MATRIX_POWER_ENTITY,
+                    MATRIX_MUSIC_ENTITY,
+                    MATRIX_MODE_ENTITY,
+                )
+            }
+            self._stop.wait(GATE_POLL_S)
+
+    @property
+    def wanted(self) -> bool | None:
+        return matrix_is_ours(self.states)
+
+
 class AudioTap:
     """Captures audio from PipeWire and computes FFT spectrum in a background thread."""
 
@@ -426,11 +490,13 @@ def main() -> None:
     renderer = LedFxRenderer(receiver=ledfx_receiver, fallback_renderer=visualizer)
 
     token = None if args.no_ha else get_ha_token(args.ha_token)
-    if not args.no_ha and token:
-        print("[HA] Switching bedroom_matrix_mode to 'Laptop'...")
-        set_ha_mode(args.ha_url, token, "Laptop")
-        # Give cluster pod a moment to release port 9999
-        time.sleep(0.5)
+    # With Home Assistant, the laptop holds the matrix only while HA gives
+    # it (matrix_is_ours) and hands it back otherwise; without, it always
+    # streams.
+    gate = HAGate(args.ha_url, token) if token else None
+    if gate is not None:
+        gate.start()
+    holding = gate is None
 
     if args.transport == "usb":
         streamer: Any = USBMatrixStreamer(args.usb_port)
@@ -490,18 +556,33 @@ def main() -> None:
                     tap.set_device(needed_src)
                     sync_ledfx_recording_source(needed_src)
 
-            ctx = RenderContext(
-                tick=tick,
-                dt=dt,
-                ha_state=ha_dummy,
-                spotify_state=pb_dummy,
-                spotify_art=None,
-                brightness=args.brightness,
-                rotation_speed=45.0,
-            )
+            if gate is not None and token:
+                wanted = gate.wanted
+                if wanted and not holding:
+                    print("[HA] Matrix is ours: switching mode to 'Laptop'", flush=True)
+                    set_ha_mode(args.ha_url, token, "Laptop")
+                    # Give the cluster pod a moment to release port 9999.
+                    stop_event.wait(0.5)
+                    holding = True
+                elif wanted is False and holding:
+                    print("[HA] Matrix not ours: handing it back", flush=True)
+                    streamer.close()
+                    if gate.states.get(MATRIX_MODE_ENTITY) == "Laptop":
+                        set_ha_mode(args.ha_url, token, "Auto")
+                    holding = False
 
-            frame = renderer.render(ctx, size=64)
-            streamer.send_frame(frame, brightness=args.brightness)
+            if holding:
+                ctx = RenderContext(
+                    tick=tick,
+                    dt=dt,
+                    ha_state=ha_dummy,
+                    spotify_state=pb_dummy,
+                    spotify_art=None,
+                    brightness=args.brightness,
+                    rotation_speed=45.0,
+                )
+                frame = renderer.render(ctx, size=64)
+                streamer.send_frame(frame, brightness=args.brightness)
 
             last_tick = tick
             next_frame_at += frame_interval
@@ -515,7 +596,9 @@ def main() -> None:
         tap.stop()
         ledfx_receiver.stop()
         streamer.close()
-        if not args.no_ha and token:
+        if gate is not None:
+            gate.stop()
+        if token and holding:
             print("[HA] Reverting bedroom_matrix_mode to 'Auto'...")
             set_ha_mode(args.ha_url, token, "Auto")
         print("Done.")

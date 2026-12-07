@@ -148,33 +148,49 @@ class TestBedroomMusicMode(unittest.TestCase):
             {option.lower().replace(" ", "_") for option in options[2:-1]},
             set(rules.MATRIX_EFFECTS),
         )
-        # The matrix's own modes include the vinyl the option switches to.
+        # The matrix's own Auto shows the vinyl once Music Mode lets go.
         self.assertIn("Spotify", core["input_select"]["bedroom_matrix_mode"]["options"])
 
-    def test_spotify_vinyl_switches_only_auto_and_switches_back(self) -> None:
-        automation = yaml.safe_load(
-            (
-                REPO_ROOT / "home-assistant" / "automations" / "bedroom_music_mode.yaml"
-            ).read_text(encoding="utf-8")
+    def test_the_matrix_follows_music_mode_only_while_it_takes_part(self) -> None:
+        from scripts.home_assistant.canonical import DuplicateKeySafeLoader
+
+        core = yaml.load(
+            (REPO_ROOT / "home-assistant" / "core" / "configuration.yaml").read_text(
+                encoding="utf-8"
+            ),
+            Loader=DuplicateKeySafeLoader,
         )
-        triggers = {t["id"]: t for t in automation["triggers"]}
+        sensors = [
+            sensor
+            for block in core["template"]
+            for sensor in block.get("binary_sensor", [])
+        ]
+        (gate,) = [s for s in sensors if s["name"] == "Bedroom Matrix Music Mode"]
+        for entity in (
+            "input_boolean.bedroom_music_mode",
+            "input_boolean.bedroom_music_mode_matrix",
+            "'Spotify Vinyl'",
+        ):
+            self.assertIn(entity, gate["state"])
+        deployment = yaml.safe_load(
+            (REPO_ROOT / "gitops" / "led-matrix" / "deployment.yaml").read_text(
+                encoding="utf-8"
+            )
+        )
+        (container,) = [
+            c
+            for c in deployment["spec"]["template"]["spec"]["containers"]
+            if any(e["name"] == "MUSIC_MODE_ENTITY" for e in c.get("env", []))
+        ]
+        env = {e["name"]: e.get("value") for e in container["env"]}
         self.assertEqual(
-            triggers["matrix_effect"]["entity_id"],
-            "input_select.bedroom_music_mode_matrix_effect",
+            env["MUSIC_MODE_ENTITY"], "binary_sensor.bedroom_matrix_music_mode"
         )
-        vinyl = automation["actions"][-1]
-        self.assertEqual(
-            vinyl["if"][0]["id"], ["mode_on", "mode_off", "matrix", "matrix_effect"]
-        )
-        to_spotify, to_auto = vinyl["then"][1]["choose"]
-        self.assertIn(
-            "matrix_mode == 'Auto'", to_spotify["conditions"][0]["value_template"]
-        )
-        self.assertEqual(to_spotify["sequence"][0]["data"]["option"], "Spotify")
-        self.assertIn(
-            "matrix_mode == 'Spotify'", to_auto["conditions"][0]["value_template"]
-        )
-        self.assertEqual(to_auto["sequence"][0]["data"]["option"], "Auto")
+        # The display switches itself; the automation never picks its mode.
+        automation = (
+            REPO_ROOT / "home-assistant" / "automations" / "bedroom_music_mode.yaml"
+        ).read_text(encoding="utf-8")
+        self.assertNotIn("input_select.bedroom_matrix_mode", automation)
 
     def test_dashboard_offers_the_matrix_controls(self) -> None:
         bedroom = (
