@@ -14,10 +14,13 @@ description: >-
   switched off. The strip's colours and effects come from the integration
   through LedFx; here it is only switched on (at full WLED brightness, which
   scales the LedFx stream) or off. Toggling a lamp or the strip mid-session
-  lights or switches it off at once. The LED matrix display is powered on
-  and runs its LedFx music scene as before. Turning Bedroom Music Mode off
-  restores the lamps and the strip, hands the lamps back to Adaptive
-  Lighting and stops the matrix scene. It ends itself after neither the
+  lights or switches it off at once. The LED matrix display takes part like
+  the strip: while input_boolean.bedroom_music_mode_matrix is on it is
+  powered on and the integration sets its LedFx 2D effect and colours;
+  toggling it mid-session powers the display on or off. Turning Bedroom
+  Music Mode off restores the lamps and the strip and hands the lamps back
+  to Adaptive Lighting; the integration stops the matrix's effect, and the
+  display returns to its own modes. It ends itself after neither the
   speaker nor the laptop has played for 15 minutes. Nothing here touches the shared spaces.
 mode: queued
 max: 10
@@ -45,6 +48,12 @@ triggers:
       - "on"
       - "off"
     id: "strip"
+  - trigger: state
+    entity_id: input_boolean.bedroom_music_mode_matrix
+    to:
+      - "on"
+      - "off"
+    id: "matrix"
   - trigger: state
     entity_id: sensor.music_director_bedroom
     id: "palette"
@@ -89,12 +98,14 @@ actions:
           - condition: trigger
             id: "mode_on"
         sequence:
-          - action: input_boolean.turn_on
-            target:
-              entity_id: input_boolean.bedroom_matrix_power
-          - action: rest_command.ledfx_bedroom_activate_scene
-            data:
-              scene_id: "bedroom-music-mode"
+          - if:
+              - condition: state
+                entity_id: input_boolean.bedroom_music_mode_matrix
+                state: "on"
+            then:
+              - action: input_boolean.turn_on
+                target:
+                  entity_id: input_boolean.bedroom_matrix_power
           - action: scene.create
             data:
               scene_id: pre_bedroom_music_led_strip
@@ -126,9 +137,6 @@ actions:
           - condition: trigger
             id: "mode_off"
         sequence:
-          - action: rest_command.ledfx_bedroom_deactivate_scene
-            data:
-              scene_id: "bedroom-music-mode"
           - repeat:
               for_each: "{{ areas }}"
               sequence:
@@ -174,6 +182,16 @@ actions:
               - action: light.turn_off
                 target:
                   entity_id: light.bedroom_led_strip
+      - conditions:
+          - condition: trigger
+            id: "matrix"
+          - condition: state
+            entity_id: input_boolean.bedroom_music_mode
+            state: "on"
+        sequence:
+          - action: "input_boolean.turn_{{ trigger.to_state.state }}"
+            target:
+              entity_id: input_boolean.bedroom_matrix_power
       - conditions:
           - condition: trigger
             id: "palette"

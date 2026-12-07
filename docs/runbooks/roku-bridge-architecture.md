@@ -64,8 +64,8 @@ Shairport Sync on nas-01 (Music Assistant bedroom output)
   ↓ Bluetooth Bose Flex 2 (direct playback, no delay)
   ├─ monitor bluez_output.E4_58_BC_10_CA_C9.1.monitor → LedFx instance
   └─ pw-record → bedroom-audio-fft → LED matrix display (DDP/FFT)
-LedFx instance on nas-01 (scene bedroom-music-mode, 2D matrix effects;
-virtual bedroom-led-strip, set per track by music_director's bedroom zone)
+LedFx instance on nas-01 (virtuals bedroom-matrix-2d, 2D effects, and
+bedroom-led-strip, both set per track by music_director's bedroom zone)
   ├─ DDP to LED Matrix (10.0.40.15:4048)
   └─ DDP to the bedroom WLED strip (10.0.20.114)
 ```
@@ -190,7 +190,8 @@ persisted in `/var/lib/ledfx-bedroom/config` (observed 2026-11-30):
   91 pixels, one segment 0-90), created 2026-11-30 with
   `POST /api/devices` and `{"id": "bedroom-led-strip", "type": "wled",
   "config": {..., "sync_mode": "DDP"}}` copied from the kitchen strip's
-- scene `bedroom-music-mode`: activates `bedroom-matrix-2d` only
+- scene `bedroom-music-mode`: activates `bedroom-matrix-2d` only; unused
+  since music_director drives the matrix (2026-12-07)
 
 The shared-spaces instance on homelab-05 (`http://10.0.30.15:8888`) drives
 only the living room WLED strip (virtual `living-room-led-strip`), set per

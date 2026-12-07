@@ -31,16 +31,6 @@ data:
       # Shared-spaces LedFx (homelab-05) is driven by music_director.
       # Bedroom LedFx (nas-01) is a separate instance with its own audio tap. Kept
       # deliberately separate so nothing in shared spaces can reach bedroom state.
-      ledfx_bedroom_activate_scene:
-        url: "http://10.0.30.20:8888/api/scenes"
-        method: put
-        content_type: "application/json"
-        payload: '{"id": "{{ scene_id }}", "action": "activate"}'
-      ledfx_bedroom_deactivate_scene:
-        url: "http://10.0.30.20:8888/api/scenes"
-        method: put
-        content_type: "application/json"
-        payload: '{"id": "{{ scene_id }}", "action": "deactivate"}'
       ledfx_bedroom_set_matrix_effect:
         url: "http://10.0.30.20:8888/api/virtuals/bedroom-matrix-2d/effects"
         method: post
@@ -420,10 +410,18 @@ data:
           ledfx_url: http://10.0.30.20:8888
           strips:
             input_boolean.bedroom_music_mode_led_strip: bedroom-led-strip
+            # The LED matrix display's LedFx virtual (64x64, DDP to the matrix).
+            input_boolean.bedroom_music_mode_matrix: bedroom-matrix-2d
           areas:
             - desk_lamp
             - floor_lamp
           effect_select: input_select.bedroom_music_mode_effect
+          profiles:
+            # The matrix plays the 2D counterpart of the strip's effect, in the
+            # same colours, unless its own effect select picks one.
+            bedroom-matrix-2d:
+              effect_select: input_select.bedroom_music_mode_matrix_effect
+              matrix: true
           # Music Assistant streams to the speaker over Bluetooth; set like the
           # soundbar's until measured.
           audio_delay: 1.0
@@ -486,6 +484,9 @@ data:
       bedroom_music_mode_led_strip:
         name: "Bedroom Music Mode: LED Strip"
         icon: mdi:led-strip-variant
+      bedroom_music_mode_matrix:
+        name: "Bedroom Music Mode: Matrix"
+        icon: mdi:grid
       bedroom_music_mode_desk_lamp:
         name: "Bedroom Music Mode: Desk Lamp"
         icon: mdi:desk-lamp
@@ -531,6 +532,22 @@ data:
           - Strobe
           - Blade Power Plus
           - Gradient
+      # Matrix effects are LedFx 2D effects (rules.MATRIX_EFFECTS); Auto plays
+      # the counterpart of the strip's effect.
+      bedroom_music_mode_matrix_effect:
+        name: "Bedroom Music Mode: Matrix Effect"
+        icon: mdi:grid
+        options:
+          - Auto
+          - Track Auto
+          - Equalizer2d
+          - Bands Matrix
+          - Waterfall2d
+          - Concentric
+          - Plasma2d
+          - Soap2d
+          - Noise2d
+          - Digitalrain2d
       music_mode_kitchen_counter_effect:
         name: "Music Mode: Kitchen Counter Effect"
         icon: mdi:auto-fix
@@ -2718,6 +2735,8 @@ data:
                     [vol.In(["drums", "bass", "vocals", "other"])],
                     vol.Coerce(tuple),
                 ),
+                # An LED matrix virtual (StripProfile.matrix).
+                vol.Optional("matrix", default=False): cv.boolean,
             },
         },
         vol.Optional("transition_time", default=1.5): vol.All(
@@ -3292,6 +3311,8 @@ data:
     from .pins import KEEP, STORAGE_KEY, STORAGE_VERSION, Keep, PinStore
     from .rules import (
         EFFECTS,
+        MATRIX_COUNTERPARTS,
+        MATRIX_EFFECTS,
         choose_effect,
         classify,
         effect_config,
@@ -3391,6 +3412,10 @@ data:
         gain: float = 1.0
         # Timeline stems whose loudness swells this strip (choreo.Follower.level).
         stems: tuple[str, ...] = ()
+        # An LED matrix virtual: it plays the 2D counterpart of the strip's
+        # effect (rules.MATRIX_COUNTERPARTS) and stays on this zone's LedFx
+        # while an external_ledfx player drives the strips.
+        matrix: bool = False
 
 
     @dataclass(frozen=True)
@@ -4178,8 +4203,12 @@ data:
                 else profile.default_effect or natural_effect
             )
             auto = pinned_effect or default
-            effect = option if option in EFFECTS else auto
-            mode = "manual" if option in EFFECTS else "pinned" if pinned_effect else "auto"
+            choices = EFFECTS
+            if profile.matrix:
+                auto = MATRIX_COUNTERPARTS[auto]
+                choices = MATRIX_EFFECTS
+            effect = option if option in choices else auto
+            mode = "manual" if option in choices else "pinned" if pinned_effect else "auto"
             drive = SECTION_DRIVE[self.section]
             features = info.features()
             config = effect_config(effect, palette, features, drive)
@@ -4199,6 +4228,9 @@ data:
                 config.update(frequency_range="Beat", mirror=False, multiplier=0.6 + drive)
             elif effect == "gradient":
                 config.update(mirror=False, gradient_roll=0.8, speed=1.5 + 4 * drive)
+            elif effect == "equalizer2d":
+                # The matrix's look from before Music Mode drove it.
+                config.update(bands=64, center=True, frequency_range="Lows (beat+bass)")
             return StripLook(auto, effect, config, mode)
 
         def _colour_override(self) -> Palette | None:
@@ -4290,11 +4322,12 @@ data:
                     # The player's own LedFx shows strip_looks: stop this
                     # LedFx's stream so the two never fight over the strip.
                     for virtual in list(self._sent):
-                        self._sent.pop(virtual, None)
-                        await self._ledfx(virtual, "DELETE")
-                    return
+                        if not self._local(virtual):
+                            self._sent.pop(virtual, None)
+                            await self._ledfx(virtual, "DELETE")
                 for virtual in self._active_strips():
-                    await self._send(virtual, decision)
+                    if not self.external_ledfx or self._local(virtual):
+                        await self._send(virtual, decision)
 
         def _active_strips(self) -> list[str]:
             return [
@@ -4302,6 +4335,11 @@ data:
                 for toggle, virtual in self.config.strips.items()
                 if self._is_on(toggle)
             ]
+
+        def _local(self, virtual: str) -> bool:
+            """Whether this zone's LedFx keeps the output while an external
+            player's LedFx shows the strips: the matrix, which that LedFx lacks."""
+            return self._strip_profiles[virtual].matrix
 
         @staticmethod
         def _same_track(left: Decision, right: Decision) -> bool:
@@ -4355,7 +4393,7 @@ data:
                     and self._is_on(self.config.enabled)
                     and self._is_on(toggle)
                     and not self.ledfx_manual
-                    and not self.external_ledfx
+                    and (not self.external_ledfx or self._local(virtual))
                 ):
                     await self._send(virtual, decision)
 
@@ -5042,7 +5080,7 @@ data:
                     "strip_looks": {
                         virtual: {"type": look.effect, "config": look.config}
                         for virtual, look in decision.outputs.items()
-                        if virtual in self._active_strips()
+                        if virtual in self._active_strips() and not self._local(virtual)
                     },
                     "drop_flash_count": self.drop_flash_count,
                     "effect_config": {
@@ -7147,6 +7185,25 @@ data:
         (("r&b", "rnb", "soul", "funk", "jazz", "reggae", "blues"), "smooth"),
     )
 
+    # 2D effects for an LED matrix virtual, each the counterpart of a strip
+    # effect, so the matrix follows the genre, album pins and default effect the
+    # strip would play. The matrix's effect dropdown offers exactly these.
+    MATRIX_COUNTERPARTS: dict[str, str] = {
+        "melt": "soap2d",
+        "lava_lamp": "plasma2d",
+        "power": "equalizer2d",
+        "energy": "bands_matrix",
+        "scroll": "waterfall2d",
+        "bands": "bands_matrix",
+        "strobe": "concentric",
+        "wavelength": "equalizer2d",
+        "blade_power_plus": "equalizer2d",
+        "gradient": "noise2d",
+    }
+    MATRIX_EFFECTS: tuple[str, ...] = tuple(dict.fromkeys(MATRIX_COUNTERPARTS.values())) + (
+        "digitalrain2d",
+    )
+
     GRADIENT_EFFECTS = frozenset(
         {
             "melt",
@@ -7157,6 +7214,7 @@ data:
             "strobe",
             "blade_power_plus",
             "gradient",
+            *MATRIX_EFFECTS,
         }
     )
     TRIAD_EFFECTS = frozenset({"energy", "scroll"})
