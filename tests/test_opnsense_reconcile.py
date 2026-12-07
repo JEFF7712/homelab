@@ -1816,6 +1816,71 @@ class StaticRouteReconciliationTests(unittest.TestCase):
 
         reconcile_static_routes(StaticClient(), self.desired())
 
+    def test_retries_route_while_new_gateway_is_not_listed_yet(self) -> None:
+        state = {"gateways": [], "routes": []}
+        stale = {
+            "result": "failed",
+            "validations": {"route.gateway": "Specify a valid gateway"},
+        }
+        rejections = [stale, stale]
+
+        class StaticClient:
+            def get(self, path: str) -> object:
+                if path == "/api/routing/settings/searchGateway":
+                    return {"rows": state["gateways"]}
+                return {"rows": state["routes"]}
+
+            def post(self, path: str, payload: object) -> object:
+                if path == "/api/routing/settings/addGateway":
+                    item = payload["gateway_item"]
+                    state["gateways"].append(
+                        {
+                            "uuid": "uuid-gw-h4",
+                            "name": item["name"],
+                            "interface": item["interface"],
+                            "gateway": item["gateway"],
+                            "descr": item["descr"],
+                            "disabled": item["disabled"],
+                        }
+                    )
+                if path == "/api/routes/routes/addroute":
+                    if rejections:
+                        return rejections.pop()
+                    item = payload["route"]
+                    state["routes"].append(
+                        {
+                            "uuid": "uuid-route-vip",
+                            "network": item["network"],
+                            "gateway": item["gateway"],
+                            "descr": item["descr"],
+                            "enabled": item["enabled"],
+                        }
+                    )
+                return {"result": "saved"}
+
+        sleeps: list[float] = []
+        reconcile_static_routes(StaticClient(), self.desired()[:1], sleep=sleeps.append)
+        self.assertEqual(sleeps, [5.0, 5.0])
+        self.assertEqual(state["routes"][0]["gateway"], "GW_HOMELAB_04")
+
+    def test_gateway_validation_without_new_gateway_fails_at_once(self) -> None:
+        state = self.live_state()
+        state["routes"][0]["gateway"] = "GW_ADGUARD_NETBIRD"
+
+        class StaticClient:
+            def get(self, path: str) -> object:
+                if path == "/api/routing/settings/searchGateway":
+                    return {"rows": state["gateways"]}
+                return {"rows": state["routes"]}
+
+            def post(self, path: str, payload: object) -> object:
+                return {"result": "failed", "validations": {"route.gateway": "invalid"}}
+
+        sleeps: list[float] = []
+        with self.assertRaisesRegex(RuntimeError, "OPNsense store failed"):
+            reconcile_static_routes(StaticClient(), self.desired(), sleep=sleeps.append)
+        self.assertEqual(sleeps, [])
+
     def test_refuses_unknown_live_route_without_writing(self) -> None:
         class StaticClient:
             def get(self, path: str) -> object:

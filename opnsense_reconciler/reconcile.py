@@ -379,7 +379,7 @@ def _require_stored(response: object) -> None:
         or response.get("result") == "failed"
         or "validations" in response
     ):
-        raise RuntimeError(f"BGP neighbor store failed: {response}")
+        raise RuntimeError(f"OPNsense store failed: {response}")
 
 
 def verify_bgp(
@@ -992,6 +992,7 @@ GATEWAY_RECONFIGURE = "/api/routing/settings/reconfigure"
 def reconcile_static_routes(
     client: Client,
     desired_routes: list[dict[str, object]],
+    sleep: Callable[[float], None] = time.sleep,
 ) -> None:
     desired_by_network = _desired_static_routes(desired_routes)
     desired_gateways = _desired_gateways(desired_by_network)
@@ -1021,19 +1022,21 @@ def reconcile_static_routes(
     for network, desired in desired_by_network.items():
         live = live_by_network.get(network)
         if live is None:
-            _require_stored(
-                client.post(
-                    STATIC_ROUTE_ADD,
-                    {"route": _serialize_static_route(desired)},
-                )
+            _store_route(
+                client,
+                STATIC_ROUTE_ADD,
+                {"route": _serialize_static_route(desired)},
+                gateways_changed,
+                sleep,
             )
             changed = True
         elif _normalize_static_route(live) != _normalize_static_route(desired):
-            _require_stored(
-                client.post(
-                    f"/api/routes/routes/setroute/{live['uuid']}",
-                    {"route": _serialize_static_route(desired)},
-                )
+            _store_route(
+                client,
+                f"/api/routes/routes/setroute/{live['uuid']}",
+                {"route": _serialize_static_route(desired)},
+                gateways_changed,
+                sleep,
             )
             changed = True
     if changed:
@@ -1076,6 +1079,35 @@ def _sync_gateways(
             )
             changed = True
     return changed
+
+
+# OPNsense validates a route's gateway against a cached gateway list, so a
+# gateway created moments earlier is rejected as invalid for a while (the
+# first Jellyfin VIP move on 2026-12-07 failed this way and passed on retry).
+GATEWAY_CACHE_RETRIES = 12
+GATEWAY_CACHE_WAIT_SECONDS = 5.0
+
+
+def _store_route(
+    client: Client,
+    path: str,
+    payload: dict[str, object],
+    gateway_just_created: bool,
+    sleep: Callable[[float], None],
+) -> None:
+    for attempt in range(GATEWAY_CACHE_RETRIES + 1):
+        response = client.post(path, payload)
+        validations = (
+            response.get("validations") if isinstance(response, dict) else None
+        )
+        stale_gateway = isinstance(validations, dict) and "route.gateway" in validations
+        if (
+            not (gateway_just_created and stale_gateway)
+            or attempt == GATEWAY_CACHE_RETRIES
+        ):
+            _require_stored(response)
+            return
+        sleep(GATEWAY_CACHE_WAIT_SECONDS)
 
 
 def _serialize_static_route(route: dict[str, object]) -> dict[str, object]:

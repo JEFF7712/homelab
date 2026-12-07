@@ -25,6 +25,15 @@ pages. The host prompt cache is off
 (`cache-ram = 0`): its 8 GiB default grew with every new page image. DRY
 sampling (`dry-multiplier = 0.8`) is on by default to stop repetition loops;
 a request can override it.
+
+Transcription clients (long page outputs) should send `repeat_penalty: 1.1` and
+`repeat_last_n: 256` per request. DRY's default newline breaker lets whole-line
+loops through (`&\text{ } \\` rows to the token cap); 1.1 stopped them and
+stayed faithful, while 1.15 invented content on a dense integral table (canvas
+trials, 2026-12-07). It is not a server default because short structured
+outputs such as Karakeep's tags repeat JSON punctuation legitimately. Prompts
+should also ban drawing code (TikZ, SVG, arrays of blank cells) and show a
+concrete figure description rather than a placeholder, which the model copies.
 Context is 8192 tokens and one request runs at a time; images are capped at
 3072 tokens. Clients should treat it as a batch service: send one request at a
 time, allow minutes per request, and retry on 503.
