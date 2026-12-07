@@ -17,6 +17,8 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from timeline import SCHEMA_VERSION
+
 # A song that failed this many times is not tried again until it is asked
 # for on demand.
 MAX_FAILURES = 2
@@ -57,7 +59,14 @@ def relative_key(root: Path, path: Path) -> str:
 
 
 def store_name(relative: str) -> str:
-    return hashlib.sha256(relative.encode()).hexdigest()[:32] + ".json"
+    """The timeline's file name. It carries the schema version, so a song
+    analysed by an older analyzer counts as not done and is analysed again
+    (its old file is removed when the new one is saved)."""
+    return f"{_key(relative)}.v{SCHEMA_VERSION}.json"
+
+
+def _key(relative: str) -> str:
+    return hashlib.sha256(relative.encode()).hexdigest()[:32]
 
 
 @dataclass
@@ -105,6 +114,9 @@ class Store:
     def save(self, relative: str, timeline: dict[str, Any]) -> None:
         with self._lock:
             self._save(store_name(relative), timeline)
+            for old in self.directory.glob(f"{_key(relative)}.*json"):
+                if old.name != store_name(relative):
+                    old.unlink(missing_ok=True)
             self._failures.pop(relative, None)
             self._save("failures.json", self._failures)
 
@@ -157,11 +169,7 @@ class Store:
 
     def status(self) -> Status:
         with self._lock:
-            done = sum(
-                1
-                for p in self.directory.glob("*.json")
-                if p.name not in ("queue.json", "failures.json")
-            )
+            done = sum(1 for _ in self.directory.glob(f"*.v{SCHEMA_VERSION}.json"))
             return Status(
                 queued_now=len(self._now),
                 queued_batch=len(self._batch),

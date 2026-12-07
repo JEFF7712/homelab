@@ -70,8 +70,35 @@ def onset_envelope(audio: np.ndarray, sr: int) -> list[float]:
     return np.maximum(0.0, np.diff(level, prepend=level[:1])).tolist()
 
 
-def read_stems(stems: Path) -> tuple[np.ndarray, np.ndarray, int]:
-    """Mono low band (drums and bass) and full mix from demucs' WAV stems.
+def stem_levels(tracks: dict[str, np.ndarray], sr: int) -> dict[str, list[float]]:
+    """RMS of each stem per 1 / STEM_FPS seconds."""
+    hop = sr // timeline.STEM_FPS
+    levels = {}
+    for name, audio in tracks.items():
+        frames = len(audio) // hop
+        blocks = audio[: frames * hop].reshape(frames, hop)
+        levels[name] = np.sqrt(np.mean(blocks**2, axis=1)).tolist()
+    return levels
+
+
+def onset_strength_at(audio: np.ndarray, sr: int, times: list[float]) -> list[float]:
+    """The strongest onset within 40 ms of each time."""
+    hop = 512
+    envelope = librosa.onset.onset_strength(y=audio, sr=sr, hop_length=hop)
+    reach = max(1, round(0.04 * sr / hop))
+    strengths = []
+    for moment in times:
+        centre = round(moment * sr / hop)
+        window = envelope[max(0, centre - reach) : centre + reach + 1]
+        strengths.append(float(window.max()) if window.size else 0.0)
+    return strengths
+
+
+def read_stems(
+    stems: Path,
+) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray], int]:
+    """Mono low band (drums and bass), full mix and each stem, from
+    demucs' WAV stems.
     The stems, not the source file: libsndfile fails to seek in some FLACs
     ("Internal psf_fseek() failed"), and the stems add up to the mix."""
     tracks = {}
@@ -83,9 +110,10 @@ def read_stems(stems: Path) -> tuple[np.ndarray, np.ndarray, int]:
     if len(rates) != 1:
         raise ValueError("demucs stems disagree on sample rate")
     length = min(len(t) for t in tracks.values())
-    low = tracks["drums"][:length] + tracks["bass"][:length]
-    mix = sum(t[:length] for t in tracks.values())
-    return low, mix, rates.pop()
+    tracks = {name: t[:length] for name, t in tracks.items()}
+    low = tracks["drums"] + tracks["bass"]
+    mix = sum(tracks.values())
+    return low, mix, tracks, rates.pop()
 
 
 def analyze(path: Path, relative: str, work: Path, device: str) -> dict[str, Any]:
@@ -103,22 +131,34 @@ def analyze(path: Path, relative: str, work: Path, device: str) -> dict[str, Any
             keep_byproducts=True,
             multiprocess=False,
         )
-        low, mix, sr = read_stems(work / "demix" / "htdemucs" / path.stem)
+        low, mix, tracks, sr = read_stems(work / "demix" / "htdemucs" / path.stem)
         onsets = onset_envelope(mix.astype(np.float32), sr)
         duration = len(mix) / sr
         beats = [float(t) for t in result.beats]
+        bpm = float(result.bpm or 0)
+        drums = tracks["drums"].astype(np.float32)
+        middles = [(a + b) / 2 for a, b in zip(beats, beats[1:])]
+        tempo_beats, tempo_bpm, doubled = timeline.undouble(
+            beats,
+            bpm,
+            onset_strength_at(drums, sr, beats),
+            onset_strength_at(drums, sr, middles),
+        )
         return timeline.build(
             path=relative,
             duration=duration,
-            bpm=float(result.bpm or 0),
+            bpm=bpm,
             beats=beats,
             downbeats=[float(t) for t in result.downbeats],
             segments=[
                 timeline.Section(float(s.start), float(s.end), str(s.label))
                 for s in result.segments
             ],
-            beat_energy=beat_energy(low, sr, beats, float(result.bpm or 0)),
+            beat_energy=beat_energy(low, sr, beats, bpm),
             onsets=onsets,
+            stems=stem_levels(tracks, sr),
+            tempo_beats=tempo_beats if doubled else None,
+            tempo_bpm=tempo_bpm if doubled else None,
         )
     finally:
         shutil.rmtree(work, ignore_errors=True)

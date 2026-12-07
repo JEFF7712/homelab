@@ -18,7 +18,8 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import Any
 
-SCHEMA_VERSION = 1
+# 2: per-stem loudness (stems) and the half-time tempo fix (tempo_doubled).
+SCHEMA_VERSION = 2
 ENVELOPE_FPS = 50
 
 # Harmonix labels All-In-One emits; start and end mark silence.
@@ -130,6 +131,57 @@ def decode_envelope(encoded: str) -> list[int]:
     return list(base64.b64decode(encoded))
 
 
+# Stem loudness frames per second: enough for swells and vocal entries, not
+# for single hits (LedFx reacts to those itself).
+STEM_FPS = 10
+STEM_NAMES = ("drums", "bass", "vocals", "other")
+
+
+def encode_stems(levels: dict[str, Sequence[float]]) -> dict[str, Any]:
+    """RMS loudness per stem at STEM_FPS as base64 bytes, all on one scale
+    (the loudest stem's 99th percentile is 255), so stems compare: a vocal
+    at 40 is quieter than drums at 200."""
+    top = max((_percentile(v, 0.99) for v in levels.values() if v), default=0.0)
+    top = top or 1.0
+    encoded: dict[str, Any] = {"fps": STEM_FPS}
+    for name in STEM_NAMES:
+        values = levels.get(name, ())
+        data = bytes(min(255, max(0, round(255 * v / top))) for v in values)
+        encoded[name] = base64.b64encode(data).decode("ascii")
+    return encoded
+
+
+# All-In-One sometimes counts half-time (Ken Carson at 71 BPM, really about
+# 142). Below DOUBLE_BELOW_BPM, when the drums hit between the beats nearly as
+# hard as on them, the half-beats are beats too.
+DOUBLE_BELOW_BPM = 100.0
+OFFBEAT_RATIO = 0.6
+
+
+def undouble(
+    beats: Sequence[float],
+    bpm: float,
+    on_beat: Sequence[float],
+    off_beat: Sequence[float],
+) -> tuple[list[float], float, bool]:
+    """(beats, bpm, doubled): on_beat[i] is the drums' onset strength at
+    beats[i], off_beat[i] halfway to the next beat (one fewer than beats).
+    Downbeats are unchanged: bars stay bars."""
+    if (
+        bpm <= 0
+        or bpm >= DOUBLE_BELOW_BPM
+        or len(beats) < 8
+        or len(off_beat) != len(beats) - 1
+        or _mean(off_beat) < OFFBEAT_RATIO * max(_mean(on_beat), 1e-9)
+    ):
+        return list(beats), bpm, False
+    doubled: list[float] = []
+    for first, second in zip(beats, beats[1:]):
+        doubled += [first, (first + second) / 2]
+    doubled.append(beats[-1])
+    return doubled, bpm * 2, True
+
+
 def build(
     *,
     path: str,
@@ -140,14 +192,21 @@ def build(
     segments: Sequence[Section],
     beat_energy: Sequence[float],
     onsets: Sequence[float],
+    stems: dict[str, Sequence[float]] | None = None,
+    tempo_beats: Sequence[float] | None = None,
+    tempo_bpm: float | None = None,
 ) -> dict[str, Any]:
-    """The stored timeline for one song."""
+    """The stored timeline for one song. Drops come from beats (the grid
+    beat_energy was measured on); tempo_beats and tempo_bpm, when given,
+    replace them in the output (the half-time fix)."""
+    doubled = tempo_beats is not None
     return {
         "version": SCHEMA_VERSION,
         "path": path,
         "duration": round(duration, 3),
-        "bpm": round(bpm),
-        "beats": [round(t, 3) for t in beats],
+        "bpm": round(tempo_bpm if tempo_bpm is not None else bpm),
+        "tempo_doubled": doubled,
+        "beats": [round(t, 3) for t in (tempo_beats if doubled else beats)],
         "downbeats": [round(t, 3) for t in downbeats],
         "sections": [
             {"start": round(s.start, 3), "end": round(s.end, 3), "label": s.label}
@@ -158,4 +217,5 @@ def build(
             for d in find_drops(beats, downbeats, beat_energy)
         ],
         "envelope": {"fps": ENVELOPE_FPS, "data": encode_envelope(onsets)},
+        "stems": encode_stems(stems or {}),
     }

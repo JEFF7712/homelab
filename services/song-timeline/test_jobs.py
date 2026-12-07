@@ -85,5 +85,22 @@ class TestStore(unittest.TestCase):
         self.assertEqual((status.done, status.queued_batch), (1, 2))
 
 
+class TestVersions(unittest.TestCase):
+    def test_older_timelines_count_as_not_done_and_are_replaced(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            old = path / jobs.store_name("a").replace(f".v{jobs.SCHEMA_VERSION}", "")
+            old.write_text('{"version": 1}')
+            store = jobs.Store(path)
+            self.assertFalse(store.has("a"))
+            self.assertIsNone(store.timeline("a"))
+            self.assertEqual(store.ask_batch(["a"]), 1)
+            self.assertEqual(store.status().done, 0)
+            store.save("a", {"version": jobs.SCHEMA_VERSION})
+            self.assertFalse(old.exists())
+            self.assertTrue(store.has("a"))
+            self.assertEqual(store.status().done, 1)
+
+
 if __name__ == "__main__":
     unittest.main()
