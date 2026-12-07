@@ -959,6 +959,7 @@ class TestZones(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ledfx.targets[3:], [("bedroom", "POST")])
         sensor = hass.states.get("sensor.music_director_bedroom").attributes
         self.assertNotIn("matrix", sensor["strip_looks"])
+        self.assertEqual(sensor["matrix_looks"], {})
 
         select("Auto")
         await hass.settle()
@@ -977,6 +978,10 @@ class TestZones(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(ledfx.targets[2:], [("bedroom", "DELETE"), ("matrix", "POST")])
         sensor = hass.states.get("sensor.music_director_bedroom").attributes
         self.assertEqual(list(sensor["strip_looks"]), ["bedroom"])
+        # The laptop's LedFx gets the matrix's look apart from the strips'.
+        look = sensor["matrix_looks"]["matrix"]
+        self.assertEqual(look["type"], sensor["strip_effects"]["matrix"])
+        self.assertIn("gradient", look["config"])
 
     def test_zone_controls_are_named_by_zone(self) -> None:
         shared, hass, _ = make_director()

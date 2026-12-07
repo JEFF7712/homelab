@@ -5110,6 +5110,14 @@ data:
                         for virtual, look in decision.outputs.items()
                         if virtual in self._active_strips() and not self._local(virtual)
                     },
+                    # The matrix's look the same way, kept apart so a player's
+                    # LedFx with no matrix virtual can ignore it: the laptop's
+                    # LedFx renders it for the laptop streamer.
+                    "matrix_looks": {
+                        virtual: {"type": look.effect, "config": look.config}
+                        for virtual, look in decision.outputs.items()
+                        if virtual in self._active_strips() and self._local(virtual)
+                    },
                     "drop_flash_count": self.drop_flash_count,
                     "effect_config": {
                         k: v for k, v in decision.primary.config.items() if k != "gradient"

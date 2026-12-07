@@ -685,7 +685,12 @@ Differences from the shared spaces:
   so with Spotify Vinyl its Auto shows the vinyl. The laptop streamer
   (`services/led-matrix/laptop_streamer.py`, run on the laptop) holds the
   matrix in Laptop mode only while that sensor is on and the display is
-  powered, and hands it back to Auto otherwise.
+  powered, and hands it back to Auto otherwise. While it holds the matrix it
+  shows the DDP frames it receives on UDP 4048, falling back to its own
+  visualizer: the laptop's LedFx renders `matrix_looks` (the matrix's
+  `{virtual: {type, config}}` on `sensor.music_director_bedroom`, apart
+  from `strip_looks`) to a 64x64 virtual sending DDP to 127.0.0.1:4048, so
+  the matrix keeps the chosen effect and colours with the laptop's audio.
   `input_boolean.bedroom_music_mode_matrix` switches it in or out,
   powering the display with it. While the laptop drives the strip
   (`external_ledfx`), the matrix stays on nas-01's LedFx and is left out of
