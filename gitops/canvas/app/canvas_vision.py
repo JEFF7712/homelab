@@ -31,13 +31,15 @@ from typing import Any
 import canvas_data as data
 import canvas_pdf
 
-PROMPT_VERSION = 1
+PROMPT_VERSION = 2
 PROMPT = (
     "Transcribe this course page exactly as written. Use Markdown for structure "
     "and LaTeX between $...$ or $$...$$ for every mathematical expression. Keep "
     "the author's wording: do not solve, explain or add anything. Write "
-    "[illegible] for what you cannot read and describe a figure briefly as "
-    "[figure: ...]. End with one line, 'Topics: ', naming the concepts on the page."
+    "[illegible] for what you cannot read. Replace each diagram, graph or "
+    "drawing with one line, [figure: what it shows], and never write TikZ, "
+    "SVG, plotting code or ASCII art. End with one line, 'Topics: ', naming "
+    "the concepts on the page."
 )
 Opener = Callable[..., Any]
 # A shared gateway answers these while it loads a model or is busy.
@@ -61,6 +63,7 @@ class Settings:
         max_side: int = 1280,
         timeout: float = 600,
         idle: float = 600,
+        hours: tuple[int, int] | None = None,
     ) -> None:
         self.url = url.rstrip("/")
         self.model = model
@@ -69,6 +72,15 @@ class Settings:
         self.max_side = max_side
         self.timeout = timeout
         self.idle = idle
+        # Local hours [start, end) when transcription may run; None is always.
+        self.hours = hours
+
+    def open_now(self, hour: int | None = None) -> bool:
+        if self.hours is None:
+            return True
+        hour = time.localtime().tm_hour if hour is None else hour
+        start, end = self.hours
+        return start <= hour < end if start <= end else hour >= start or hour < end
 
     @classmethod
     def from_env(cls) -> Settings | None:
@@ -77,6 +89,11 @@ class Settings:
             return None
         token_file = os.environ.get("CANVAS_VISION_TOKEN_FILE", "")
         token = Path(token_file).read_text().strip() if token_file else None
+        window = os.environ.get("CANVAS_VISION_HOURS", "").strip()
+        hours = None
+        if window:
+            start, end = (int(h) % 24 for h in window.split("-", 1))
+            hours = (start, end)
         return cls(
             url,
             os.environ.get("CANVAS_VISION_MODEL", "qwen3-vl-4b"),
@@ -85,6 +102,7 @@ class Settings:
             int(os.environ.get("CANVAS_VISION_MAX_SIDE", "1280")),
             float(os.environ.get("CANVAS_VISION_TIMEOUT", "600")),
             float(os.environ.get("CANVAS_VISION_IDLE", "600")),
+            hours,
         )
 
 
@@ -237,6 +255,8 @@ class Transcriber:
                 for number in todo:
                     if (stop and stop.is_set()) or (limit and done >= limit):
                         return done
+                    if limit is None and not self.settings.open_now():
+                        return done  # the shared GPU is for others now
                     try:
                         record["pages"][str(number)] = self.page(entry, number, pdfium)
                         done += 1
@@ -253,6 +273,9 @@ class Transcriber:
         """Keep transcribing in the background; an unreachable endpoint or a
         bad page waits for the next round instead of stopping the worker."""
         while not stop.is_set():
+            if not self.settings.open_now():
+                stop.wait(self.settings.idle)
+                continue
             started = time.time()
             try:
                 done = self.run_once(stop)
