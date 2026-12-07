@@ -636,5 +636,45 @@ def gradient(palette: Palette) -> str:
     )
 
 
+# The LED matrix's 2D effects read flat with the strip's near-single colour,
+# so its gradient is a gentle sweep: neighbouring hues up to
+# MATRIX_HUE_SPREAD either side of the primary, from a deeper shade through
+# the full colour to a lighter tint.
+MATRIX_HUE_SPREAD = 14.0
+# Per stop, left to right: (hue offset as a fraction of the spread, value,
+# saturation scale). Shades are applied after the LED colour, which is
+# always at full value.
+MATRIX_STOPS = (
+    (-1.0, 0.55, 1.0),
+    (-0.35, 1.0, 1.0),
+    (0.35, 1.0, 0.6),
+    (1.0, 0.8, 0.95),
+)
+MATRIX_POSITIONS = (0, 35, 70, 100)
+
+
+def _shade(rgb: RGB, value: float, saturation: float) -> RGB:
+    h, s, v = colorsys.rgb_to_hsv(*(c / 255 for c in rgb))
+    r, g, b = colorsys.hsv_to_rgb(h, s * saturation, v * value)
+    return (round(r * 255), round(g * 255), round(b * 255))
+
+
+def matrix_gradient(palette: Palette) -> str:
+    """A CSS linear-gradient for the matrix: a slight sweep of hue and shade
+    around the primary, even for one-colour covers. An exact colour keeps
+    its hue and varies only in shade."""
+    stops = []
+    for (offset, value, saturation), position in zip(
+        MATRIX_STOPS, MATRIX_POSITIONS, strict=True
+    ):
+        base = (
+            palette.rgb
+            if palette.rgb is not None
+            else _strip(palette, palette.hue + offset * MATRIX_HUE_SPREAD)
+        )
+        stops.append((_shade(base, value, saturation), position))
+    return _css(stops)
+
+
 def to_hex(rgb: RGB) -> str:
     return "#{:02x}{:02x}{:02x}".format(*rgb)

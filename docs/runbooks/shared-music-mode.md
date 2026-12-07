@@ -728,12 +728,18 @@ speakers, headphones or the Bose over its own Bluetooth). Two paths carry it:
   directly, drives the bedroom strip while the laptop plays. The laptop
   entry has `external_ledfx: true`: while it is the followed player the
   Director deletes its effect on nas-01's LedFx (so the two never stream to
-  the strip together), skips drop flashes, and publishes on
+  the strip together) and publishes on
   `sensor.music_director_bedroom`: `player` (the followed entity),
-  `external_ledfx`, and `strip_looks` (`{virtual: {type, config}}` for each
-  taking-part strip, ready to `POST /api/virtuals/<id>/effects`). A service
-  on the laptop applies `strip_looks` to its LedFx while `external_ledfx` is
-  true and Bedroom Music Mode is on, and deletes the effect otherwise. Only
+  `external_ledfx`, `strip_looks` (`{virtual: {type, config}}` for each
+  taking-part strip, ready to `POST /api/virtuals/<id>/effects`),
+  `matrix_looks` (the same for the matrix) and `flash` (`{seq, tools}`:
+  each drop flash or test flash raises `seq`, and `tools` holds a LedFx
+  oneshot payload per output, ready to `POST /api/virtuals_tools/<id>`).
+  Live-audio drops come from nas-01's LedFx, which cannot hear the laptop,
+  so in laptop mode only song-timeline drop cues and the test button flash.
+  A service on the laptop applies the looks to its LedFx while
+  `external_ledfx` is true and Bedroom Music Mode is on, deletes the
+  effects otherwise, and plays `flash` once per new `seq`. Only
   outbound connections: the laptop reads Home Assistant and sends DDP to
   the WLED strip on its own network.
 

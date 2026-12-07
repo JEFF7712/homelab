@@ -11,7 +11,7 @@ import zlib
 from dataclasses import dataclass
 from typing import Any
 
-from .palette import Palette, gradient, to_hex, triad
+from .palette import Palette, gradient, matrix_gradient, to_hex, triad
 
 FAMILIES: dict[str, tuple[str, ...]] = {
     "calm": ("melt", "lava_lamp"),
@@ -251,8 +251,10 @@ def effect_config(
     every other key with its schema default. Drive is the song section's
     push on the dynamics."""
     colours = triad(palette)
-    if effect in GRADIENT_EFFECTS:
-        config: dict[str, Any] = {"gradient": gradient(palette)}
+    if effect in MATRIX_EFFECTS:
+        config: dict[str, Any] = {"gradient": matrix_gradient(palette)}
+    elif effect in GRADIENT_EFFECTS:
+        config = {"gradient": gradient(palette)}
         if effect == "power":
             config["sparks_color"] = to_hex(colours[2])
     elif effect in TRIAD_EFFECTS:

@@ -2855,7 +2855,9 @@ data:
         async def preview_drop(call: ServiceCall) -> None:
             if not await by_zone[call.data["zone"]].preview_drop():
                 raise ServiceValidationError(
-                    "Enable Music Mode, Flash on drops, and at least one strip to test the flash."
+                    "To test the flash, turn on Music Mode, Flash on drops and at least "
+                    "one strip or the matrix, turn off LedFx Manual, and let a track "
+                    "start playing."
                 )
 
         hass.services.async_register(
@@ -3622,6 +3624,10 @@ data:
             self.drops = DropDetector()
             self.drop_flash = True
             self.drop_flash_count = 0
+            # The last flash published for an external_ledfx player's LedFx and
+            # its sequence number, which rises once per flash.
+            self.flash_seq = 0
+            self.flash_tools: dict[str, dict[str, Any]] = {}
             self._strip_profiles = {
                 virtual: config.profiles.get(virtual, StripProfile(config.effect_select))
                 for virtual in config.strips.values()
@@ -3754,8 +3760,13 @@ data:
                 or decision is None
                 or (not preview and not decision.title)
                 or not self._is_on(self.config.enabled)
-                or not any(
-                    self._running(virtual, decision) for virtual in self._active_strips()
+                or not (
+                    self._active_strips()
+                    if self.external_ledfx
+                    else any(
+                        self._running(virtual, decision)
+                        for virtual in self._active_strips()
+                    )
                 )
                 or (self._flash_task is not None and not self._flash_task.done())
             ):
@@ -3772,6 +3783,21 @@ data:
             assert task is not None
             return await task
 
+        def _flash_tool(self, virtual: str, look: StripLook) -> tuple[int, dict[str, Any]]:
+            """The flash's length in ms and its LedFx oneshot tool payload, for
+            POST /api/virtuals_tools/<virtual>."""
+            gain = self._strip_profiles[virtual].gain
+            # The counter stays softer and takes longer to settle.
+            ramp, hold, fade = (90, 200, 850) if gain < 1 else (50, 140, 500)
+            return ramp + hold + fade, {
+                "tool": "oneshot",
+                "color": look.config["background_color"],
+                "ramp": ramp,
+                "hold": hold,
+                "fade": fade,
+                "brightness": min(gain, look.config["brightness"] * 1.4),
+            }
+
         async def _run_flash(self, start: Decision, preview: bool) -> bool:
             """Ask LedFx to blend a short accent over the running pixels."""
             duration = 0
@@ -3785,38 +3811,42 @@ data:
                         or self.ledfx_manual
                     ):
                         return False
-                    taps = []
-                    for virtual in self._active_strips():
-                        if not self._running(virtual, self._decision):
-                            continue
-                        look = self._sent[virtual].outputs[virtual]
-                        gain = self._strip_profiles[virtual].gain
-                        # The counter stays softer and takes longer to settle.
-                        ramp, hold, fade = (90, 200, 850) if gain < 1 else (50, 140, 500)
-                        accent = look.config["background_color"]
-                        payload = {
-                            "tool": "oneshot",
-                            "color": accent,
-                            "ramp": ramp,
-                            "hold": hold,
-                            "fade": fade,
-                            "brightness": min(gain, look.config["brightness"] * 1.4),
-                        }
-                        taps.append(
-                            (
-                                ramp + hold + fade,
-                                self._ledfx(virtual, "POST", payload, tool=True),
+                    if self.external_ledfx:
+                        # The player's own LedFx runs the looks: publish the
+                        # flash for it (the flash attribute) instead.
+                        tools = {
+                            virtual: self._flash_tool(
+                                virtual, self._decision.outputs[virtual]
                             )
+                            for virtual in self._active_strips()
+                        }
+                        duration = max((length for length, _ in tools.values()), default=0)
+                        if duration:
+                            self.flash_seq += 1
+                            self.flash_tools = {
+                                virtual: payload for virtual, (_, payload) in tools.items()
+                            }
+                            self._publish(self._decision)
+                    else:
+                        taps = []
+                        for virtual in self._active_strips():
+                            if not self._running(virtual, self._decision):
+                                continue
+                            length, payload = self._flash_tool(
+                                virtual, self._sent[virtual].outputs[virtual]
+                            )
+                            taps.append(
+                                (length, self._ledfx(virtual, "POST", payload, tool=True))
+                            )
+                        results = await asyncio.gather(*(request for _, request in taps))
+                        duration = max(
+                            (
+                                length
+                                for (length, _), ok in zip(taps, results, strict=True)
+                                if ok
+                            ),
+                            default=0,
                         )
-                    results = await asyncio.gather(*(request for _, request in taps))
-                    duration = max(
-                        (
-                            length
-                            for (length, _), ok in zip(taps, results, strict=True)
-                            if ok
-                        ),
-                        default=0,
-                    )
                     if duration and not preview and self._decision is not None:
                         self.drop_flash_count += 1
                         self._publish(self._decision)
@@ -5116,6 +5146,9 @@ data:
                         if virtual in self._active_strips() and self._is_matrix(virtual)
                     },
                     "drop_flash_count": self.drop_flash_count,
+                    # A flash for that LedFx to play once each time seq rises:
+                    # each tool payload POSTs to /api/virtuals_tools/<id>.
+                    "flash": {"seq": self.flash_seq, "tools": self.flash_tools},
                     "effect_config": {
                         k: v for k, v in decision.primary.config.items() if k != "gradient"
                     },
@@ -6411,6 +6444,46 @@ data:
         )
 
 
+    # The LED matrix's 2D effects read flat with the strip's near-single colour,
+    # so its gradient is a gentle sweep: neighbouring hues up to
+    # MATRIX_HUE_SPREAD either side of the primary, from a deeper shade through
+    # the full colour to a lighter tint.
+    MATRIX_HUE_SPREAD = 14.0
+    # Per stop, left to right: (hue offset as a fraction of the spread, value,
+    # saturation scale). Shades are applied after the LED colour, which is
+    # always at full value.
+    MATRIX_STOPS = (
+        (-1.0, 0.55, 1.0),
+        (-0.35, 1.0, 1.0),
+        (0.35, 1.0, 0.6),
+        (1.0, 0.8, 0.95),
+    )
+    MATRIX_POSITIONS = (0, 35, 70, 100)
+
+
+    def _shade(rgb: RGB, value: float, saturation: float) -> RGB:
+        h, s, v = colorsys.rgb_to_hsv(*(c / 255 for c in rgb))
+        r, g, b = colorsys.hsv_to_rgb(h, s * saturation, v * value)
+        return (round(r * 255), round(g * 255), round(b * 255))
+
+
+    def matrix_gradient(palette: Palette) -> str:
+        """A CSS linear-gradient for the matrix: a slight sweep of hue and shade
+        around the primary, even for one-colour covers. An exact colour keeps
+        its hue and varies only in shade."""
+        stops = []
+        for (offset, value, saturation), position in zip(
+            MATRIX_STOPS, MATRIX_POSITIONS, strict=True
+        ):
+            base = (
+                palette.rgb
+                if palette.rgb is not None
+                else _strip(palette, palette.hue + offset * MATRIX_HUE_SPREAD)
+            )
+            stops.append((_shade(base, value, saturation), position))
+        return _css(stops)
+
+
     def to_hex(rgb: RGB) -> str:
         return "#{:02x}{:02x}{:02x}".format(*rgb)
   component.music_director.panel.js: |
@@ -7145,7 +7218,7 @@ data:
     from dataclasses import dataclass
     from typing import Any
 
-    from .palette import Palette, gradient, to_hex, triad
+    from .palette import Palette, gradient, matrix_gradient, to_hex, triad
 
     FAMILIES: dict[str, tuple[str, ...]] = {
         "calm": ("melt", "lava_lamp"),
@@ -7385,8 +7458,10 @@ data:
         every other key with its schema default. Drive is the song section's
         push on the dynamics."""
         colours = triad(palette)
-        if effect in GRADIENT_EFFECTS:
-            config: dict[str, Any] = {"gradient": gradient(palette)}
+        if effect in MATRIX_EFFECTS:
+            config: dict[str, Any] = {"gradient": matrix_gradient(palette)}
+        elif effect in GRADIENT_EFFECTS:
+            config = {"gradient": gradient(palette)}
             if effect == "power":
                 config["sparks_color"] = to_hex(colours[2])
         elif effect in TRIAD_EFFECTS:
