@@ -23,9 +23,9 @@ from __future__ import annotations
 
 import asyncio
 import io
-from collections import deque
 import logging
 import time
+from collections import deque
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -46,6 +46,7 @@ from homeassistant.helpers.event import async_track_state_change_event
 from homeassistant.helpers.storage import Store
 from homeassistant.util.json import json_loads
 
+from . import choreo
 from .metadata import (
     QueuedTrack,
     SongOverride,
@@ -84,8 +85,8 @@ from .rules import (
     intensity,
     tempo_level,
 )
-from . import choreo
 from .sections import (
+    BLACKOUT,
     NORMAL,
     SECTION_BRIGHTNESS,
     SECTION_DRIVE,
@@ -94,9 +95,8 @@ from .sections import (
     SectionTracker,
     bulb_brightness_pct,
 )
-from .sync import MAX_WINDOW_SECONDS, MIN_WINDOW_SECONDS
+from .sync import MAX_WINDOW_SECONDS, MIN_WINDOW_SECONDS, live_onsets
 from .sync import align as align_timeline
-from .sync import live_onsets
 from .trackcache import (
     CACHE_STORAGE_KEY,
     CACHE_STORAGE_VERSION,
@@ -148,6 +148,12 @@ PREPARE_DELAY_SECONDS = 15.0
 # this often, at most this many times (it runs asked-for songs first).
 TIMELINE_RETRY_SECONDS = 30.0
 TIMELINE_ATTEMPTS = 12
+# Stem swells: each strip's LedFx brightness follows its stems between
+# STEM_FLOOR (silent stems) and full, updated at most every
+# STEM_UPDATE_SECONDS and only when it moves by STEM_STEP.
+STEM_FLOOR = 0.55
+STEM_UPDATE_SECONDS = 0.5
+STEM_STEP = 0.04
 # Playlist preparation: ReccoBeats takes up to 40 IDs a call, and a short
 # pause per song keeps Last.fm and the library well under their limits.
 PREPARE_BATCH = 40
@@ -170,6 +176,8 @@ class StripProfile:
     effect_select: str
     default_effect: str | None = None
     gain: float = 1.0
+    # Timeline stems whose loudness swells this strip (choreo.Follower.level).
+    stems: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -386,6 +394,15 @@ class Director:
         self._song_start = time.monotonic()
         # The neon sign goes dark through a drop's build-up bar.
         self._sign_hold = False
+        # Timeline state: the section's label (its colour), whether someone
+        # is singing (None: unknown), the next song's colours in a song's
+        # last seconds, and the strip brightness last sent for stem swells.
+        self.section_label = ""
+        self.vocals: bool | None = None
+        self._blend: Palette | None = None
+        self._next_key: str | None = None
+        self._stem_sent: dict[str, float] = {}
+        self._stem_checked = 0.0
         # Music Mode LedFx Manual: leave LedFx to the user while it is on.
         self.ledfx_manual = False
         # The followed player, and whether its own LedFx shows the look.
@@ -613,6 +630,10 @@ class Director:
         self._timeline_task = self._align_task = None
         self.follower = None
         self._sign_hold = False
+        self.section_label = ""
+        self.vocals = None
+        self._blend = None
+        self._stem_sent = {}
         if self.config.timeline_url is not None:
             self.timeline_status = "none"
 
@@ -684,6 +705,7 @@ class Director:
             return False
         for cue in follower.step(now):
             self._cue(cue)
+        self._swell(follower, now)
         return True
 
     async def _align(self, follower: choreo.Follower, now: float) -> None:
@@ -709,15 +731,79 @@ class Director:
                 self._publish(self._decision)
 
     def _cue(self, cue: choreo.Cue) -> None:
-        if cue.kind in (choreo.SIGN_OFF, choreo.SIGN_ON):
-            self._sign_hold = cue.kind == choreo.SIGN_OFF
+        if cue.kind in (choreo.SIGN_OFF, choreo.SIGN_ON, choreo.VOCALS):
+            if cue.kind == choreo.VOCALS:
+                self.vocals = cue.on
+            else:
+                self._sign_hold = cue.kind == choreo.SIGN_OFF
             if self._decision is not None:
                 self._publish(self._decision)
             return
+        if cue.kind == choreo.BLEND:
+            self._start_blend()
+            return
+        relabelled = cue.kind in (choreo.SECTION, choreo.HIT) and (
+            cue.label != self.section_label
+        )
+        if relabelled:
+            self.section_label = cue.label
         if cue.section != self.section:
             self._set_section(cue.section)
-        if cue.kind == choreo.DROP:
+        elif relabelled:
+            self._reapply()
+        if cue.kind in (choreo.DROP, choreo.HIT):
+            # A drop, or the downbeat after a break: everything hits.
             self._flash()
+
+    def _start_blend(self) -> None:
+        """Take on the next song's colours for the last seconds of this one,
+        so the change of song does not jump. Needs the next song's cover in
+        the cache; chosen colours hold."""
+        if self._next_key is None or self.manual_rgb:
+            return
+        entry = self.tracks.cache.find(self._next_key)
+        if entry is None or entry.cover is None:
+            return
+        self._blend, _, _ = _natural(entry)
+        self.section_label = ""
+        self._reapply()
+
+    def _swell(self, follower: choreo.Follower, now: float) -> None:
+        """Each strip's brightness follows its own stems."""
+        if now - self._stem_checked < STEM_UPDATE_SECONDS:
+            return
+        self._stem_checked = now
+        decision = self._decision
+        if (
+            decision is None
+            or self.ledfx_manual
+            or self.external_ledfx
+            or self.section == BLACKOUT
+        ):
+            return
+        for virtual in self._active_strips():
+            profile = self._strip_profiles.get(virtual)
+            level = follower.level(now, profile.stems) if profile else None
+            if level is None or not self._running(virtual, decision):
+                continue
+            look = decision.outputs[virtual]
+            base = float(look.config.get("brightness", 1.0))
+            target = round(base * (STEM_FLOOR + (1 - STEM_FLOOR) * level), 3)
+            if abs(target - self._stem_sent.get(virtual, -1.0)) < STEM_STEP:
+                continue
+            self._stem_sent[virtual] = target
+            self.hass.async_create_task(self._send_swell(virtual, decision, target))
+
+    async def _send_swell(
+        self, virtual: str, decision: Decision, target: float
+    ) -> None:
+        async with self._strip_lock:
+            if self._decision is not decision or not self._running(virtual, decision):
+                return
+            look = decision.outputs[virtual]
+            await self._ledfx(
+                virtual, "PUT", {"type": look.effect, "config": {"brightness": target}}
+            )
 
     def _is_on(self, entity_id: str) -> bool:
         state = self.hass.states.get(entity_id)
@@ -920,8 +1006,13 @@ class Director:
         # Sections nudge the automatic colours' vividness; chosen colours
         # (pins, the manual colour) stay as picked. The Decision keeps the
         # un-nudged palette, so recomposing never stacks the nudge.
+        coloured = (
+            self._blend
+            if self._blend is not None
+            else choreo.section_variant(natural, self.section_label)
+        )
         sectioned = with_intensity(
-            natural, natural.intensity + SECTION_INTENSITY[self.section]
+            coloured, natural.intensity + SECTION_INTENSITY[self.section]
         )
         pin = self.pins.pins.find(title, artist, album) if title else None
         pinned = named_palette(pin.color, "override") if pin and pin.color else None
@@ -1190,6 +1281,7 @@ class Director:
             self.tracks.put(next_key, Entry(info, cover, checked))
             _LOGGER.info("Prepared next track %s", label)
         self.next_ready = label
+        self._next_key = next_key
         prepared = self.tracks.cache.find(next_key)
         if self.config.timeline_url is not None and prepared is not None:
             path = prepared.info.library_path
@@ -1755,8 +1847,10 @@ class Director:
                 "section": self.section,
                 "brightness_pct": self.brightness_pct,
                 "area_brightness_pct": bulb_brightness_pct(
-                    self.brightness_pct, self.section
+                    self.brightness_pct, self.section, self.vocals
                 ),
+                "section_label": self.section_label or None,
+                "vocals": self.vocals,
                 "auto_palette_source": decision.auto_palette.source,
                 "intensity": round(decision.level, 3),
                 "next_ready": self.next_ready,

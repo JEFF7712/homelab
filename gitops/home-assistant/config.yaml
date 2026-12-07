@@ -399,12 +399,16 @@ data:
         living-room-led-strip:
           effect_select: input_select.music_mode_effect
           default_effect: blade_power_plus
+          # With a song timeline, this strip swells with the singing and melody.
+          stems: [vocals, other]
         kitchen-counter-led-strip:
           effect_select: input_select.music_mode_kitchen_counter_effect
           # Audio-reactive: bass-driven pulses with sparks on the beat (LedFx
           # Power), not the slow gradient it ran before 2026-12-06.
           default_effect: power
           gain: 0.55
+          # ...and the counter with the drums and bass.
+          stems: [drums, bass]
       transition_time: 1.5
       # Rupan's bedroom: the Bluetooth speaker on nas-01 and that host's own
       # LedFx instance, kept apart from the shared spaces
@@ -2709,6 +2713,9 @@ data:
                 vol.Optional("gain", default=1.0): vol.All(
                     vol.Coerce(float), vol.Range(min=0.1, max=1.0)
                 ),
+                vol.Optional("stems", default=[]): vol.All(
+                    cv.ensure_list, [vol.In(["drums", "bass", "vocals", "other"])], tuple
+                ),
             },
         },
         vol.Optional("transition_time", default=1.5): vol.All(
@@ -2864,21 +2871,29 @@ data:
     """Music Mode cues from a song timeline (song-timeline service).
 
     Labelled sections set the song section the reactive tracker used to guess:
-    choruses, solos and instrumentals are loud, verses normal, intros, breaks,
-    bridges and outros quiet. Section starts sit on downbeats, so the bulbs
-    change on the first beat of a bar. Each drop gets a build-up bar (the
-    lights dim to quiet a bar before) and the drop itself (loud plus the strip
-    flash); in songs that light the neon sign, the sign goes dark for the build
-    bar and comes back on the drop. Pure logic.
+    choruses, solos and instrumentals are loud, verses normal, intros, bridges
+    and outros quiet, and a break goes near dark (blackout) until the next
+    section hits on its downbeat with the strip flash. Section cues carry their
+    label too, so choruses, bridges and outros can take their own colour.
+    Section starts sit on downbeats, so the bulbs change on the first beat of a
+    bar. Each drop gets a build-up bar (the lights dim to quiet a bar before)
+    and the drop itself (loud plus the strip flash); in songs that light the
+    neon sign, the sign goes dark for the build bar and comes back on the drop.
+
+    Timelines from schema 2 carry each stem's loudness: the bulbs follow the
+    vocals (vocals cues), each strip follows its own stems (Follower.level),
+    and the last seconds blend into the next song's colours (blend cue).
+    Pure logic.
     """
 
     from __future__ import annotations
 
     from collections.abc import Sequence
-    from dataclasses import dataclass
+    from dataclasses import dataclass, replace
     from typing import Any
 
-    from .sections import LOUD, NORMAL, QUIET
+    from .palette import CHOSEN_SOURCES, Palette, _toward
+    from .sections import BLACKOUT, LOUD, NORMAL, QUIET
     from .sync import decode
 
     SECTION_OF_LABEL = {
@@ -2888,7 +2903,7 @@ data:
         "verse": NORMAL,
         "intro": QUIET,
         "outro": QUIET,
-        "break": QUIET,
+        "break": BLACKOUT,
         "bridge": QUIET,
     }
     # A section start this close to a downbeat moves onto it.
@@ -2900,6 +2915,18 @@ data:
     DROP_STRENGTH = 0.2
     BUILD_STRENGTH = 0.3
 
+    # Vocals: the vocal stem's 2 s average against its own 90th percentile, on
+    # above VOCALS_ON and off below VOCALS_OFF, held at least VOCALS_DWELL
+    # seconds. Songs whose vocals never reach VOCALS_MIN_PEAK (of 255) are
+    # instrumental and get no vocal cues.
+    VOCALS_SMOOTH_SECONDS = 2.0
+    VOCALS_ON = 0.35
+    VOCALS_OFF = 0.2
+    VOCALS_DWELL = 8.0
+    VOCALS_MIN_PEAK = 20.0
+    # The lights start blending into the next song this long before the end.
+    BLEND_SECONDS = 8.0
+
     SECTION, BUILD, DROP, SIGN_OFF, SIGN_ON = (
         "section",
         "build",
@@ -2907,14 +2934,23 @@ data:
         "sign_off",
         "sign_on",
     )
+    # The section after a break: it takes its own section and flashes.
+    HIT = "hit"
+    VOCALS = "vocals"
+    BLEND = "blend"
+    SECTION_KINDS = (SECTION, BUILD, DROP, HIT)
 
 
     @dataclass(frozen=True)
     class Cue:
         time: float
         kind: str
-        # The section for section, build and drop cues.
+        # The section for section, build, drop and hit cues.
         section: str = NORMAL
+        # The timeline label behind a section or hit cue (its colour).
+        label: str = ""
+        # Vocals cues: whether someone is singing from here on.
+        on: bool = False
 
 
     def _snap(time: float, downbeats: Sequence[float]) -> float:
@@ -2922,17 +2958,58 @@ data:
         return nearest if abs(nearest - time) <= SNAP_SECONDS else time
 
 
-    def plan(timeline: dict[str, Any], neon_sign: bool) -> list[Cue]:
-        """Every cue for the song, in time order."""
+    def _section_cues(timeline: dict[str, Any]) -> list[Cue]:
         downbeats = [float(t) for t in timeline.get("downbeats") or ()]
         cues: list[Cue] = []
-        previous = None
+        previous: tuple[str, str] | None = None
         for entry in timeline.get("sections") or ():
-            section = SECTION_OF_LABEL.get(entry.get("label"))
-            if section is None or section == previous:
+            label = str(entry.get("label"))
+            section = SECTION_OF_LABEL.get(label)
+            if section is None or (section, label) == previous:
                 continue
-            previous = section
-            cues.append(Cue(_snap(float(entry["start"]), downbeats), SECTION, section))
+            after_break = previous is not None and previous[0] == BLACKOUT
+            previous = (section, label)
+            start = _snap(float(entry["start"]), downbeats)
+            cues.append(Cue(start, HIT if after_break else SECTION, section, label))
+        return cues
+
+
+    def vocal_cues(stems: dict[str, Any] | None) -> list[Cue]:
+        """Where the singing starts and stops, from the vocal stem's loudness."""
+        if not stems or not stems.get("vocals"):
+            return []
+        fps = float(stems.get("fps") or 10)
+        levels = decode(stems["vocals"])
+        ordered = sorted(levels)
+        peak = ordered[min(len(ordered) - 1, int(0.9 * len(ordered)))]
+        if peak < VOCALS_MIN_PEAK:
+            return []
+        width = max(1, round(VOCALS_SMOOTH_SECONDS * fps))
+        cues: list[Cue] = []
+        singing: bool | None = None
+        since = 0.0
+        total = 0.0
+        for index, value in enumerate(levels):
+            total += value
+            if index >= width:
+                total -= levels[index - width]
+            level = total / min(index + 1, width) / peak
+            time = index / fps
+            wanted = level >= VOCALS_ON if not singing else level >= VOCALS_OFF
+            if singing is None:
+                singing = wanted
+                cues.append(Cue(0.0, VOCALS, on=wanted))
+                since = 0.0
+            elif wanted != singing and time - since >= VOCALS_DWELL:
+                singing = wanted
+                since = time
+                cues.append(Cue(time, VOCALS, on=wanted))
+        return cues
+
+
+    def plan(timeline: dict[str, Any], neon_sign: bool) -> list[Cue]:
+        """Every cue for the song, in time order."""
+        cues = _section_cues(timeline)
         for drop in timeline.get("drops") or ():
             if float(drop.get("strength", 0)) < DROP_STRENGTH:
                 continue
@@ -2943,7 +3020,9 @@ data:
             # chorus starting on the drop is the drop).
             start = build if builds else time - 1.0
             cues = [
-                c for c in cues if not (c.kind == SECTION and start <= c.time < time + 1.0)
+                c
+                for c in cues
+                if not (c.kind in (SECTION, HIT) and start <= c.time < time + 1.0)
             ]
             if builds:
                 cues.append(Cue(build, BUILD, QUIET))
@@ -2954,7 +3033,38 @@ data:
                 cues.append(Cue(time, SIGN_ON))
             # Back to the labelled section once the drop is over is the next
             # section cue's job; until then the drop holds loud.
+        cues += vocal_cues(timeline.get("stems"))
+        duration = float(timeline.get("duration") or 0)
+        if duration > 4 * BLEND_SECONDS:
+            cues.append(Cue(duration - BLEND_SECONDS, BLEND))
         return sorted(cues, key=lambda c: (c.time, c.kind))
+
+
+    # Section colours from song timelines: a chorus moves to the cover's second
+    # colour (or this far round from the primary), a bridge to a contrasting
+    # hue, an outro leans this much toward warm orange. Verses, intros and the
+    # rest keep the song's colour.
+    CHORUS_SHIFT = 40.0
+    BRIDGE_SHIFT = 150.0
+    OUTRO_WARM_HUE = 50.0
+    OUTRO_WARMTH = 0.5
+
+
+    def section_variant(palette: Palette, label: str) -> Palette:
+        """The palette for a timeline section label. Chosen colours (pins, the
+        manual colour, overrides) stay as picked."""
+        if palette.source in CHOSEN_SOURCES or palette.rgb is not None:
+            return palette
+        if label == "chorus":
+            hue = palette.related[0] if palette.related else palette.hue + CHORUS_SHIFT
+        elif label == "bridge":
+            hue = palette.hue + BRIDGE_SHIFT
+        elif label == "outro":
+            hue = _toward(palette.hue, OUTRO_WARM_HUE, OUTRO_WARMTH)
+        else:
+            return palette
+        rest = tuple(h for h in (palette.hue, *palette.related) if h != hue)
+        return replace(palette, hue=hue % 360.0, related=rest[:2])
 
 
     def due(cues: Sequence[Cue], after: float, until: float) -> list[Cue]:
@@ -2962,15 +3072,39 @@ data:
         return [c for c in cues if after < c.time <= until]
 
 
-    def section_at(cues: Sequence[Cue], time: float) -> str:
-        """The section in force at a song time (for joining mid-song)."""
-        current = NORMAL
+    def _last(cues: Sequence[Cue], time: float, kinds: Sequence[str]) -> Cue | None:
+        found = None
         for cue in cues:
             if cue.time > time:
                 break
-            if cue.kind in (SECTION, BUILD, DROP):
-                current = cue.section
-        return current
+            if cue.kind in kinds:
+                found = cue
+        return found
+
+
+    def section_at(cues: Sequence[Cue], time: float) -> str:
+        """The section in force at a song time (for joining mid-song)."""
+        cue = _last(cues, time, SECTION_KINDS)
+        return cue.section if cue else NORMAL
+
+
+    def joined_at(cues: Sequence[Cue], time: float) -> list[Cue]:
+        """The state in force at a song time, as cues: the section with its
+        label, and the vocals when known."""
+        section = _last(cues, time, SECTION_KINDS)
+        label = _last(cues, time, (SECTION, HIT))
+        joined = [
+            Cue(
+                time,
+                SECTION,
+                section.section if section else NORMAL,
+                label.label if label else "",
+            )
+        ]
+        vocals = _last(cues, time, (VOCALS,))
+        if vocals is not None:
+            joined.append(Cue(time, VOCALS, on=vocals.on))
+        return joined
 
 
     # Re-check the alignment this often while following, and give up (back to
@@ -2987,7 +3121,7 @@ data:
 
         Song time is now - origin once aligned (origin is the monotonic time of
         song time 0). step() hands out each cue once, in order; the first step
-        after an alignment also hands out the section in force, so joining
+        after an alignment hands out the state in force instead, so joining
         mid-song lands in the right section.
         """
 
@@ -2995,6 +3129,17 @@ data:
             self.cues = plan(timeline, neon_sign)
             envelope = timeline.get("envelope") or {}
             self.envelope = decode(envelope.get("data", ""))
+            stems = timeline.get("stems") or {}
+            self.stem_fps = float(stems.get("fps") or 10)
+            self.stems = {
+                name: decode(stems[name])
+                for name in ("drums", "bass", "vocals", "other")
+                if stems.get(name)
+            }
+            self._peaks = {
+                name: sorted(levels)[int(0.9 * (len(levels) - 1))]
+                for name, levels in self.stems.items()
+            }
             self.origin: float | None = None
             self.confidence = 0.0
             self.checked = 0.0
@@ -3024,7 +3169,7 @@ data:
             self.confidence = found.confidence
             origin = window_start - found.song_time
             if self.origin is None or abs(origin - self.origin) > 0.5:
-                # New alignment or a jump (seek): rejoin at the section in force.
+                # New alignment or a jump (seek): rejoin at the state in force.
                 self._last = None
             self.origin = origin
 
@@ -3037,10 +3182,31 @@ data:
                 return []
             if self._last is None:
                 self._last = time
-                return [Cue(time, SECTION, section_at(self.cues, time))]
+                return joined_at(self.cues, time)
             cues = due(self.cues, self._last, time)
             self._last = max(self._last, time)
             return cues
+
+        def level(
+            self, now: float, names: Sequence[str], window: float = 0.5
+        ) -> float | None:
+            """How loud the named stems are over the last window seconds, 0-1,
+            each against its own 90th percentile in this song: the stored scale
+            is shared, so vocals under a heavy bass line would otherwise never
+            move their strip (Freestyle 2: bass averages 189, vocals 40). None
+            without stems or alignment."""
+            time = self.song_time(now)
+            present = [n for n in names if n in self.stems and self._peaks.get(n)]
+            if time is None or not present:
+                return None
+            end = int(time * self.stem_fps)
+            start = max(0, end - max(1, round(window * self.stem_fps)))
+            shares = []
+            for name in present:
+                frames = self.stems[name][start:end]
+                if frames:
+                    shares.append(min(1.0, sum(frames) / len(frames) / self._peaks[name]))
+            return sum(shares) / len(shares) if shares else None
   component.music_director.director.py: |
     """Home Assistant side of music_director: watch the player, gather metadata,
     decide a palette and LedFx effect once per track, and publish the result.
@@ -3067,9 +3233,9 @@ data:
 
     import asyncio
     import io
-    from collections import deque
     import logging
     import time
+    from collections import deque
     from dataclasses import dataclass, field
     from typing import Any
 
@@ -3090,6 +3256,7 @@ data:
     from homeassistant.helpers.storage import Store
     from homeassistant.util.json import json_loads
 
+    from . import choreo
     from .metadata import (
         QueuedTrack,
         SongOverride,
@@ -3128,8 +3295,8 @@ data:
         intensity,
         tempo_level,
     )
-    from . import choreo
     from .sections import (
+        BLACKOUT,
         NORMAL,
         SECTION_BRIGHTNESS,
         SECTION_DRIVE,
@@ -3138,9 +3305,8 @@ data:
         SectionTracker,
         bulb_brightness_pct,
     )
-    from .sync import MAX_WINDOW_SECONDS, MIN_WINDOW_SECONDS
+    from .sync import MAX_WINDOW_SECONDS, MIN_WINDOW_SECONDS, live_onsets
     from .sync import align as align_timeline
-    from .sync import live_onsets
     from .trackcache import (
         CACHE_STORAGE_KEY,
         CACHE_STORAGE_VERSION,
@@ -3192,6 +3358,12 @@ data:
     # this often, at most this many times (it runs asked-for songs first).
     TIMELINE_RETRY_SECONDS = 30.0
     TIMELINE_ATTEMPTS = 12
+    # Stem swells: each strip's LedFx brightness follows its stems between
+    # STEM_FLOOR (silent stems) and full, updated at most every
+    # STEM_UPDATE_SECONDS and only when it moves by STEM_STEP.
+    STEM_FLOOR = 0.55
+    STEM_UPDATE_SECONDS = 0.5
+    STEM_STEP = 0.04
     # Playlist preparation: ReccoBeats takes up to 40 IDs a call, and a short
     # pause per song keeps Last.fm and the library well under their limits.
     PREPARE_BATCH = 40
@@ -3214,6 +3386,8 @@ data:
         effect_select: str
         default_effect: str | None = None
         gain: float = 1.0
+        # Timeline stems whose loudness swells this strip (choreo.Follower.level).
+        stems: tuple[str, ...] = ()
 
 
     @dataclass(frozen=True)
@@ -3430,6 +3604,15 @@ data:
             self._song_start = time.monotonic()
             # The neon sign goes dark through a drop's build-up bar.
             self._sign_hold = False
+            # Timeline state: the section's label (its colour), whether someone
+            # is singing (None: unknown), the next song's colours in a song's
+            # last seconds, and the strip brightness last sent for stem swells.
+            self.section_label = ""
+            self.vocals: bool | None = None
+            self._blend: Palette | None = None
+            self._next_key: str | None = None
+            self._stem_sent: dict[str, float] = {}
+            self._stem_checked = 0.0
             # Music Mode LedFx Manual: leave LedFx to the user while it is on.
             self.ledfx_manual = False
             # The followed player, and whether its own LedFx shows the look.
@@ -3657,6 +3840,10 @@ data:
             self._timeline_task = self._align_task = None
             self.follower = None
             self._sign_hold = False
+            self.section_label = ""
+            self.vocals = None
+            self._blend = None
+            self._stem_sent = {}
             if self.config.timeline_url is not None:
                 self.timeline_status = "none"
 
@@ -3728,6 +3915,7 @@ data:
                 return False
             for cue in follower.step(now):
                 self._cue(cue)
+            self._swell(follower, now)
             return True
 
         async def _align(self, follower: choreo.Follower, now: float) -> None:
@@ -3753,15 +3941,79 @@ data:
                     self._publish(self._decision)
 
         def _cue(self, cue: choreo.Cue) -> None:
-            if cue.kind in (choreo.SIGN_OFF, choreo.SIGN_ON):
-                self._sign_hold = cue.kind == choreo.SIGN_OFF
+            if cue.kind in (choreo.SIGN_OFF, choreo.SIGN_ON, choreo.VOCALS):
+                if cue.kind == choreo.VOCALS:
+                    self.vocals = cue.on
+                else:
+                    self._sign_hold = cue.kind == choreo.SIGN_OFF
                 if self._decision is not None:
                     self._publish(self._decision)
                 return
+            if cue.kind == choreo.BLEND:
+                self._start_blend()
+                return
+            relabelled = cue.kind in (choreo.SECTION, choreo.HIT) and (
+                cue.label != self.section_label
+            )
+            if relabelled:
+                self.section_label = cue.label
             if cue.section != self.section:
                 self._set_section(cue.section)
-            if cue.kind == choreo.DROP:
+            elif relabelled:
+                self._reapply()
+            if cue.kind in (choreo.DROP, choreo.HIT):
+                # A drop, or the downbeat after a break: everything hits.
                 self._flash()
+
+        def _start_blend(self) -> None:
+            """Take on the next song's colours for the last seconds of this one,
+            so the change of song does not jump. Needs the next song's cover in
+            the cache; chosen colours hold."""
+            if self._next_key is None or self.manual_rgb:
+                return
+            entry = self.tracks.cache.find(self._next_key)
+            if entry is None or entry.cover is None:
+                return
+            self._blend, _, _ = _natural(entry)
+            self.section_label = ""
+            self._reapply()
+
+        def _swell(self, follower: choreo.Follower, now: float) -> None:
+            """Each strip's brightness follows its own stems."""
+            if now - self._stem_checked < STEM_UPDATE_SECONDS:
+                return
+            self._stem_checked = now
+            decision = self._decision
+            if (
+                decision is None
+                or self.ledfx_manual
+                or self.external_ledfx
+                or self.section == BLACKOUT
+            ):
+                return
+            for virtual in self._active_strips():
+                profile = self._strip_profiles.get(virtual)
+                level = follower.level(now, profile.stems) if profile else None
+                if level is None or not self._running(virtual, decision):
+                    continue
+                look = decision.outputs[virtual]
+                base = float(look.config.get("brightness", 1.0))
+                target = round(base * (STEM_FLOOR + (1 - STEM_FLOOR) * level), 3)
+                if abs(target - self._stem_sent.get(virtual, -1.0)) < STEM_STEP:
+                    continue
+                self._stem_sent[virtual] = target
+                self.hass.async_create_task(self._send_swell(virtual, decision, target))
+
+        async def _send_swell(
+            self, virtual: str, decision: Decision, target: float
+        ) -> None:
+            async with self._strip_lock:
+                if self._decision is not decision or not self._running(virtual, decision):
+                    return
+                look = decision.outputs[virtual]
+                await self._ledfx(
+                    virtual, "PUT", {"type": look.effect, "config": {"brightness": target}}
+                )
 
         def _is_on(self, entity_id: str) -> bool:
             state = self.hass.states.get(entity_id)
@@ -3964,8 +4216,13 @@ data:
             # Sections nudge the automatic colours' vividness; chosen colours
             # (pins, the manual colour) stay as picked. The Decision keeps the
             # un-nudged palette, so recomposing never stacks the nudge.
+            coloured = (
+                self._blend
+                if self._blend is not None
+                else choreo.section_variant(natural, self.section_label)
+            )
             sectioned = with_intensity(
-                natural, natural.intensity + SECTION_INTENSITY[self.section]
+                coloured, natural.intensity + SECTION_INTENSITY[self.section]
             )
             pin = self.pins.pins.find(title, artist, album) if title else None
             pinned = named_palette(pin.color, "override") if pin and pin.color else None
@@ -4234,6 +4491,7 @@ data:
                 self.tracks.put(next_key, Entry(info, cover, checked))
                 _LOGGER.info("Prepared next track %s", label)
             self.next_ready = label
+            self._next_key = next_key
             prepared = self.tracks.cache.find(next_key)
             if self.config.timeline_url is not None and prepared is not None:
                 path = prepared.info.library_path
@@ -4799,8 +5057,10 @@ data:
                     "section": self.section,
                     "brightness_pct": self.brightness_pct,
                     "area_brightness_pct": bulb_brightness_pct(
-                        self.brightness_pct, self.section
+                        self.brightness_pct, self.section, self.vocals
                     ),
+                    "section_label": self.section_label or None,
+                    "vocals": self.vocals,
                     "auto_palette_source": decision.auto_palette.source,
                     "intensity": round(decision.level, 3),
                     "next_ready": self.next_ready,
@@ -7049,6 +7309,8 @@ data:
     from dataclasses import dataclass
 
     QUIET, NORMAL, LOUD = "quiet", "normal", "loud"
+    # A timeline's break: the room goes near dark until the next downbeat hits.
+    BLACKOUT = "blackout"
 
     FAST_SECONDS = 6.0
     SLOW_SECONDS = 40.0
@@ -7064,19 +7326,28 @@ data:
 
     # How sections move the lights: strip brightness as a fraction of the set
     # Music Mode Brightness (kept high), and an intensity offset for colours.
-    SECTION_BRIGHTNESS = {QUIET: 0.8, NORMAL: 0.9, LOUD: 1.0}
-    SECTION_INTENSITY = {QUIET: -0.1, NORMAL: 0.0, LOUD: 0.15}
+    SECTION_BRIGHTNESS = {BLACKOUT: 0.08, QUIET: 0.8, NORMAL: 0.9, LOUD: 1.0}
+    SECTION_INTENSITY = {BLACKOUT: -0.2, QUIET: -0.1, NORMAL: 0.0, LOUD: 0.15}
     # Push on the effect's speed and reactivity (0-1 scales): punchier
     # choruses and drops, calmer breakdowns.
-    SECTION_DRIVE = {QUIET: -0.15, NORMAL: 0.0, LOUD: 0.25}
+    SECTION_DRIVE = {BLACKOUT: -0.3, QUIET: -0.15, NORMAL: 0.0, LOUD: 0.25}
     # Bulb brightness as a fraction of Music Mode Brightness: normal parts sit at
     # the set level, breakdowns dim and choruses lift (up to 100%).
-    BULB_SECTION_BRIGHTNESS = {QUIET: 0.8, NORMAL: 1.0, LOUD: 1.15}
+    BULB_SECTION_BRIGHTNESS = {BLACKOUT: 0.1, QUIET: 0.8, NORMAL: 1.0, LOUD: 1.15}
+    # Bulbs follow the vocals in songs with a timeline: fuller while someone
+    # sings, this much dimmer in instrumental stretches.
+    BULB_WITHOUT_VOCALS = 0.8
 
 
-    def bulb_brightness_pct(brightness_pct: int, section: str) -> int:
-        """The taking-part bulbs' brightness for a section, 1-100%."""
-        return min(100, max(1, round(brightness_pct * BULB_SECTION_BRIGHTNESS[section])))
+    def bulb_brightness_pct(
+        brightness_pct: int, section: str, vocals: bool | None = None
+    ) -> int:
+        """The taking-part bulbs' brightness for a section, 1-100%. vocals is
+        None when unknown (no timeline), which leaves the level alone."""
+        scale = BULB_SECTION_BRIGHTNESS[section]
+        if vocals is False and section != BLACKOUT:
+            scale *= BULB_WITHOUT_VOCALS
+        return min(100, max(1, round(brightness_pct * scale)))
 
 
     @dataclass

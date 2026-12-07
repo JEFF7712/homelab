@@ -38,6 +38,7 @@ metadata = load("metadata")
 pins = load("pins")
 sections = load("sections")
 trackcache = load("trackcache")
+choreo = load("choreo")
 
 CSS_GRADIENT = re.compile(
     r"^linear-gradient\(90deg(, rgb\(\d{1,3}, \d{1,3}, \d{1,3}\) \d{1,3}%)+\)$"
@@ -869,8 +870,38 @@ class TestSections(unittest.TestCase):
             self.assertGreaterEqual(b - a, sections.MIN_DWELL_SECONDS)
 
     def test_strip_stays_bright(self) -> None:
-        self.assertGreaterEqual(min(sections.SECTION_BRIGHTNESS.values()), 0.8)
+        # The loudness sections never dim the strip much; only a timeline's
+        # break goes near dark.
+        for section in (sections.QUIET, sections.NORMAL, sections.LOUD):
+            self.assertGreaterEqual(sections.SECTION_BRIGHTNESS[section], 0.8)
         self.assertEqual(sections.SECTION_BRIGHTNESS[sections.LOUD], 1.0)
+        self.assertLess(sections.SECTION_BRIGHTNESS[sections.BLACKOUT], 0.15)
+
+    def test_blackout_and_vocals_move_the_bulbs(self) -> None:
+        pct = sections.bulb_brightness_pct
+        self.assertLessEqual(pct(70, sections.BLACKOUT), 7)
+        # No singing dims the bulbs a little; unknown (no timeline) does not.
+        self.assertLess(pct(70, sections.NORMAL, vocals=False), 70)
+        self.assertEqual(pct(70, sections.NORMAL, vocals=True), 70)
+        self.assertEqual(pct(70, sections.NORMAL, vocals=None), 70)
+        # A blackout is a blackout with or without vocals.
+        self.assertEqual(
+            pct(70, sections.BLACKOUT, vocals=False), pct(70, sections.BLACKOUT)
+        )
+
+    def test_section_colours_follow_labels_but_chosen_colours_hold(self) -> None:
+        base = palette.Palette(
+            hue=20.0, chroma=0.15, source="cover", related=(300.0,), intensity=0.5
+        )
+        self.assertEqual(choreo.section_variant(base, "chorus").hue, 300.0)
+        self.assertIn(20.0, choreo.section_variant(base, "chorus").related)
+        self.assertEqual(choreo.section_variant(base, "bridge").hue, 170.0)
+        self.assertAlmostEqual(choreo.section_variant(base, "outro").hue, 35.0)
+        self.assertIs(choreo.section_variant(base, "verse"), base)
+        alone = palette.Palette(hue=200.0, chroma=0.15, source="cover")
+        self.assertEqual(choreo.section_variant(alone, "chorus").hue, 240.0)
+        chosen = palette.chosen_palette((255, 0, 0))
+        self.assertIs(choreo.section_variant(chosen, "chorus"), chosen)
 
     def test_bulbs_dim_in_quiet_parts_and_lift_in_loud_ones(self) -> None:
         pct = sections.bulb_brightness_pct

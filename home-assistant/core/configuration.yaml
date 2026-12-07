@@ -392,12 +392,16 @@ music_director:
     living-room-led-strip:
       effect_select: input_select.music_mode_effect
       default_effect: blade_power_plus
+      # With a song timeline, this strip swells with the singing and melody.
+      stems: [vocals, other]
     kitchen-counter-led-strip:
       effect_select: input_select.music_mode_kitchen_counter_effect
       # Audio-reactive: bass-driven pulses with sparks on the beat (LedFx
       # Power), not the slow gradient it ran before 2026-12-06.
       default_effect: power
       gain: 0.55
+      # ...and the counter with the drums and bass.
+      stems: [drums, bass]
   transition_time: 1.5
   # Rupan's bedroom: the Bluetooth speaker on nas-01 and that host's own
   # LedFx instance, kept apart from the shared spaces
