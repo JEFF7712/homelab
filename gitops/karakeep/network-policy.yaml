@@ -45,3 +45,28 @@ spec:
           port: 80
         - protocol: TCP
           port: 443
+---
+# Only the Karakeep app (not the crawler browser, which loads arbitrary pages)
+# may call the shared model server for tags and summaries.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: app-to-inference
+  namespace: karakeep
+spec:
+  podSelector:
+    matchLabels:
+      app: karakeep
+  policyTypes:
+    - Egress
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: inference
+          podSelector:
+            matchLabels:
+              app: llm
+      ports:
+        - protocol: TCP
+          port: 8080
