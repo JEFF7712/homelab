@@ -225,6 +225,12 @@
   labels: []
   name: Soundbar
 - disabled_by: integration
+  entity_id: number.adaptive_lighting_all_dimmable_lights_intensity
+  labels: []
+- disabled_by: integration
+  entity_id: number.adaptive_lighting_govee_dining_bulbs_intensity
+  labels: []
+- disabled_by: integration
   entity_id: select.0xb4e8428fcc940000_effect
   labels: []
 - disabled_by: integration
