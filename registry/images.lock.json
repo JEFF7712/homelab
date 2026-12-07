@@ -258,10 +258,10 @@
       ],
       "destination_repository": "apps/spotify-matrix",
       "destination_tags": [
-        "ci-24631-af2c5fe7b046",
-        "retention-candidate-8bdec995c82109c9"
+        "ci-25737-c26815e619a5",
+        "retention-candidate-d7e378d657b2b7de"
       ],
-      "digest": "sha256:8bdec995c82109c9244ad59101476c56f319b0e6b0c14f993d17e59144abdb67",
+      "digest": "sha256:d7e378d657b2b7dea41c064eb5a99a50d7e006caeb2d11b49e43436cadeefca0",
       "id": "first-party-apps-spotify-matrix",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -282,11 +282,11 @@
       },
       "retention_class": "candidate",
       "source": {
-        "digest": "sha256:8bdec995c82109c9244ad59101476c56f319b0e6b0c14f993d17e59144abdb67",
-        "reference": "registry.rupan.dev/apps/spotify-matrix:ci-24631-af2c5fe7b046@sha256:8bdec995c82109c9244ad59101476c56f319b0e6b0c14f993d17e59144abdb67",
+        "digest": "sha256:d7e378d657b2b7dea41c064eb5a99a50d7e006caeb2d11b49e43436cadeefca0",
+        "reference": "registry.rupan.dev/apps/spotify-matrix:ci-25737-c26815e619a5@sha256:d7e378d657b2b7dea41c064eb5a99a50d7e006caeb2d11b49e43436cadeefca0",
         "registry": "registry.rupan.dev",
         "repository": "apps/spotify-matrix",
-        "tag": "ci-24631-af2c5fe7b046"
+        "tag": "ci-25737-c26815e619a5"
       }
     },
     {
