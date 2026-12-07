@@ -79,13 +79,31 @@ class ManifestTests(unittest.TestCase):
         shipped = {Path(f).name for f in generators["canvas-code"]["files"]}
         self.assertEqual(shipped, {p.name for p in APP.glob("*.py")})
         # Every vendored wheel is listed in the manifest with its digest.
+        # Fetch entries (PDFium, too large for a ConfigMap) are downloaded by
+        # the sync worker and pinned by the same digest.
         vendor = CANVAS / "vendor"
         manifest = json.loads((vendor / "manifest.json").read_text())
+        vendored = [d for d in manifest if not d.get("fetch")]
         deps = {Path(f).name for f in generators["canvas-dependencies"]["files"]}
-        self.assertEqual(deps, {"manifest.json"} | {d["filename"] for d in manifest})
-        for dependency in manifest:
+        self.assertEqual(deps, {"manifest.json"} | {d["filename"] for d in vendored})
+        for dependency in vendored:
             digest = hashlib.sha256((vendor / dependency["filename"]).read_bytes())
             self.assertEqual(digest.hexdigest(), dependency["sha256"])
+        for dependency in manifest:
+            if dependency.get("fetch"):
+                self.assertTrue(
+                    dependency["url"].startswith("https://files.pythonhosted.org/")
+                )
+                self.assertRegex(dependency["sha256"], "^[0-9a-f]{64}$")
+
+    def test_mcp_container_reads_the_dependency_manifest(self) -> None:
+        workload = list(yaml.safe_load_all((CANVAS / "workload.yaml").read_text()))
+        [deployment] = [d for d in workload if d and d["kind"] == "Deployment"]
+        containers = deployment["spec"]["template"]["spec"]["containers"]
+        [mcp] = [c for c in containers if c["name"] == "mcp-http"]
+        mounts = {m["mountPath"]: m for m in mcp["volumeMounts"]}
+        self.assertEqual(mounts["/deps"]["name"], "dependencies")
+        self.assertTrue(mounts["/deps"]["readOnly"])
 
     def test_pod_has_no_api_access_and_only_metrics_ingress(self) -> None:
         docs = list(yaml.safe_load_all((CANVAS / "workload.yaml").read_text()))

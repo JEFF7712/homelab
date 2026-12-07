@@ -14,9 +14,11 @@ configMapGenerator:
       - app/canvas_demo.py
       - app/canvas_mcp.py
       - app/canvas_notify.py
+      - app/canvas_pdf.py
       - app/canvas_semantic.py
       - app/canvas_sync.py
-  # PDF text extraction; canvas_sync.py checks the pinned digest on import.
+  # PDF text extraction (pypdf, digest checked on import) and the manifest
+  # pin for PDFium, which the sync worker fetches into /data/deps.
   - name: canvas-dependencies
     files:
       - vendor/manifest.json

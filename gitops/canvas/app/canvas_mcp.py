@@ -27,14 +27,20 @@ from typing import Any, TextIO
 
 import canvas_data as data
 import canvas_demo
+import canvas_pdf
 import canvas_semantic as semantic
 from canvas_access import AccessDenied, AccessVerifier
 
-VERSION = "0.2.0"
+VERSION = "0.3.2"
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 MAX_BLOB_BYTES = 10 * 2**20
 MAX_TEXT_CHARS = 200_000
 TEXT_TYPES = ("text/", "application/json", "application/xml")
+IMAGE_TYPES = ("image/png", "image/jpeg", "image/gif", "image/webp")
+MODES = ("auto", "text", "image", "both", "document")
+MIN_DPI, DEFAULT_DPI, MAX_DPI = 72, 150, 300
+MAX_PAGE_IMAGES = 8
+MAX_IMAGE_BYTES = 8 * 2**20
 MAX_REQUEST_BYTES = 2**20
 JSON_HEADERS = {"Content-Type": "application/json"}
 
@@ -264,16 +270,36 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "read_course_file",
         "description": (
-            "Contents of a cached course file by id: the document itself (PDFs up to "
-            "10 MiB), or with as_text its extracted text per page, which also works "
-            "for larger PDFs. Narrow long documents with first_page/last_page."
+            "Contents of a cached course file by id. For PDFs, mode=auto (default) "
+            "returns extracted text for typed pages and a rendered page image for "
+            "handwritten notes, scans, diagrams and equation-heavy pages, where "
+            "extracted text is missing or garbled; each page says what was sent "
+            "and why. mode=image or both forces page images, text forces "
+            "extracted text only, document returns the whole file (up to 10 MiB). "
+            "Images are limited per call: continue from truncated_after_page. "
+            "Narrow long documents with first_page/last_page."
         ),
         "inputSchema": _schema(
             {
                 "file_id": {"type": "integer"},
-                "as_text": {"type": "boolean", "default": False},
+                "mode": {
+                    "type": "string",
+                    "enum": list(MODES),
+                    "default": "auto",
+                },
                 "first_page": {"type": "integer", "minimum": 1},
                 "last_page": {"type": "integer", "minimum": 1},
+                "dpi": {
+                    "type": "integer",
+                    "minimum": MIN_DPI,
+                    "maximum": MAX_DPI,
+                    "default": DEFAULT_DPI,
+                },
+                "as_text": {
+                    "type": "boolean",
+                    "default": False,
+                    "description": "Same as mode=text",
+                },
             },
             ("file_id",),
         ),
@@ -527,8 +553,10 @@ class Server:
         clock: Callable[[], dt.datetime] | None = None,
         scopes: set[str] | None = None,
         fenced: bool = True,
+        deps: Path | None = None,
     ) -> None:
         self.data_dir = data_dir
+        self.deps = deps or Path(os.environ.get("CANVAS_DEPS", "/deps"))
         self.clock = clock or (lambda: dt.datetime.now(dt.UTC))
         self.tools = enabled_tools(scopes)
         self.fenced = fenced
@@ -586,9 +614,10 @@ class Server:
         if name == "read_course_file":
             return self.read_file(
                 int(args["file_id"]),
-                bool(args.get("as_text")),
+                "text" if args.get("as_text") else args.get("mode") or "auto",
                 args.get("first_page"),
                 args.get("last_page"),
+                int(args.get("dpi") or DEFAULT_DPI),
             )
         snapshot = self.snapshot()
         now = self.clock()
@@ -715,10 +744,15 @@ class Server:
     def read_file(
         self,
         file_id: int,
-        as_text: bool = False,
+        mode: str = "auto",
         first_page: int | None = None,
         last_page: int | None = None,
+        dpi: int = DEFAULT_DPI,
     ) -> list[dict[str, Any]]:
+        if mode not in MODES:
+            raise ToolError(f"mode must be one of {', '.join(MODES)}")
+        if not MIN_DPI <= dpi <= MAX_DPI:
+            raise ToolError(f"dpi must be between {MIN_DPI} and {MAX_DPI}")
         snapshot = self.snapshot()
         course, entry = data.find_file(snapshot, file_id)
         if not entry.get("local_path"):
@@ -739,35 +773,22 @@ class Server:
             "size": path.stat().st_size,
             "url": data.file_url(snapshot, course, file_id),
         }
-        if as_text:
-            pages = self.file_text(entry)
-            if pages is None:
+        if mode == "text":
+            return self.text_pages(entry, info, first_page, last_page)
+        if mime == "application/pdf" and mode != "document":
+            return self.pdf_pages(path, entry, info, mode, first_page, last_page, dpi)
+        if mime.startswith(IMAGE_TYPES) and mode != "document":
+            if path.stat().st_size > MAX_BLOB_BYTES:
                 raise ToolError(
-                    f"no extracted text for {entry.get('display_name')} (not a PDF or "
-                    "text file, or not processed yet); read it without as_text"
+                    f"{entry.get('display_name')} is larger than {MAX_BLOB_BYTES >> 20} MiB"
                 )
-            total = len(pages)
-            first = first_page if first_page is not None else 1
-            last = last_page if last_page is not None else total
-            if not 1 <= first <= last <= total:
-                raise ToolError(
-                    f"page range {first}-{last} is outside {entry.get('display_name')} "
-                    f"(pages 1-{total}); first_page <= last_page <= {total}"
-                )
-            returned, chunks, size = [], [], 0
-            for number in range(first, last + 1):
-                chunk = f"--- page {number} ---\n{pages[number - 1]}"
-                if size + len(chunk) > MAX_TEXT_CHARS:
-                    info["truncated_after_page"] = number - 1
-                    break
-                returned.append({"page_number": number, "text": pages[number - 1]})
-                chunks.append(chunk)
-                size += len(chunk)
-            info["total_pages"] = total
-            return [
-                _text(info, {**info, "returned_pages": returned}),
-                {"type": "text", "text": "\n".join(chunks)},
-            ]
+            image = base64.b64encode(path.read_bytes()).decode()
+            return [_text(info), {"type": "image", "data": image, "mimeType": mime}]
+        if mode in ("image", "both"):
+            raise ToolError(
+                f"{entry.get('display_name')} is {mime}: page images are available "
+                "for PDFs and images only"
+            )
         header = _text(info)
         if mime.startswith(TEXT_TYPES):
             text = path.read_text(errors="replace")
@@ -787,6 +808,156 @@ class Server:
                 "resource": {"uri": uri, "mimeType": mime, "blob": blob},
             },
         ]
+
+    def text_pages(
+        self,
+        entry: dict[str, Any],
+        info: dict[str, Any],
+        first_page: int | None,
+        last_page: int | None,
+    ) -> list[dict[str, Any]]:
+        pages = self.file_text(entry)
+        if pages is None:
+            raise ToolError(
+                f"no extracted text for {entry.get('display_name')} (not a PDF or "
+                "text file, or not processed yet); read it with mode=document"
+            )
+        total = len(pages)
+        first, last = _page_range(first_page, last_page, total, entry)
+        returned, chunks, size = [], [], 0
+        for number in range(first, last + 1):
+            chunk = f"--- page {number} ---\n{pages[number - 1]}"
+            if size + len(chunk) > MAX_TEXT_CHARS:
+                info["truncated_after_page"] = number - 1
+                break
+            returned.append({"page_number": number, "text": pages[number - 1]})
+            chunks.append(chunk)
+            size += len(chunk)
+        info["total_pages"] = total
+        return [
+            _text(info, {**info, "returned_pages": returned}),
+            {"type": "text", "text": "\n".join(chunks)},
+        ]
+
+    def pdf_pages(
+        self,
+        path: Path,
+        entry: dict[str, Any],
+        info: dict[str, Any],
+        mode: str,
+        first_page: int | None,
+        last_page: int | None,
+        dpi: int,
+    ) -> list[dict[str, Any]]:
+        """Pages as extracted text, rendered PNGs or both. In auto mode each
+        page is judged on its own, so typed slides stay cheap text while
+        handwritten or equation-heavy pages arrive as images."""
+        try:
+            pdfium = canvas_pdf.load(self.deps, "pypdfium2", self.data_dir / "deps")
+        except (ImportError, RuntimeError) as error:
+            if mode == "auto" and self.file_text(entry) is not None:
+                info["images_unavailable"] = f"PDF rendering is not installed: {error}"
+                return self.text_pages(entry, info, first_page, last_page)
+            raise ToolError(f"PDF page rendering is unavailable: {error}") from error
+        cached = self.file_text(entry)
+        content: list[dict[str, Any]] = []
+        returned: list[dict[str, Any]] = []
+        chunks: list[str] = []
+        size = images = image_bytes = 0
+        with canvas_pdf.pdfium_lock:
+            try:
+                document = pdfium.PdfDocument(str(path))
+            except pdfium.PdfiumError as error:
+                raise ToolError(
+                    f"cannot open {entry.get('display_name')}: {error}"
+                ) from error
+            try:
+                total = len(document)
+                first, last = _page_range(first_page, last_page, total, entry)
+                for number in range(first, last + 1):
+                    page = document[number - 1]
+                    try:
+                        if cached is not None and len(cached) == total:
+                            text = cached[number - 1]
+                        else:
+                            text = _pdfium_text(page)
+                        if mode == "auto":
+                            sent, reason = canvas_pdf.classify(
+                                text, canvas_pdf.profile(page, pdfium)
+                            )
+                        else:
+                            sent, reason = mode, "requested"
+                        png, width, height = b"", 0, 0
+                        if sent != "text":
+                            if images == MAX_PAGE_IMAGES:
+                                info["truncated_after_page"] = number - 1
+                                break
+                            png, width, height = canvas_pdf.render_png(
+                                page, pdfium, dpi
+                            )
+                            if images and image_bytes + len(png) > MAX_IMAGE_BYTES:
+                                info["truncated_after_page"] = number - 1
+                                break
+                        body = text if sent != "image" else "[page image follows]"
+                        chunk = f"--- page {number} ---\n{body}"
+                        if returned and size + len(chunk) > MAX_TEXT_CHARS:
+                            info["truncated_after_page"] = number - 1
+                            break
+                    finally:
+                        page.close()
+                    record: dict[str, Any] = {
+                        "page_number": number,
+                        "sent": sent,
+                        "reason": reason,
+                    }
+                    chunks.append(chunk)
+                    size += len(chunk)
+                    if sent != "image":
+                        record["text"] = text
+                    if png:
+                        record["image"] = {"width": width, "height": height}
+                        content.append({"type": "text", "text": "\n".join(chunks)})
+                        content.append(
+                            {
+                                "type": "image",
+                                "data": base64.b64encode(png).decode(),
+                                "mimeType": "image/png",
+                            }
+                        )
+                        chunks = []
+                        images += 1
+                        image_bytes += len(png)
+                    returned.append(record)
+            finally:
+                document.close()
+        if chunks:
+            content.append({"type": "text", "text": "\n".join(chunks)})
+        info.update(total_pages=total, mode=mode, dpi=dpi)
+        info["pages"] = [
+            {k: r[k] for k in ("page_number", "sent", "reason")} for r in returned
+        ]
+        return [_text(info, {**info, "returned_pages": returned}), *content]
+
+
+def _page_range(
+    first_page: int | None, last_page: int | None, total: int, entry: dict[str, Any]
+) -> tuple[int, int]:
+    first = first_page if first_page is not None else 1
+    last = last_page if last_page is not None else total
+    if not 1 <= first <= last <= total:
+        raise ToolError(
+            f"page range {first}-{last} is outside {entry.get('display_name')} "
+            f"(pages 1-{total}); first_page <= last_page <= {total}"
+        )
+    return first, last
+
+
+def _pdfium_text(page: Any) -> str:
+    textpage = page.get_textpage()
+    try:
+        return textpage.get_text_bounded()
+    finally:
+        textpage.close()
 
 
 def _text(value: Any, structured: dict[str, Any] | None = None) -> dict[str, Any]:

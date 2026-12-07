@@ -13,8 +13,6 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import fcntl
-import hashlib
-import importlib
 import json
 import os
 import re
@@ -28,6 +26,7 @@ from pathlib import Path
 from typing import Any
 
 import canvas_notify
+import canvas_pdf
 import canvas_semantic as semantic_index
 from canvas_client import CanvasAuthError, CanvasClient, CanvasHTTPError
 from canvas_data import SCHEMA, html_to_text, linked_file_ids
@@ -64,30 +63,12 @@ SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
 LINKED = {"module", "linked"}
 MAX_TEXT_PAGES = 400
 MAX_PAGE_CHARS = 20_000
-_pypdf: Any = None
-
-
-def load_pypdf(deps: Path) -> Any:
-    """Import pypdf: the vendored wheel (digest checked) when deps holds a
-    manifest, as in the container; otherwise the installed package
-    (`pip install canvas-mcp` pins it)."""
-    global _pypdf
-    if _pypdf is None and not (deps / "manifest.json").exists():
-        _pypdf = importlib.import_module("pypdf")
-    if _pypdf is None:
-        for dependency in json.loads((deps / "manifest.json").read_text()):
-            wheel = deps / dependency["filename"]
-            if hashlib.sha256(wheel.read_bytes()).hexdigest() != dependency["sha256"]:
-                raise RuntimeError(f"dependency digest mismatch: {wheel.name}")
-            sys.path.insert(0, str(wheel))
-        _pypdf = importlib.import_module("pypdf")
-    return _pypdf
 
 
 def extract_text(path: Path, content_type: str, deps: Path) -> list[str]:
     """Text per page for PDFs; a single page for plain text and HTML."""
     if content_type == "application/pdf":
-        reader = load_pypdf(deps).PdfReader(str(path))
+        reader = canvas_pdf.load(deps, "pypdf").PdfReader(str(path))
         return [
             (page.extract_text() or "")[:MAX_PAGE_CHARS]
             for page in reader.pages[:MAX_TEXT_PAGES]
@@ -993,6 +974,10 @@ def sync_once(config: Config, state: State, now: dt.datetime | None = None) -> b
     try:
         semantic_index.build(config.data, snapshot, config.model)
     except Exception:  # noqa: BLE001 - search falls back to keywords
+        traceback.print_exc()
+    try:
+        canvas_pdf.fetch(config.deps, config.data / "deps")
+    except Exception:  # noqa: BLE001 - files fall back to extracted text
         traceback.print_exc()
     finished = time.time()
     status.update(
