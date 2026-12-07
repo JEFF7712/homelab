@@ -16,6 +16,6 @@ metadata:
   name: home-assistant-registry-sources
 items:
   # Home Assistant (deployment.yaml)
-  - image: ghcr.io/home-assistant/home-assistant:2026.12.0@sha256:6bdeff76dcd53d628418b33bc58864c21cf908bedafdec045de0e9802fd431d1  # yamllint disable-line rule:line-length
+  - image: ghcr.io/home-assistant/home-assistant:2026.12.1@sha256:0a3a7badf29b52b8dc757e75f655252735d1b90a6858182befbb70a73161662b  # yamllint disable-line rule:line-length
   # Matter server (deployment.yaml)
   - image: ghcr.io/matter-js/matterjs-server:1.6.1@sha256:5591f9f65926ca4b13b34cfd9c9888cb9d9ee9f147fe0b04c8e025cbeeee0eb7  # yamllint disable-line rule:line-length
