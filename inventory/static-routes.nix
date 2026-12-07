@@ -2,8 +2,8 @@
   staticRoutes = [
     {
       network = "10.0.40.16/32";
-      gatewayName = "GW_HOMELAB_04";
-      gatewayHost = "homelab-04";
+      gatewayName = "GW_HOMELAB_05";
+      gatewayHost = "homelab-05";
       gatewayInterface = "opt3";
       description = "Jellyfin LAN VIP return path via its pinned k3s node; replaces the manual FIB entry.";
     }

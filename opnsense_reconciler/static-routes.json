@@ -2,9 +2,9 @@
   {
     "description": "Jellyfin LAN VIP return path via its pinned k3s node; replaces the manual FIB entry.",
     "enabled": "1",
-    "gateway_address": "10.0.30.14",
+    "gateway_address": "10.0.30.15",
     "gateway_interface": "opt3",
-    "gateway_name": "GW_HOMELAB_04",
+    "gateway_name": "GW_HOMELAB_05",
     "network": "10.0.40.16/32"
   },
   {
