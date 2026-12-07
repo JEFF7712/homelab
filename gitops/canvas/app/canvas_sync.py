@@ -2,6 +2,7 @@
 
     python canvas_sync.py serve   # loop forever, metrics on CANVAS_METRICS_PORT
     python canvas_sync.py once    # one sync, then exit
+    python canvas_sync.py transcribe [N]  # one pass of vision transcription
 
 The token is re-read from the mounted Secret every cycle, so rotating it
 needs no restart. A rejected token keeps the last snapshot and only
@@ -28,6 +29,7 @@ from typing import Any
 import canvas_notify
 import canvas_pdf
 import canvas_semantic as semantic_index
+import canvas_vision
 from canvas_client import CanvasAuthError, CanvasClient, CanvasHTTPError
 from canvas_data import SCHEMA, html_to_text, linked_file_ids
 
@@ -1049,6 +1051,16 @@ def main(argv: list[str]) -> int:
     if command == "once":
         with sync_lock(config.lock):
             return 0 if sync_once(config, state) else 1
+    vision = canvas_vision.Settings.from_env()
+    if command == "transcribe":
+        # One bounded pass, e.g. to try a model: canvas-sync transcribe 20
+        if vision is None:
+            print("CANVAS_VISION_URL is not set", file=sys.stderr)
+            return 2
+        limit = int(argv[2]) if len(argv) > 2 else None
+        transcriber = canvas_vision.Transcriber(vision, config.data, config.deps)
+        print(f"Transcribed {transcriber.run_once(limit=limit)} pages", flush=True)
+        return 0
     if command != "serve":
         print(__doc__, file=sys.stderr)
         return 2
@@ -1056,6 +1068,14 @@ def main(argv: list[str]) -> int:
     # Before the first sync, which can take minutes, so page images work
     # from the start on a fresh data volume; each sync retries a failure.
     fetch_dependencies(config)
+    if vision is not None:
+        transcriber = canvas_vision.Transcriber(vision, config.data, config.deps)
+        threading.Thread(
+            target=transcriber.serve,
+            args=(threading.Event(),),
+            name="transcriber",
+            daemon=True,
+        ).start()
     while True:
         try:
             with sync_lock(config.lock):

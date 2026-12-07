@@ -281,21 +281,30 @@ def build(data_dir: Path, snapshot: dict[str, Any], model_dir: Path) -> int:
     index = data_dir / "vectors"
     embedded = 0
     loader = data.file_text_loader(data_dir)
+    transcripts = data.transcript_loader(data_dir)
     for course in snapshot.get("courses", []):
         for entry in course.get("files", []):
-            pages = loader(entry)
-            if not pages:
+            pages = loader(entry) or []
+            transcript = transcripts(entry) or {}
+            transcribed = transcript.get("pages", {})
+            if not pages and not transcribed:
                 continue
             base = index / "files" / str(entry["id"])
             existing = _read(base, model.dims)
+            # Transcriptions arrive page by page, so they are part of the key.
+            signature = [transcript.get("model"), sorted(transcribed)]
             if (
                 existing
                 and existing[0].get("updated_at") == entry.get("updated_at")
                 and existing[0].get("format") == INDEX_FORMAT
+                and existing[0].get("transcribed", [None, []]) == signature
             ):
                 continue
             meta_chunks, vectors = [], []
-            for number, page in enumerate(pages, 1):
+            sources = [("text", n, page) for n, page in enumerate(pages, 1)] + [
+                ("transcription", n, text) for n, text in sorted(transcribed.items())
+            ]
+            for source, number, page in sources:
                 for piece in chunks(page):
                     vector = model.embed(piece)
                     if vector is None:
@@ -305,6 +314,7 @@ def build(data_dir: Path, snapshot: dict[str, Any], model_dir: Path) -> int:
                             "page_number": number,
                             "excerpt": piece[:EXCERPT_CHARS],
                             "hash": content_hash(piece),
+                            **({"source": source} if source != "text" else {}),
                         }
                     )
                     vectors.append(vector)
@@ -317,6 +327,7 @@ def build(data_dir: Path, snapshot: dict[str, Any], model_dir: Path) -> int:
                     "title": entry.get("display_name"),
                     "updated_at": entry.get("updated_at"),
                     "format": INDEX_FORMAT,
+                    "transcribed": signature,
                     "chunks": meta_chunks,
                 },
                 vectors,
@@ -404,7 +415,9 @@ class Index:
                 else:
                     info = {
                         "course_id": meta["course_id"],
-                        "kind": "file text",
+                        "kind": "transcription"
+                        if chunk.get("source") == "transcription"
+                        else "file text",
                         "title": f"{meta.get('title')} p.{chunk['page_number']}",
                         "file_id": meta["file_id"],
                         "page_number": chunk["page_number"],
