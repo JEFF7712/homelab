@@ -989,6 +989,30 @@ class TestZones(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(look["type"], sensor["strip_effects"]["matrix"])
         self.assertIn("gradient", look["config"])
 
+    async def test_a_flash_in_laptop_mode_is_published_for_the_laptops_ledfx(
+        self,
+    ) -> None:
+        music, hass, ledfx = self.matrix_zone()
+        music.external_ledfx = True
+        music.followed = "sensor.laptop_playback"
+        await music._apply(song(music, "From the laptop"))
+        calls = len(ledfx.targets)
+
+        self.assertTrue(await music.preview_drop())
+        # Nothing reaches this LedFx; the sensor carries one flash per output.
+        self.assertEqual(len(ledfx.targets), calls)
+        self.assertEqual(ledfx.tools, [])
+        flash = hass.states.get("sensor.music_director_bedroom").attributes["flash"]
+        self.assertEqual(flash["seq"], 1)
+        self.assertEqual(set(flash["tools"]), {"bedroom", "matrix"})
+        self.assertEqual(flash["tools"]["matrix"]["tool"], "oneshot")
+        # A preview is not a drop.
+        self.assertEqual(music.drop_flash_count, 0)
+
+        self.assertTrue(await music.preview_drop())
+        flash = hass.states.get("sensor.music_director_bedroom").attributes["flash"]
+        self.assertEqual(flash["seq"], 2)
+
     def test_zone_controls_are_named_by_zone(self) -> None:
         shared, hass, _ = make_director()
         bedroom, _ = make_zone(hass, shared)

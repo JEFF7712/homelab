@@ -188,7 +188,9 @@ async def async_setup(hass: HomeAssistant, config: ConfigType) -> bool:
     async def preview_drop(call: ServiceCall) -> None:
         if not await by_zone[call.data["zone"]].preview_drop():
             raise ServiceValidationError(
-                "Enable Music Mode, Flash on drops, and at least one strip to test the flash."
+                "To test the flash, turn on Music Mode, Flash on drops and at least "
+                "one strip or the matrix, turn off LedFx Manual, and let a track "
+                "start playing."
             )
 
     hass.services.async_register(

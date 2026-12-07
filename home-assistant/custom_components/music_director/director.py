@@ -377,6 +377,10 @@ class Director:
         self.drops = DropDetector()
         self.drop_flash = True
         self.drop_flash_count = 0
+        # The last flash published for an external_ledfx player's LedFx and
+        # its sequence number, which rises once per flash.
+        self.flash_seq = 0
+        self.flash_tools: dict[str, dict[str, Any]] = {}
         self._strip_profiles = {
             virtual: config.profiles.get(virtual, StripProfile(config.effect_select))
             for virtual in config.strips.values()
@@ -509,8 +513,13 @@ class Director:
             or decision is None
             or (not preview and not decision.title)
             or not self._is_on(self.config.enabled)
-            or not any(
-                self._running(virtual, decision) for virtual in self._active_strips()
+            or not (
+                self._active_strips()
+                if self.external_ledfx
+                else any(
+                    self._running(virtual, decision)
+                    for virtual in self._active_strips()
+                )
             )
             or (self._flash_task is not None and not self._flash_task.done())
         ):
@@ -527,6 +536,21 @@ class Director:
         assert task is not None
         return await task
 
+    def _flash_tool(self, virtual: str, look: StripLook) -> tuple[int, dict[str, Any]]:
+        """The flash's length in ms and its LedFx oneshot tool payload, for
+        POST /api/virtuals_tools/<virtual>."""
+        gain = self._strip_profiles[virtual].gain
+        # The counter stays softer and takes longer to settle.
+        ramp, hold, fade = (90, 200, 850) if gain < 1 else (50, 140, 500)
+        return ramp + hold + fade, {
+            "tool": "oneshot",
+            "color": look.config["background_color"],
+            "ramp": ramp,
+            "hold": hold,
+            "fade": fade,
+            "brightness": min(gain, look.config["brightness"] * 1.4),
+        }
+
     async def _run_flash(self, start: Decision, preview: bool) -> bool:
         """Ask LedFx to blend a short accent over the running pixels."""
         duration = 0
@@ -540,38 +564,42 @@ class Director:
                     or self.ledfx_manual
                 ):
                     return False
-                taps = []
-                for virtual in self._active_strips():
-                    if not self._running(virtual, self._decision):
-                        continue
-                    look = self._sent[virtual].outputs[virtual]
-                    gain = self._strip_profiles[virtual].gain
-                    # The counter stays softer and takes longer to settle.
-                    ramp, hold, fade = (90, 200, 850) if gain < 1 else (50, 140, 500)
-                    accent = look.config["background_color"]
-                    payload = {
-                        "tool": "oneshot",
-                        "color": accent,
-                        "ramp": ramp,
-                        "hold": hold,
-                        "fade": fade,
-                        "brightness": min(gain, look.config["brightness"] * 1.4),
-                    }
-                    taps.append(
-                        (
-                            ramp + hold + fade,
-                            self._ledfx(virtual, "POST", payload, tool=True),
+                if self.external_ledfx:
+                    # The player's own LedFx runs the looks: publish the
+                    # flash for it (the flash attribute) instead.
+                    tools = {
+                        virtual: self._flash_tool(
+                            virtual, self._decision.outputs[virtual]
                         )
+                        for virtual in self._active_strips()
+                    }
+                    duration = max((length for length, _ in tools.values()), default=0)
+                    if duration:
+                        self.flash_seq += 1
+                        self.flash_tools = {
+                            virtual: payload for virtual, (_, payload) in tools.items()
+                        }
+                        self._publish(self._decision)
+                else:
+                    taps = []
+                    for virtual in self._active_strips():
+                        if not self._running(virtual, self._decision):
+                            continue
+                        length, payload = self._flash_tool(
+                            virtual, self._sent[virtual].outputs[virtual]
+                        )
+                        taps.append(
+                            (length, self._ledfx(virtual, "POST", payload, tool=True))
+                        )
+                    results = await asyncio.gather(*(request for _, request in taps))
+                    duration = max(
+                        (
+                            length
+                            for (length, _), ok in zip(taps, results, strict=True)
+                            if ok
+                        ),
+                        default=0,
                     )
-                results = await asyncio.gather(*(request for _, request in taps))
-                duration = max(
-                    (
-                        length
-                        for (length, _), ok in zip(taps, results, strict=True)
-                        if ok
-                    ),
-                    default=0,
-                )
                 if duration and not preview and self._decision is not None:
                     self.drop_flash_count += 1
                     self._publish(self._decision)
@@ -1871,6 +1899,9 @@ class Director:
                     if virtual in self._active_strips() and self._is_matrix(virtual)
                 },
                 "drop_flash_count": self.drop_flash_count,
+                # A flash for that LedFx to play once each time seq rises:
+                # each tool payload POSTs to /api/virtuals_tools/<id>.
+                "flash": {"seq": self.flash_seq, "tools": self.flash_tools},
                 "effect_config": {
                     k: v for k, v in decision.primary.config.items() if k != "gradient"
                 },
