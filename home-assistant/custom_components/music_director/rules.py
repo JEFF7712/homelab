@@ -99,9 +99,9 @@ MATRIX_COUNTERPARTS: dict[str, str] = {
     "blade_power_plus": "equalizer2d",
     "gradient": "noise2d",
 }
-MATRIX_EFFECTS: tuple[str, ...] = tuple(
-    dict.fromkeys(MATRIX_COUNTERPARTS.values())
-) + ("digitalrain2d",)
+MATRIX_EFFECTS: tuple[str, ...] = tuple(dict.fromkeys(MATRIX_COUNTERPARTS.values())) + (
+    "digitalrain2d",
+)
 
 GRADIENT_EFFECTS = frozenset(
     {

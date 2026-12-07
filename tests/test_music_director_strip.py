@@ -922,9 +922,7 @@ class TestZones(unittest.IsolatedAsyncioTestCase):
         music.followed = "sensor.laptop_playback"
         await music._apply(song(music, "From the laptop"))
         # Only the strip is handed over; the matrix gets the new track here.
-        self.assertEqual(
-            ledfx.targets[2:], [("bedroom", "DELETE"), ("matrix", "POST")]
-        )
+        self.assertEqual(ledfx.targets[2:], [("bedroom", "DELETE"), ("matrix", "POST")])
         sensor = hass.states.get("sensor.music_director_bedroom").attributes
         self.assertEqual(list(sensor["strip_looks"]), ["bedroom"])
 
