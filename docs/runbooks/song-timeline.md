@@ -105,6 +105,15 @@ kubectl -n media logs deploy/song-timeline | grep -E 'Analysed|failed'
 per song (demucs separation is most of it), so the first pass over the
 library takes several nights.
 
+## Updating dependencies
+
+`requirements.txt` and `requirements-build.txt` change only as a whole: torch
+2.6.0+cu126 pins its CUDA libraries exactly and omegaconf pins
+antlr4-python3-runtime 4.9.x. Renovate ignores both files (`renovate.json`
+`ignorePaths`): its one-package bumps in 2026-12 (cuSOLVER, cuSPARSE,
+cuRAND, antlr4 4.13) broke the build. To update, edit `requirements.in` and
+rerun the `uv pip compile` command at its top.
+
 ## Failures
 
 - Push fails with `net/http: timeout awaiting response headers` on a

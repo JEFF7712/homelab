@@ -27,7 +27,8 @@
     "registry/**",
     "schemas/**",
     "artifacts/**",
-    "secrets/**"
+    "secrets/**",
+    "services/song-timeline/requirements*.txt"
   ],
   "printConfig": false,
   "automergeType": "pr",
