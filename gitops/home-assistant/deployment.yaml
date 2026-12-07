@@ -15,7 +15,7 @@ spec:
       labels:
         app: home-assistant
       annotations:
-        checksum/config: f21d606c91757632a2856654b96da99356d2a72fe5ffff9000234907b6906860
+        checksum/config: a61d78bc2335789521f367d6e28721ca9773da93a6a6d74e4a8112f842106cf1
         checksum/dependencies: 8eac350ea6f0dc5b311c3b363345bb99229e5efa193aa69111e630103301751e
         reloader.stakater.com/auto: 'true'
     spec:
