@@ -112,9 +112,9 @@ custom_frontend_cards:
     status: installed
   - name: ApexCharts Card
     source: https://github.com/RomRider/apexcharts-card
-    version: v2.2.3
-    artifact: https://github.com/RomRider/apexcharts-card/releases/download/v2.2.3/apexcharts-card.js
-    sha256: 346780707773fb90c45e9eeaf8acb010d16a8089e86563a242cc4e1d8995f718
+    version: v2.2.4
+    artifact: https://github.com/RomRider/apexcharts-card/releases/download/v2.2.4/apexcharts-card.js
+    sha256: 34a904fb1bc672ea0f816971c920a8a431e7fa87cdb26240ae9a6f314802409d
     install_path: /config/www/community/apexcharts-card/apexcharts-card.js
     resource_url: /hacsfiles/apexcharts-card/apexcharts-card.js
     status: installed
