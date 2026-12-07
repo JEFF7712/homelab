@@ -679,10 +679,13 @@ Differences from the shared spaces:
   (`MATRIX_COUNTERPARTS` in `rules.py`, e.g. power → `equalizer2d`, melt →
   `soap2d`), and `input_select.bedroom_music_mode_matrix_effect` picks one
   by hand; its last option, Spotify Vinyl, pauses LedFx on the matrix
-  (`rules.MATRIX_VINYL`) and the automation switches
-  `input_select.bedroom_matrix_mode` from Auto to Spotify, so the display
-  shows its own vinyl, then back to Auto when the option, the matrix toggle
-  or the mode ends (a mode picked by hand is left alone).
+  (`rules.MATRIX_VINYL`). The display follows
+  `binary_sensor.bedroom_matrix_music_mode` (Music Mode on, matrix toggle
+  on, effect not Spotify Vinyl; the matrix service's `MUSIC_MODE_ENTITY`),
+  so with Spotify Vinyl its Auto shows the vinyl. The laptop streamer
+  (`services/led-matrix/laptop_streamer.py`, run on the laptop) holds the
+  matrix in Laptop mode only while that sensor is on and the display is
+  powered, and hands it back to Auto otherwise.
   `input_boolean.bedroom_music_mode_matrix` switches it in or out,
   powering the display with it. While the laptop drives the strip
   (`external_ledfx`), the matrix stays on nas-01's LedFx and is left out of

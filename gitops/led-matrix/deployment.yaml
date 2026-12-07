@@ -80,6 +80,10 @@ spec:
               value: "10.0.30.20"
             - name: TZ
               value: America/Chicago
+            # Music Mode with the matrix taking part, not the bare Bedroom
+            # Music Mode toggle (home-assistant/core/configuration.yaml).
+            - name: MUSIC_MODE_ENTITY
+              value: binary_sensor.bedroom_matrix_music_mode
             - name: SPOTIFY_CLIENT_ID
               valueFrom:
                 secretKeyRef:

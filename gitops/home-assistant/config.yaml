@@ -273,6 +273,17 @@ data:
     # The Govee dining bulbs have their own entry (2700K floor), so each switch
     # drives both entries and reads on only when both are on.
     template:
+      # Whether the LED matrix shows Bedroom Music Mode: the mode is on, the
+      # matrix takes part and its effect is not Spotify Vinyl. The matrix
+      # service (MUSIC_MODE_ENTITY) and the laptop streamer
+      # (services/led-matrix/laptop_streamer.py) both follow it.
+      - binary_sensor:
+          - name: Bedroom Matrix Music Mode
+            icon: mdi:grid
+            state: >-
+              {{ is_state('input_boolean.bedroom_music_mode', 'on')
+                 and is_state('input_boolean.bedroom_music_mode_matrix', 'on')
+                 and not is_state('input_select.bedroom_music_mode_matrix_effect', 'Spotify Vinyl') }}
       # State the LED matrix reports through script.matrix_publish (its token's
       # user may call services but not set states). Trigger-based, so both keep
       # their last value across restarts.
