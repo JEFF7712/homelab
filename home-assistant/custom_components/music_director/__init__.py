@@ -76,6 +76,9 @@ ZONE_FIELDS = {
             vol.Optional("gain", default=1.0): vol.All(
                 vol.Coerce(float), vol.Range(min=0.1, max=1.0)
             ),
+            vol.Optional("stems", default=[]): vol.All(
+                cv.ensure_list, [vol.In(["drums", "bass", "vocals", "other"])], tuple
+            ),
         },
     },
     vol.Optional("transition_time", default=1.5): vol.All(

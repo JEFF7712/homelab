@@ -328,12 +328,37 @@ song's structure instead of the reactive trackers above (`choreo.py`):
 | --- | --- |
 | chorus, inst, solo | loud |
 | verse | normal |
-| intro, break, bridge, outro | quiet |
+| intro, bridge, outro | quiet |
+| break | near dark (`blackout`: strips 8%, bulbs 10%) |
+| the section after a break | its own section, hit on its downbeat with the strip flash |
 | a drop's build-up bar (strength ≥ 0.3) | quiet; in neon songs the Good Vibes sign goes dark |
 | the drop (strength ≥ 0.2) | loud, the strip flash, the sign back on |
 
 Drops the service marks below strength 0.2 (a jump in drums and bass under
 about 2.2×) get no cue: in calm songs they are a fuller bar, not a drop.
+
+Timelines from schema 2 (`docs/runbooks/song-timeline.md`) add, from the
+demucs stems and labels (`choreo.py`, including `section_variant`):
+
+- **Section colours.** A chorus takes the cover's second colour (or the
+  primary +40°), a bridge a contrasting hue (+150°), an outro leans halfway
+  to warm orange; verses and the rest keep the song's colour. Pins, album
+  colours and the manual colour hold. `sensor.music_director` reports
+  `section_label`.
+- **Bulbs follow the vocals.** The vocal stem's 2 s average against its own
+  90th percentile switches singing on (≥ 0.35) and off (< 0.2), held at
+  least 8 s; without singing the bulbs sit at 0.8× their section level.
+  Instrumental songs (vocals never above 20 of 255) get no vocal cues.
+  `vocals` on the sensor is true, false or null (unknown).
+- **Strips swell with their stems.** Each strip profile's `stems`
+  (`configuration.yaml`: windows `[vocals, other]`, counter `[drums,
+  bass]`) sets its LedFx brightness between 0.55× and 1× of the section
+  level, each stem against its own range in the song, at most every 0.5 s
+  and only on a change of 0.04 or more. These are brightness-only PUTs sent
+  straight to LedFx; the sensor does not change.
+- **Song changes blend.** 8 s before a song ends, when the next song's
+  cover colours are cached (the next-song lookahead), the lights take them
+  on, so the change of title does not jump.
 
 Section starts within 0.25 s of a downbeat move onto it, so bulbs change on
 the first beat of a bar. The lookup returns each song's library `path`

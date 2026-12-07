@@ -13,6 +13,8 @@ import math
 from dataclasses import dataclass
 
 QUIET, NORMAL, LOUD = "quiet", "normal", "loud"
+# A timeline's break: the room goes near dark until the next downbeat hits.
+BLACKOUT = "blackout"
 
 FAST_SECONDS = 6.0
 SLOW_SECONDS = 40.0
@@ -28,19 +30,28 @@ SILENCE = 1e-6
 
 # How sections move the lights: strip brightness as a fraction of the set
 # Music Mode Brightness (kept high), and an intensity offset for colours.
-SECTION_BRIGHTNESS = {QUIET: 0.8, NORMAL: 0.9, LOUD: 1.0}
-SECTION_INTENSITY = {QUIET: -0.1, NORMAL: 0.0, LOUD: 0.15}
+SECTION_BRIGHTNESS = {BLACKOUT: 0.08, QUIET: 0.8, NORMAL: 0.9, LOUD: 1.0}
+SECTION_INTENSITY = {BLACKOUT: -0.2, QUIET: -0.1, NORMAL: 0.0, LOUD: 0.15}
 # Push on the effect's speed and reactivity (0-1 scales): punchier
 # choruses and drops, calmer breakdowns.
-SECTION_DRIVE = {QUIET: -0.15, NORMAL: 0.0, LOUD: 0.25}
+SECTION_DRIVE = {BLACKOUT: -0.3, QUIET: -0.15, NORMAL: 0.0, LOUD: 0.25}
 # Bulb brightness as a fraction of Music Mode Brightness: normal parts sit at
 # the set level, breakdowns dim and choruses lift (up to 100%).
-BULB_SECTION_BRIGHTNESS = {QUIET: 0.8, NORMAL: 1.0, LOUD: 1.15}
+BULB_SECTION_BRIGHTNESS = {BLACKOUT: 0.1, QUIET: 0.8, NORMAL: 1.0, LOUD: 1.15}
+# Bulbs follow the vocals in songs with a timeline: fuller while someone
+# sings, this much dimmer in instrumental stretches.
+BULB_WITHOUT_VOCALS = 0.8
 
 
-def bulb_brightness_pct(brightness_pct: int, section: str) -> int:
-    """The taking-part bulbs' brightness for a section, 1-100%."""
-    return min(100, max(1, round(brightness_pct * BULB_SECTION_BRIGHTNESS[section])))
+def bulb_brightness_pct(
+    brightness_pct: int, section: str, vocals: bool | None = None
+) -> int:
+    """The taking-part bulbs' brightness for a section, 1-100%. vocals is
+    None when unknown (no timeline), which leaves the level alone."""
+    scale = BULB_SECTION_BRIGHTNESS[section]
+    if vocals is False and section != BLACKOUT:
+        scale *= BULB_WITHOUT_VOCALS
+    return min(100, max(1, round(brightness_pct * scale)))
 
 
 @dataclass

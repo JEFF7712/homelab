@@ -8,6 +8,7 @@ import it. The LedFx calls are recorded instead of sent.
 from __future__ import annotations
 
 import asyncio
+import base64
 import importlib
 import json
 import sys
@@ -119,6 +120,7 @@ def _load_director() -> types.ModuleType:
 director = _load_director()
 palette = importlib.import_module("music_director.palette")
 metadata = importlib.import_module("music_director.metadata")
+trackcache = importlib.import_module("music_director.trackcache")
 
 
 class States:
@@ -594,6 +596,94 @@ class TestTimelineCues(unittest.IsolatedAsyncioTestCase):
         self.assertIsNone(music.follower)
         self.assertFalse(music._sign_hold)
         self.assertEqual(music.timeline_status, "none")
+
+
+class TestTimelineV2Cues(unittest.IsolatedAsyncioTestCase):
+    def area_pct(self, hass: Any) -> int:
+        return hass.states.get(director.SENSOR).attributes["area_brightness_pct"]
+
+    async def test_a_break_goes_dark_and_the_hit_flashes_back(self) -> None:
+        music, hass, ledfx = make_director()
+        await music._apply(song(music))
+        music._cue(choreo.Cue(16.0, choreo.SECTION, "blackout", "break"))
+        await hass.settle()
+        self.assertEqual(music.section, "blackout")
+        self.assertLessEqual(self.area_pct(hass), 7)
+        self.assertLess(ledfx.calls[-1][1]["config"]["brightness"], 0.1)
+        music._cue(choreo.Cue(24.0, choreo.HIT, "loud", "chorus"))
+        await hass.settle()
+        self.assertEqual((music.section, music.section_label), ("loud", "chorus"))
+        self.assertGreater(self.area_pct(hass), 70)
+        self.assertTrue(ledfx.tools)
+
+    async def test_chorus_labels_change_the_colours(self) -> None:
+        music, hass, _ = make_director()
+        await music._apply(song(music))
+        before = hass.states.get(director.SENSOR).attributes["area_colors"]
+        music._cue(choreo.Cue(30.0, choreo.SECTION, "loud", "chorus"))
+        await hass.settle()
+        after = hass.states.get(director.SENSOR).attributes["area_colors"]
+        self.assertNotEqual(before, after)
+        self.assertEqual(
+            hass.states.get(director.SENSOR).attributes["section_label"], "chorus"
+        )
+
+    async def test_bulbs_follow_the_vocals(self) -> None:
+        music, hass, _ = make_director()
+        await music._apply(song(music))
+        music._cue(choreo.Cue(0.0, choreo.VOCALS, on=True))
+        singing = self.area_pct(hass)
+        music._cue(choreo.Cue(20.0, choreo.VOCALS, on=False))
+        self.assertLess(self.area_pct(hass), singing)
+        self.assertIs(hass.states.get(director.SENSOR).attributes["vocals"], False)
+
+    async def test_the_last_seconds_take_the_next_songs_colours(self) -> None:
+        music, hass, _ = make_director()
+        await music._apply(song(music))
+        green = palette.Palette(hue=145.0, chroma=0.2, source="cover")
+        music.tracks.put(
+            "Next\nSong\nAlbum", trackcache.Entry(metadata.TrackInfo(), green)
+        )
+        music._next_key = "Next\nSong\nAlbum"
+        music._cue(choreo.Cue(172.0, choreo.BLEND))
+        await hass.settle()
+        self.assertEqual(music._decision.auto_palette.hue, 145.0)
+        # A chosen colour holds through the change of song.
+        music._blend = None
+        music.manual_rgb = (255, 0, 0)
+        music._cue(choreo.Cue(172.0, choreo.BLEND))
+        self.assertIsNone(music._blend)
+
+    async def test_strips_swell_with_their_stems(self) -> None:
+        music, hass, ledfx = make_director(kitchen=True, profiles=True)
+        hass.states.async_set(KITCHEN, "on")
+        music._strip_profiles["strip"] = director.StripProfile(
+            WINDOW_EFFECT, "blade_power_plus", stems=("vocals",)
+        )
+        await music._apply(song(music))
+        posts = len(ledfx.calls)
+        follower = choreo.Follower(
+            {
+                "stems": {
+                    "fps": 10,
+                    "vocals": base64.b64encode(bytes([10] * 50 + [200] * 50)).decode(),
+                }
+            },
+            neon_sign=False,
+        )
+        follower.origin = 0.0
+        music._swell(follower, 4.0)  # quiet vocals: the strip dims
+        await hass.settle()
+        music._swell(follower, 9.5)  # loud vocals: back up
+        await hass.settle()
+        swells = ledfx.calls[posts:]
+        self.assertEqual([method for method, _ in swells], ["PUT", "PUT"])
+        self.assertEqual(set(swells[0][1]["config"]), {"brightness"})
+        self.assertLess(
+            swells[0][1]["config"]["brightness"], swells[1][1]["config"]["brightness"]
+        )
+        # The counter has no stems configured: it is left alone.
+        self.assertEqual(ledfx.targets[posts:], [("strip", "PUT"), ("strip", "PUT")])
 
 
 class TestDropFlash(unittest.IsolatedAsyncioTestCase):

@@ -175,5 +175,91 @@ class TestPlan(unittest.TestCase):
         self.assertEqual(choreo.plan({}, neon_sign=True), [])
 
 
+def stems_of(**levels: list[int]) -> dict:
+    return {
+        "fps": 10,
+        **{name: base64.b64encode(bytes(v)).decode() for name, v in levels.items()},
+    }
+
+
+class TestTimelineV2(unittest.TestCase):
+    def test_a_break_goes_dark_and_the_next_section_hits_on_its_downbeat(self) -> None:
+        timeline = {
+            "downbeats": [0.0, 16.0, 24.0, 32.0],
+            "sections": [
+                {"start": 0.0, "end": 16.0, "label": "verse"},
+                {"start": 16.0, "end": 24.0, "label": "break"},
+                {"start": 24.1, "end": 32.0, "label": "chorus"},
+            ],
+        }
+        cues = choreo.plan(timeline, neon_sign=False)
+        self.assertEqual(
+            [(c.time, c.kind, c.section, c.label) for c in cues],
+            [
+                (0.0, choreo.SECTION, sections.NORMAL, "verse"),
+                (16.0, choreo.SECTION, sections.BLACKOUT, "break"),
+                (24.0, choreo.HIT, sections.LOUD, "chorus"),
+            ],
+        )
+
+    def test_section_cues_carry_their_label_for_colour(self) -> None:
+        timeline = {
+            "sections": [
+                {"start": 0.0, "end": 8.0, "label": "inst"},
+                {"start": 8.0, "end": 16.0, "label": "chorus"},
+                {"start": 16.0, "end": 24.0, "label": "chorus"},
+            ]
+        }
+        cues = choreo.plan(timeline, neon_sign=False)
+        # Both loud, but the chorus gets its own colour: two cues, not three.
+        self.assertEqual([c.label for c in cues], ["inst", "chorus"])
+
+    def test_vocals_turn_on_and_off_with_a_dwell(self) -> None:
+        # 10 fps: 12 s of singing, 12 s of instrumental, 2 s blip, singing.
+        vocals = [200] * 120 + [5] * 120 + [200] * 20 + [5] * 2 + [200] * 100
+        cues = choreo.vocal_cues(stems_of(vocals=vocals))
+        self.assertEqual([c.on for c in cues], [True, False, True])
+        self.assertEqual(cues[0].time, 0.0)
+        self.assertTrue(12.0 < cues[1].time < 14.0)
+
+    def test_instrumental_songs_get_no_vocal_cues(self) -> None:
+        self.assertEqual(choreo.vocal_cues(stems_of(vocals=[3] * 300)), [])
+        self.assertEqual(choreo.vocal_cues(None), [])
+
+    def test_the_last_seconds_blend_into_the_next_song(self) -> None:
+        cues = choreo.plan({"duration": 180.0}, neon_sign=False)
+        self.assertEqual([(c.time, c.kind) for c in cues], [(172.0, choreo.BLEND)])
+        self.assertEqual(choreo.plan({"duration": 20.0}, neon_sign=False), [])
+
+    def test_strips_follow_their_stems_against_their_own_range(self) -> None:
+        follower = choreo.Follower(
+            {"stems": stems_of(bass=[200] * 100, vocals=[10] * 50 + [40] * 50)},
+            neon_sign=False,
+        )
+        self.assertIsNone(follower.level(5.0, ["vocals"]))  # not aligned
+        follower.origin = 0.0
+        # Quiet vocals at their own peak read as full, under loud bass.
+        self.assertAlmostEqual(follower.level(9.0, ["vocals"]), 1.0)
+        self.assertLess(follower.level(3.0, ["vocals"]), 0.3)
+        self.assertAlmostEqual(follower.level(9.0, ["bass"]), 1.0)
+        self.assertIsNone(follower.level(9.0, ["drums"]))
+
+    def test_joining_mid_song_restores_label_and_vocals(self) -> None:
+        timeline = {
+            "sections": [
+                {"start": 0.0, "end": 10.0, "label": "verse"},
+                {"start": 10.0, "end": 30.0, "label": "chorus"},
+            ],
+            "stems": stems_of(vocals=[200] * 300),
+        }
+        follower = choreo.Follower(timeline, neon_sign=False)
+        follower.origin = 0.0
+        joined = follower.step(15.0)
+        self.assertEqual(
+            (joined[0].section, joined[0].label), (sections.LOUD, "chorus")
+        )
+        self.assertEqual((joined[1].kind, joined[1].on), (choreo.VOCALS, True))
+
+
 if __name__ == "__main__":
     unittest.main()
