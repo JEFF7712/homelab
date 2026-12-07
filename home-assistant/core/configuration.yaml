@@ -24,16 +24,6 @@ rest_command:
   # Shared-spaces LedFx (homelab-05) is driven by music_director.
   # Bedroom LedFx (nas-01) is a separate instance with its own audio tap. Kept
   # deliberately separate so nothing in shared spaces can reach bedroom state.
-  ledfx_bedroom_activate_scene:
-    url: "http://10.0.30.20:8888/api/scenes"
-    method: put
-    content_type: "application/json"
-    payload: '{"id": "{{ scene_id }}", "action": "activate"}'
-  ledfx_bedroom_deactivate_scene:
-    url: "http://10.0.30.20:8888/api/scenes"
-    method: put
-    content_type: "application/json"
-    payload: '{"id": "{{ scene_id }}", "action": "deactivate"}'
   ledfx_bedroom_set_matrix_effect:
     url: "http://10.0.30.20:8888/api/virtuals/bedroom-matrix-2d/effects"
     method: post
@@ -413,10 +403,18 @@ music_director:
       ledfx_url: http://10.0.30.20:8888
       strips:
         input_boolean.bedroom_music_mode_led_strip: bedroom-led-strip
+        # The LED matrix display's LedFx virtual (64x64, DDP to the matrix).
+        input_boolean.bedroom_music_mode_matrix: bedroom-matrix-2d
       areas:
         - desk_lamp
         - floor_lamp
       effect_select: input_select.bedroom_music_mode_effect
+      profiles:
+        # The matrix plays the 2D counterpart of the strip's effect, in the
+        # same colours, unless its own effect select picks one.
+        bedroom-matrix-2d:
+          effect_select: input_select.bedroom_music_mode_matrix_effect
+          matrix: true
       # Music Assistant streams to the speaker over Bluetooth; set like the
       # soundbar's until measured.
       audio_delay: 1.0
@@ -479,6 +477,9 @@ input_boolean:
   bedroom_music_mode_led_strip:
     name: "Bedroom Music Mode: LED Strip"
     icon: mdi:led-strip-variant
+  bedroom_music_mode_matrix:
+    name: "Bedroom Music Mode: Matrix"
+    icon: mdi:grid
   bedroom_music_mode_desk_lamp:
     name: "Bedroom Music Mode: Desk Lamp"
     icon: mdi:desk-lamp
@@ -524,6 +525,22 @@ input_select:
       - Strobe
       - Blade Power Plus
       - Gradient
+  # Matrix effects are LedFx 2D effects (rules.MATRIX_EFFECTS); Auto plays
+  # the counterpart of the strip's effect.
+  bedroom_music_mode_matrix_effect:
+    name: "Bedroom Music Mode: Matrix Effect"
+    icon: mdi:grid
+    options:
+      - Auto
+      - Track Auto
+      - Equalizer2d
+      - Bands Matrix
+      - Waterfall2d
+      - Concentric
+      - Plasma2d
+      - Soap2d
+      - Noise2d
+      - Digitalrain2d
   music_mode_kitchen_counter_effect:
     name: "Music Mode: Kitchen Counter Effect"
     icon: mdi:auto-fix

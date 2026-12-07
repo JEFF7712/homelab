@@ -84,6 +84,25 @@ GENRE_FAMILIES: tuple[tuple[tuple[str, ...], str], ...] = (
     (("r&b", "rnb", "soul", "funk", "jazz", "reggae", "blues"), "smooth"),
 )
 
+# 2D effects for an LED matrix virtual, each the counterpart of a strip
+# effect, so the matrix follows the genre, album pins and default effect the
+# strip would play. The matrix's effect dropdown offers exactly these.
+MATRIX_COUNTERPARTS: dict[str, str] = {
+    "melt": "soap2d",
+    "lava_lamp": "plasma2d",
+    "power": "equalizer2d",
+    "energy": "bands_matrix",
+    "scroll": "waterfall2d",
+    "bands": "bands_matrix",
+    "strobe": "concentric",
+    "wavelength": "equalizer2d",
+    "blade_power_plus": "equalizer2d",
+    "gradient": "noise2d",
+}
+MATRIX_EFFECTS: tuple[str, ...] = tuple(dict.fromkeys(MATRIX_COUNTERPARTS.values())) + (
+    "digitalrain2d",
+)
+
 GRADIENT_EFFECTS = frozenset(
     {
         "melt",
@@ -94,6 +113,7 @@ GRADIENT_EFFECTS = frozenset(
         "strobe",
         "blade_power_plus",
         "gradient",
+        *MATRIX_EFFECTS,
     }
 )
 TRIAD_EFFECTS = frozenset({"energy", "scroll"})
