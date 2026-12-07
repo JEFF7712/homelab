@@ -88,6 +88,8 @@ def fetch(deps: Path, fetched: Path) -> int:
                 raise RuntimeError(f"{dependency['filename']} failed its digest check")
             with zipfile.ZipFile(partial) as archive:
                 archive.extractall(staging)
+            # mkdtemp is private; the MCP server may run as another user.
+            staging.chmod(0o755)
             staging.rename(target)
             count += 1
         finally:
