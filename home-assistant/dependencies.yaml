@@ -69,9 +69,9 @@ custom_integrations:
   - domain: browser_mod
     name: Browser Mod
     source: https://github.com/thomasloven/hass-browser_mod
-    version: v3.4.0
-    artifact: https://github.com/thomasloven/hass-browser_mod/archive/refs/tags/v3.4.0.zip
-    sha256: c74e85d92ea91045914b51703ea18de1066493df3d5ff37ca8acbdae1bc0df09
+    version: v3.5.0
+    artifact: https://github.com/thomasloven/hass-browser_mod/archive/refs/tags/v3.5.0.zip
+    sha256: c636927217eb51978d1c08294f781ceb0722f00c6db31cb473ae3242033aa7fc
     install_path: /config/custom_components/browser_mod
     connection: local
     status: installed
