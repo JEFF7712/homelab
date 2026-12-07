@@ -140,9 +140,9 @@ custom_frontend_cards:
     status: planned
   - name: Button Card
     source: https://github.com/custom-cards/button-card
-    version: v7.0.1
-    artifact: https://github.com/custom-cards/button-card/releases/download/v7.0.1/button-card.js
-    sha256: 5d6e9c6afca01e8014653fa56bb5d6aa9248d832c34fb944a7f2c36329bc22d1
+    version: v7.1.1
+    artifact: https://github.com/custom-cards/button-card/releases/download/v7.1.1/button-card.js
+    sha256: c0a6266473621edb052170eb4a8793f634c568115e7ec0f9e928a64d3f290521
     install_path: /config/www/community/button-card/button-card.js
     resource_url: /hacsfiles/button-card/button-card.js
     status: installed
