@@ -1,17 +1,19 @@
 id: jarvis_satellite_watchdog
 alias: "Jarvis: Satellite Watchdog"
-description: "Notify phone when the Jarvis voice satellite or its speaker go unavailable."
+description: "Notify phone when the homelab-05 soundbar speaker goes unavailable."
 triggers:
   - trigger: state
     entity_id:
-      - assist_satellite.homelab_05_satellite_assist_satellite
+      # Jarvis is disabled; re-add
+      # assist_satellite.homelab_05_satellite_assist_satellite to bring it back.
       - media_player.homelab_05_speaker
     to: "unavailable"
     for: "00:10:00"
     id: "satellite"
   - trigger: state
     entity_id:
-      - assist_satellite.homelab_05_satellite_assist_satellite
+      # Jarvis is disabled; re-add
+      # assist_satellite.homelab_05_satellite_assist_satellite to bring it back.
       - media_player.homelab_05_speaker
     to: "unknown"
     for: "00:10:00"
@@ -22,10 +24,10 @@ actions:
     target:
       entity_id: notify.rupan_phone
     data:
-      title: "Jarvis Offline"
+      title: "Soundbar Offline"
       message: >-
         {{ trigger.entity_id }} has been {{ trigger.to_state.state }} for 10 minutes.
-        Check the voice namespace pods on homelab-04/homelab-05 (see docs/runbooks/jarvis-voice.md).
+        Check sendspin-player on homelab-05 (see docs/runbooks/jarvis-voice.md).
     continue_on_error: true
 mode: parallel
 max: 4

@@ -12,6 +12,17 @@ resources:
   - satellite.yaml
   - exporter.yaml
 
+# Jarvis is disabled: the QuadCast was removed from homelab-05 (2026-12-06).
+# Every Deployment scales to zero; Services, secrets and the model PVCs stay.
+# Delete this patch to bring Jarvis back (see docs/runbooks/jarvis-voice.md).
+patches:
+  - target:
+      kind: Deployment
+    patch: |-
+      - op: replace
+        path: /spec/replicas
+        value: 0
+
 configMapGenerator:
   - name: wyoming-gateway-code
     files:

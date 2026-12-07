@@ -1,10 +1,14 @@
 {
   config,
   fleetInventory,
+  lib,
   pkgs,
   ...
 }:
 let
+  # Jarvis is disabled and its QuadCast microphone removed (2026-12-06). Set
+  # true together with the gitops/voice replica patch to bring Jarvis back.
+  jarvisMicrophone = false;
   vm = config.homelab.omarchyVm;
   ci = config.homelab.woodpeckerSandbox;
   reservedCpu = 1 + (if vm.enable then vm.vcpus else 0) + (if ci.enable then 3 else 0);
@@ -283,7 +287,7 @@ in
   };
 
   # Re-apply ALSA unmute whenever the QuadCast USB microphone is connected/re-enumerated
-  services.udev.extraRules = ''
+  services.udev.extraRules = lib.mkIf jarvisMicrophone ''
     ACTION=="add", SUBSYSTEM=="sound", KERNEL=="controlC*", ATTRS{idVendor}=="0951", ATTRS{idProduct}=="171d", RUN+="${pkgs.systemd}/bin/systemctl --no-block restart satellite-alsa-restore.service"
   '';
 
@@ -298,7 +302,7 @@ in
     meta l4proto udp ip saddr { ${fleetInventory.networks.clients.cidr}, ${fleetInventory.networks.infrastructure.cidr}, 10.42.0.0/16 } accept
   '';
 
-  systemd.services.satellite-alsa-restore = {
+  systemd.services.satellite-alsa-restore = lib.mkIf jarvisMicrophone {
     description = "Unmute QuadCast microphone for Jarvis satellite";
     after = [ "sound.target" ];
     wantedBy = [ "multi-user.target" ];

@@ -1,5 +1,39 @@
 # Jarvis voice runbook
 
+## Status: disabled (2026-12-06)
+
+Jarvis is switched off and the QuadCast microphone is unplugged from
+`homelab-05`. Everything below describes the stack as it runs when enabled.
+What is off, and the single switch for each:
+
+- Voice workloads: the `patches` entry in `gitops/voice/kustomization.yaml`
+  scales every Deployment in the `voice` namespace to zero. Services, the
+  ExternalSecret, the configmaps and the `ollama-models`/`whisper-models` PVCs
+  stay, so nothing needs re-downloading.
+- Alerts: `kube-prometheus-stack/jarvis-rules.yaml` is commented out of
+  `gitops/observability/kustomization.yaml`. The Grafana dashboard stays.
+- Microphone setup on `homelab-05`: `jarvisMicrophone = false` in
+  `flake/hosts/homelab-05/default.nix` drops `satellite-alsa-restore.service`
+  and its QuadCast udev rule. The WirePlumber QuadCast priority rules stay and
+  match nothing.
+- HA: `jarvis_satellite_watchdog.yaml` watches only the soundbar
+  (`media_player.homelab_05_speaker`). The voice config entries
+  (ESPHome `Homelab 05 Satellite`, Wyoming `faster-whisper` and
+  `chatterbox-turbo`) stay enabled and show unavailable. Disabling them would
+  disable their entities and conflict with `entities.yaml` on the next HA
+  deploy.
+
+Still running on purpose: the kiosk face and `jarvis-spectrum` (music
+visualizer), Sendspin music to the soundbar, the bedroom Wyoming satellite on
+`nas-01` (output-only, used for media), and the HA intents, custom sentences
+and `jarvis_jev` conversation agent, which need a voice turn to do anything.
+
+To re-enable: plug the QuadCast in, set `jarvisMicrophone = true`, delete the
+replica patch, restore `jarvis-rules.yaml`, re-add
+`assist_satellite.homelab_05_satellite_assist_satellite` to the watchdog,
+and ship (it routes the `homelab-05` fleet deploy). Then run the acceptance in
+"Current signal chain" below.
+
 ## Scope and ownership
 
 Jarvis is the Homelab voice assistant. The container stack is owned by Flux
