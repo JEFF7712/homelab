@@ -933,6 +933,38 @@ class TestZones(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(decision.outputs["matrix"].effect, "equalizer2d")
         self.assertEqual(decision.outputs["matrix"].mode, "auto")
 
+    async def test_spotify_vinyl_pauses_only_the_matrix_and_resumes_it(
+        self,
+    ) -> None:
+        music, hass, ledfx = self.matrix_zone()
+        await music._apply(song(music))
+        self.assertEqual(ledfx.targets, [("bedroom", "POST"), ("matrix", "POST")])
+
+        def select(option: str) -> None:
+            hass.states.async_set(MATRIX_EFFECT_SELECT, option)
+            music._on_change(
+                types.SimpleNamespace(
+                    data={
+                        "entity_id": MATRIX_EFFECT_SELECT,
+                        "new_state": hass.states.get(MATRIX_EFFECT_SELECT),
+                    }
+                )
+            )
+
+        select("Spotify Vinyl")
+        await hass.settle()
+        # The matrix's effect stops; the strip keeps running untouched.
+        self.assertEqual(ledfx.targets[2:], [("matrix", "DELETE")])
+        await music._apply(song(music, "Next"))
+        self.assertEqual(ledfx.targets[3:], [("bedroom", "POST")])
+        sensor = hass.states.get("sensor.music_director_bedroom").attributes
+        self.assertNotIn("matrix", sensor["strip_looks"])
+
+        select("Auto")
+        await hass.settle()
+        self.assertEqual(ledfx.targets[-1], ("matrix", "POST"))
+        self.assertEqual(ledfx.calls[-1][1]["type"], "equalizer2d")
+
     async def test_the_matrix_stays_on_this_ledfx_while_the_laptop_plays(
         self,
     ) -> None:

@@ -102,6 +102,9 @@ MATRIX_COUNTERPARTS: dict[str, str] = {
 MATRIX_EFFECTS: tuple[str, ...] = tuple(dict.fromkeys(MATRIX_COUNTERPARTS.values())) + (
     "digitalrain2d",
 )
+# A matrix effect select option that pauses LedFx on the matrix, so the
+# display shows its own Spotify vinyl (bedroom_music_mode automation).
+MATRIX_VINYL = "spotify_vinyl"
 
 GRADIENT_EFFECTS = frozenset(
     {
