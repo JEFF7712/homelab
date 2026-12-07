@@ -43,6 +43,9 @@ in
     "d /persist/prometheus/prometheus-db 0750 1000 2000 -"
     "d /persist/loki 0750 10001 10001 -"
     "d /persist/ntfy 0750 1000 1000 -"
+    # Jellyfin config (local PV jellyfin-config-nvme-05), moved from homelab-04.
+    "d /persist/jellyfin 0750 1000 1000 -"
+    "d /persist/jellyfin/config 0750 1000 1000 -"
   ];
 
   # The e1000e transmit queue hung on 2026-10-16 and never recovered.
