@@ -66,7 +66,13 @@ PASSAGES = (
     ("violet", "pink", "gold"),
     ("red", "orange", "silver"),
     ("silver", "blue", "silver"),
+    ("green", "lime", "gold"),
+    ("red", "green", "silver"),
+    ("magenta", "yellow", "gold"),
 )
+# Share of singles, crossettes and barrage shells drawn from the full
+# palette instead of the current passage.
+WILD_SHARE = 0.2
 
 
 def color(name: str) -> np.ndarray:
@@ -808,6 +814,13 @@ class ShowDirector:
         names = PASSAGES[self.passage]
         return [color(names[int(self.rng.integers(2))])]
 
+    def _launch_mixed(self, at: float, **kwargs) -> None:
+        """Launch a passage-coloured shell, or now and then a wild one that
+        keeps two full-palette colours without fading."""
+        if self.rng.random() < WILD_SHARE:
+            kwargs.update(rgb=self.show.pick_colors(), end_rgb=None)
+        self._launch(at, **kwargs)
+
     def _random_kind(self, finale: bool = False) -> str:
         kinds = list(FireworksShow.SHELLS)
         weights = {
@@ -828,7 +841,7 @@ class ShowDirector:
     def _singles(self, start: float) -> float:
         t = start
         for _ in range(int(self.rng.integers(4, 8))):
-            self._launch(t, kind=self._random_kind())
+            self._launch_mixed(t, kind=self._random_kind())
             # Now and then a fountain plays below.
             if self.rng.random() < 0.2:
                 x = self._x(8)
@@ -921,14 +934,14 @@ class ShowDirector:
     def _crossettes(self, start: float) -> float:
         t = start
         for _ in range(int(self.rng.integers(4, 7))):
-            self._launch(t, kind="crossette", scale=0.85)
+            self._launch_mixed(t, kind="crossette", scale=0.85)
             t += self.rng.uniform(0.4, 0.8)
         return t - start + 1.0
 
     def _barrage(self, start: float, seconds: float = 4.0) -> float:
         t = start
         while t < start + seconds:
-            self._launch(t, kind=self._random_kind(finale=True), scale=0.7)
+            self._launch_mixed(t, kind=self._random_kind(finale=True), scale=0.7)
             t += self.rng.uniform(0.15, 0.35)
         return seconds + 1.0
 

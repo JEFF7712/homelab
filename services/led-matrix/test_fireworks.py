@@ -9,6 +9,7 @@ import numpy as np
 from modes.base import HAState, PlaybackState, RenderContext
 from modes.fireworks import (
     MAX_PARTICLES,
+    VIVID,
     FireworksRenderer,
     FireworksShow,
     color,
@@ -153,6 +154,20 @@ class ShowTests(unittest.TestCase):
         # Generous for throttled CI runners; locally the mean is ~0.4 ms.
         self.assertLess(float(np.mean(timings)), 0.02)
         self.assertLess(len(renderer.show.stars), MAX_PARTICLES * 1.3)
+
+    def test_show_uses_every_vivid_colour_while_passages_lead(self) -> None:
+        renderer = FireworksRenderer(seed=7)
+        with patch.object(renderer.show, "launch") as launch:
+            for _ in range(600):
+                renderer.director.advance(1.0)
+        calls = [c.kwargs for c in launch.call_args_list]
+        seen = {tuple(rgb) for c in calls for rgb in c["rgb"]}
+        for name in VIVID:
+            self.assertIn(tuple(color(name)), seen, name)
+        # Wild shells keep their own colour; most still fade with the passage.
+        wild = sum(c["end_rgb"] is None for c in calls) / len(calls)
+        self.assertGreater(wild, 0.03)
+        self.assertLess(wild, 0.2)
 
     def test_reset_starts_a_fresh_show(self) -> None:
         renderer = FireworksRenderer(seed=3)
