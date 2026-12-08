@@ -91,13 +91,14 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
-          # Measured peak 3.4 GiB over 15 test pages with the prompt cache off
-          # (2026-12-07). A request below real use gets the pod evicted first
-          # whenever CI fills homelab-04.
+          # Measured peak 3.9 GiB during canvas transcription batches with
+          # 4096-token outputs (2026-12-07); about 1.6 GiB between batches.
+          # A request below real use gets the pod evicted first whenever CI
+          # fills homelab-04.
           resources:
             requests:
               cpu: 250m
-              memory: 4Gi
+              memory: 4608Mi
               nvidia.com/gpu: "1"
             limits:
               cpu: "8"
