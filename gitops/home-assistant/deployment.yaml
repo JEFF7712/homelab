@@ -138,7 +138,7 @@ spec:
               mountPath: /tmp
       containers:
         - name: home-assistant
-          image: registry.rupan.dev/upstream/ghcr.io/home-assistant/home-assistant@sha256:6bdeff76dcd53d628418b33bc58864c21cf908bedafdec045de0e9802fd431d1  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/ghcr.io/home-assistant/home-assistant@sha256:0a3a7badf29b52b8dc757e75f655252735d1b90a6858182befbb70a73161662b  # yamllint disable-line rule:line-length
           env:
             - name: TZ
               value: America/Chicago
