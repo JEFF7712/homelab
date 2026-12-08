@@ -703,6 +703,32 @@
         },
         "sequence": 216
       },
+      "clients-allow-spotify-connect-ipv6": {
+        "description": "Allow clients to Music Assistant Spotify Connect players (IPv6)",
+        "enabled": true,
+        "filter": {
+          "action": "pass",
+          "destination": {
+            "net": "fd42:30::b24f:13ff:fe11:5d21/128",
+            "port": "spotify_connect_ports"
+          },
+          "direction": "in",
+          "ip_protocol": "inet6",
+          "log": false,
+          "protocol": "TCP",
+          "quick": true,
+          "source": {
+            "net": "fd42:20::/64",
+            "port": ""
+          }
+        },
+        "interface": {
+          "interface": [
+            "opt1"
+          ]
+        },
+        "sequence": 214
+      },
       "clients-allow-tv-airplay-tcp": {
         "description": "Allow clients to living room TV AirPlay TCP",
         "enabled": true,
