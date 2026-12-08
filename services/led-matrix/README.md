@@ -47,7 +47,9 @@ and salute shells, plus ground fountains, mines, and comets, arranged in
 segments (singles, mirrored pairs, sweeps, fountain lines, colour themes,
 barrages). Coordinated passages last roughly 30 to 40 seconds, opening in
 blue and cyan with gold tips, then moving through violet/pink, red/orange,
-and silver/blue palettes. Stars change color during their flight; sparks
+silver/blue, green/lime, red/green, and magenta/yellow palettes. About one in
+five singles, crossette, and barrage shells ignores the passage and bursts in
+two colours from the full palette. Stars change color during their flight; sparks
 inherit their parent's current hue and fade into lingering embers. Crossettes
 and multi-break shells retain their passage colors. Gold willows hang longer
 and decay to warm orange.
