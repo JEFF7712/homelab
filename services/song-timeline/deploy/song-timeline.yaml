@@ -19,6 +19,10 @@ spec:
     requests:
       storage: 2Gi
 ---
+# The server holds no GPU. It owns the store and queue (their only writer)
+# and starts a GPU worker Job from song-timeline-worker whenever there is
+# work, so a GPU is held only while songs are analysed and the scheduler
+# places the Job on any GPU node with room.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -36,13 +40,7 @@ spec:
       labels:
         app: song-timeline
     spec:
-      runtimeClassName: nvidia
-      # homelab-05's T600 is free; homelab-04's GPU serves speech-to-text.
-      # LedFx and the soundbar share this host, so the analyzer is capped
-      # well below it and the batch runs at night (BATCH_HOURS).
-      nodeSelector:
-        kubernetes.io/hostname: homelab-05
-        nvidia.com/gpu.present: "true"
+      serviceAccountName: song-timeline
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -54,10 +52,13 @@ spec:
         - name: song-timeline
           image: __IMAGE__  # yamllint disable-line rule:line-length
           env:
-            - name: NVIDIA_VISIBLE_DEVICES
-              value: all
-            - name: NVIDIA_DRIVER_CAPABILITIES
-              value: compute,utility
+            - name: SONG_TIMELINE_ROLE
+              value: server
+            - name: POD_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: metadata.name
+            # BATCH_HOURS and the claim window use this clock.
             - name: TZ
               value: America/Chicago
             - name: BATCH_HOURS
@@ -66,6 +67,8 @@ spec:
               value: /media/music
             - name: STORE
               value: /data/timelines
+            - name: WORKER_JOB_TEMPLATE
+              value: /config/worker-job.json
           ports:
             - containerPort: 8890
               name: http
@@ -87,19 +90,20 @@ spec:
               drop: ["ALL"]
           resources:
             requests:
-              cpu: 250m
-              memory: 2Gi
-              nvidia.com/gpu: "1"
+              cpu: 50m
+              memory: 256Mi
             limits:
-              cpu: "2"
-              memory: 6Gi
-              nvidia.com/gpu: "1"
+              cpu: "1"
+              memory: 512Mi
           volumeMounts:
             - name: media
               mountPath: /media
               readOnly: true
             - name: data
               mountPath: /data
+            - name: config
+              mountPath: /config
+              readOnly: true
             - name: tmp
               mountPath: /tmp
       volumes:
@@ -110,9 +114,117 @@ spec:
         - name: data
           persistentVolumeClaim:
             claimName: song-timeline-data
+        - name: config
+          configMap:
+            name: song-timeline-worker
         - name: tmp
           emptyDir:
-            sizeLimit: 4Gi
+            sizeLimit: 64Mi
+---
+# The worker Job the server creates. The server sets the image to its own
+# (a release rewrites exactly one pinned digest in this file) and adds a
+# per-process token that /claim and /result require.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: song-timeline-worker
+  namespace: media
+data:
+  worker-job.json: |
+    {
+      "apiVersion": "batch/v1",
+      "kind": "Job",
+      "metadata": {
+        "generateName": "song-timeline-worker-",
+        "labels": {"app": "song-timeline-worker"}
+      },
+      "spec": {
+        "backoffLimit": 0,
+        "ttlSecondsAfterFinished": 600,
+        "template": {
+          "metadata": {"labels": {"app": "song-timeline-worker"}},
+          "spec": {
+            "restartPolicy": "Never",
+            "runtimeClassName": "nvidia",
+            "automountServiceAccountToken": false,
+            "nodeSelector": {"nvidia.com/gpu.present": "true"},
+            "securityContext": {
+              "runAsNonRoot": true,
+              "runAsUser": 1000,
+              "runAsGroup": 1000,
+              "seccompProfile": {"type": "RuntimeDefault"}
+            },
+            "containers": [
+              {
+                "name": "worker",
+                "image": "set-by-server",
+                "env": [
+                  {"name": "SONG_TIMELINE_ROLE", "value": "worker"},
+                  {"name": "SERVER_URL", "value": "http://song-timeline.media.svc.cluster.local:8890"},
+                  {"name": "WORKER_IDLE_SECONDS", "value": "600"},
+                  {"name": "LIBRARY_ROOT", "value": "/media/music"},
+                  {"name": "WORK", "value": "/tmp/work"},
+                  {"name": "TZ", "value": "America/Chicago"},
+                  {"name": "NVIDIA_VISIBLE_DEVICES", "value": "all"},
+                  {"name": "NVIDIA_DRIVER_CAPABILITIES", "value": "compute,utility"}
+                ],
+                "securityContext": {
+                  "allowPrivilegeEscalation": false,
+                  "readOnlyRootFilesystem": true,
+                  "capabilities": {"drop": ["ALL"]}
+                },
+                "resources": {
+                  "requests": {"cpu": "250m", "memory": "2Gi", "nvidia.com/gpu": "1"},
+                  "limits": {"cpu": "2", "memory": "6Gi", "nvidia.com/gpu": "1"}
+                },
+                "volumeMounts": [
+                  {"name": "media", "mountPath": "/media", "readOnly": true},
+                  {"name": "tmp", "mountPath": "/tmp"}
+                ]
+              }
+            ],
+            "volumes": [
+              {"name": "media", "persistentVolumeClaim": {"claimName": "media-library", "readOnly": true}},
+              {"name": "tmp", "emptyDir": {"sizeLimit": "4Gi"}}
+            ]
+          }
+        }
+      }
+    }
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: song-timeline
+  namespace: media
+---
+# Enough to start worker Jobs and read its own pod's image; nothing else.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: song-timeline-worker-launcher
+  namespace: media
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list"]
+  - apiGroups: [""]
+    resources: ["pods"]
+    verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: song-timeline-worker-launcher
+  namespace: media
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: song-timeline-worker-launcher
+subjects:
+  - kind: ServiceAccount
+    name: song-timeline
+    namespace: media
 ---
 apiVersion: v1
 kind: Service

@@ -1,7 +1,7 @@
 # Song timelines
 
 `services/song-timeline` analyses music library files with All-In-One
-(`allin1`) on homelab-05's T600 and serves a timeline per song: beats,
+(`allin1`) on a GPU worker Job (in practice homelab-05's T600) and serves a timeline per song: beats,
 downbeats, labelled sections (intro, verse, chorus, bridge, inst, outro,
 break), drops with the bar that builds into them, an onset envelope, and
 (schema 2) each demucs stem's loudness. Shared Music Mode's director
@@ -37,6 +37,29 @@ API: `GET /timeline?path=<library path>` returns 200 with the timeline,
 library and 400 for a path outside it. `POST /queue {"paths": [...]}`
 queues songs for the batch window. `GET /status` reports queue and store
 counts.
+
+### Server and GPU worker Job
+
+The `song-timeline` Deployment (`SONG_TIMELINE_ROLE=server`) holds no GPU.
+It serves the API, owns the store, `queue.json` and `failures.json` as their
+only writer, and starts a `song-timeline-worker-*` Job (template in the
+`song-timeline-worker` ConfigMap) whenever there is work and no unfinished
+or failed worker Job exists. The Job asks for `nvidia.com/gpu: 1` on any
+node labelled `nvidia.com/gpu.present`, so the scheduler picks whichever GPU
+has room. It runs the server's own image (the server stamps it in, so a
+publish moves both), claims songs over `POST /claim`, analyses each in a
+fresh child process, posts the timeline or failure to `POST /result` and
+exits after ten idle minutes, which keeps it warm for a listening session's
+next-song lookahead. Both endpoints require a token the server generates per
+process and passes only to its Job; anything else gets 403. A claim whose
+worker never reports back counts as a failure after fifteen minutes. A
+failed Job blocks a new one until its ten-minute TTL removes it, so a worker
+that cannot start is retried every ten minutes. The server's service account
+may only create, get and list Jobs and get pods in `media`.
+
+`SONG_TIMELINE_ROLE=all` (the image default) is the previous single pod with
+a worker thread; it still works for a rollback by putting `runtimeClassName`,
+the GPU request and the role back on the Deployment.
 
 On-demand songs (asked for while they play or are next) run at any hour.
 Batch songs run only inside `BATCH_HOURS` (default `2-10`, local time), after
@@ -129,9 +152,13 @@ rerun the `uv pip compile` command at its top.
   night (2026-11-30) ran ~130 songs in one process and then failed the rest.
   `nvidia-smi` in the pod should show almost nothing in use between songs.
   Songs that failed are queued again by the next nightly playlist run.
-- Pod `Pending` with `nvidia.com/gpu`: another workload holds homelab-05's
-  GPU, or the device plugin is not running there
-  (`gitops/platform/nvidia-device-plugin/`).
+- Worker Job pod `Pending` with `nvidia.com/gpu`: every GPU node is held or
+  lacks the Job's 2 GiB memory request (homelab-04's Kubernetes share mostly
+  goes to the inference server), or the device plugin is not running
+  (`gitops/platform/nvidia-device-plugin/`). The Job starts on its own once
+  a GPU frees up; `kubectl -n media get jobs -l app=song-timeline-worker`.
+- `Could not start a worker Job` in the server log: the API call failed (RBAC
+  in `gitops/media/song-timeline.yaml`, or the template). Songs stay queued.
 - `missing baked checkpoint`: the image was built without the weights;
   rebuild.
 - `Analysis failed for <path>`: see the traceback; the song is retried once
