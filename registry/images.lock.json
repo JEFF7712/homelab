@@ -9171,6 +9171,45 @@
     },
     {
       "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:42"
+      ],
+      "destination_repository": "upstream/lscr.io/linuxserver/beets",
+      "destination_tags": [
+        "2.15.0-ls364",
+        "retention-deployed-2744bef471b92c01"
+      ],
+      "digest": "sha256:2744bef471b92c01f9868dc7c3b9838933cccf137388ef82935f63c29e9b4f47",
+      "id": "upstream-linuxserver-beets-e6b85cf5a517",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:2744bef471b92c01f9868dc7c3b9838933cccf137388ef82935f63c29e9b4f47",
+        "reference": "lscr.io/linuxserver/beets:2.15.0-ls364@sha256:2744bef471b92c01f9868dc7c3b9838933cccf137388ef82935f63c29e9b4f47",
+        "registry": "lscr.io",
+        "repository": "linuxserver/beets",
+        "tag": "2.15.0-ls364"
+      }
+    },
+    {
+      "authenticity": {
         "reason": "surgical import for whisper GPU migration; publisher policy check deferred to review",
         "status": "unsupported"
       },
