@@ -20,8 +20,8 @@ on first use (tens of seconds, read from NFS), keeps one model loaded at a time
 (`--models-max 1`), and unloads it after ten idle minutes, so GPU memory is free
 between batches. Weights load straight into GPU memory (`load-mode = none`);
 a memory-mapped GGUF stayed resident in host memory and got the server evicted.
-The server reserves 4 GiB of host memory; it peaked at 3.4 GiB over 15 test
-pages. The host prompt cache is off
+The server reserves 4.5 GiB of host memory; it peaked at 3.9 GiB during canvas
+transcription batches. The host prompt cache is off
 (`cache-ram = 0`): its 8 GiB default grew with every new page image. DRY
 sampling (`dry-multiplier = 0.8`) is on by default to stop repetition loops;
 a request can override it.
