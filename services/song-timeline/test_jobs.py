@@ -85,6 +85,55 @@ class TestStore(unittest.TestCase):
         self.assertEqual((status.done, status.queued_batch), (1, 2))
 
 
+class TestClaims(unittest.TestCase):
+    """The server role hands songs to a GPU worker Job over HTTP."""
+
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.store = jobs.Store(Path(self.directory.name))
+
+    def tearDown(self) -> None:
+        self.directory.cleanup()
+
+    def test_one_song_out_at_a_time_until_its_result(self) -> None:
+        self.store.ask_now("a")
+        self.store.ask_now("b")
+        self.assertEqual(self.store.claim(True, now=0), "a")
+        self.assertIsNone(self.store.claim(True, now=10))
+        self.store.save("a", {"version": jobs.SCHEMA_VERSION})
+        self.assertEqual(self.store.claim(True, now=20), "b")
+
+    def test_an_expired_claim_counts_as_a_failure(self) -> None:
+        self.store.ask_now("a")
+        self.store.ask_batch(["b"])
+        self.assertEqual(self.store.claim(True, now=0), "a")
+        later = jobs.CLAIM_LEASE_SECONDS + 1
+        self.assertEqual(self.store.claim(True, now=later), "b")
+        self.assertEqual(self.store._failures, {"a": 1})
+
+    def test_pending_respects_the_batch_window(self) -> None:
+        self.assertFalse(self.store.pending(True))
+        self.store.ask_batch(["a"])
+        self.assertFalse(self.store.pending(False))
+        self.assertTrue(self.store.pending(True))
+        self.store.ask_now("b")
+        self.assertTrue(self.store.pending(False))
+
+    def test_done_count_is_kept_without_rescanning(self) -> None:
+        self.store.save("a", {"version": jobs.SCHEMA_VERSION})
+        self.store.save("a", {"version": jobs.SCHEMA_VERSION})
+        self.assertEqual(self.store.status().done, 1)
+        self.assertEqual(jobs.Store(Path(self.directory.name)).status().done, 1)
+
+    def test_failed_worker_jobs_hold_off_a_relaunch(self) -> None:
+        import server
+
+        self.assertFalse(server.worker_job_blocks([]))
+        self.assertFalse(server.worker_job_blocks([{"status": {"succeeded": 1}}]))
+        self.assertTrue(server.worker_job_blocks([{"status": {}}]))
+        self.assertTrue(server.worker_job_blocks([{"status": {"failed": 1}}]))
+
+
 class TestVersions(unittest.TestCase):
     def test_older_timelines_count_as_not_done_and_are_replaced(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
