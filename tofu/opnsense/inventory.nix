@@ -470,6 +470,35 @@
           };
         };
       };
+      # The IPv6 twin of clients-allow-spotify-connect. Music Assistant's
+      # go-librespot advertises homelab-05's ULA too, and phones that pick it
+      # hung on "connecting" while IPv6 was not allowed (2026-12-07).
+      # homelab-05's address is its SLAAC (EUI-64) one in the infrastructure
+      # ULA, stable while its NIC is.
+      clients-allow-spotify-connect-ipv6 = {
+        description = "Allow clients to Music Assistant Spotify Connect players (IPv6)";
+        enabled = true;
+        sequence = 214;
+        interface = {
+          interface = [ "opt1" ];
+        };
+        filter = {
+          action = "pass";
+          direction = "in";
+          ip_protocol = "inet6";
+          protocol = "TCP";
+          quick = true;
+          log = false;
+          source = {
+            net = "fd42:20::/64";
+            port = "";
+          };
+          destination = {
+            net = "fd42:30::b24f:13ff:fe11:5d21/128";
+            port = "spotify_connect_ports";
+          };
+        };
+      };
       clients-allow-music-assistant = {
         description = "Allow clients to Music Assistant party view";
         enabled = true;
