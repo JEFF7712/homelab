@@ -23,10 +23,12 @@ SONG_TIMELINE_ROLE picks the shape:
 
 from __future__ import annotations
 
+import hmac
 import json
 import logging
 import multiprocessing
 import os
+import secrets
 import ssl
 import threading
 import time
@@ -68,6 +70,7 @@ def make_handler(
     store: jobs.Store,
     wake: threading.Event,
     worker: threading.Thread | None,
+    token: str | None = None,
 ) -> type[BaseHTTPRequestHandler]:
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, format: str, *args: Any) -> None:  # noqa: A002
@@ -119,6 +122,13 @@ def make_handler(
 
         def do_POST(self) -> None:  # noqa: N802
             path = urlparse(self.path).path
+            if path in ("/claim", "/result") and not authorized(
+                token, self.headers.get("Authorization")
+            ):
+                # The LAN reaches this port too; only this server's worker Job
+                # may claim songs or write timelines.
+                self._send(HTTPStatus.FORBIDDEN, {"error": "worker token required"})
+                return
             if worker is None and path == "/claim":
                 relative = store.claim(
                     jobs.in_window(datetime.now().hour, BATCH_WINDOW), time.time()
@@ -254,6 +264,14 @@ def _kubernetes(method: str, path: str, body: dict[str, Any] | None = None) -> A
         return json.loads(response.read() or b"null")
 
 
+def authorized(token: str | None, header: str | None) -> bool:
+    """Whether a /claim or /result call carries this server's worker token.
+    Without a token (the all role) nothing is authorised."""
+    if not token or not header:
+        return False
+    return hmac.compare_digest(header.encode(), f"Bearer {token}".encode())
+
+
 def worker_job_blocks(items: list[dict[str, Any]]) -> bool:
     """Whether to hold off starting a worker Job. A Job counts until it
     succeeds, including while its pod waits for a free GPU, so the server
@@ -264,9 +282,26 @@ def worker_job_blocks(items: list[dict[str, Any]]) -> bool:
     return any(not (item.get("status") or {}).get("succeeded") for item in items)
 
 
-def launch_loop(store: jobs.Store, wake: threading.Event) -> None:
+def worker_job(template: dict[str, Any], image: str, token: str) -> dict[str, Any]:
+    """The worker Job: the server's own image, so every publish moves both
+    (a release rewrites exactly one pinned digest in the manifest), and this
+    server process's token, which /claim and /result require."""
+    job = json.loads(json.dumps(template))
+    container = job["spec"]["template"]["spec"]["containers"][0]
+    container["image"] = image
+    container.setdefault("env", []).append(
+        {"name": "SONG_TIMELINE_TOKEN", "value": token}
+    )
+    return job
+
+
+def launch_loop(store: jobs.Store, wake: threading.Event, token: str) -> None:
     namespace = (SERVICE_ACCOUNT / "namespace").read_text().strip()
     jobs_path = f"/apis/batch/v1/namespaces/{namespace}/jobs"
+    pod = _kubernetes(
+        "GET", f"/api/v1/namespaces/{namespace}/pods/{os.environ['POD_NAME']}"
+    )
+    image = pod["spec"]["containers"][0]["image"]
     while True:
         try:
             if store.pending(jobs.in_window(datetime.now().hour, BATCH_WINDOW)):
@@ -275,7 +310,9 @@ def launch_loop(store: jobs.Store, wake: threading.Event) -> None:
                 )
                 if not worker_job_blocks(listed.get("items") or []):
                     template = json.loads(WORKER_JOB_TEMPLATE.read_text())
-                    created = _kubernetes("POST", jobs_path, template)
+                    created = _kubernetes(
+                        "POST", jobs_path, worker_job(template, image, token)
+                    )
                     LOGGER.info("Started worker Job %s", created["metadata"]["name"])
         except (OSError, ValueError, KeyError, urllib.error.URLError):
             LOGGER.exception("Could not start a worker Job")
@@ -288,7 +325,10 @@ def _post(path: str, body: dict[str, Any] | None = None) -> tuple[int, Any]:
         SERVER_URL + path,
         method="POST",
         data=json.dumps(body or {}).encode(),
-        headers={"Content-Type": "application/json"},
+        headers={
+            "Content-Type": "application/json",
+            "Authorization": "Bearer " + os.environ.get("SONG_TIMELINE_TOKEN", ""),
+        },
     )
     try:
         with urllib.request.urlopen(request, timeout=60) as response:
@@ -310,6 +350,10 @@ def worker_main() -> None:
             LOGGER.exception("Server unreachable")
             time.sleep(15)
             continue
+        if status == HTTPStatus.FORBIDDEN:
+            # The server restarted with a new token; it starts its own worker.
+            LOGGER.info("Token refused by a restarted server; worker exiting")
+            return
         if status != HTTPStatus.OK or not claimed:
             time.sleep(15)
             continue
@@ -340,13 +384,18 @@ def main() -> None:
     store = jobs.Store(STORE)
     wake = threading.Event()
     worker: threading.Thread | None = None
+    token: str | None = None
     if ROLE == "server":
-        threading.Thread(target=launch_loop, args=(store, wake), daemon=True).start()
+        # Per process: a restart invalidates the old worker, which then exits.
+        token = secrets.token_urlsafe(32)
+        threading.Thread(
+            target=launch_loop, args=(store, wake, token), daemon=True
+        ).start()
     else:
         worker = threading.Thread(target=work_loop, args=(store, wake), daemon=True)
         worker.start()
     ThreadingHTTPServer(
-        ("0.0.0.0", PORT), make_handler(store, wake, worker)
+        ("0.0.0.0", PORT), make_handler(store, wake, worker, token)
     ).serve_forever()
 
 

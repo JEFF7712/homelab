@@ -133,6 +133,30 @@ class TestClaims(unittest.TestCase):
         self.assertTrue(server.worker_job_blocks([{"status": {}}]))
         self.assertTrue(server.worker_job_blocks([{"status": {"failed": 1}}]))
 
+    def test_only_this_servers_worker_may_claim_or_report(self) -> None:
+        import server
+
+        self.assertTrue(server.authorized("t0k", "Bearer t0k"))
+        self.assertFalse(server.authorized("t0k", "Bearer other"))
+        self.assertFalse(server.authorized("t0k", None))
+        # The all role has no token: nothing may use the worker endpoints.
+        self.assertFalse(server.authorized(None, "Bearer "))
+
+    def test_worker_job_runs_the_servers_image_with_its_token(self) -> None:
+        import server
+
+        template = {
+            "spec": {"template": {"spec": {"containers": [{"image": "stale"}]}}}
+        }
+        job = server.worker_job(template, "registry/app@sha256:abc", "t0k")
+        container = job["spec"]["template"]["spec"]["containers"][0]
+        self.assertEqual(container["image"], "registry/app@sha256:abc")
+        self.assertIn({"name": "SONG_TIMELINE_TOKEN", "value": "t0k"}, container["env"])
+        # The template itself is left untouched for the next Job.
+        self.assertEqual(
+            template["spec"]["template"]["spec"]["containers"][0], {"image": "stale"}
+        )
+
 
 class TestVersions(unittest.TestCase):
     def test_older_timelines_count_as_not_done_and_are_replaced(self) -> None:
