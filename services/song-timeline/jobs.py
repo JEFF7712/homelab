@@ -22,6 +22,10 @@ from timeline import SCHEMA_VERSION
 # A song that failed this many times is not tried again until it is asked
 # for on demand.
 MAX_FAILURES = 2
+# A claimed song whose worker never reports back (the Job died mid-song)
+# counts as a failure after this long, so a song that kills the worker
+# cannot claim the GPU forever. A song takes 30-60 s.
+CLAIM_LEASE_SECONDS = 15 * 60
 
 
 def parse_window(spec: str) -> tuple[int, int]:
@@ -89,6 +93,10 @@ class Store:
         self._batch: deque[str] = deque(self._load("queue.json", []))
         self._failures: dict[str, int] = self._load("failures.json", {})
         self.current: str | None = None
+        self._claimed_at = 0.0
+        # Counted once: globbing thousands of files over NFS on every
+        # /status call took over ten seconds.
+        self._done = sum(1 for _ in directory.glob(f"*.v{SCHEMA_VERSION}.json"))
 
     def _load(self, name: str, default: Any) -> Any:
         try:
@@ -113,17 +121,42 @@ class Store:
 
     def save(self, relative: str, timeline: dict[str, Any]) -> None:
         with self._lock:
+            if not self.has(relative):
+                self._done += 1
             self._save(store_name(relative), timeline)
             for old in self.directory.glob(f"{_key(relative)}.*json"):
                 if old.name != store_name(relative):
                     old.unlink(missing_ok=True)
             self._failures.pop(relative, None)
             self._save("failures.json", self._failures)
+            if relative == self.current:
+                self.current = None
 
     def fail(self, relative: str) -> None:
         with self._lock:
             self._failures[relative] = self._failures.get(relative, 0) + 1
             self._save("failures.json", self._failures)
+            if relative == self.current:
+                self.current = None
+
+    def claim(self, batch_open: bool, now: float) -> str | None:
+        """next() for a worker in another pod: one song out at a time, and a
+        claim whose worker never reported back counts as failed after the
+        lease."""
+        with self._lock:
+            stale = self.current
+            if stale is not None and now - self._claimed_at < CLAIM_LEASE_SECONDS:
+                return None
+        if stale is not None:
+            self.fail(stale)
+        relative = self.next(batch_open)
+        self._claimed_at = now
+        return relative
+
+    def pending(self, batch_open: bool) -> bool:
+        """Whether a worker has anything to do now."""
+        with self._lock:
+            return bool(self.current or self._now or (batch_open and self._batch))
 
     def ask_now(self, relative: str) -> None:
         """Queue a song first, whatever the hour; on-demand clears failures."""
@@ -169,11 +202,10 @@ class Store:
 
     def status(self) -> Status:
         with self._lock:
-            done = sum(1 for _ in self.directory.glob(f"*.v{SCHEMA_VERSION}.json"))
             return Status(
                 queued_now=len(self._now),
                 queued_batch=len(self._batch),
-                done=done,
+                done=self._done,
                 failed=sum(1 for n in self._failures.values() if n >= MAX_FAILURES),
                 current=self.current,
             )
