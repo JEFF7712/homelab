@@ -4,5 +4,5 @@ kind: List
 metadata:
   name: romm-registry-sources
 items:
-  - image: docker.io/rommapp/romm:5.5.1@sha256:9cf791699654b73f94de5bb4d2433561023f2038738e9b484fe531a54980264b  # yamllint disable-line rule:line-length
+  - image: docker.io/rommapp/romm:5.5.2@sha256:2a25d29b01e74189b6d64565a9a71ca4c5bd578a2acf45abdc13477599da7076  # yamllint disable-line rule:line-length
   - image: docker.io/library/mariadb:11.8@sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24  # yamllint disable-line rule:line-length
