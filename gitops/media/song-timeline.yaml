@@ -52,7 +52,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: song-timeline
-          image: registry.rupan.dev/apps/song-timeline@sha256:34f8d8d9e9916c1b275063d0298b27bda9d738f14c30d044bd1d36e69934a134  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/apps/song-timeline@sha256:7e6b823a7d320cc343bbbd1ed21e967a7f0e883178f7dfd939ed7bc79b94f34c  # yamllint disable-line rule:line-length
           env:
             - name: NVIDIA_VISIBLE_DEVICES
               value: all
