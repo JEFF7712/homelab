@@ -18,6 +18,6 @@ items:
   # Linux voice satellite (satellite.yaml)
   - image: ghcr.io/ohf-voice/linux-voice-assistant:1.1.18@sha256:089f321a4e7408c61fbcd1ec691eb073961be022d651139f32b0dbead9b2af58  # yamllint disable-line rule:line-length
   # Wyoming gateway and exporter runtime (gateway.yaml, exporter.yaml)
-  - image: docker.io/library/python:3.15.2@sha256:011aa1ec1331c5ebb4a68eb52c64fe5c8d086f3cd7c2b3ea059cf73e17a7a054
+  - image: docker.io/library/python:3.15.3@sha256:b6e4f7ec6301241793b5e3da6502585b88552e385752842ca427f198d69f43d2
   # uv runtime for chatterbox, local-decision and von
   - image: ghcr.io/astral-sh/uv:0.9.30-python3.12-bookworm-slim@sha256:e5b65587bce7de595f299855d7385fe7fca39b8a74baa261ba1b7147afa78e58  # yamllint disable-line rule:line-length
