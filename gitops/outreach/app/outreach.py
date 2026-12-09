@@ -858,6 +858,38 @@ def second_contact_row(e: dict) -> dict:
     return row
 
 
+FREEMAIL = {
+    "gmail.com",
+    "googlemail.com",
+    "outlook.com",
+    "hotmail.com",
+    "yahoo.com",
+    "icloud.com",
+    "proton.me",
+    "protonmail.com",
+}
+
+
+def prior_contact_mail_check(mb: Mailbox, it: dict) -> None:
+    address = it["to"].lower()
+    if mb.search_raw(
+        "All",
+        f"in:anywhere {{to:{address} from:{address} cc:{address}}} -in:drafts",
+        strict=True,
+    ):
+        raise ValueError(f"Gmail already has mail with {address}")
+    domain = domain_of(address)
+    if domain in FREEMAIL:
+        return
+    if mb.search_raw("All", f"in:anywhere from:{domain} -from:me", strict=True):
+        raise ValueError(f"Gmail already has inbound mail from {domain}")
+    # A bounce retry follows our own send to another address at the same domain.
+    if not it.get("retry_of") and mb.search_raw(
+        "Sent", f"{{to:{domain} cc:{domain}}}", strict=True
+    ):
+        raise ValueError(f"Gmail Sent already has mail to {domain}")
+
+
 def second_contact_mail_check(mb: Mailbox, e: dict, row: dict) -> None:
     address = e["to"].lower()
     first = row["First sent"].date() - dt.timedelta(days=1)
@@ -1327,6 +1359,18 @@ def cmd_send_due(args) -> None:
                         lines.append(f"HELD {it['company']}: {exc}")
                     continue
                 it["prior_contact"] = row["Contact"]
+            else:
+                try:
+                    prior_contact_mail_check(mb, it)
+                except (ValueError, RuntimeError) as exc:
+                    if not args.dry_run:
+                        _set(it["id"], state="held", note=str(exc))
+                        _master_set(
+                            it,
+                            {"Next action": f"Held before send: {exc}; review Gmail"},
+                        )
+                        lines.append(f"HELD {it['company']}: {exc}")
+                    continue
             uid = mb.find_draft(it["id"], it["to"])
             if uid is None:
                 if args.dry_run:

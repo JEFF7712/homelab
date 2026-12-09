@@ -54,6 +54,7 @@ class SenderTests(unittest.TestCase):
         self.mailbox.find_draft.return_value = b"123"
         self.mailbox.fetch.return_value = msg.as_bytes()
         self.mailbox.sent_time.return_value = None
+        self.mailbox.search_raw.return_value = []
         for name, value in (
             ("QUEUE", self.queue),
             ("now", Mock(return_value=self.fixed_now)),
@@ -101,6 +102,42 @@ class SenderTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         self.mailbox.search_raw.return_value = []
+
+    def test_prior_mail_with_recipient_holds_send(self):
+        self.mailbox.search_raw.side_effect = lambda kind, query, strict=False: (
+            [b"1"] if "to:person@example.org" in query else []
+        )
+        self.run_sender()
+        outreach.smtp_send.assert_not_called()
+        self.assertEqual(self.stored()["state"], "held")
+        self.assertIn("person@example.org", self.stored()["note"])
+
+    def test_prior_sent_to_company_domain_holds_send(self):
+        self.mailbox.search_raw.side_effect = lambda kind, query, strict=False: (
+            [b"1"] if kind == "Sent" else []
+        )
+        self.run_sender()
+        outreach.smtp_send.assert_not_called()
+        self.assertEqual(self.stored()["state"], "held")
+
+    def test_bounce_retry_ignores_own_send_to_domain(self):
+        self.item["retry_of"] = "<first@example.org>"
+        self.queue.write_text(
+            json.dumps(
+                {"items": [self.item], "last_bounce_scan": self.fixed_now.isoformat()}
+            )
+        )
+        self.mailbox.search_raw.side_effect = lambda kind, query, strict=False: (
+            [b"1"] if kind == "Sent" else []
+        )
+        self.run_sender()
+        outreach.smtp_send.assert_called_once()
+
+    def test_prior_contact_search_failure_holds_send(self):
+        self.mailbox.search_raw.side_effect = RuntimeError("Gmail search failed in All")
+        self.run_sender()
+        outreach.smtp_send.assert_not_called()
+        self.assertEqual(self.stored()["state"], "held")
 
     def test_second_contact_stops_on_company_reply(self):
         self.configure_second_contact()
