@@ -46,6 +46,7 @@ spec:
             - {name: OUTREACH_CREDS, value: /credentials/gmail.env}
             - {name: OUTREACH_NOTIFIER_ENV, value: /credentials/notifier.env}
             - {name: PYTHONDONTWRITEBYTECODE, value: '1'}
+            - {name: OUTREACH_SEND_INTERVAL, value: '0'}
           resources:
             requests: {cpu: 50m, memory: 128Mi}
             limits: {cpu: '1', memory: 384Mi}
