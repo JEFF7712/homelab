@@ -25,7 +25,7 @@ dev = [
 requires-dist = [
     { name = "icalendar", specifier = "==7.3.3" },
     { name = "protobuf", specifier = ">=5.28.0" },
-    { name = "recurring-ical-events", specifier = "==3.10.0" },
+    { name = "recurring-ical-events", specifier = "==3.10.2" },
     { name = "requests", specifier = ">=2.32.0" },
 ]
 
@@ -321,7 +321,7 @@ wheels = [
 
 [[package]]
 name = "recurring-ical-events"
-version = "3.10.0"
+version = "3.10.2"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "icalendar" },
@@ -329,9 +329,9 @@ dependencies = [
     { name = "tzdata" },
     { name = "x-wr-timezone" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/8a/84/2a6f7874bce83029f8dc86d4f0e978355c056607670b42dd2268c5c0d0c9/recurring_ical_events-3.10.0.tar.gz", hash = "sha256:fa84d5d74216e7bd787352436403596f303057405e9945cf0f29f3bec3f58adf", size = 615481, upload-time = "2026-12-08T13:53:19.155Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/2e/f2/d12030343575ace34363bde73c0004679eed15c987afe00a788ae59264f2/recurring_ical_events-3.10.2.tar.gz", hash = "sha256:b2103e011d204bdabdf35afb07197c0ee522d3ce8901879fdd2255ad40319992", size = 615188, upload-time = "2026-12-09T11:46:07.856Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/ea/52/1f6e8ecc3a4062dd19b3b6c27bb4e116e646c1a1e4013918a5daa39b1d5d/recurring_ical_events-3.10.0-py3-none-any.whl", hash = "sha256:29117524e521d6ab1e6ad38596758b0b14d2c0759e19fe00e2a95f09c7dcc311", size = 256537, upload-time = "2026-12-08T13:53:16.133Z" },
+    { url = "https://files.pythonhosted.org/packages/89/3e/1e8e1c70c5afd4e7f875c436de0f15285a061a23e727acee4b061d02a324/recurring_ical_events-3.10.2-py3-none-any.whl", hash = "sha256:d7a11725fd7e07521d6fb86c6e83b8bea3a0e8697609e3ff4a560466e8a5187f", size = 256182, upload-time = "2026-12-09T11:46:06.209Z" },
 ]
 
 [[package]]
