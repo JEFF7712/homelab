@@ -9,8 +9,8 @@ them, and Flux deploys those ConfigMaps.
 
 The dashboard uses the retained upstream Python runtime. It imports only
 standard-library modules, including the bundled IANA timezone data. The
-reviewer uses retained Renovate 42.70.2, which supplies Python 3.12.3,
-Git 2.52.0 and the Renovate CLI. Its mounted ConfigMap remains the source of
+reviewer uses the same mirrored full Renovate image as the engine. The full
+variant supplies Python, Git and the Renovate CLI. Its mounted ConfigMap remains the source of
 application behavior. Neither workload requires its old GitLab-produced
 custom image. Those image digests remain available for rollback.
 

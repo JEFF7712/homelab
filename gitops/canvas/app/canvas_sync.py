@@ -14,6 +14,7 @@ from __future__ import annotations
 import contextlib
 import datetime as dt
 import fcntl
+import hashlib
 import json
 import os
 import re
@@ -122,6 +123,9 @@ class Config:
         # Kaltura partner for MediaSpace links, which do not name one
         # (UW-Madison's); empty skips captions for those links.
         self.kaltura_partner = env("CANVAS_KALTURA_PARTNER", "1660902")
+        self.lti_video_map = Path(
+            env("CANVAS_LTI_VIDEO_MAP", str(self.data / "lti-videos.json"))
+        )
         # Local (emptyDir) so the serve loop and a manual `once` share it.
         self.lock = Path(env("CANVAS_LOCK", "/tmp/canvas-sync.lock"))
 
@@ -222,10 +226,39 @@ class Syncer:
         self.file_bytes = 0
         self.downloads = 0
         self.extracted = 0
+        self.lti_denied: dict[int, int] = {}
+        try:
+            self.lti_mapping = json.loads(config.lti_video_map.read_text())
+        except FileNotFoundError:
+            self.lti_mapping = {}
+        except (OSError, ValueError) as error:
+            print(f"Could not load LTI video mappings: {error}", flush=True)
+            self.lti_mapping = {}
+        if not isinstance(self.lti_mapping, dict):
+            self.lti_mapping = {}
 
     def run(self, previous: dict[str, Any] | None) -> dict[str, Any]:
         profile = self.client.get("/users/self/profile")
         old = {c["id"]: c for c in (previous or {}).get("courses", [])}
+        account: dict[str, Any] = {}
+        enrolled: dict[int, set[int]] = {}
+        user_id = profile.get("id")
+        if user_id is not None:
+            enrollments = _section(
+                account,
+                "enrollments",
+                lambda: list(
+                    self.client.paginate(
+                        f"/users/{user_id}/enrollments",
+                        {"type[]": "StudentEnrollment", "state[]": "active"},
+                    )
+                ),
+            )
+            for enrollment in enrollments or []:
+                if enrollment.get("course_id") and enrollment.get("course_section_id"):
+                    enrolled.setdefault(enrollment["course_id"], set()).add(
+                        enrollment["course_section_id"]
+                    )
         courses = []
         for raw in self.client.paginate(
             "/courses",
@@ -236,7 +269,30 @@ class Syncer:
         ):
             if raw.get("access_restricted_by_date") or not raw.get("name"):
                 continue
-            courses.append(self.course(raw, old.get(raw["id"])))
+            course = self.course(raw, old.get(raw["id"]))
+            course_id = raw["id"]
+            section_ids = enrolled.get(course_id)
+            if section_ids:
+                course["student_section_ids"] = sorted(section_ids)
+                sections = _section(
+                    course,
+                    "sections",
+                    lambda course_id=course_id: list(
+                        self.client.paginate(f"/courses/{course_id}/sections")
+                    ),
+                )
+                codes = {
+                    section["id"]: data.section_code(section.get("name"))
+                    for section in sections or []
+                    if section.get("id") in section_ids
+                }
+                course["student_section_codes"] = sorted(
+                    {code for code in codes.values() if code}
+                )
+                course["sections_complete"] = all(
+                    codes.get(section_id) for section_id in section_ids
+                )
+            courses.append(course)
         current = {c["id"] for c in courses}
         # Courses leave the active list when a term ends; keep their last
         # copy so the archive outlives Canvas access.
@@ -250,7 +306,6 @@ class Syncer:
             )
             for item in self.client.paginate("/users/self/missing_submissions")
         ]
-        account: dict[str, Any] = {}
         return {
             "schema": SCHEMA,
             "version": VERSION,
@@ -388,6 +443,7 @@ class Syncer:
             "apply_group_weights": bool(raw.get("apply_assignment_group_weights")),
             "syllabus_html": raw.get("syllabus_body"),
             "score": _score(raw),
+            "inaccessible_files": {},
         }
         base = f"/courses/{course_id}"
         groups = _section(
@@ -400,20 +456,31 @@ class Syncer:
                 )
             ),
         )
-        course["assignment_groups"] = [
-            {
-                **pick(group, ("id", "name", "group_weight", "position")),
-                "rules": group.get("rules") or {},
-                "assignments": [
-                    {
-                        **pick(a, ASSIGNMENT_KEYS),
-                        "submission": pick(a.get("submission") or {}, SUBMISSION_KEYS),
-                    }
-                    for a in group.get("assignments") or []
-                ],
-            }
-            for group in groups or []
-        ]
+        course["assignments_synced_at"] = (
+            self.now.isoformat()
+            if groups is not None
+            else (old or {}).get("assignments_synced_at")
+        )
+        course["assignment_groups"] = (
+            [
+                {
+                    **pick(group, ("id", "name", "group_weight", "position")),
+                    "rules": group.get("rules") or {},
+                    "assignments": [
+                        {
+                            **pick(a, ASSIGNMENT_KEYS),
+                            "submission": pick(
+                                a.get("submission") or {}, SUBMISSION_KEYS
+                            ),
+                        }
+                        for a in group.get("assignments") or []
+                    ],
+                }
+                for group in groups or []
+            ]
+            if groups is not None
+            else (old or {}).get("assignment_groups", [])
+        )
         modules = _section(
             course,
             "modules",
@@ -734,8 +801,9 @@ class Syncer:
                 "folder": folders.get(raw.get("folder_id"), ""),
             }
             entry["content_type"] = entry.pop("content-type", None)
-            entry["local_path"] = self.cached_file(
-                course["id"], raw, previous.get(raw["id"])
+            entry.update(
+                self.cached_file(course["id"], raw, previous.get(raw["id"]))
+                or {"local_path": None}
             )
             files.append(entry)
         # Files removed from Canvas keep their cached copy.
@@ -784,8 +852,11 @@ class Syncer:
                     file_id = item["content_id"]
                     try:
                         raw = self.client.get(f"{base}/files/{file_id}")
-                    except CanvasHTTPError:
+                    except CanvasHTTPError as error:
                         refused += 1
+                        course.setdefault("inaccessible_files", {})[str(file_id)] = (
+                            error.status
+                        )
                         continue
                     file_ids.add(file_id)
                     entry = {
@@ -794,8 +865,9 @@ class Syncer:
                         "folder": f"module: {module.get('name')}",
                         "source": "module",
                     }
-                    entry["local_path"] = self.cached_file(
-                        course["id"], raw, old_files.get(file_id)
+                    entry.update(
+                        self.cached_file(course["id"], raw, old_files.get(file_id))
+                        or {"local_path": None}
                     )
                     course["files"].append(entry)
         # A module file that became unreachable keeps its cached copy.
@@ -872,9 +944,19 @@ class Syncer:
     def videos(self, course: dict[str, Any]) -> list[dict[str, Any]]:
         """Videos the course's text embeds or links, with caption status."""
         found: dict[str, dict[str, Any]] = {}
+        lti: dict[str, dict[str, Any]] = {}
         for label, markup, slug in data.course_markup(course):
             for video in data.html_videos(markup):
+                embed_id = video["video_id"] if video["provider"] == "lti" else None
+                if embed_id:
+                    if embed_id not in lti:
+                        lti[embed_id] = self.lti_video(course["id"], video)
+                    video = lti[embed_id]
                 entry = found.setdefault(video["video_id"], {**video, "found_in": []})
+                if embed_id and video["provider"] != "lti":
+                    aliases = entry.setdefault("embed_ids", [])
+                    if embed_id not in aliases:
+                        aliases.append(embed_id)
                 if video.get("label") and not entry.get("label"):
                     entry["label"] = video["label"]
                 place = {"title": label, **({"page": slug} if slug else {})}
@@ -903,6 +985,54 @@ class Syncer:
                 video["captions_error"] = "no captions published"
         return list(found.values())
 
+    def lti_video(self, course_id: int, video: dict[str, Any]) -> dict[str, Any]:
+        uuid = video["video_id"].removeprefix("lti-")
+        mappings = self.lti_mapping.get(str(course_id))
+        url = mappings.get(uuid) if isinstance(mappings, dict) else None
+        link: dict[str, Any] = {}
+        if url is None:
+            status = self.lti_denied.get(course_id)
+            if status:
+                return {
+                    **video,
+                    "captions_error": f"LTI metadata unavailable (HTTP {status})",
+                }
+            try:
+                link = self.client.get(
+                    f"/courses/{course_id}/lti_resource_links/lookup_uuid:{uuid}"
+                )
+            except CanvasHTTPError as error:
+                if error.status == 403:
+                    self.lti_denied[course_id] = error.status
+                return {
+                    **video,
+                    "captions_error": f"LTI metadata unavailable (HTTP {error.status})",
+                }
+            url = link.get("url")
+        direct = None
+        if isinstance(url, str):
+            try:
+                parts = urllib.parse.urlsplit(url)
+                host = parts.hostname or ""
+            except ValueError:
+                parts = urllib.parse.SplitResult("", "", "", "", "")
+                host = ""
+            canvas_host = urllib.parse.urlsplit(self.config.base_url).hostname or ""
+            if parts.scheme == "https" and (
+                host in {"youtu.be", "youtube.com", "youtube-nocookie.com"}
+                or host.endswith(
+                    (".youtube.com", ".youtube-nocookie.com", ".kaltura.com")
+                )
+                or host == f"mediaspace.{canvas_host.removeprefix('canvas.')}"
+            ):
+                direct = data.video_ref(data.clean_url(url))
+        if direct:
+            return {**direct, "label": video.get("label") or link.get("title")}
+        return {
+            **video,
+            "captions_error": "LTI metadata has no supported direct recording URL",
+        }
+
     def linked_files(
         self, course: dict[str, Any], base: str, old: dict[str, Any]
     ) -> None:
@@ -922,17 +1052,25 @@ class Syncer:
                 file_ids.add(file_id)
                 try:
                     raw = self.client.get(f"{base}/files/{file_id}")
-                except CanvasHTTPError:
+                except CanvasHTTPError as error:
                     refused += 1
+                    course.setdefault("inaccessible_files", {})[str(file_id)] = (
+                        error.status
+                    )
+                    old_file = old_files.get(file_id) or {}
+                    if old_file.get("local_path"):
+                        course["files"].append({**old_file, "cache_stale": True})
                     continue
+                (course.get("inaccessible_files") or {}).pop(str(file_id), None)
                 entry = {
                     **pick(raw, ("id", "display_name", "size", "updated_at")),
                     "content_type": raw.get("content-type"),
                     "folder": f"linked from {label}",
                     "source": "linked",
                 }
-                entry["local_path"] = self.cached_file(
-                    course["id"], raw, old_files.get(file_id)
+                entry.update(
+                    self.cached_file(course["id"], raw, old_files.get(file_id))
+                    or {"local_path": None}
                 )
                 course["files"].append(entry)
         course["files"] += [
@@ -956,9 +1094,10 @@ class Syncer:
             existing = json.loads(target.read_text())
         except (FileNotFoundError, ValueError):
             existing = {}
-        if existing.get("updated_at") == entry.get("updated_at") and target.exists():
+        identity = data.file_cache_identity(entry)
+        if all(existing.get(k) == v for k, v in identity.items()) and target.exists():
             return
-        record: dict[str, Any] = {"updated_at": entry.get("updated_at")}
+        record: dict[str, Any] = dict(identity)
         try:
             record["pages"] = extract_text(
                 self.config.data / entry["local_path"],
@@ -973,37 +1112,79 @@ class Syncer:
 
     def cached_file(
         self, course_id: int, raw: dict[str, Any], old: dict[str, Any] | None
-    ) -> str | None:
+    ) -> dict[str, Any] | None:
         name = SAFE_NAME.sub("_", raw.get("display_name") or str(raw["id"]))[:120]
-        relative = f"files/{course_id}/{raw['id']}-{name}"
+        version = raw.get("updated_at")
+        revision = hashlib.sha256(json.dumps(version).encode()).hexdigest()[:16]
+        relative = f"files/{course_id}/{raw['id']}-{revision}-{name}"
         target = self.config.data / relative
-        size = int(raw.get("size") or 0)
-        fresh = (
-            old is not None
-            and old.get("local_path") == relative
-            and old.get("updated_at") == raw.get("updated_at")
-            and target.exists()
-        )
-        if fresh:
+        old = old or {}
+        old_path = old.get("local_path")
+        fallback = None
+        fallback_size = 0
+        previous_file = self.config.data / old_path if old_path else None
+        if previous_file is not None and previous_file.is_file():
+            fallback_size = previous_file.stat().st_size
+            fallback = {
+                "local_path": old_path,
+                "cached_updated_at": old.get(
+                    "cached_updated_at", old.get("updated_at")
+                ),
+                "cache_stale": True,
+            }
+        current = {
+            "local_path": relative,
+            "cached_updated_at": version,
+            "cache_stale": False,
+        }
+        if target.is_file():
             self.file_bytes += target.stat().st_size
-            return relative
+            return current
         url = raw.get("url")
+        size = int(raw.get("size") or 0)
+        self.file_bytes += fallback_size
         if (
             not url
             or raw.get("locked_for_user")
             or size > self.config.max_file_bytes
             or self.file_bytes + size > self.config.files_budget
         ):
-            return relative if target.exists() else None
+            return fallback
         try:
             self.file_bytes += self.client.download(
                 url, target, self.config.max_file_bytes
             )
         except CanvasHTTPError as error:
             print(f"Skipped file {raw['id']}: HTTP {error.status}", flush=True)
-            return relative if target.exists() else None
+            return fallback
         self.downloads += 1
-        return relative
+        return current
+
+
+_VERSIONED_FILE = re.compile(r"^\d+-[0-9a-f]{16}-")
+
+
+def prune_cached_versions(
+    data_dir: Path, previous: dict[str, Any] | None, snapshot: dict[str, Any]
+) -> None:
+    protected = {
+        f["local_path"]
+        for generation in (previous or {}, snapshot)
+        for course in generation.get("courses", [])
+        for f in course.get("files", [])
+        if f.get("local_path")
+    }
+    cutoff = time.time() - 24 * 60 * 60
+    for path in (data_dir / "files").glob("*/*"):
+        if (
+            _VERSIONED_FILE.match(path.name)
+            and str(path.relative_to(data_dir)) not in protected
+        ):
+            try:
+                if path.is_file() and path.stat().st_mtime < cutoff:
+                    path.unlink()
+            except OSError as error:
+                print(f"Could not prune old cached file: {error}", flush=True)
 
 
 class State:
@@ -1091,6 +1272,7 @@ def sync_once(config: Config, state: State, now: dt.datetime | None = None) -> b
         print(f"Sync failed: {error}", flush=True)
         return False
     write_json(snapshot_path, snapshot)
+    prune_cached_versions(config.data, previous, snapshot)
     try:
         notified = canvas_notify.run(
             config.data,
@@ -1110,7 +1292,13 @@ def sync_once(config: Config, state: State, now: dt.datetime | None = None) -> b
     fetch_dependencies(config)
     finished = time.time()
     status.update(
-        state="ok",
+        state="partial"
+        if any(
+            (c.get("errors") or {}).get("assignments")
+            for c in snapshot["courses"]
+            if not c.get("archived")
+        )
+        else "ok",
         last_success_at=snapshot["synced_at"],
         courses=len(snapshot["courses"]),
         downloads=syncer.downloads,

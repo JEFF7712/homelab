@@ -342,6 +342,16 @@
         "cloudflare/cloudflare"
       ],
       "dependencyDashboardApproval": true
+    },
+    {
+      "description": "Bus display runtime pins require the matching retained Forgejo wheelhouse",
+      "matchFileNames": [
+        "services/bus-display/requirements.txt"
+      ],
+      "automerge": false,
+      "prBodyNotes": [
+        "Publish and verify the updated wheelhouse before merging a runtime pin change."
+      ]
     }
   ]
 }

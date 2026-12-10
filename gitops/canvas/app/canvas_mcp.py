@@ -30,6 +30,7 @@ import canvas_data as data
 import canvas_demo
 import canvas_pdf
 import canvas_semantic as semantic
+import canvas_study
 from canvas_access import AccessDenied, AccessVerifier
 
 VERSION = data.VERSION
@@ -287,9 +288,31 @@ TOOLS: list[dict[str, Any]] = [
             "homework paired with their solutions (old and practice papers marked), "
             "syllabus files, upcoming exams, lecture videos with whether their "
             "transcripts are readable, and how much is cached and searchable. "
-            "Every file comes with its file_id and every video with its video_id."
+            "Use detail=compact for counts and recent lectures, or detail=exam_prep "
+            "for instructor-stated scope and cited review materials for an upcoming exam."
+            " Every file comes with its file_id and every video with its video_id."
         ),
-        "inputSchema": _schema({"course": COURSE}, ("course",)),
+        "inputSchema": _schema(
+            {
+                "course": COURSE,
+                "detail": {
+                    "type": "string",
+                    "enum": ["full", "compact", "exam_prep"],
+                    "default": "full",
+                },
+                "exam": {
+                    "type": "string",
+                    "description": "In exam_prep mode, choose an upcoming exam by title or YYYY-MM-DD. Defaults to the next exam.",
+                },
+                "topics": {
+                    "type": "array",
+                    "maxItems": 3,
+                    "items": {"type": "string", "minLength": 1, "maxLength": 160},
+                    "description": "Optional topics to search in exam_prep mode. Otherwise searches the stated scope when available.",
+                },
+            },
+            ("course",),
+        ),
     },
     {
         "name": "list_course_files",
@@ -395,12 +418,12 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Search syllabi, pages, assignment instructions, announcements, module "
             "items, file names and the text inside cached PDFs; hits cite file_id "
-            "and page_number. mode=hybrid (default) fuses keyword matches (every "
-            "term present) with semantic matches by meaning, so 'how electrons "
+            "and page_number. mode=hybrid (default) fuses lexical matches with "
+            "semantic matches by meaning, so 'how electrons "
             "bond in molecules' finds molecular-orbital lectures; keyword or "
             "semantic alone are available. Each hit says how it matched; semantic "
             "hits carry a confidence (high/medium/low), and queries made only of "
-            "words the model does not know return no semantic hits. Identical "
+            "words the model does not know can fall back to labeled keyword hits. Identical "
             "text in several files is one hit listing the others in also_in. "
             "Hits of kind 'transcription' matched a vision model's transcription of "
             "a handwritten or scanned page: read that page to confirm. Hits of "
@@ -776,6 +799,7 @@ class Server:
         )
         coverage: dict[str, Any] = {
             "course": course.get("course_code"),
+            **data.file_coverage(course),
             "files": len(files),
             "cached": sum(bool(f.get("local_path")) for f in files),
             "documents": len(extractable),
@@ -939,6 +963,7 @@ class Server:
                     data.video_summary(v, self.captions)
                     for v in found.get("videos", [])
                     if v["video_id"] in embedded
+                    or embedded.intersection(v.get("embed_ids", []))
                 ],
                 "url": data.page_url(snapshot, found, page.get("url", "")),
             }
@@ -968,14 +993,31 @@ class Server:
                 args.get("exclude_types") or None,
             )
         elif name == "get_course_overview":
-            result = data.course_overview(
-                snapshot,
-                data.find_course(snapshot, args["course"]),
-                now,
-                self.file_text,
-                self.transcripts,
-                self.captions,
-            )
+            found = data.find_course(snapshot, args["course"])
+            detail = args.get("detail", "full")
+            if detail == "exam_prep":
+                index = self.semantic_index if self.semantic_index.available() else None
+                result = canvas_study.exam_study_guide(
+                    snapshot,
+                    found,
+                    now,
+                    exam=args.get("exam"),
+                    topics=args.get("topics"),
+                    file_text=self.file_text,
+                    semantic=index.search if index else None,
+                    transcripts=self.transcripts,
+                    captions=self.captions,
+                )
+            else:
+                result = data.course_overview(
+                    snapshot,
+                    found,
+                    now,
+                    self.file_text,
+                    self.transcripts,
+                    self.captions,
+                    detail,
+                )
         elif name == "read_video_transcript":
             found = data.find_course(snapshot, args["course"])
             result = data.video_transcript(
@@ -1040,7 +1082,26 @@ class Server:
             )
         else:
             raise ToolError(f"unknown tool {name!r}")
-        return [_text({"synced_at": snapshot.get("synced_at"), "result": result})]
+        response = {"synced_at": snapshot.get("synced_at"), "result": result}
+        if name in {
+            "get_upcoming_assignments",
+            "get_grades",
+            "get_assignment",
+            "get_calendar",
+        }:
+            courses = (
+                [data.find_course(snapshot, course)]
+                if course
+                else snapshot.get("courses", [])
+            )
+            affected = [
+                {"course": c.get("course_code"), **data.assignment_coverage(c)}
+                for c in courses
+                if data.assignment_coverage(c)["error"]
+            ]
+            if affected:
+                response["incomplete_assignment_coverage"] = affected
+        return [_text(response)]
 
     def read_file(
         self,
@@ -1073,6 +1134,10 @@ class Server:
             "name": entry.get("display_name"),
             "content_type": mime,
             "size": path.stat().st_size,
+            "cached_updated_at": entry.get(
+                "cached_updated_at", entry.get("updated_at")
+            ),
+            "cache_stale": bool(entry.get("cache_stale")),
             "url": data.file_url(snapshot, course, file_id),
         }
         if mode == "text":

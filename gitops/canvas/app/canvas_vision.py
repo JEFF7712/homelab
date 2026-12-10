@@ -215,6 +215,11 @@ class Transcriber:
         except Exception:  # noqa: BLE001 - ordering is a nicety, never a blocker
             exams = []
         for exam in exams:
+            if (
+                exam.get("applicable_sections")
+                and exam.get("applies_to_student") is not True
+            ):
+                continue
             code, date = exam.get("course") or "", str(exam["date"])
             nearest[code] = min(nearest.get(code, date), date)
         courses.sort(key=lambda c: nearest.get(c.get("course_code") or "", "9999"))
@@ -241,7 +246,7 @@ class Transcriber:
         except (FileNotFoundError, ValueError):
             record = {}
         current = {
-            "updated_at": entry.get("updated_at"),
+            **data.file_cache_identity(entry),
             "model": self.settings.model,
             "prompt_version": PROMPT_VERSION,
         }
