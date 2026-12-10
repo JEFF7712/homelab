@@ -30,6 +30,7 @@ import canvas_data as data
 import canvas_demo
 import canvas_pdf
 import canvas_semantic as semantic
+import canvas_study
 from canvas_access import AccessDenied, AccessVerifier
 
 VERSION = data.VERSION
@@ -287,7 +288,8 @@ TOOLS: list[dict[str, Any]] = [
             "homework paired with their solutions (old and practice papers marked), "
             "syllabus files, upcoming exams, lecture videos with whether their "
             "transcripts are readable, and how much is cached and searchable. "
-            "Use detail=compact for counts, recent lectures and upcoming exams."
+            "Use detail=compact for counts and recent lectures, or detail=exam_prep "
+            "for instructor-stated scope and cited review materials for an upcoming exam."
             " Every file comes with its file_id and every video with its video_id."
         ),
         "inputSchema": _schema(
@@ -295,8 +297,18 @@ TOOLS: list[dict[str, Any]] = [
                 "course": COURSE,
                 "detail": {
                     "type": "string",
-                    "enum": ["full", "compact"],
+                    "enum": ["full", "compact", "exam_prep"],
                     "default": "full",
+                },
+                "exam": {
+                    "type": "string",
+                    "description": "In exam_prep mode, choose an upcoming exam by title or YYYY-MM-DD. Defaults to the next exam.",
+                },
+                "topics": {
+                    "type": "array",
+                    "maxItems": 3,
+                    "items": {"type": "string", "minLength": 1, "maxLength": 160},
+                    "description": "Optional topics to search in exam_prep mode. Otherwise searches the stated scope when available.",
                 },
             },
             ("course",),
@@ -981,15 +993,31 @@ class Server:
                 args.get("exclude_types") or None,
             )
         elif name == "get_course_overview":
-            result = data.course_overview(
-                snapshot,
-                data.find_course(snapshot, args["course"]),
-                now,
-                self.file_text,
-                self.transcripts,
-                self.captions,
-                args.get("detail", "full"),
-            )
+            found = data.find_course(snapshot, args["course"])
+            detail = args.get("detail", "full")
+            if detail == "exam_prep":
+                index = self.semantic_index if self.semantic_index.available() else None
+                result = canvas_study.exam_study_guide(
+                    snapshot,
+                    found,
+                    now,
+                    exam=args.get("exam"),
+                    topics=args.get("topics"),
+                    file_text=self.file_text,
+                    semantic=index.search if index else None,
+                    transcripts=self.transcripts,
+                    captions=self.captions,
+                )
+            else:
+                result = data.course_overview(
+                    snapshot,
+                    found,
+                    now,
+                    self.file_text,
+                    self.transcripts,
+                    self.captions,
+                    detail,
+                )
         elif name == "read_video_transcript":
             found = data.find_course(snapshot, args["course"])
             result = data.video_transcript(
