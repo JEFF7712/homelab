@@ -200,7 +200,7 @@ spec:
         # an empty TSDB before the cold-copy migration has passed its checks.
         initContainers:
           - name: require-tsdb-migration
-            image: registry.rupan.dev/upstream/docker.io/alpine/k8s@sha256:7a82aeefea3d554a43a8676b137f2b88bae6c1fe11c13862b191b3a086cc28c0  # yamllint disable-line rule:line-length
+            image: registry.rupan.dev/upstream/docker.io/alpine/k8s@sha256:13dc944ef9f90986517337e9145e0f25457a825ff2b5c285e06252542326e5aa  # yamllint disable-line rule:line-length
             command: [/bin/sh, -ec, 'test -f /prometheus/.migration-complete']
             securityContext:
               allowPrivilegeEscalation: false
