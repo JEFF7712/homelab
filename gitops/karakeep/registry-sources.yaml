@@ -7,3 +7,4 @@ items:
   - image: ghcr.io/karakeep-app/karakeep:0.36.0@sha256:b6edd18580d4db13093fcddc6cd1fafc9787524a265c4060352f34c91ca8c9d2  # yamllint disable-line rule:line-length
   - image: ghcr.io/karakeep-app/karakeep-chrome:release@sha256:4f23c2630fbcea09c4a8a5272490855f2dd25686017ab379fbec78615782782d  # yamllint disable-line rule:line-length
   - image: docker.io/getmeili/meilisearch:v1.55.0@sha256:ff546679970126f8822e15d1b6a06bfbff1f2ce2e43f810cfb5258012f92de5c  # yamllint disable-line rule:line-length
+  - image: ghcr.io/karakeep-app/karakeep-chrome:release@sha256:c3c6c4c0ec25cc0a843bbf3bc92f51f6c4ba0bbf2bbcbef97854fc83cf88196d  # yamllint disable-line rule:line-length
