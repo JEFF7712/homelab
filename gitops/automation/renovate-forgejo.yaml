@@ -8,7 +8,7 @@ spec:
   chart:
     spec:
       chart: renovate
-      version: 46.456.1
+      version: 47.23.2
       sourceRef:
         kind: HelmRepository
         name: renovate
@@ -18,10 +18,10 @@ spec:
         images:
           - name: ghcr.io/renovatebot/renovate
             newName: registry.rupan.dev/upstream/ghcr.io/renovatebot/renovate  # yamllint disable-line rule:line-length
-            digest: sha256:65aafc5b9bd6e6c5671fe1c90bc51bf5abd9d81ee438b69e36e41119bf2e5671  # yamllint disable-line rule:line-length
+            digest: sha256:85673b618b00f5388a3a4776dabd0fc024201380603adb6cb0668014440fb96c  # yamllint disable-line rule:line-length
   values:
     image:
-      tag: 44.264.1
+      tag: 45.25.3
       useFull: true
     securityContext:
       runAsNonRoot: true
