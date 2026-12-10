@@ -21,17 +21,20 @@ import sys
 import threading
 import time
 import traceback
+import urllib.parse
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any
 
+import canvas_data as data
+import canvas_kaltura
 import canvas_notify
 import canvas_pdf
 import canvas_semantic as semantic_index
 import canvas_vision
 from canvas_client import CanvasAuthError, CanvasClient, CanvasHTTPError
-from canvas_data import SCHEMA, html_to_text, linked_file_ids
+from canvas_data import SCHEMA, html_to_text, linked_file_ids, linked_page_slugs
 
 ASSIGNMENT_KEYS = (
     "id",
@@ -64,6 +67,8 @@ SAFE_NAME = re.compile(r"[^A-Za-z0-9._ -]+")
 # Files reached through a module item or a link rather than the Files tab.
 LINKED = {"module", "linked"}
 MAX_TEXT_PAGES = 400
+# Pages reached only through links, fetched per course per sync.
+MAX_LINKED_PAGES = 200
 MAX_PAGE_CHARS = 20_000
 
 
@@ -107,6 +112,9 @@ class Config:
         self.ntfy_url = env("CANVAS_NTFY_URL", "")
         self.ntfy_token = Path(env("CANVAS_NTFY_TOKEN_FILE", "/ntfy/token"))
         self.model = Path(env("CANVAS_MODEL", "/data/models/potion-base-8M"))
+        # Kaltura partner for MediaSpace links, which do not name one
+        # (UW-Madison's); empty skips captions for those links.
+        self.kaltura_partner = env("CANVAS_KALTURA_PARTNER", "1660902")
         # Local (emptyDir) so the serve loop and a manual `once` share it.
         self.lock = Path(env("CANVAS_LOCK", "/tmp/canvas-sync.lock"))
 
@@ -191,10 +199,17 @@ def _score(raw: dict[str, Any]) -> dict[str, Any] | None:
 
 
 class Syncer:
-    def __init__(self, client: CanvasClient, config: Config, now: dt.datetime) -> None:
+    def __init__(
+        self,
+        client: CanvasClient,
+        config: Config,
+        now: dt.datetime,
+        captions: canvas_kaltura.Captions | None = None,
+    ) -> None:
         self.client = client
         self.config = config
         self.now = now
+        self.captions = captions
         self.file_bytes = 0
         self.downloads = 0
         self.extracted = 0
@@ -400,7 +415,17 @@ class Syncer:
             {
                 **pick(m, ("id", "name", "position", "unlock_at")),
                 "items": [
-                    pick(i, ("title", "type", "page_url", "content_id", "html_url"))
+                    pick(
+                        i,
+                        (
+                            "title",
+                            "type",
+                            "page_url",
+                            "content_id",
+                            "html_url",
+                            "external_url",
+                        ),
+                    )
                     for i in m.get("items") or []
                 ],
             }
@@ -428,9 +453,17 @@ class Syncer:
             }
             for a in announcements or []
         ]
+        front = _section(
+            course, "front page", lambda: self.client.get(f"{base}/front_page")
+        )
+        course["front_page"] = (
+            pick(front, ("url", "title", "updated_at", "body")) if front else None
+        )
         course["files"] = self.files(course, base, (old or {}).get("files", []))
         self.module_items(course, base, old or {})
+        self.linked_pages(course, base, old or {})
         self.linked_files(course, base, old or {})
+        course["videos"] = self.videos(course)
         for entry in course["files"]:
             self.ensure_text(entry)
         course["calendar"] = self.calendar(course, course_id)
@@ -466,12 +499,6 @@ class Syncer:
             }
             for person in staff or []
         ]
-        front = _section(
-            course, "front page", lambda: self.client.get(f"{base}/front_page")
-        )
-        course["front_page"] = (
-            pick(front, ("url", "title", "updated_at", "body")) if front else None
-        )
         return course
 
     def calendar(self, course: dict[str, Any], course_id: int) -> list[dict[str, Any]]:
@@ -774,20 +801,104 @@ class Syncer:
                 f"{refused} not accessible"
             )
 
+    def linked_pages(
+        self, course: dict[str, Any], base: str, old: dict[str, Any]
+    ) -> None:
+        """Fetch pages that other course text links to, following links in
+        the pages found, when no listing or module includes them.
+
+        With the Pages tab hidden and no modules, a course's home page
+        linking "Lecture notes and recordings" is the only way in.
+        """
+        known = {p["url"].lower() for p in course["pages"]}
+        front = (course.get("front_page") or {}).get("url")
+        if front:
+            known.add(front.lower())  # served by get_front_page
+        previous = {
+            p["url"].lower(): p
+            for p in old.get("pages", [])
+            if p.get("source") == "linked"
+        }
+        queue = [
+            slug
+            for _, markup, _ in data.course_markup(course)
+            for slug in linked_page_slugs(markup, course["id"])
+        ]
+        refused = fetched = 0
+        while queue and fetched < MAX_LINKED_PAGES:
+            slug = queue.pop(0)
+            if slug in known:
+                continue
+            known.add(slug)
+            fetched += 1
+            try:
+                page = self.client.get(
+                    f"{base}/pages/{urllib.parse.quote(slug, safe='')}"
+                )
+            except CanvasHTTPError as error:
+                refused += 1
+                if error.status >= 500 and slug in previous:
+                    course["pages"].append(previous[slug])
+                continue
+            if page.get("locked_for_user") or page.get("body") is None:
+                refused += 1
+                continue
+            entry = {
+                **pick(page, ("url", "title", "updated_at", "body")),
+                "source": "linked",
+            }
+            known.add((entry.get("url") or slug).lower())
+            entry.setdefault("url", slug)
+            course["pages"].append(entry)
+            queue += linked_page_slugs(entry["body"], course["id"])
+        problems = []
+        if refused:
+            problems.append(f"{refused} not accessible")
+        if queue:
+            problems.append(f"stopped after {MAX_LINKED_PAGES}")
+        if problems:
+            course.setdefault("errors", {})["linked pages"] = "; ".join(problems)
+
+    def videos(self, course: dict[str, Any]) -> list[dict[str, Any]]:
+        """Videos the course's text embeds or links, with caption status."""
+        found: dict[str, dict[str, Any]] = {}
+        for label, markup, slug in data.course_markup(course):
+            for video in data.html_videos(markup):
+                entry = found.setdefault(video["video_id"], {**video, "found_in": []})
+                if video.get("label") and not entry.get("label"):
+                    entry["label"] = video["label"]
+                place = {"title": label, **({"page": slug} if slug else {})}
+                if place not in entry["found_in"] and len(entry["found_in"]) < 5:
+                    entry["found_in"].append(place)
+        for video in found.values():
+            if video["provider"] == "kaltura" and not video.get("partner"):
+                video["partner"] = self.config.kaltura_partner or None
+            record = self.captions.ensure(video) if self.captions else None
+            if record is None:
+                continue
+            for key in ("name", "duration", "created_at"):
+                if record.get(key) is not None:
+                    video[key] = record[key]
+            if record.get("cues"):
+                video["captions"] = {
+                    "label": (record.get("caption") or {}).get("label"),
+                    "cues": len(record["cues"]),
+                }
+            elif record.get("error"):
+                video["captions_error"] = record["error"]
+            else:
+                video["captions_error"] = "no captions published"
+        return list(found.values())
+
     def linked_files(
         self, course: dict[str, Any], base: str, old: dict[str, Any]
     ) -> None:
-        """Fetch Canvas files the syllabus, pages or assignments link to.
+        """Fetch Canvas files that course text (syllabus, front page, pages,
+        assignments, announcements) links to.
 
         A syllabus is often a one-line link to a PDF in a hidden Files tab.
         """
-        sources = [("syllabus", course.get("syllabus_html"))]
-        sources += [(f"page {p.get('title')}", p.get("body")) for p in course["pages"]]
-        sources += [
-            (f"assignment {a.get('name')}", a.get("description"))
-            for g in course["assignment_groups"]
-            for a in g["assignments"]
-        ]
+        sources = [(label, markup) for label, markup, _ in data.course_markup(course)]
         file_ids = {f["id"] for f in course["files"]}
         old_files = {f["id"]: f for f in old.get("files", [])}
         refused = 0
@@ -945,7 +1056,9 @@ def sync_once(config: Config, state: State, now: dt.datetime | None = None) -> b
     except (FileNotFoundError, ValueError):
         previous = None
     client = CanvasClient(config.base_url, token)
-    syncer = Syncer(client, config, now or dt.datetime.now(dt.UTC))
+    moment = now or dt.datetime.now(dt.UTC)
+    captions = canvas_kaltura.Captions(config.data, canvas_kaltura.Client(), moment)
+    syncer = Syncer(client, config, moment, captions)
     try:
         snapshot = syncer.run(previous)
     except CanvasAuthError:
@@ -997,6 +1110,7 @@ def sync_once(config: Config, state: State, now: dt.datetime | None = None) -> b
     print(
         f"Synced {len(snapshot['courses'])} courses, {syncer.downloads} new files, "
         f"{syncer.extracted} texts extracted, "
+        f"{captions.fetched} captions fetched ({captions.client.requests} Kaltura requests), "
         f"{client.requests} requests in {finished - started:.0f} s",
         flush=True,
     )

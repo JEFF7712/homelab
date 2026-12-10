@@ -12,6 +12,7 @@ configMapGenerator:
       - app/canvas_client.py
       - app/canvas_data.py
       - app/canvas_demo.py
+      - app/canvas_kaltura.py
       - app/canvas_mcp.py
       - app/canvas_notify.py
       - app/canvas_pdf.py

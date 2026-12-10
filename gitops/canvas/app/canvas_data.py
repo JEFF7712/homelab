@@ -111,6 +111,7 @@ class _Text(HTMLParser):
         self.skip = 0
         self.links: list[dict[str, Any]] = []
         self.images: list[dict[str, Any]] = []
+        self.frames: list[dict[str, Any]] = []
         self.href: str | None = None
         self.anchor: list[str] = []
         # Open elements and whether each hides its content.
@@ -135,6 +136,12 @@ class _Text(HTMLParser):
             self.anchor = []
         if tag == "img" and not self.concealed:
             self.image(dict(attrs))
+        if tag == "iframe" and not self.concealed:
+            frame = dict(attrs)
+            if frame.get("src"):
+                self.frames.append(
+                    {"url": clean_url(frame["src"]), "title": frame.get("title")}
+                )
 
     def image(self, attrs: dict[str, str | None]) -> None:
         """Equation-editor images become their LaTeX; other images leave a
@@ -226,6 +233,118 @@ def html_images(
 
 def linked_file_ids(markup: str | None) -> list[int]:
     return [int(m) for m in FILE_LINK.findall(markup or "")]
+
+
+PAGE_LINK = re.compile(r"/courses/(\d+)/(?:pages|wiki)/([^/?#\"'\s<>]+)")
+
+
+def linked_page_slugs(markup: str | None, course_id: int) -> list[str]:
+    """Slugs of this course's pages that the markup links to, in order."""
+    out: list[str] = []
+    for course, slug in PAGE_LINK.findall(html.unescape(markup or "")):
+        slug = urllib.parse.unquote(slug).strip().lower()
+        if int(course) == course_id and slug and slug not in out:
+            out.append(slug)
+    return out
+
+
+def course_markup(course: dict[str, Any]) -> list[tuple[str, str | None, str | None]]:
+    """(label, HTML, page slug) for every Canvas-authored text in a course."""
+    front = course.get("front_page") or {}
+    sources: list[tuple[str, str | None, str | None]] = [
+        ("front page", front.get("body"), front.get("url")),
+        ("syllabus", course.get("syllabus_html"), None),
+    ]
+    sources += [
+        (f"page {p.get('title')}", p.get("body"), p.get("url"))
+        for p in course.get("pages", [])
+    ]
+    sources += [
+        (f"assignment {a.get('name')}", a.get("description"), None)
+        for g in course.get("assignment_groups", [])
+        for a in g.get("assignments", [])
+    ]
+    sources += [
+        (f"announcement {a.get('title')}", a.get("message"), None)
+        for a in course.get("announcements", [])
+    ]
+    for module in course.get("modules", []):
+        for item in module.get("items", []):
+            if item.get("external_url"):
+                markup = f'<a href="{html.escape(item["external_url"])}">'
+                markup += f"{html.escape(item.get('title') or '')}</a>"
+                sources.append((f"module {module.get('name')}", markup, None))
+    return sources
+
+
+# Kaltura entry ids, in MediaSpace links (/media/<title>/<id>, /media/t/<id>)
+# and in player, KAF and LTI-launch URLs (entry_id/<id>, entryid=<id>).
+MEDIASPACE = re.compile(
+    r"mediaspace\.[\w.-]+/(?:media|id|embed)/(?:[^?#\s]*/)?([01]_[a-z0-9]{8})(?![a-z0-9])",
+    re.IGNORECASE,
+)
+KALTURA_ENTRY = re.compile(
+    r"kaltura\.com/.*?entry_?id[/=]([01]_[a-z0-9]{8})(?![a-z0-9])", re.IGNORECASE
+)
+KALTURA_PARTNER = re.compile(
+    r"(?:/p/|partner_?id[/=]|https?://)(\d{3,})(?:-\d+\.kaf\.kaltura\.com|/)",
+    re.IGNORECASE,
+)
+YOUTUBE = re.compile(
+    r"(?:youtube(?:-nocookie)?\.com/(?:embed/|watch\?(?:[^#\s]*&)?v=|shorts/|live/)"
+    r"|youtu\.be/)([\w-]{11})(?![\w-])"
+)
+LTI_EMBED = re.compile(
+    r"/external_tools/retrieve\?.*resource_link_lookup_uuid=([0-9a-f-]{36})"
+)
+
+
+def video_ref(url: str, framed: bool = False) -> dict[str, Any] | None:
+    """The video a link or iframe points at, or None.
+
+    An iframe that launches an LTI tool through a lookup id (how Canvas's
+    editor embeds Kaltura recordings) names no video Canvas will reveal to a
+    student, so it is reported as an unresolved embed.
+    """
+    text = urllib.parse.unquote(urllib.parse.unquote(html.unescape(url)))
+    match = MEDIASPACE.search(text) or KALTURA_ENTRY.search(text)
+    if match:
+        partner = KALTURA_PARTNER.search(text) if "kaltura.com" in text else None
+        return {
+            "video_id": match.group(1).lower(),
+            "provider": "kaltura",
+            "entry_id": match.group(1).lower(),
+            "partner": partner.group(1) if partner else None,
+            "url": url,
+        }
+    match = YOUTUBE.search(text)
+    if match:
+        return {
+            "video_id": f"youtube-{match.group(1)}",
+            "provider": "youtube",
+            "url": url,
+        }
+    match = LTI_EMBED.search(text)
+    if match and framed:
+        return {"video_id": f"lti-{match.group(1)}", "provider": "lti", "url": url}
+    return None
+
+
+def html_videos(markup: str | None) -> list[dict[str, Any]]:
+    """Videos embedded (iframes) or linked in HTML, each once, in order."""
+    parsed = _parse(markup)
+    found: dict[str, dict[str, Any]] = {}
+    candidates = [(f["url"], f.get("title"), True) for f in parsed.frames]
+    candidates += [(link["url"], link.get("text"), False) for link in parsed.links]
+    for url, label, framed in candidates:
+        video = video_ref(url, framed)
+        if video is None:
+            continue
+        label = " ".join((label or "").split())
+        known = found.setdefault(video["video_id"], video)
+        if label and not known.get("label"):
+            known["label"] = label
+    return list(found.values())
 
 
 def parse_time(value: str | None) -> dt.datetime | None:
@@ -334,6 +453,79 @@ def file_text_loader(data_dir: Path) -> FileText:
         return record.get("pages")
 
     return load
+
+
+# (video entry from the snapshot) -> its caption record, or None.
+Captions = Callable[[dict[str, Any]], dict[str, Any] | None]
+CAPTION_NOTE = (
+    "lecture captions from the video host (machine-made unless labelled "
+    "professional); spoken words only, not what was shown on screen"
+)
+SEGMENT_WORDS = 150
+
+
+def caption_loader(data_dir: Path) -> Captions:
+    """Reads the captions the sync worker stored in videos/<entry id>.json."""
+
+    def load(video: dict[str, Any]) -> dict[str, Any] | None:
+        entry_id = video.get("entry_id")
+        if not entry_id or not re.fullmatch(r"[01]_[a-z0-9]{8}", entry_id):
+            return None
+        try:
+            record = json.loads((data_dir / "videos" / f"{entry_id}.json").read_text())
+        except (FileNotFoundError, ValueError):
+            return None
+        return record if record.get("cues") else None
+
+    return load
+
+
+def clock(seconds: float) -> str:
+    """12:34, or 1:02:03 past an hour."""
+    whole = int(seconds)
+    hours, rest = divmod(whole, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+
+
+def parse_clock(value: Any) -> float:
+    """Seconds from 754, "754", "12:34" or "1:02:03"."""
+    if isinstance(value, int | float):
+        return float(value)
+    parts = str(value).strip().split(":")
+    try:
+        numbers = [float(p) for p in parts]
+    except ValueError:
+        raise CanvasLookupError(
+            f"not a time: {value!r} (use seconds or mm:ss)"
+        ) from None
+    total = 0.0
+    for number in numbers:
+        total = total * 60 + number
+    return total
+
+
+def caption_segments(record: dict[str, Any]) -> list[tuple[float, float, str]]:
+    """Cues joined into passages of about SEGMENT_WORDS words, broken at cue
+    boundaries, as (start seconds, end seconds, text)."""
+    out: list[tuple[float, float, str]] = []
+    words: list[str] = []
+    start = end = 0.0
+    for begin, finish, text in record.get("cues") or []:
+        if not words:
+            start = begin / 1000
+        words += text.split()
+        end = finish / 1000
+        if len(words) >= SEGMENT_WORDS:
+            out.append((start, end, " ".join(words)))
+            words = []
+    if words:
+        out.append((start, end, " ".join(words)))
+    return out
+
+
+def video_title(video: dict[str, Any]) -> str:
+    return video.get("name") or video.get("label") or video["video_id"]
 
 
 def find_course(snapshot: dict[str, Any], query: str | int) -> dict[str, Any]:
@@ -1782,6 +1974,7 @@ def course_overview(
     now: dt.datetime,
     file_text: FileText | None = None,
     transcripts: Transcripts | None = None,
+    captions: Captions | None = None,
 ) -> dict[str, Any]:
     """Everything a study session starts from, in one call: lectures in
     order, exams and homework paired with their solutions, the syllabus,
@@ -1843,6 +2036,7 @@ def course_overview(
         key=lambda b: (lecture_number(b["name"] or ""), _natural(b["name"] or ""))
     )
     schedule = exam_schedule(snapshot, now, str(course["id"]), False, file_text)
+    videos = course_videos(course, captions)
     return {
         "course": course.get("course_code"),
         "name": course.get("name"),
@@ -1858,15 +2052,20 @@ def course_overview(
         "reference": reference,
         "media_files": media,
         "other_files": other,
+        "videos": videos,
         "coverage": {
             "files": len(seen),
             "cached": cached,
             "text_extracted": extracted,
             "extracted_pages": pages,
             "transcribed_pages": transcribed,
+            "pages": len(course.get("pages", [])),
+            "videos": len(videos),
+            "videos_with_transcripts": sum(bool(v["transcript"]) for v in videos),
         },
         "hint": (
-            "Read files with read_course_file; filter search_course_materials "
+            "Read files with read_course_file and lecture recordings with "
+            "read_video_transcript; filter search_course_materials "
             "with resource_types and exclude_types (e.g. exclude 'solution'). "
             "Lecture topics come from machine transcriptions of handwritten "
             "pages: a guide to where things are, not an exact record."
@@ -1895,13 +2094,128 @@ def find_file(
 
 def find_page(course: dict[str, Any], page: str) -> dict[str, Any]:
     wanted = page.strip().lower()
-    for item in course.get("pages", []):
+    front = course.get("front_page")
+    for item in course.get("pages", []) + ([front] if front else []):
         if wanted in {item.get("url", "").lower(), (item.get("title") or "").lower()}:
             return item
     titles = [p.get("title") for p in course.get("pages", [])]
     raise CanvasLookupError(
         f"no page {page!r} in {course.get('course_code')}; pages: {titles}"
     )
+
+
+def video_summary(
+    video: dict[str, Any], captions: Captions | None = None
+) -> dict[str, Any]:
+    """One video for a listing: what it is, where it was found, and whether
+    its words are readable with read_video_transcript."""
+    out: dict[str, Any] = {
+        "video_id": video["video_id"],
+        "title": video_title(video),
+        "provider": video["provider"],
+    }
+    if video.get("duration"):
+        out["duration"] = clock(video["duration"])
+    if video.get("created_at"):
+        out["recorded_at"] = _central(video["created_at"])
+    out["found_in"] = video.get("found_in", [])
+    record = captions(video) if captions else None
+    if record:
+        out["transcript"] = {
+            "source": (record.get("caption") or {}).get("label"),
+            "cues": len(record["cues"]),
+        }
+    elif video["provider"] == "lti":
+        out["transcript"] = None
+        out["note"] = (
+            "embedded through an LTI tool; Canvas does not reveal to students "
+            "which video it shows, so its captions cannot be fetched"
+        )
+    elif video["provider"] == "youtube":
+        out["transcript"] = None
+        out["note"] = "YouTube captions are not fetched"
+    else:
+        out["transcript"] = None
+        out["note"] = video.get("captions_error") or "captions not fetched yet"
+    out["url"] = video.get("url")
+    return out
+
+
+def course_videos(
+    course: dict[str, Any], captions: Captions | None = None
+) -> list[dict[str, Any]]:
+    """Videos in recording order where known, then in order of discovery."""
+    listed = [video_summary(v, captions) for v in course.get("videos", [])]
+    return sorted(
+        listed, key=lambda v: (v.get("recorded_at") is None, v.get("recorded_at") or "")
+    )
+
+
+def find_video(course: dict[str, Any], query: str) -> dict[str, Any]:
+    wanted = query.strip().lower()
+    videos = course.get("videos", [])
+    for video in videos:
+        if wanted in {video["video_id"].lower(), (video.get("entry_id") or "")}:
+            return video
+    matches = [v for v in videos if wanted in video_title(v).lower()]
+    if len(matches) == 1:
+        return matches[0]
+    names = [f"{v['video_id']}: {video_title(v)}" for v in (matches or videos)][:40]
+    raise CanvasLookupError(
+        f"{'several videos match' if matches else 'no video'} {query!r} in "
+        f"{course.get('course_code')}; videos: {names}"
+    )
+
+
+MAX_TRANSCRIPT_CHARS = 60_000
+
+
+def video_transcript(
+    course: dict[str, Any],
+    video: dict[str, Any],
+    captions: Captions,
+    start: Any = None,
+    end: Any = None,
+) -> dict[str, Any]:
+    """Timestamped caption lines for a time range of one video."""
+    record = captions(video)
+    if not record:
+        summary = video_summary(video, captions)
+        raise CanvasLookupError(
+            f"no transcript for {summary['title']!r}: {summary.get('note')}"
+        )
+    low = parse_clock(start) if start not in (None, "") else 0.0
+    high = parse_clock(end) if end not in (None, "") else math.inf
+    lines: list[str] = []
+    size = 0
+    resume = None
+    cues = record["cues"]
+    for begin, _, text in cues:
+        seconds = begin / 1000
+        if seconds < low:
+            continue
+        if seconds > high:
+            break
+        line = f"[{clock(seconds)}] {text}"
+        if size + len(line) > MAX_TRANSCRIPT_CHARS:
+            resume = clock(seconds)
+            break
+        lines.append(line)
+        size += len(line) + 1
+    out = {
+        "course": course.get("course_code"),
+        "video_id": video["video_id"],
+        "title": video_title(video),
+        "duration": clock(video["duration"]) if video.get("duration") else None,
+        "source": (record.get("caption") or {}).get("label"),
+        "captioned": f"{clock(cues[0][0] / 1000)}-{clock(cues[-1][1] / 1000)}",
+        "note": CAPTION_NOTE,
+        "text": "\n".join(lines),
+        "url": video.get("url"),
+    }
+    if resume:
+        out["continue_from"] = resume
+    return out
 
 
 def page_url(snapshot: dict[str, Any], course: dict[str, Any], slug: str) -> str:
@@ -2050,6 +2364,7 @@ def documents(
     course: dict[str, Any],
     file_text: FileText | None,
     transcripts: Transcripts | None = None,
+    captions: Captions | None = None,
 ) -> list[tuple[str, str, str, dict[str, Any]]]:
     """(kind, title, text, reference) for everything searchable in one course."""
     docs: list[tuple[str, str, str, dict[str, Any]]] = [
@@ -2147,6 +2462,21 @@ def documents(
                     },
                 )
             )
+    for video in course.get("videos", []):
+        title = video_title(video)
+        reference = {"video_id": video["video_id"], "url": video.get("url")}
+        places = " ".join(p.get("title") or "" for p in video.get("found_in", []))
+        docs.append(("video", title, f"{video.get('label') or ''} {places}", reference))
+        record = (captions(video) if captions else None) or {}
+        for start, end, text in caption_segments(record):
+            docs.append(
+                (
+                    "video",
+                    f"{title} @ {clock(start)}",
+                    text,
+                    {**reference, "start": clock(start), "end": clock(end)},
+                )
+            )
     return docs
 
 
@@ -2174,6 +2504,7 @@ def search_materials(
     exclude_types: list[str] | None = None,
     folder: str | None = None,
     transcripts: Transcripts | None = None,
+    captions: Captions | None = None,
 ) -> list[dict[str, Any]]:
     """Keyword, semantic or hybrid (reciprocal-rank fusion of both) search.
 
@@ -2207,7 +2538,9 @@ def search_materials(
         else _distinct(
             [
                 h
-                for h in _keyword_hits(courses, snapshot, query, file_text, transcripts)
+                for h in _keyword_hits(
+                    courses, snapshot, query, file_text, transcripts, captions
+                )
                 if keep(h)
             ]
         )
@@ -2234,6 +2567,9 @@ def search_materials(
                     "page_number",
                     "page",
                     "assignment_id",
+                    "video_id",
+                    "start",
+                    "end",
                     "url",
                     "also_in",
                 )
@@ -2304,6 +2640,7 @@ def _keyword_hits(
     query: str,
     file_text: FileText | None,
     transcripts: Transcripts | None = None,
+    captions: Captions | None = None,
 ) -> list[dict[str, Any]]:
     terms = [t for t in re.findall(r"\w+", query.lower()) if len(t) > 1]
     if not terms:
@@ -2311,7 +2648,7 @@ def _keyword_hits(
     hits = []
     for c in courses:
         for kind, title, text, reference in documents(
-            snapshot, c, file_text, transcripts
+            snapshot, c, file_text, transcripts, captions
         ):
             haystack_title = title.lower()
             haystack = text.lower()

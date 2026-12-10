@@ -1,7 +1,8 @@
 # Prometheus reaches the metrics port, and only the cloudflared tunnel pods
 # reach the HTTP MCP (the LAN gateway in the same namespace does not).
 # Egress is DNS and public HTTPS: canvas.wisc.edu, the file store its
-# downloads redirect to, and the Access signing keys.
+# downloads redirect to, the Access signing keys and Kaltura's API
+# (cdnapisec.kaltura.com) for lecture captions.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
