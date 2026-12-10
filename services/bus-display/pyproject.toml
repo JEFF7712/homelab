@@ -5,7 +5,7 @@ requires-python = ">=3.12"
 dependencies = [
     "icalendar==7.3.3",
     "protobuf>=5.28.0",
-    "recurring-ical-events==3.10.2",
+    "recurring-ical-events==3.10.3",
     "requests>=2.32.0",
 ]
 
