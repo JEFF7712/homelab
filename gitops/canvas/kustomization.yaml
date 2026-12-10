@@ -17,6 +17,7 @@ configMapGenerator:
       - app/canvas_notify.py
       - app/canvas_pdf.py
       - app/canvas_semantic.py
+      - app/canvas_study.py
       - app/canvas_sync.py
       - app/canvas_vision.py
       - app/canvas_youtube.py

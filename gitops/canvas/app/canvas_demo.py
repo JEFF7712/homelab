@@ -319,7 +319,10 @@ def snapshot(now: dt.datetime) -> dict[str, Any]:
         "errors": {},
         "_syllabus_pdf_pages": [
             "DEMO 101 Syllabus",
-            f"Final Exam: {exam_day.strftime('%A, %B')} {exam_day.day}, 2:45 PM - 4:45 PM in Room 1",
+            (
+                f"Final Exam: {exam_day.strftime('%A, %B')} {exam_day.day}, 2:45 PM - 4:45 PM in Room 1\n"
+                "Final exam covers gear ratios and torque."
+            ),
         ],
     }
 
