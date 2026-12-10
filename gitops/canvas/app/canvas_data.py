@@ -15,13 +15,14 @@ import math
 import re
 import urllib.parse
 import zoneinfo
+from collections import Counter
 from collections.abc import Callable
 from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
 SCHEMA = 1
-VERSION = "0.6.1"
+VERSION = "0.6.3"
 # UW–Madison letter scale; individual syllabi may set their own cutoffs.
 DEFAULT_TARGETS = {"A": 93.0, "AB": 88.0, "B": 83.0, "BC": 78.0, "C": 70.0}
 DEFAULT_BASE_URL = "https://canvas.wisc.edu"
@@ -301,12 +302,7 @@ LTI_EMBED = re.compile(
 
 
 def video_ref(url: str, framed: bool = False) -> dict[str, Any] | None:
-    """The video a link or iframe points at, or None.
-
-    An iframe that launches an LTI tool through a lookup id (how Canvas's
-    editor embeds Kaltura recordings) names no video Canvas will reveal to a
-    student, so it is reported as an unresolved embed.
-    """
+    """Recognize a direct recording or an iframe with a Canvas LTI lookup ID."""
     text = urllib.parse.unquote(urllib.parse.unquote(html.unescape(url)))
     match = MEDIASPACE.search(text) or KALTURA_ENTRY.search(text)
     if match:
@@ -418,6 +414,13 @@ TRANSCRIPT_NOTE = (
 )
 
 
+def file_cache_identity(entry: dict[str, Any]) -> dict[str, Any]:
+    identity = {"updated_at": entry.get("cached_updated_at", entry.get("updated_at"))}
+    if "cached_updated_at" in entry:
+        identity["local_path"] = entry.get("local_path")
+    return identity
+
+
 def transcript_loader(data_dir: Path) -> Transcripts:
     """Reads the vision model's page transcriptions (vision/files/<id>.json),
     ignoring any made for an older version of the file."""
@@ -429,8 +432,8 @@ def transcript_loader(data_dir: Path) -> Transcripts:
             )
         except (FileNotFoundError, ValueError):
             return None
-        if record.get("updated_at") != entry.get("updated_at") or not record.get(
-            "pages"
+        if not record.get("pages") or any(
+            record.get(k) != v for k, v in file_cache_identity(entry).items()
         ):
             return None
         return {
@@ -450,6 +453,12 @@ def file_text_loader(data_dir: Path) -> FileText:
                 (data_dir / "text" / f"{int(entry['id'])}.json").read_text()
             )
         except (FileNotFoundError, ValueError):
+            return None
+        if any(
+            record.get(k) != v
+            for k, v in file_cache_identity(entry).items()
+            if k in record or "cached_updated_at" in entry
+        ):
             return None
         return record.get("pages")
 
@@ -978,11 +987,68 @@ def _term_year(course: dict[str, Any], month: int, day: int, now: dt.datetime) -
     )
 
 
+SECTION_REFS = re.compile(
+    r"\b(?:sections?|lecs?)\s*[:#]?\s*(\d{1,3}(?:\s*(?:,\s*(?:and\s+)?|and\s+|&\s*|/\s*)\d{1,3})*)\b",
+    re.IGNORECASE,
+)
+SECTION_SUFFIX = re.compile(r"\b\d{3}[- ](\d{3})(?:\b|$)")
+
+
+def section_code(name: str | None) -> str | None:
+    text = name or ""
+    match = (
+        SECTION_REFS.search(text)
+        or SECTION_SUFFIX.search(text)
+        or re.fullmatch(r"\s*(\d{3})\s*", text)
+    )
+    if match and re.fullmatch(r"\d{1,3}", match[1]):
+        return match[1].zfill(3)
+    return None
+
+
+def exam_sections(text: str) -> list[str]:
+    return sorted(
+        {
+            part.zfill(3)
+            for match in SECTION_REFS.finditer(text)
+            for part in re.findall(r"\d+", match[1])
+        }
+    )
+
+
+def student_sections(course: dict[str, Any]) -> list[str]:
+    if course.get("student_section_ids"):
+        return course.get("student_section_codes", [])
+    inferred = section_code(course.get("course_code")) or section_code(
+        course.get("name")
+    )
+    return [inferred] if inferred else []
+
+
+def exam_applies_to_student(course: dict[str, Any], sections: list[str]) -> bool | None:
+    if not sections:
+        return None
+    codes = student_sections(course)
+    if set(codes) & set(sections):
+        return True
+    if course.get("sections_complete") or (
+        codes and not course.get("student_section_ids")
+    ):
+        return False
+    return None
+
+
+def exam_type(title: str) -> str | None:
+    match = re.search(r"\b(final|midterm)s?\b", title, re.IGNORECASE)
+    return match[1].lower() if match else None
+
+
 def exam_dates_in_text(
     course: dict[str, Any],
     text: str,
     now: dt.datetime,
     year_hint: int | None = None,
+    title_hint: str = "",
 ) -> list[dict[str, Any]]:
     """Exam events in text, e.g. 'Final exam: Thu Dec 17, 5:05-7:05 PM'.
 
@@ -993,18 +1059,78 @@ def exam_dates_in_text(
     extensions or solutions that merely mention an exam are skipped.
     """
     found = []
-    for line in re.split(r"\n|(?<=[.;])\s+", text):
-        if not EXAM.search(line) or NOT_EXAM_EVENT.search(line):
+    heading = title_hint if EXAM.search(title_hint) else ""
+    pending_sections: list[str] = []
+    section_scope: list[str] = []
+    last_exam: dict[str, Any] | None = None
+    for line in re.split(r"\n|(?<=;)\s+", text):
+        if (
+            not line.strip()
+            or NOT_EXAM_EVENT.search(line)
+            or re.search(
+                r"\b(?:alternate|conflict|make-?up) exam requests?\b",
+                line,
+                re.IGNORECASE,
+            )
+        ):
+            if re.match(
+                r"^\s*(?:alternate|conflict|make-?up) exam requests?\b",
+                line,
+                re.IGNORECASE,
+            ):
+                last_exam = None
+            continue
+        explicit_exam = EXAM.search(line)
+        sections = exam_sections(line)
+        context = line if explicit_exam else heading
+        if not context:
             continue
         dates = []
-        for match in MONTH_DATE.finditer(line):
+        date_text = SECTION_REFS.sub("", line)
+        for match in MONTH_DATE.finditer(date_text):
             month = MONTHS[match.group(1).lower()[:3]]
             dates.append((month, int(match.group(2)), match.group(3)))
-        for match in NUMERIC_DATE.finditer(line):
+        for match in NUMERIC_DATE.finditer(date_text):
             dates.append((int(match.group(1)), int(match.group(2)), match.group(3)))
+        if not dates:
+            if explicit_exam and re.match(
+                r"^\s*(?:[-•]\s*)?(?:(?:alternate|conflict|make-?up)\s+)?(?:final|midterm|exam)\b",
+                line,
+                re.IGNORECASE,
+            ):
+                heading = line
+                pending_sections = sections
+                last_exam = None
+            elif sections and SECTION_REFS.match(line.lstrip("- •")):
+                room = line.partition(":")[2].split(" (http", 1)[0].strip()
+                if room and last_exam is not None:
+                    last_exam["applicable_sections"] = sorted(
+                        {*last_exam["applicable_sections"], *sections}
+                    )
+                    last_exam.setdefault("locations_by_section", {}).update(
+                        dict.fromkeys(sections, room)
+                    )
+                elif re.search(r"\b(?:below|students?|only)\b", line, re.IGNORECASE):
+                    section_scope = sections
+                    last_exam = None
+                else:
+                    pending_sections = sections
+        if not explicit_exam and not (
+            sections
+            or pending_sections
+            or re.match(
+                r"^\s*(?:[-•]\s*)?(?:(?:mon|tue|wed|thu|fri|sat|sun)\w*\.?[, ]+)?"
+                r"(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|\d{1,2}/)",
+                line,
+                re.IGNORECASE,
+            )
+        ):
+            continue
         if len(dates) != 1:
             # Several dates on one line are a list or a range, not one exam.
             continue
+        sections = sections or pending_sections or section_scope
+        pending_sections = []
         month, day, explicit = dates[0]
         if not (1 <= month <= 12 and 1 <= day <= 31):
             continue
@@ -1027,16 +1153,19 @@ def exam_dates_in_text(
         time = TIME.search(line)
         time_text = time.group(1).strip() if time else None
         start_at, end_at = _times(date, time_text)
-        found.append(
-            {
-                "date": date.isoformat(),
-                "time": time_text,
-                "start_at": start_at,
-                "end_at": end_at,
-                "kind": "makeup exam" if MAKEUP.search(line) else "exam",
-                "text": " ".join(line.split())[:200],
-            }
-        )
+        last_exam = {
+            "date": date.isoformat(),
+            "time": time_text,
+            "start_at": start_at,
+            "end_at": end_at,
+            "kind": "makeup exam"
+            if MAKEUP.search(context) or MAKEUP.search(line)
+            else "exam",
+            "exam_type": exam_type(context),
+            "applicable_sections": sections,
+            "text": " ".join(line.split())[:200],
+        }
+        found.append(last_exam)
     return found
 
 
@@ -1062,7 +1191,7 @@ def exam_schedule(
     today = now.astimezone(CENTRAL).date()
     # One exam per course, day and kind: the syllabus, a page and the
     # calendar describing the same final merge into one entry.
-    entries: dict[tuple[Any, str, str], dict[str, Any]] = {}
+    entries: dict[tuple[Any, str, str, tuple[str, ...]], dict[str, Any]] = {}
     coverage = []
 
     def add(
@@ -1080,11 +1209,35 @@ def exam_schedule(
         day = moment.astimezone(CENTRAL).date() if "T" in when else moment.date()
         if day < today and not include_past:
             return
-        key = (c["id"], day.isoformat(), kind)
+        sections = extra.pop("applicable_sections", None) or exam_sections(title)
+        exam_kind = extra.pop("exam_type", None) or exam_type(title)
+        rooms = extra.pop("locations_by_section", None) or {}
+        matching_rooms = {rooms[code] for code in student_sections(c) if code in rooms}
+        if len(matching_rooms) == 1 and not extra.get("location"):
+            extra["location"] = next(iter(matching_rooms))
+        if rooms:
+            extra["locations_by_section"] = rooms
+        key = (c["id"], day.isoformat(), kind, tuple(sections))
         existing = entries.get(key)
+        unscoped = (*key[:3], ())
+        if sections and not existing and unscoped in entries:
+            existing = entries.pop(unscoped)
+            existing.update(
+                applicable_sections=sections,
+                applies_to_student=exam_applies_to_student(c, sections),
+                exam_type=exam_kind or existing.get("exam_type"),
+            )
+            entries[key] = existing
         if existing and (existing["confidence"] == "canvas" or confidence != "canvas"):
-            existing["sources"].append(source)
-            for field in ("time", "start_at", "end_at"):
+            if source not in existing["sources"]:
+                existing["sources"].append(source)
+            for field in (
+                "time",
+                "start_at",
+                "end_at",
+                "location",
+                "locations_by_section",
+            ):
                 if not existing.get(field) and extra.get(field):
                     existing[field] = extra[field]
             return
@@ -1098,7 +1251,11 @@ def exam_schedule(
             "start_at": moment.astimezone(CENTRAL).isoformat() if timed else None,
             "end_at": None,
             "time": None,
+            "location": None,
             "confidence": confidence,
+            "exam_type": exam_kind,
+            "applicable_sections": sections,
+            "applies_to_student": exam_applies_to_student(c, sections),
             **{k: v for k, v in extra.items() if v is not None},
             "sources": [source, *(existing["sources"] if existing else [])],
         }
@@ -1179,7 +1336,9 @@ def exam_schedule(
                     }
                     texts.append((source, page, _title_year(f.get("display_name"))))
         for source, text, hint in texts:
-            for found in exam_dates_in_text(c, text, now, hint):
+            for found in exam_dates_in_text(
+                c, text, now, hint, source.get("title") or ""
+            ):
                 add(
                     c,
                     found["text"],
@@ -1190,6 +1349,9 @@ def exam_schedule(
                     time=found["time"],
                     start_at=found["start_at"],
                     end_at=found["end_at"],
+                    applicable_sections=found["applicable_sections"],
+                    exam_type=found["exam_type"],
+                    locations_by_section=found.get("locations_by_section"),
                 )
         found_here = sum(1 for key in entries if key[0] == c["id"])
         coverage.append(
@@ -1197,6 +1359,12 @@ def exam_schedule(
                 "course": c.get("course_code"),
                 "searched": scanned,
                 "exams_found": found_here,
+                "student_section_codes": student_sections(c),
+                "section_source": "enrollment"
+                if c.get("student_section_ids")
+                else "course code"
+                if student_sections(c)
+                else None,
             }
         )
     exams = sorted(entries.values(), key=lambda e: (e["date"], e["course"] or ""))
@@ -1223,6 +1391,10 @@ def schedule(
     rows = []
     for c in _courses(snapshot, course):
         for event in c.get("calendar", []):
+            title = event.get("title") or ""
+            sections = exam_sections(title) if EXAM.search(title) else []
+            if sections and exam_applies_to_student(c, sections) is not True:
+                continue
             start = parse_time(event.get("start_at"))
             if start and now <= start <= end:
                 rows.append(
@@ -1258,7 +1430,11 @@ def schedule(
                     }
                 )
     for exam in exam_schedule(snapshot, now, course, file_text=file_text)["exams"]:
-        if exam["confidence"] != "canvas" and exam["date"] <= end.date().isoformat():
+        if (
+            exam["confidence"] != "canvas"
+            and exam["date"] <= end.date().isoformat()
+            and (not exam["applicable_sections"] or exam["applies_to_student"] is True)
+        ):
             # Canvas-dated exams are already listed as events or deadlines.
             rows.append(
                 {
@@ -1295,6 +1471,11 @@ def _counted(assignment: dict[str, Any]) -> bool:
     )
 
 
+def assignment_coverage(course: dict[str, Any]) -> dict[str, Any]:
+    error = (course.get("errors") or {}).get("assignments")
+    return {"synced_at": course.get("assignments_synced_at"), "error": error}
+
+
 def course_grades(course: dict[str, Any]) -> dict[str, Any]:
     graded = []
     for group, assignment in _assignments(course):
@@ -1317,6 +1498,7 @@ def course_grades(course: dict[str, Any]) -> dict[str, Any]:
         "course": course.get("course_code"),
         "canvas": course.get("score"),
         "graded": sorted(graded, key=lambda r: r["graded_at"] or "", reverse=True),
+        "assignment_coverage": assignment_coverage(course),
     }
 
 
@@ -1687,13 +1869,22 @@ def project_grade(
     return {
         "course": course.get("course_code"),
         # Present letters as definitive only when projection_complete is true.
-        "projection_complete": not requires_future_work and not has_unknown,
+        "projection_complete": not (
+            requires_future_work or has_unknown or assignment_coverage(course)["error"]
+        ),
+        "assignment_coverage": assignment_coverage(course),
         "requires_future_work": requires_future_work,
         "has_unknown_scores": has_unknown,
         "weighted_groups": weighted,
         "current_percent": rounded(current),
         "if_zero_on_remaining": rounded(floor),
         "if_perfect_on_remaining": rounded(ceiling),
+        "bounds": {
+            "minimum_percent": rounded(floor),
+            "maximum_percent": rounded(ceiling),
+            "scores_varied": ["remaining", "unknown"] if has_unknown else ["remaining"],
+            "covers_only_modelled_work": True,
+        },
         "needed_average_on_remaining_percent": None if has_unknown else needed,
         "needed_average_on_unscored_percent": needed if has_unknown else None,
         "unknown_work": unknown_work,
@@ -1829,8 +2020,10 @@ _TOPIC_LABELS = (
 _SOLUTION = re.compile(r"\b(?:sol|sols|solns?|solutions?|keys?|answers?)\b")
 # Past or practice papers: "practice", "old", or a term such as F22 or Spring 2026.
 _PRACTICE = re.compile(
-    r"\b(?:practice|old|sample|past|review)\b|\b[fs] \d{2}\b|\b\d{2} [fs]\b"
-    r"|\b(?:spring|fall|summer) \d{4}\b"
+    r"\b(?:practice|old|sample|past|review)\b"
+    r"|\b(?:[fs]|fa|sp|su|wi) \d{2}\b|\b\d{2} (?:[fs]|fa|sp|su|wi)\b"
+    r"|\b(?:spring|fall|summer|winter) \d{4}\b"
+    r"|\b\d{4} (?:spring|fall|summer|winter)\b"
 )
 
 
@@ -1842,7 +2035,9 @@ def _words(text: str) -> str:
     return " ".join(re.findall(r"[a-z]+|\d+", text))
 
 
-def file_types(entry: dict[str, Any]) -> list[str]:
+def file_types(
+    entry: dict[str, Any], course: dict[str, Any] | None = None
+) -> list[str]:
     name = _words(entry.get("display_name") or "")
     folder = _words(entry.get("folder") or "")
     labels = {label for label, pattern in _TOPIC_LABELS if pattern.search(name)}
@@ -1853,8 +2048,18 @@ def file_types(entry: dict[str, Any]) -> list[str]:
         labels.discard("exam")
     if _SOLUTION.search(name) or _SOLUTION.search(folder):
         labels.add("solution")
+    course = course or {}
+    term_year = YEAR.search(course.get("start_at") or course.get("term") or "")
+    course_year = int(term_year[1]) if term_year else None
+    paper_year = _title_year(name)
+    older_exam = (
+        "exam" in labels and paper_year and course_year and paper_year < course_year
+    )
+    dated_exam = "exam" in labels and re.search(
+        r"\b(?:[fs]|fa|sp|su|wi) 20\d{2}\b|\b20\d{2} (?:[fs]|fa|sp|su|wi)\b", name
+    )
     if labels & {"exam", "homework"} and (
-        _PRACTICE.search(name) or _PRACTICE.search(folder)
+        older_exam or dated_exam or _PRACTICE.search(name) or _PRACTICE.search(folder)
     ):
         labels.add("practice")
     content_type = entry.get("content_type") or ""
@@ -1894,7 +2099,7 @@ def course_files(
     wanted = (query or "").lower()
     out = []
     for f in course.get("files", []):
-        types = file_types(f)
+        types = file_types(f, course)
         if not (
             wanted in (f.get("display_name") or "").lower()
             or wanted in (f.get("folder") or "").lower()
@@ -1909,6 +2114,10 @@ def course_files(
                 "content_type": f.get("content_type"),
                 "size": f.get("size"),
                 "updated_at": f.get("updated_at"),
+                "cached_updated_at": f.get("cached_updated_at", f.get("updated_at"))
+                if f.get("local_path")
+                else None,
+                "cache_stale": bool(f.get("cache_stale")),
                 "cached": bool(f.get("local_path")),
             }
         )
@@ -1969,6 +2178,24 @@ def _natural(text: str) -> str:
     return re.sub(r"\d+", lambda m: m.group().zfill(6), text)
 
 
+def file_coverage(course: dict[str, Any]) -> dict[str, Any]:
+    files = course.get("files", [])
+    unavailable = course.get("inaccessible_files")
+    errors = course.get("errors") or {}
+    missing_count = len(unavailable) if unavailable is not None else None
+    return {
+        "discovered_files": len(files),
+        "cached_files": sum(bool(f.get("local_path")) for f in files),
+        "stale_files": sum(bool(f.get("cache_stale")) for f in files),
+        "inaccessible_file_links": missing_count,
+        "file_discovery_complete": False
+        if missing_count
+        or set(errors)
+        & {"files", "linked files", "linked pages", "module items", "pages"}
+        else None,
+    }
+
+
 def course_overview(
     snapshot: dict[str, Any],
     course: dict[str, Any],
@@ -1976,10 +2203,13 @@ def course_overview(
     file_text: FileText | None = None,
     transcripts: Transcripts | None = None,
     captions: Captions | None = None,
+    detail: str = "full",
 ) -> dict[str, Any]:
     """Everything a study session starts from, in one call: lectures in
     order, exams and homework paired with their solutions, the syllabus,
     upcoming exams, and how much of the course is cached and searchable."""
+    if detail not in {"full", "compact"}:
+        raise CanvasLookupError("detail must be full or compact")
     seen: dict[str, dict[str, Any]] = {}
     for f in course.get("files", []):
         # The same file uploaded to two folders is listed once.
@@ -1987,7 +2217,7 @@ def course_overview(
         if key in seen:
             seen[key].setdefault("copies", []).append(f["id"])
         else:
-            seen[key] = {"entry": f, "types": file_types(f)}
+            seen[key] = {"entry": f, "types": file_types(f, course)}
     lectures, notes, syllabus, reference = [], [], [], []
     other = media = 0
     papers: dict[str, dict[str, dict[str, Any]]] = {"exam": {}, "homework": {}}
@@ -2038,6 +2268,58 @@ def course_overview(
     )
     schedule = exam_schedule(snapshot, now, str(course["id"]), False, file_text)
     videos = course_videos(course, captions)
+    groups: dict[str, list[dict[str, Any]]] = {}
+    for lecture in lectures:
+        key = re.sub(
+            r"\b(?:unannotated|annotated|blank|unmarked|marked up)\b",
+            "",
+            _words(lecture["name"] or ""),
+        )
+        groups.setdefault(" ".join(key.split()), []).append(lecture)
+    up_next = [
+        exam for exam in schedule["exams"] if exam["applies_to_student"] is not False
+    ]
+    if detail == "compact":
+        return {
+            "course": course.get("course_code"),
+            "name": course.get("name"),
+            "syllabus_files": syllabus,
+            "upcoming_exams": [
+                {
+                    **{
+                        k: exam.get(k)
+                        for k in (
+                            "title",
+                            "date",
+                            "start_at",
+                            "end_at",
+                            "applies_to_student",
+                            "applicable_sections",
+                            "confidence",
+                        )
+                    },
+                    "source": exam["sources"][0],
+                }
+                for exam in up_next[:5]
+            ],
+            "lecture_count": len(groups),
+            "lecture_file_count": len(lectures),
+            "recent_lectures": [
+                {
+                    "name": variants[0]["name"],
+                    "files": [
+                        {k: item[k] for k in ("name", "file_id")} for item in variants
+                    ],
+                }
+                for variants in list(groups.values())[-5:]
+            ],
+            "coverage": {
+                **file_coverage(course),
+                "videos": len(videos),
+                "videos_with_transcripts": sum(bool(v["transcript"]) for v in videos),
+            },
+            "hint": "Use detail=full for the complete inventory or search_course_materials for a topic.",
+        }
     return {
         "course": course.get("course_code"),
         "name": course.get("name"),
@@ -2045,7 +2327,7 @@ def course_overview(
             "canvas_syllabus": bool(html_to_text(course.get("syllabus_html")).strip()),
             "files": syllabus,
         },
-        "upcoming_exams": schedule["exams"],
+        "upcoming_exams": up_next,
         "lectures": lectures,
         "exams": _paired(papers["exam"]),
         "homework": _paired(papers["homework"]),
@@ -2055,8 +2337,10 @@ def course_overview(
         "other_files": other,
         "videos": videos,
         "coverage": {
+            **file_coverage(course),
             "files": len(seen),
             "cached": cached,
+            "logical_lectures": len(groups),
             "text_extracted": extracted,
             "extracted_pages": pages,
             "transcribed_pages": transcribed,
@@ -2128,7 +2412,7 @@ def video_summary(
         }
     elif video["provider"] == "lti":
         out["transcript"] = None
-        out["note"] = (
+        out["note"] = video.get("captions_error") or (
             "embedded through an LTI tool; Canvas does not reveal to students "
             "which video it shows, so its captions cannot be fetched"
         )
@@ -2153,7 +2437,11 @@ def find_video(course: dict[str, Any], query: str) -> dict[str, Any]:
     wanted = query.strip().lower()
     videos = course.get("videos", [])
     for video in videos:
-        if wanted in {video["video_id"].lower(), (video.get("entry_id") or "")}:
+        if wanted in {
+            video["video_id"].lower(),
+            (video.get("entry_id") or ""),
+            *video.get("embed_ids", []),
+        }:
             return video
     matches = [v for v in videos if wanted in video_title(v).lower()]
     if len(matches) == 1:
@@ -2282,7 +2570,24 @@ def recent_changes(
         moment = parse_time(when)
         if moment is not None and start < moment <= now + dt.timedelta(days=1):
             # Stable per event: the same change has the same id on every poll.
-            event = f"{c['id']}|{kind}|{fields.get('title')}|{when}"
+            identity = next(
+                (
+                    fields[k]
+                    for k in (
+                        "file_id",
+                        "assignment_id",
+                        "topic_id",
+                        "announcement_id",
+                        "page",
+                        "url",
+                    )
+                    if fields.get(k) is not None
+                ),
+                fields.get("title"),
+            )
+            event = (
+                f"{c['id']}|{kind}|{identity}|{moment.astimezone(dt.UTC).isoformat()}"
+            )
             rows.append(
                 {
                     "id": hashlib.sha1(event.encode()).hexdigest()[:12],
@@ -2333,6 +2638,7 @@ def recent_changes(
                 "graded",
                 submission.get("graded_at"),
                 title=a["name"],
+                assignment_id=a.get("id"),
                 score=submission.get("score"),
                 points_possible=a.get("points_possible"),
                 url=a.get("html_url"),
@@ -2343,6 +2649,7 @@ def recent_changes(
                 "announcement",
                 item.get("posted_at"),
                 title=item.get("title"),
+                announcement_id=item.get("id"),
                 url=item.get("html_url"),
             )
         for topic in c.get("discussions", []):
@@ -2486,6 +2793,8 @@ RRF_K = 60
 def _hit_key(hit: dict[str, Any]) -> tuple[Any, ...]:
     # No file_id: one PDF cached twice (Files tab and a module link) has the
     # same name and pages, so its hits merge and the copy goes to also_in.
+    if hit.get("video_id"):
+        return (hit["course"], hit["kind"], hit["video_id"], hit.get("start"))
     return (hit["course"], hit["kind"], hit["title"], hit.get("page_number"))
 
 
@@ -2515,34 +2824,43 @@ def search_materials(
         raise CanvasLookupError("mode must be hybrid, keyword or semantic")
     check_types(resource_types, exclude_types)
     courses = _courses(snapshot, course, include_other)
-    files = {f["id"]: f for c in courses for f in c.get("files", [])}
+    files = {f["id"]: (f, c) for c in courses for f in c.get("files", [])}
     filtered = bool(resource_types or exclude_types or folder)
 
     def keep(hit: dict[str, Any]) -> bool:
-        entry = files.get(hit.get("file_id"))
-        if entry is not None:
-            hit["types"] = file_types(entry)
-        else:
+        match = files.get(hit.get("file_id"))
+        if match is None:
+            entry = None
             hit["types"] = ["page" if hit["kind"] == "front page" else hit["kind"]]
+        else:
+            entry, owner = match
+            hit["types"] = file_types(entry, owner)
+            if entry.get("cache_stale"):
+                hit["cache_stale"] = True
         if folder and (
             entry is None or folder.lower() not in (entry.get("folder") or "").lower()
         ):
             return False
         return _wanted(hit["types"], resource_types, exclude_types)
 
-    keyword = (
-        []
-        if mode == "semantic" and semantic
-        else _distinct(
+    def lexical() -> list[dict[str, Any]]:
+        return _distinct(
             [
                 h
                 for h in _keyword_hits(
-                    courses, snapshot, query, file_text, transcripts, captions
+                    courses,
+                    snapshot,
+                    query,
+                    file_text,
+                    transcripts,
+                    captions,
+                    relaxed=mode != "keyword",
                 )
                 if keep(h)
             ]
         )
-    )
+
+    keyword = [] if mode == "semantic" and semantic else lexical()
     if semantic is None or mode == "keyword":
         return keyword[:limit]
     by_id = {c["id"]: c for c in courses}
@@ -2579,7 +2897,9 @@ def search_materials(
         if keep(hit):
             meaning.append(hit)
     if mode == "semantic":
-        return [{**h, "match": "semantic"} for h in meaning[:limit]]
+        if meaning:
+            return [{**h, "match": "semantic"} for h in meaning[:limit]]
+        return [{**h, "match": "keyword"} for h in lexical()[:limit]]
     fused: dict[tuple[Any, ...], dict[str, Any]] = {}
     for source, hits in (("keyword", keyword), ("semantic", meaning)):
         for rank, hit in enumerate(hits):
@@ -2616,7 +2936,12 @@ def _distinct(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
     kept: dict[str, dict[str, Any]] = {}
     out = []
     for hit in hits:
-        key = " ".join(hit.get("excerpt", "").lower().split())[:240]
+        excerpt = " ".join(hit.get("excerpt", "").lower().split())[:240]
+        key = (
+            f"{hit['video_id']}|{hit.get('start')}|{excerpt}"
+            if hit.get("video_id")
+            else excerpt
+        )
         if key and key in kept:
             kept[key].setdefault("also_in", []).append(
                 {
@@ -2632,6 +2957,13 @@ def _distinct(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return out
 
 
+_SEARCH_STOPWORDS = frozenset(
+    "a about an and are as at be by can did do does for from had has have how i in is it "  # noqa: SIM905
+    "many of on or should so than that the their them they this to use was what when "
+    "where which who why will with would you your".split()
+)
+
+
 def _keyword_hits(
     courses: list[dict[str, Any]],
     snapshot: dict[str, Any],
@@ -2639,39 +2971,75 @@ def _keyword_hits(
     file_text: FileText | None,
     transcripts: Transcripts | None = None,
     captions: Captions | None = None,
+    *,
+    relaxed: bool = False,
 ) -> list[dict[str, Any]]:
-    terms = [t for t in re.findall(r"\w+", query.lower()) if len(t) > 1]
+    terms = dict.fromkeys(t for t in re.findall(r"\w+", query.lower()) if len(t) > 1)
+    if relaxed:
+        significant = {term: None for term in terms if term not in _SEARCH_STOPWORDS}
+        terms = significant or terms
     if not terms:
         raise CanvasLookupError("search needs at least one word")
-    hits = []
-    for c in courses:
+    minimum_matches = (
+        len(terms)
+        if not relaxed
+        else max(min(2, len(terms)), math.ceil(len(terms) / 2))
+    )
+    frequencies: Counter[str] = Counter()
+    candidates = []
+    count = total_words = 0
+    for course in courses:
         for kind, title, text, reference in documents(
-            snapshot, c, file_text, transcripts, captions
+            snapshot, course, file_text, transcripts, captions
         ):
-            haystack_title = title.lower()
-            haystack = text.lower()
-            score = 0
-            for term in terms:
-                in_title = haystack_title.count(term)
-                in_text = haystack.count(term)
-                if not in_title and not in_text:
-                    break
-                score += 5 * in_title + in_text
-            else:
-                first = haystack.find(terms[0])
-                start = max(first - 120, 0)
-                excerpt = text[start : start + 360] if first >= 0 else text[:240]
-                hits.append(
-                    {
-                        "course": c.get("course_code"),
-                        "kind": kind,
-                        "title": title,
-                        "score": score,
-                        "excerpt": excerpt.strip(),
-                        **reference,
-                    }
+            words = re.findall(r"\w+", text.lower())
+            heading = Counter(re.findall(r"\w+", title.lower()))
+            body = Counter(word for word in words if word in terms)
+            matched = {
+                term: body[term] + 3 * heading[term]
+                for term in terms
+                if body[term] or heading[term]
+            }
+            frequencies.update(matched.keys())
+            count += 1
+            total_words += len(words)
+            if len(matched) >= minimum_matches:
+                candidates.append(
+                    (course, kind, title, text, reference, matched, len(words))
                 )
-    return sorted(hits, key=lambda h: h["score"], reverse=True)
+    avg_words = max(total_words / max(count, 1), 1)
+    hits = []
+    for course, kind, title, text, reference, matched, length in candidates:
+        norm = 1.2 * (0.25 + 0.75 * length / avg_words)
+        score = sum(
+            math.log1p((count - frequencies[term] + 0.5) / (frequencies[term] + 0.5))
+            * (freq * 2.2 / (freq + norm))
+            for term, freq in matched.items()
+        )
+        score *= len(matched) / len(terms)
+        first = min(
+            (
+                m.start()
+                for m in re.finditer(r"\w+", text.lower())
+                if m.group() in matched
+            ),
+            default=-1,
+        )
+        start = max(first - 120, 0)
+        hits.append(
+            {
+                "course": course.get("course_code"),
+                "kind": kind,
+                "title": title,
+                "score": round(score, 5),
+                "excerpt": (
+                    text[start : start + 360] if first >= 0 else text[:240]
+                ).strip(),
+                "match": "keyword",
+                **reference,
+            }
+        )
+    return sorted(hits, key=lambda hit: hit["score"], reverse=True)
 
 
 def list_discussions(course: dict[str, Any]) -> list[dict[str, Any]]:
