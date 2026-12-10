@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import base64
 import datetime as dt
+import fcntl
 import json
 import os
 import sys
@@ -31,7 +32,7 @@ import canvas_pdf
 import canvas_semantic as semantic
 from canvas_access import AccessDenied, AccessVerifier
 
-VERSION = "0.6.0"
+VERSION = data.VERSION
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 MAX_BLOB_BYTES = 10 * 2**20
 MAX_TEXT_CHARS = 200_000
@@ -679,6 +680,19 @@ class ToolError(Exception):
     pass
 
 
+def _sync_in_progress(lock_path: Path) -> bool:
+    try:
+        with lock_path.open("r") as lock:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            except BlockingIOError:
+                return True
+            fcntl.flock(lock, fcntl.LOCK_UN)
+            return False
+    except OSError:
+        return False
+
+
 class Server:
     def __init__(
         self,
@@ -687,9 +701,13 @@ class Server:
         scopes: set[str] | None = None,
         fenced: bool = True,
         deps: Path | None = None,
+        lock_path: Path | None = None,
     ) -> None:
         self.data_dir = data_dir
         self.deps = deps or Path(os.environ.get("CANVAS_DEPS", "/deps"))
+        self.lock_path = lock_path or Path(
+            os.environ.get("CANVAS_LOCK", "/tmp/canvas-sync.lock")
+        )
         self.clock = clock or (lambda: dt.datetime.now(dt.UTC))
         self.tools = enabled_tools(scopes)
         self.fenced = fenced
@@ -724,6 +742,8 @@ class Server:
             rendering: dict[str, Any] = {"available": True}
         except (ImportError, RuntimeError) as error:
             rendering = {"available": False, "reason": str(error)}
+        status.setdefault("sync_worker_version", None)
+        status["sync_in_progress"] = _sync_in_progress(self.lock_path)
         status["server"] = {
             "version": VERSION,
             "tools": sorted(self.tools),
@@ -731,6 +751,9 @@ class Server:
             "semantic_search": self.semantic_index.available(),
         }
         snapshot = data.load_snapshot(self.data_dir / "snapshot.json")
+        status["snapshot_version"] = (
+            snapshot.get("version") if snapshot is not None else None
+        )
         if snapshot is not None:
             status["courses"] = [
                 self.course_coverage(c)

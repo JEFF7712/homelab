@@ -343,7 +343,8 @@ def build(data_dir: Path, snapshot: dict[str, Any], model_dir: Path) -> int:
             record = captions(video)
             if not record:
                 continue
-            base = index / "videos" / f"{course['id']}-{video['entry_id']}"
+            key = video.get("entry_id") or video["video_id"]
+            base = index / "videos" / f"{course['id']}-{key}"
             indexed_videos.add(base.name)
             signature = [record.get("caption"), INDEX_FORMAT]
             existing = _read(base, model.dims)
