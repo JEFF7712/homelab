@@ -8,7 +8,7 @@ spec:
   chart:
     spec:
       chart: ntfy
-      version: 1.8.1
+      version: 2.0.1
       sourceRef:
         kind: HelmRepository
         name: helmforge
@@ -18,9 +18,11 @@ spec:
         images:
           - name: docker.io/binwiederhier/ntfy
             newName: registry.rupan.dev/upstream/docker.io/binwiederhier/ntfy  # yamllint disable-line rule:line-length
-            digest: sha256:038da2be5e668fee6d36a62884eea48975e1b71c29a56964e5298c1b9165a573
+            digest: sha256:874299b207a9815e7a0cf551b3a094241db7604fa2d274bbd86f569154b6ea51
   values:
+    enableServiceLinks: true
     ntfy:
+      behindProxy: true
       baseUrl: https://ntfy.rupan.dev
       authDefaultAccess: deny-all
       # Each list is the shared entries from homelab-values plus service
