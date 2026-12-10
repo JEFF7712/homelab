@@ -149,6 +149,11 @@ def plan(
 
     sent = set(state.get("exam_sent", []))
     for exam in exams:
+        if (
+            exam.get("applicable_sections")
+            and exam.get("applies_to_student") is not True
+        ):
+            continue
         days = (dt.date.fromisoformat(exam["date"]) - local.date()).days
         for ahead in EXAM_REMINDERS:
             key = f"{exam['course']}|{exam['date']}|{ahead}"
