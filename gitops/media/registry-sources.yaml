@@ -58,3 +58,5 @@ items:
   # Audiobook pilot applications
   - image: ghcr.io/advplyr/audiobookshelf:2.38.0@sha256:60064c23f32fd9099fd39e82c5132c51701d1221135bbca04cd099b589e1edc3  # yamllint disable-line rule:line-length
   - image: ghcr.io/vavallee/bindery:v1.55.0@sha256:3ba46ddae8d66123539761104adc82763ddff70d3c1d934e5f107af287ce04ec  # yamllint disable-line rule:line-length
+  - image: lscr.io/linuxserver/prowlarr:3.1.0.5799-ls172@sha256:425932f2e287921add8ce5378730de5120e4375f697006d948f1cd6abc209f67  # yamllint disable-line rule:line-length
+  - image: lscr.io/linuxserver/radarr:7.0.3.10918-ls330@sha256:aadd795db4c32fd8a94afce373491d37e8030a1c876b845b5eb37f18e79b9bda  # yamllint disable-line rule:line-length
