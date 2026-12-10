@@ -14596,6 +14596,47 @@
         "repository": "renovatebot/renovate",
         "tag": "45.25.3-full"
       }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/observability/registry-sources.yaml:32"
+      ],
+      "destination_repository": "upstream/registry.k8s.io/kube-state-metrics/kube-state-metrics",
+      "destination_tags": [
+        "retention-deployed-f087de8d12aa88c7",
+        "v2.21.0"
+      ],
+      "digest": "sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47",
+      "id": "upstream-kube-state-metrics-kube-state-metrics-348f94b0be74",
+      "kind": "upstream",
+      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm/v7",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/s390x"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47",
+        "reference": "registry.k8s.io/kube-state-metrics/kube-state-metrics:v2.21.0@sha256:f087de8d12aa88c73469aaec9e72371c299bab95ee662144ba7a31ce848b0b47",
+        "registry": "registry.k8s.io",
+        "repository": "kube-state-metrics/kube-state-metrics",
+        "tag": "v2.21.0"
+      }
     }
   ],
   "kind": "registry-image-lock",
