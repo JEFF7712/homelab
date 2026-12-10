@@ -21,6 +21,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA = 1
+VERSION = "0.6.1"
 # UW–Madison letter scale; individual syllabi may set their own cutoffs.
 DEFAULT_TARGETS = {"A": 93.0, "AB": 88.0, "B": 83.0, "BC": 78.0, "C": 70.0}
 DEFAULT_BASE_URL = "https://canvas.wisc.edu"
@@ -465,14 +466,14 @@ SEGMENT_WORDS = 150
 
 
 def caption_loader(data_dir: Path) -> Captions:
-    """Reads the captions the sync worker stored in videos/<entry id>.json."""
+    """Reads the captions the sync worker stored in videos/<id>.json."""
 
     def load(video: dict[str, Any]) -> dict[str, Any] | None:
-        entry_id = video.get("entry_id")
-        if not entry_id or not re.fullmatch(r"[01]_[a-z0-9]{8}", entry_id):
+        key = video.get("entry_id") or video.get("video_id")
+        if not key or not re.fullmatch(r"[01]_[a-z0-9]{8}|youtube-[\w-]{11}", key):
             return None
         try:
-            record = json.loads((data_dir / "videos" / f"{entry_id}.json").read_text())
+            record = json.loads((data_dir / "videos" / f"{key}.json").read_text())
         except (FileNotFoundError, ValueError):
             return None
         return record if record.get("cues") else None
@@ -2131,9 +2132,6 @@ def video_summary(
             "embedded through an LTI tool; Canvas does not reveal to students "
             "which video it shows, so its captions cannot be fetched"
         )
-    elif video["provider"] == "youtube":
-        out["transcript"] = None
-        out["note"] = "YouTube captions are not fetched"
     else:
         out["transcript"] = None
         out["note"] = video.get("captions_error") or "captions not fetched yet"

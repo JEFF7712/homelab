@@ -33,8 +33,15 @@ import canvas_notify
 import canvas_pdf
 import canvas_semantic as semantic_index
 import canvas_vision
+import canvas_youtube
 from canvas_client import CanvasAuthError, CanvasClient, CanvasHTTPError
-from canvas_data import SCHEMA, html_to_text, linked_file_ids, linked_page_slugs
+from canvas_data import (
+    SCHEMA,
+    VERSION,
+    html_to_text,
+    linked_file_ids,
+    linked_page_slugs,
+)
 
 ASSIGNMENT_KEYS = (
     "id",
@@ -205,11 +212,13 @@ class Syncer:
         config: Config,
         now: dt.datetime,
         captions: canvas_kaltura.Captions | None = None,
+        youtube: canvas_youtube.Captions | None = None,
     ) -> None:
         self.client = client
         self.config = config
         self.now = now
         self.captions = captions
+        self.youtube = youtube
         self.file_bytes = 0
         self.downloads = 0
         self.extracted = 0
@@ -244,6 +253,7 @@ class Syncer:
         account: dict[str, Any] = {}
         return {
             "schema": SCHEMA,
+            "version": VERSION,
             "base_url": self.config.base_url,
             "synced_at": self.now.isoformat(),
             "profile": pick(profile, ("id", "name", "short_name", "primary_email")),
@@ -873,7 +883,10 @@ class Syncer:
         for video in found.values():
             if video["provider"] == "kaltura" and not video.get("partner"):
                 video["partner"] = self.config.kaltura_partner or None
-            record = self.captions.ensure(video) if self.captions else None
+            if video["provider"] == "youtube":
+                record = self.youtube.ensure(video) if self.youtube else None
+            else:
+                record = self.captions.ensure(video) if self.captions else None
             if record is None:
                 continue
             for key in ("name", "duration", "created_at"):
@@ -1036,7 +1049,10 @@ def sync_once(config: Config, state: State, now: dt.datetime | None = None) -> b
         sync_last_attempt_timestamp_seconds=started,
     )
     status_path = config.data / "status.json"
-    status: dict[str, Any] = {"attempted_at": dt.datetime.now(dt.UTC).isoformat()}
+    status: dict[str, Any] = {
+        "attempted_at": dt.datetime.now(dt.UTC).isoformat(),
+        "sync_worker_version": VERSION,
+    }
     try:
         previous_status = json.loads(status_path.read_text())
     except (FileNotFoundError, ValueError):
@@ -1058,7 +1074,8 @@ def sync_once(config: Config, state: State, now: dt.datetime | None = None) -> b
     client = CanvasClient(config.base_url, token)
     moment = now or dt.datetime.now(dt.UTC)
     captions = canvas_kaltura.Captions(config.data, canvas_kaltura.Client(), moment)
-    syncer = Syncer(client, config, moment, captions)
+    youtube = canvas_youtube.Captions(config.data, canvas_youtube.Client(), moment)
+    syncer = Syncer(client, config, moment, captions, youtube)
     try:
         snapshot = syncer.run(previous)
     except CanvasAuthError:
@@ -1110,7 +1127,8 @@ def sync_once(config: Config, state: State, now: dt.datetime | None = None) -> b
     print(
         f"Synced {len(snapshot['courses'])} courses, {syncer.downloads} new files, "
         f"{syncer.extracted} texts extracted, "
-        f"{captions.fetched} captions fetched ({captions.client.requests} Kaltura requests), "
+        f"{captions.fetched + youtube.fetched} captions fetched "
+        f"({captions.client.requests} Kaltura, {youtube.client.requests} YouTube requests), "
         f"{client.requests} requests in {finished - started:.0f} s",
         flush=True,
     )
