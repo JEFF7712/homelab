@@ -7,8 +7,9 @@ WordPiece tokenizer and row lookups, so it runs in the plain Python image.
 Both files are pinned to a Hugging Face revision and checked by SHA-256.
 
 The sync worker indexes chunks of every extracted file (once per file
-version) and of the snapshot's syllabi, pages, assignments and
-announcements (reusing vectors whose text is unchanged). Queries rank
+version), of lecture-video captions (once per caption version) and of the
+snapshot's syllabi, pages, assignments and announcements (reusing vectors
+whose text is unchanged). Queries rank
 chunks by cosine similarity; search_course_materials fuses that ranking
 with the keyword ranking.
 """
@@ -260,7 +261,10 @@ def _snapshot_documents(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
     docs = []
     for course in snapshot.get("courses", []):
         for kind, title, text, reference in data.documents(snapshot, course, None):
-            if kind in {"file", "file text", "module item"} or not text.strip():
+            if (
+                kind in {"file", "file text", "module item", "video"}
+                or not text.strip()
+            ):
                 continue
             docs.append(
                 {
@@ -332,6 +336,50 @@ def build(data_dir: Path, snapshot: dict[str, Any], model_dir: Path) -> int:
                 },
                 vectors,
             )
+    captions = data.caption_loader(data_dir)
+    indexed_videos = set()
+    for course in snapshot.get("courses", []):
+        for video in course.get("videos", []):
+            record = captions(video)
+            if not record:
+                continue
+            base = index / "videos" / f"{course['id']}-{video['entry_id']}"
+            indexed_videos.add(base.name)
+            signature = [record.get("caption"), INDEX_FORMAT]
+            existing = _read(base, model.dims)
+            if existing and existing[0].get("signature") == signature:
+                continue
+            meta_chunks, vectors = [], []
+            for start, end, text in data.caption_segments(record):
+                vector = model.embed(text)
+                if vector is None:
+                    continue
+                meta_chunks.append(
+                    {
+                        "start": data.clock(start),
+                        "end": data.clock(end),
+                        "excerpt": text[:EXCERPT_CHARS],
+                        "hash": content_hash(text),
+                    }
+                )
+                vectors.append(vector)
+                embedded += 1
+            _write(
+                base,
+                {
+                    "course_id": course["id"],
+                    "video_id": video["video_id"],
+                    "title": data.video_title(video),
+                    "url": video.get("url"),
+                    "signature": signature,
+                    "chunks": meta_chunks,
+                },
+                vectors,
+            )
+    for stale in (index / "videos").glob("*.json"):
+        if stale.stem not in indexed_videos:
+            stale.unlink(missing_ok=True)
+            stale.with_suffix(".f32").unlink(missing_ok=True)
     # Syllabi, pages, assignments and announcements: reuse unchanged vectors.
     base = index / "snapshot"
     previous: dict[str, array.array[float]] = {}
@@ -391,7 +439,9 @@ class Index:
     def _load(self) -> None:
         index = self.data_dir / "vectors"
         bases = [index / "snapshot"] + sorted(
-            p.with_suffix("") for p in (index / "files").glob("*.json")
+            p.with_suffix("")
+            for folder in ("files", "videos")
+            for p in (index / folder).glob("*.json")
         )
         stamp = tuple(
             (str(b), b.with_name(b.name + ".json").stat().st_mtime_ns)
@@ -412,6 +462,18 @@ class Index:
             for i, chunk in enumerate(meta["chunks"]):
                 if base.name == "snapshot":
                     info = {k: v for k, v in chunk.items() if k not in {"key"}}
+                elif base.parent.name == "videos":
+                    info = {
+                        "course_id": meta["course_id"],
+                        "kind": "video",
+                        "title": f"{meta.get('title')} @ {chunk['start']}",
+                        "video_id": meta["video_id"],
+                        "start": chunk["start"],
+                        "end": chunk["end"],
+                        "url": meta.get("url"),
+                        "excerpt": chunk["excerpt"],
+                        "hash": chunk.get("hash"),
+                    }
                 else:
                     info = {
                         "course_id": meta["course_id"],

@@ -44,6 +44,18 @@ Transcriptions are stored in `/data/vision/`, apart from extracted text, and
 pass now: `kubectl -n canvas exec deploy/canvas -c canvas -- python
 /app/canvas_sync.py transcribe 5`.
 
+Lecture recordings: the worker follows page links from the front page,
+syllabus, pages, assignments and announcements (CS 400 hides its Pages tab
+and has no modules), and lists the Kaltura and YouTube videos that course
+text links or embeds. Kaltura captions are fetched from
+`cdnapisec.kaltura.com` under an anonymous widget session for partner
+`1660902` (`CANVAS_KALTURA_PARTNER`), with no Canvas token, stored in
+`/data/videos/<entry id>.json` and rechecked daily. `canvas_status` reports
+`videos` and `videos_with_transcripts` per course; `read_video_transcript`
+reads them by time range. Recordings embedded as LTI launches
+(`resource_link_lookup_uuid`, CS 354's lecture captures) cannot be resolved
+with a student token and are listed without transcripts.
+
 Move to a released container image (`python-service-v1`) when the app needs
 more native dependencies than one pinned, fetched wheel (PDFium, above). That
 path needs a provisioned registry publisher first.

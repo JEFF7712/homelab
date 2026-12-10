@@ -31,7 +31,7 @@ import canvas_pdf
 import canvas_semantic as semantic
 from canvas_access import AccessDenied, AccessVerifier
 
-VERSION = "0.5.4"
+VERSION = "0.6.0"
 PROTOCOL_VERSIONS = ("2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05")
 MAX_BLOB_BYTES = 10 * 2**20
 MAX_TEXT_CHARS = 200_000
@@ -228,7 +228,11 @@ TOOLS: list[dict[str, Any]] = [
     },
     {
         "name": "get_page",
-        "description": "The text of a course page by its title or URL slug (from get_course_modules).",
+        "description": (
+            "The text of a course page by its title or URL slug (from "
+            "get_course_modules or a link in another page), with its links, "
+            "images and the videos it embeds or links."
+        ),
         "inputSchema": _schema(
             {"course": COURSE, "page": {"type": "string"}}, ("course", "page")
         ),
@@ -280,8 +284,9 @@ TOOLS: list[dict[str, Any]] = [
         "description": (
             "Start a study session here: one course's lectures in order, exams and "
             "homework paired with their solutions (old and practice papers marked), "
-            "syllabus files, upcoming exams, and how much is cached and searchable. "
-            "Every file comes with its file_id."
+            "syllabus files, upcoming exams, lecture videos with whether their "
+            "transcripts are readable, and how much is cached and searchable. "
+            "Every file comes with its file_id and every video with its video_id."
         ),
         "inputSchema": _schema({"course": COURSE}, ("course",)),
     },
@@ -397,7 +402,9 @@ TOOLS: list[dict[str, Any]] = [
             "words the model does not know return no semantic hits. Identical "
             "text in several files is one hit listing the others in also_in. "
             "Hits of kind 'transcription' matched a vision model's transcription of "
-            "a handwritten or scanned page: read that page to confirm. "
+            "a handwritten or scanned page: read that page to confirm. Hits of "
+            "kind 'video' matched a lecture recording's captions and cite "
+            "video_id with start and end times for read_video_transcript. "
             "File hits carry types; resource_types=['exam'] with "
             "exclude_types=['solution'] finds exam questions without their answers."
         ),
@@ -425,6 +432,35 @@ TOOLS: list[dict[str, Any]] = [
                 },
             },
             ("query",),
+        ),
+    },
+    {
+        "name": "read_video_transcript",
+        "description": (
+            "Read a lecture recording's captions with timestamps, whole or for a "
+            "time range. Videos come from get_course_overview (videos), "
+            "get_page, or search hits of kind 'video'. Captions are the spoken "
+            "words only: code, diagrams and board work shown on screen are not "
+            "in them. Long transcripts return continue_from; call again with "
+            "start set to it."
+        ),
+        "inputSchema": _schema(
+            {
+                "course": COURSE,
+                "video": {
+                    "type": "string",
+                    "description": "video_id, or part of the video's title",
+                },
+                "start": {
+                    "type": "string",
+                    "description": "Start time, seconds or mm:ss (default: beginning)",
+                },
+                "end": {
+                    "type": "string",
+                    "description": "End time, seconds or mm:ss (default: end)",
+                },
+            },
+            ("course", "video"),
         ),
     },
     {
@@ -584,6 +620,7 @@ SCOPES: dict[str, set[str]] = {
         "list_course_files",
         "read_course_file",
         "read_course_files",
+        "read_video_transcript",
     },
     "search": {"search_course_materials"},
     "communication": {
@@ -658,6 +695,7 @@ class Server:
         self.fenced = fenced
         self.file_text = data.file_text_loader(data_dir)
         self.transcripts = data.transcript_loader(data_dir)
+        self.captions = data.caption_loader(data_dir)
         self.semantic_index = semantic.Index(
             data_dir,
             Path(
@@ -721,6 +759,11 @@ class Server:
             "text_extracted": extracted,
             "transcribed_pages": sum(
                 len((self.transcripts(f) or {}).get("pages", {})) for f in extractable
+            ),
+            "pages": len(course.get("pages", [])),
+            "videos": len(course.get("videos", [])),
+            "videos_with_transcripts": sum(
+                self.captions(v) is not None for v in course.get("videos", [])
             ),
         }
         if course.get("errors"):
@@ -861,6 +904,7 @@ class Server:
         elif name == "get_page":
             found = data.find_course(snapshot, args["course"])
             page = data.find_page(found, args["page"])
+            embedded = {v["video_id"] for v in data.html_videos(page.get("body"))}
             result = {
                 "title": page.get("title"),
                 "page": page.get("url"),
@@ -868,6 +912,11 @@ class Server:
                 "text": data.html_to_text(page.get("body")),
                 "links": data.html_links(page.get("body")),
                 "images": data.html_images(page.get("body"), found),
+                "videos": [
+                    data.video_summary(v, self.captions)
+                    for v in found.get("videos", [])
+                    if v["video_id"] in embedded
+                ],
                 "url": data.page_url(snapshot, found, page.get("url", "")),
             }
         elif name == "get_syllabus":
@@ -902,6 +951,16 @@ class Server:
                 now,
                 self.file_text,
                 self.transcripts,
+                self.captions,
+            )
+        elif name == "read_video_transcript":
+            found = data.find_course(snapshot, args["course"])
+            result = data.video_transcript(
+                found,
+                data.find_video(found, str(args["video"])),
+                self.captions,
+                args.get("start"),
+                args.get("end"),
             )
         elif name == "search_course_materials":
             index = self.semantic_index if self.semantic_index.available() else None
@@ -918,6 +977,7 @@ class Server:
                 args.get("exclude_types") or None,
                 args.get("folder") or None,
                 self.transcripts,
+                self.captions,
             )
         elif name == "get_exam_schedule":
             result = data.exam_schedule(
