@@ -144,7 +144,7 @@ spec:
               mountPath: /config
       containers:
         - name: radarr
-          image: registry.rupan.dev/upstream/lscr.io/linuxserver/radarr@sha256:7a20f20de63706eee2ff6e4ac1f989a70c961f456aa47ccb6c78f2bb7657d9ae  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/lscr.io/linuxserver/radarr@sha256:aadd795db4c32fd8a94afce373491d37e8030a1c876b845b5eb37f18e79b9bda  # yamllint disable-line rule:line-length
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
