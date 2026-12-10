@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA = 1
-VERSION = "0.6.2"
+VERSION = "0.6.3"
 # UW–Madison letter scale; individual syllabi may set their own cutoffs.
 DEFAULT_TARGETS = {"A": 93.0, "AB": 88.0, "B": 83.0, "BC": 78.0, "C": 70.0}
 DEFAULT_BASE_URL = "https://canvas.wisc.edu"
@@ -2829,13 +2829,14 @@ def search_materials(
 
     def keep(hit: dict[str, Any]) -> bool:
         match = files.get(hit.get("file_id"))
-        entry = match[0] if match else None
-        if match:
-            hit["types"] = file_types(*match)
+        if match is None:
+            entry = None
+            hit["types"] = ["page" if hit["kind"] == "front page" else hit["kind"]]
+        else:
+            entry, owner = match
+            hit["types"] = file_types(entry, owner)
             if entry.get("cache_stale"):
                 hit["cache_stale"] = True
-        else:
-            hit["types"] = ["page" if hit["kind"] == "front page" else hit["kind"]]
         if folder and (
             entry is None or folder.lower() not in (entry.get("folder") or "").lower()
         ):

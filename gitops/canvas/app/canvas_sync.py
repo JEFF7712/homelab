@@ -1121,7 +1121,10 @@ class Syncer:
         old = old or {}
         old_path = old.get("local_path")
         fallback = None
-        if old_path and (self.config.data / old_path).is_file():
+        fallback_size = 0
+        previous_file = self.config.data / old_path if old_path else None
+        if previous_file is not None and previous_file.is_file():
+            fallback_size = previous_file.stat().st_size
             fallback = {
                 "local_path": old_path,
                 "cached_updated_at": old.get(
@@ -1139,8 +1142,7 @@ class Syncer:
             return current
         url = raw.get("url")
         size = int(raw.get("size") or 0)
-        if fallback:
-            self.file_bytes += (self.config.data / old_path).stat().st_size
+        self.file_bytes += fallback_size
         if (
             not url
             or raw.get("locked_for_user")
