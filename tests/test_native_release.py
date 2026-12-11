@@ -3,7 +3,6 @@ import hashlib
 import io
 import json
 import os
-import shlex
 import tempfile
 import unittest
 from pathlib import Path
@@ -49,7 +48,7 @@ class Response(io.BytesIO):
 
 
 class NativeReleaseTests(unittest.TestCase):
-    def test_builder_uses_pinned_nas_relay_and_keeps_secrets_on_stdin(self) -> None:
+    def test_builder_uses_direct_ssh_and_keeps_secrets_on_stdin(self) -> None:
         value = request()
         with (
             patch.dict(
@@ -66,16 +65,10 @@ class NativeReleaseTests(unittest.TestCase):
             )
             call_builder(value, "remote")
             command = run.call_args.args[0]
-            proxy = next(
-                x.removeprefix("ProxyCommand=")
-                for x in command
-                if x.startswith("ProxyCommand=")
-            )
-            relay = shlex.split(proxy)
-            self.assertIn("/protected/fleet key", relay)
-            self.assertIn("StrictHostKeyChecking=yes", relay)
+            self.assertIn("/protected/fleet key", command)
+            self.assertIn("StrictHostKeyChecking=yes", command)
             self.assertIn("ConnectTimeout=10", command)
-            self.assertEqual(relay[-3:], ["-W", "%h:%p", "rupan@10.0.30.20"])
+            self.assertFalse(any(x.startswith("ProxyCommand=") for x in command))
             self.assertIn("rupan@10.0.30.14", command)
             self.assertNotIn(value["source_token"], " ".join(command))
             self.assertEqual(json.loads(run.call_args.kwargs["input"]), value)

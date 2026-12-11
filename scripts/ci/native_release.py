@@ -298,7 +298,7 @@ def remote(request: dict[str, Any]) -> dict[str, Any]:
             return receipt
 
 
-def ssh_command(target: str, relay: bool = False) -> list[str]:
+def ssh_command(target: str) -> list[str]:
     options = [
         *shlex.split(os.environ["NIX_SSHOPTS"]),
         "-o",
@@ -311,9 +311,6 @@ def ssh_command(target: str, relay: bool = False) -> list[str]:
         "ServerAliveCountMax=3",
     ]
     command = ["ssh", *options]
-    if relay:
-        proxy = shlex.join(["ssh", *options, "-W", "%h:%p", "rupan@10.0.30.20"])
-        command.extend(["-o", "ProxyCommand=" + proxy])
     return [*command, target]
 
 
@@ -331,7 +328,7 @@ def call_builder(request: dict[str, Any], mode: str) -> dict[str, Any]:
         + shlex.quote(code)
     )
     result = subprocess.run(
-        [*ssh_command(BUILDER, relay=True), bootstrap],
+        [*ssh_command(BUILDER), bootstrap],
         input=json.dumps(request),
         capture_output=True,
         text=True,
