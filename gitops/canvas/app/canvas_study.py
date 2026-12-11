@@ -10,6 +10,7 @@ import canvas_data as data
 
 MAX_TOPICS = 3
 MAX_EXCERPT_CHARS = 280
+MAX_SCOPE_STATEMENTS = 12
 EXAM_LABEL = re.compile(
     r"\b(final|midterm|exam)(?:\s+(?:exam\s+)?(\d+))?\b", re.IGNORECASE
 )
@@ -17,6 +18,23 @@ SCOPE_LINE = re.compile(
     r"^\s*[-•]?\s*(?:(?P<exam>final(?: exam)?|midterm(?: exam)?(?: \d+)?|exam \d+)\s+)?"
     r"(?P<label>scope|topics(?: covered)?|material covered|covers|coverage)\s*"
     r"(?:[:–—-]\s*|(?<=covers)\s+)(?P<text>.*)$",
+    re.IGNORECASE,
+)
+SCOPE_PAGE = re.compile(
+    r"\b(?:scope|topics|information|study guide|review guide)\b", re.IGNORECASE
+)
+SCOPE_PROSE = re.compile(
+    r"\b(?:exam|final|midterm) (?:is|will be) cumulative\b"
+    r"|\b(?:focus|emphasis) on (?:new|prior|earlier|recent) material\b",
+    re.IGNORECASE,
+)
+TOPIC_INTRO = re.compile(
+    r"\b(?:topics?|concepts|material)\b.*\b(?:study|covered|given below|listed below)\b",
+    re.IGNORECASE,
+)
+SCOPE_EXCLUSION = re.compile(
+    r"\b(?:will not be relevant|will not be covered|will not be tested|"
+    r"not on the exam|excluded from the exam)\b",
     re.IGNORECASE,
 )
 BULLET = re.compile(r"^\s*[-•]\s+(\S.*)$")
@@ -63,51 +81,123 @@ def _source_text(
     return ""
 
 
+def _scope_statements(
+    text: str,
+    source: dict[str, Any],
+    selected: tuple[str, str | None],
+    scope_page: bool,
+) -> list[tuple[str, str]]:
+    lines = [line.strip() for line in text.splitlines() if line.strip()]
+    context = _exam_label(source.get("title") or "")
+    if scope_page:
+        context = selected
+    statements = []
+    section_topics = []
+    in_list = False
+    for line in lines:
+        match = SCOPE_LINE.match(line)
+        if match:
+            label = _exam_label(match["exam"]) if match["exam"] else context
+            in_list = label == selected and not match["text"].strip()
+            if label == selected and match["text"].strip():
+                statements.append((match["text"].strip(), "topic"))
+            continue
+        heading = _exam_label(line)
+        if heading and re.match(r"^(?:final|midterm|exam)\b", line, re.IGNORECASE):
+            context = heading
+            in_list = False
+        if context != selected:
+            continue
+        bullet = BULLET.match(line)
+        if SCOPE_EXCLUSION.search(line):
+            # Retain the sentence with the restriction and don't search it as a topic.
+            statements.append((line, "exclusion"))
+            in_list = False
+        elif SCOPE_PROSE.search(line):
+            statements.append((line, "overview"))
+        elif TOPIC_INTRO.search(line):
+            in_list = True
+        elif scope_page and re.match(
+            r"^(?:(?i:ch(?:apter)?)\s+\d+:|[A-Z]{2,}-\d+\s+\S+\s+\S)",
+            line,
+        ):
+            section_topics.append((line, "topic"))
+            in_list = True
+        elif in_list and bullet:
+            statements.append((bullet[1], "topic"))
+        elif in_list:
+            in_list = False
+    return section_topics + statements
+
+
 def _stated_scope(
-    course: dict[str, Any], exam: dict[str, Any], file_text: data.FileText | None
+    snapshot: dict[str, Any],
+    course: dict[str, Any],
+    exam: dict[str, Any],
+    file_text: data.FileText | None,
 ) -> list[dict[str, Any]]:
     selected = _exam_label(exam["title"])
-    if selected is None and exam.get("exam_type") == "final":
+    if exam.get("exam_type") == "final":
         selected = ("final", None)
     if selected is None:
         return []
+    sources = [
+        (source, _source_text(course, source, file_text), False)
+        for source in exam["sources"]
+    ]
+    dated_pages = {
+        source.get("page") for source in exam["sources"] if source["kind"] == "page"
+    }
+    for page in course.get("pages", []):
+        title = page.get("title") or ""
+        slug = page.get("url") or ""
+        if slug in dated_pages or not slug or not SCOPE_PAGE.search(title):
+            continue
+        year = data.YEAR.search(title)
+        if year and year[0] != exam["date"][:4]:
+            continue
+        text = data.html_to_text(page.get("body"))
+        # A numbered topics page can describe the same final explicitly in its introduction.
+        # Mentions in links to other exams deeper in the page do not establish that association.
+        heading = _exam_label(title)
+        introduction = next(
+            (line.strip() for line in text.splitlines() if line.strip()), ""
+        )
+        if heading != selected and not (
+            selected[0] == "final"
+            and heading
+            and heading[0] == "exam"
+            and heading[1]
+            and re.match(r"^(?:the |this )?final exam\b", introduction, re.IGNORECASE)
+        ):
+            continue
+        sources.append(
+            (
+                {
+                    "kind": "page",
+                    "title": title,
+                    "page": slug,
+                    "url": data.page_url(snapshot, course, slug),
+                },
+                text,
+                True,
+            )
+        )
     findings: dict[str, dict[str, Any]] = {}
-    for source in exam["sources"]:
-        lines = [
-            line.strip()
-            for line in _source_text(course, source, file_text).splitlines()
-            if line.strip()
-        ]
-        context = _exam_label(source.get("title") or "")
-        if context is not None and context[0] == "exam" and context[1] is None:
-            context = None
-        for i, line in enumerate(lines):
-            match = SCOPE_LINE.match(line)
-            if not match:
-                heading = _exam_label(line)
-                if heading and re.match(
-                    r"^(?:final|midterm|exam)\b", line, re.IGNORECASE
-                ):
-                    context = heading
-                continue
-            label = _exam_label(match["exam"]) if match["exam"] else context
-            if label != selected:
-                continue
-            snippet = match["text"].strip()
-            candidates = [snippet] if snippet else []
-            if not snippet:
-                for next_line in lines[i + 1 : i + 1 + MAX_TOPICS]:
-                    bullet = BULLET.match(next_line)
-                    if not bullet:
-                        break
-                    candidates.append(bullet[1])
-            for text in candidates:
-                if text.casefold() not in findings and len(findings) < MAX_TOPICS:
-                    findings[text.casefold()] = {
-                        "text": text[:MAX_EXCERPT_CHARS],
-                        "source": source,
-                    }
-    return list(findings.values())
+    for source, text, scope_page in sources:
+        for statement, role in _scope_statements(text, source, selected, scope_page):
+            findings.setdefault(
+                statement.casefold(),
+                {
+                    "text": statement[:MAX_EXCERPT_CHARS],
+                    "role": role,
+                    "source": source,
+                },
+            )
+    # Retain an explicit exclusion even when a separate study guide lists many topics.
+    important = [item for item in findings.values() if item["role"] != "topic"]
+    topics = [item for item in findings.values() if item["role"] == "topic"]
+    return [*important, *topics][:MAX_SCOPE_STATEMENTS]
 
 
 def _study_citations(
@@ -221,14 +311,16 @@ def exam_study_guide(
             "Provide up to three topics of 1 to 160 characters each."
         )
     selected = upcoming[0]
-    scope = _stated_scope(course, selected, file_text)
+    scope = _stated_scope(snapshot, course, selected, file_text)
     result["instructor_scope"] = {
         "status": "stated" if scope else "unknown",
         "statements": scope,
     }
     queries = [(topic.strip(), "requested") for topic in topics or []]
     if not queries:
-        queries = [(row["text"], "instructor scope") for row in scope]
+        queries = [
+            (row["text"], "instructor scope") for row in scope if row["role"] == "topic"
+        ][:MAX_TOPICS]
     groups = []
     for query, basis in dict.fromkeys(queries):
         if not re.search(r"\w{2,}", query):
@@ -260,24 +352,27 @@ def exam_study_guide(
         )
     kind = selected.get("exam_type")
     papers = []
+    review_materials = []
     for item in data.course_files(
         course, resource_types=["exam"], exclude_types=["solution"]
     ):
-        label = _exam_label(item["name"] or "")
+        name = data._words(item["name"] or "")
+        label = _exam_label(name)
         if "practice" in item["types"] and (not kind or (label and label[0] == kind)):
-            papers.append(
-                {
-                    "file_id": item["id"],
-                    "title": item["name"],
-                    "url": data.file_url(snapshot, course, item["id"]),
-                    "cache_stale": item["cache_stale"],
-                }
-            )
+            citation = {
+                "file_id": item["id"],
+                "title": item["name"],
+                "url": data.file_url(snapshot, course, item["id"]),
+                "cache_stale": item["cache_stale"],
+            }
+            destination = review_materials if re.search(r"\breview\b", name) else papers
+            destination.append(citation)
     result.update(
         {
             "topics": groups,
             "historical_practice": papers[:5],
-            "note": "Search matches and historical papers are study suggestions. Only instructor_scope states exam coverage.",
+            "review_materials": review_materials[:5],
+            "note": "Search matches, review materials and historical papers are study suggestions. Only instructor_scope states exam coverage.",
         }
     )
     return result
