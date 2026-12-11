@@ -93,7 +93,9 @@ The current build source is `services/voice-supply/Dockerfile.nemotron` and
 `scripts/voice/build_image.py`. NeMo and ggml revisions, the complete Nix SDK
 and Python wheels are pinned by the manifests in `services/voice-supply/`.
 Run the protected manual `native-asr-publish` Woodpecker operation from successful
-validation of current main. It builds from retained inputs without networking or
+validation of current main. The protected CI job reaches the builder on
+`homelab-04` directly over SSH with its pinned host key. It builds from retained
+inputs without networking or
 build cache, checks a Docker GPU corpus, and publishes a candidate. A k3s GPU Job
 using the production NVIDIA runtime must pass before final release tagging.
 Promotion remains a separate protected GitOps PR. Follow
