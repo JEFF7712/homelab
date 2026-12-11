@@ -97,6 +97,13 @@
         mac = "4c:c3:82:e6:88:c8";
         network = "clients";
       };
+      living_room_8_bar_wled = {
+        description = "Living Room 8-Bar Strip WLED controller";
+        hostname = "wled-living-room-8-bar";
+        address = "10.0.20.138";
+        mac = "70:4b:ca:8d:e9:64";
+        network = "clients";
+      };
       kitchen_counter_wled = {
         description = "Kitchen counter WLED controller (Gledopto)";
         hostname = "wled-kitchen-counter";
@@ -1255,6 +1262,30 @@
           };
           destination = {
             net = "${config.homelab.devices.rupan_bedroom_wled.address}/32";
+            port = "wled_ports";
+          };
+        };
+      };
+      infrastructure-allow-living-room-8-bar-wled = {
+        description = "Allow infrastructure and LedFx to Living Room 8-Bar Strip";
+        enabled = true;
+        sequence = 323;
+        interface = {
+          interface = [ "opt3" ];
+        };
+        filter = {
+          action = "pass";
+          direction = "in";
+          ip_protocol = "inet";
+          protocol = "TCP/UDP";
+          quick = true;
+          log = false;
+          source = {
+            net = config.homelab.networks.infrastructure.cidr;
+            port = "";
+          };
+          destination = {
+            net = "${config.homelab.devices.living_room_8_bar_wled.address}/32";
             port = "wled_ports";
           };
         };
