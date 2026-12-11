@@ -1,5 +1,5 @@
 FROM registry.rupan.dev/upstream/ghcr.io/astral-sh/uv@sha256:e5b65587bce7de595f299855d7385fe7fca39b8a74baa261ba1b7147afa78e58 AS uv
-FROM registry.rupan.dev/upstream/docker.io/nixos/nix@sha256:7a007c766426c1877758ddc5cb87a965ac131fc78c582ce0083d922d51ae945c AS build
+FROM registry.rupan.dev/upstream/docker.io/nixos/nix@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470 AS build
 COPY sdk.nar.gz /inputs/sdk.nar.gz
 RUN gzip -dc /inputs/sdk.nar.gz | nix-store --import
 COPY native-source.tar.gz /inputs/native-source.tar.gz
@@ -21,7 +21,7 @@ RUN nix --extra-experimental-features 'nix-command flakes' --option flake-regist
 RUN UV_PYTHON_DOWNLOADS=never /usr/local/bin/uv venv --python /nix/store/9ka5lknbqqg6nzs3zp6qyncf1k3ayz97-python3-3.12.14/bin/python3 /opt/venv && \
     UV_PYTHON_DOWNLOADS=never /usr/local/bin/uv pip install --python /opt/venv/bin/python \
       --no-index --no-deps --require-hashes -r /inputs/wheel-inputs.txt
-FROM registry.rupan.dev/upstream/docker.io/nixos/nix@sha256:7a007c766426c1877758ddc5cb87a965ac131fc78c582ce0083d922d51ae945c
+FROM registry.rupan.dev/upstream/docker.io/nixos/nix@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470
 COPY --from=build /nix/store /nix/store
 COPY --from=build /opt/nemo /opt/nemo
 COPY --from=build /opt/venv /opt/venv

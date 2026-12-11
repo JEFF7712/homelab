@@ -64,6 +64,13 @@
         "mac_address": "00:e0:4c:bc:c5:a2",
         "subnet_id": "b0644f73-95b1-478b-8485-4fbfaa293116"
       },
+      "living_room_8_bar_wled": {
+        "description": "Living Room 8-Bar Strip WLED controller",
+        "hostname": "wled-living-room-8-bar",
+        "ip_address": "10.0.20.138",
+        "mac_address": "70:4b:ca:8d:e9:64",
+        "subnet_id": "542fde27-1972-42e1-9376-057b5cae2f5e"
+      },
       "living_room_wled": {
         "description": "Living room WLED controller (Gledopto GL-C-015WL)",
         "hostname": "wled-living-room",
@@ -1222,6 +1229,32 @@
           ]
         },
         "sequence": 321
+      },
+      "infrastructure-allow-living-room-8-bar-wled": {
+        "description": "Allow infrastructure and LedFx to Living Room 8-Bar Strip",
+        "enabled": true,
+        "filter": {
+          "action": "pass",
+          "destination": {
+            "net": "10.0.20.138/32",
+            "port": "wled_ports"
+          },
+          "direction": "in",
+          "ip_protocol": "inet",
+          "log": false,
+          "protocol": "TCP/UDP",
+          "quick": true,
+          "source": {
+            "net": "10.0.30.0/24",
+            "port": ""
+          }
+        },
+        "interface": {
+          "interface": [
+            "opt3"
+          ]
+        },
+        "sequence": 323
       },
       "infrastructure-allow-living-room-wled": {
         "description": "Allow infrastructure and LedFx to living room WLED strip",
