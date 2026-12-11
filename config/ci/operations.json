@@ -1284,6 +1284,43 @@
     "mutation": false,
     "prerequisite": ""
   },
+  "opnsense-unlock-plan-27178": {
+    "commands": [
+      "export TF_HTTP_USERNAME=plan TF_HTTP_PASSWORD=\"$OPNSENSE_PLAN_STATE_PASSWORD\"",
+      "tofu -chdir=tofu/opnsense init -reconfigure -input=false",
+      "tofu -chdir=tofu/opnsense force-unlock -force b8af682f-a403-00b1-8f29-267c5ac572a3"
+    ],
+    "environment": {
+      "TF_HTTP_USERNAME": "deploy",
+      "TF_HTTP_PASSWORD": {
+        "from_secret": "state_deploy_password"
+      },
+      "OPNSENSE_PLAN_STATE_PASSWORD": {
+        "from_secret": "state_plan_password"
+      },
+      "STATE_CA_FILE": {
+        "from_secret": "state_ca_file"
+      },
+      "TF_HTTP_ADDRESS": "https://s3.internal:3902/state/opnsense",
+      "TF_HTTP_LOCK_ADDRESS": "https://s3.internal:3902/state/opnsense/lock",
+      "TF_HTTP_UNLOCK_ADDRESS": "https://s3.internal:3902/state/opnsense/lock",
+      "TF_HTTP_LOCK_METHOD": "LOCK",
+      "TF_HTTP_UNLOCK_METHOD": "UNLOCK",
+      "FORGEJO_SOURCE_READ_TOKEN": {
+        "from_secret": "forgejo_source_read_token"
+      }
+    },
+    "file_secrets": [
+      "STATE_CA_FILE"
+    ],
+    "group": "opnsense-control-plane",
+    "needs": [],
+    "outputs": [],
+    "automatic": false,
+    "mutation": true,
+    "agent": true,
+    "prerequisite": ""
+  },
   "opnsense-dataplane": {
     "commands": [
       "python -m opnsense_reconciler.dataplane --targets opnsense_reconciler/lb-data-plane-targets.json"
