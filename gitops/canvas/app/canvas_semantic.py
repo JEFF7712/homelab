@@ -295,11 +295,12 @@ def build(data_dir: Path, snapshot: dict[str, Any], model_dir: Path) -> int:
                 continue
             base = index / "files" / str(entry["id"])
             existing = _read(base, model.dims)
+            identity = data.file_cache_identity(entry)
             # Transcriptions arrive page by page, so they are part of the key.
             signature = [transcript.get("model"), sorted(transcribed)]
             if (
                 existing
-                and existing[0].get("updated_at") == entry.get("updated_at")
+                and all(existing[0].get(k) == v for k, v in identity.items())
                 and existing[0].get("format") == INDEX_FORMAT
                 and existing[0].get("transcribed", [None, []]) == signature
             ):
@@ -329,7 +330,7 @@ def build(data_dir: Path, snapshot: dict[str, Any], model_dir: Path) -> int:
                     "course_id": course["id"],
                     "file_id": entry["id"],
                     "title": entry.get("display_name"),
-                    "updated_at": entry.get("updated_at"),
+                    **identity,
                     "format": INDEX_FORMAT,
                     "transcribed": signature,
                     "chunks": meta_chunks,
@@ -346,7 +347,11 @@ def build(data_dir: Path, snapshot: dict[str, Any], model_dir: Path) -> int:
             key = video.get("entry_id") or video["video_id"]
             base = index / "videos" / f"{course['id']}-{key}"
             indexed_videos.add(base.name)
-            signature = [record.get("caption"), INDEX_FORMAT]
+            signature = [
+                record.get("caption"),
+                content_hash(json.dumps(record["cues"])),
+                INDEX_FORMAT,
+            ]
             existing = _read(base, model.dims)
             if existing and existing[0].get("signature") == signature:
                 continue

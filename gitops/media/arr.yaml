@@ -144,7 +144,7 @@ spec:
               mountPath: /config
       containers:
         - name: radarr
-          image: registry.rupan.dev/upstream/lscr.io/linuxserver/radarr@sha256:7a20f20de63706eee2ff6e4ac1f989a70c961f456aa47ccb6c78f2bb7657d9ae  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/lscr.io/linuxserver/radarr@sha256:aadd795db4c32fd8a94afce373491d37e8030a1c876b845b5eb37f18e79b9bda  # yamllint disable-line rule:line-length
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -371,7 +371,7 @@ spec:
       # LinuxServer repairs config ownership to its runtime UID and GID.
       containers:
         - name: prowlarr
-          image: registry.rupan.dev/upstream/lscr.io/linuxserver/prowlarr@sha256:6660787a99b2e58203539583663c973b48979fc00ff2cb78dc0ea17429e1f6ef  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/lscr.io/linuxserver/prowlarr@sha256:425932f2e287921add8ce5378730de5120e4375f697006d948f1cd6abc209f67  # yamllint disable-line rule:line-length
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true

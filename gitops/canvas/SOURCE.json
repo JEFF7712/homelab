@@ -1,7 +1,7 @@
 {
   "repository": "JEFF7712/canvas-mcp",
-  "tag": "v0.6.1",
-  "commit": "3e50830c2a8911b8be9429966cd18c0872c1955c",
+  "tag": "v0.6.4",
+  "commit": "66e510f3707477f1cf907cd75e653a9e97874350",
   "files": [
     {
       "path": "app/canvas_access.py",
@@ -13,11 +13,11 @@
     },
     {
       "path": "app/canvas_data.py",
-      "sha256": "8b32d2fcafc5f923b3a86abca07ce3544ddbea26f7927f6447415356f2173176"
+      "sha256": "54284e0baf8d8245d3683d1a6000461d73357fb1adf47f79e8115e1712523674"
     },
     {
       "path": "app/canvas_demo.py",
-      "sha256": "638df8206021de2da5c0ea1ae26cb607a8736c10b2a9e990814a311ebb3a8150"
+      "sha256": "1242a61cb91035456e2024dd993213b66b892fa5c42d8f1bb28e78fc693f1fca"
     },
     {
       "path": "app/canvas_kaltura.py",
@@ -25,11 +25,11 @@
     },
     {
       "path": "app/canvas_mcp.py",
-      "sha256": "0ca22805a3ee207bb812edf60e71fd88cc1ff2aab2178a0dc0a37fa9c5e65881"
+      "sha256": "fa12638f3daa8e4242ca656d09006d91282fd9edb9567f86dfc0b22d4da7cbd6"
     },
     {
       "path": "app/canvas_notify.py",
-      "sha256": "0e29571a74b7eb2d710600d2de26df0b7ae4176e5a6eaee2eeacea4a9c451050"
+      "sha256": "fc8f9f128c0d694d44fd2d08f2c7aa51b8bbfc4fc933df93f48269dd523737a3"
     },
     {
       "path": "app/canvas_pdf.py",
@@ -37,15 +37,19 @@
     },
     {
       "path": "app/canvas_semantic.py",
-      "sha256": "cccccf83a90853262492c32171acf35ed6d07af8ff23cae521e561cccd3b5681"
+      "sha256": "33395bc90b94e05f3e1558240056d9a506dc10d6712691141a73c3acd24c8271"
+    },
+    {
+      "path": "app/canvas_study.py",
+      "sha256": "84a772e1400ac932a14434bc54bd19851a27f8becce4de92ce8ab6fc0fa70eee"
     },
     {
       "path": "app/canvas_sync.py",
-      "sha256": "b21f7f3bacd709efac78d032b2204e2f56ac153d9e54bb718d70621a34932a4d"
+      "sha256": "084117c54cdc504f0b32c24d1f57d7d938c94c7fa8ee18bd0af12f6c3384cf59"
     },
     {
       "path": "app/canvas_vision.py",
-      "sha256": "5459f51f703fe71bea2aece5718f9a9343d27519aa1788c4a2fc562ed8b666f0"
+      "sha256": "972ae21fd43c3416d1c947a02cbfaa35874affd69a5e29ff3d353e1fe5f0ef8a"
     },
     {
       "path": "app/canvas_youtube.py",

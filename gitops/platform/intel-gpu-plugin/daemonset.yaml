@@ -1,7 +1,7 @@
 # Intel GPU device plugin (i915) for the UHD 770 (homelab-04) and UHD 750
 # (homelab-05). Advertises gpu.intel.com/i915 so Jellyfin QSV gets scoped
 # /dev/dri access without privileged; Jellyfin runs on homelab-05.
-# Upstream: intel/intel-gpu-plugin:0.37.1, adapted with kube-system namespace,
+# Upstream: intel/intel-gpu-plugin:0.37.3, adapted with kube-system namespace,
 # system-node-critical priority, and explicit node affinity (upstream selects
 # all amd64 nodes; this cluster has no NFD labels).
 # A registration-watchdog sidecar restarts the plugin when its device-plugin
@@ -47,7 +47,7 @@ spec:
                     values: [homelab-04, homelab-05]
       containers:
         - name: intel-gpu-plugin
-          image: registry.rupan.dev/upstream/docker.io/intel/intel-gpu-plugin@sha256:004641b2547d58f1eadce58473fa160ad71377de1eb588cf1f82832387bf3e33  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/docker.io/intel/intel-gpu-plugin@sha256:020e26fc01a9f22431af8e51b97506767a32f7e50599057546611d8399a0b28b  # yamllint disable-line rule:line-length
           env:
             - name: NODE_NAME
               valueFrom:
