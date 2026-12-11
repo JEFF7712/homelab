@@ -374,6 +374,7 @@ music_director:
   ledfx_url: http://10.0.30.15:8888
   strips:
     input_boolean.music_mode_led_strip: living-room-led-strip
+    input_boolean.music_mode_living_room_8_bar_strip: living-room-8-bar-strip
     input_boolean.music_mode_kitchen_counter_strip: kitchen-counter-led-strip
   # Spotify Connect reaches the soundbar this long after the title changes
   # (measured with a pause test, docs/runbooks/shared-music-mode.md).
@@ -602,6 +603,14 @@ light:
       - light.living_room_wled_gledopto_segment_0
       - light.living_room_wled_gledopto_segment_1
   - platform: group
+    name: Living Room 8-Bar Strip
+    unique_id: living_room_8_bar_strip_group
+    entities:
+      - light.living_room_8_bar_strip_output_1
+      - light.living_room_8_bar_strip_output_2
+      - light.living_room_8_bar_strip_output_3
+      - light.living_room_8_bar_strip_output_4
+  - platform: group
     name: Kitchen Lights
     entities:
       - light.kitchen_counter_led_strip
@@ -616,6 +625,7 @@ light:
       - light.living_room_floor_lamp
       - light.living_room_tulip_lamp
       - light.living_room_led_strip
+      - light.living_room_8_bar_strip
   - platform: group
     name: Shared Zigbee Lights
     entities:
@@ -642,6 +652,7 @@ light:
       - light.living_room_tulip_lamp
       - light.kitchen_dining_table_ceiling_light_2
       - light.living_room_led_strip
+      - light.living_room_8_bar_strip
   - platform: switch
     name: Bedroom Window Plug
     entity_id: switch.bedroom_window_plug

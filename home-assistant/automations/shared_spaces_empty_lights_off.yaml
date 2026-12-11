@@ -43,6 +43,7 @@ triggers:
       - light.living_room_tulip_lamp
       - light.kitchen_dining_table_ceiling_light_2
       - light.living_room_led_strip
+      - light.living_room_8_bar_strip
       - light.kitchen_counter_led_strip
     to: "on"
     id: "enforced"
@@ -81,6 +82,7 @@ actions:
                 - light.living_room_tulip_lamp
                 - light.kitchen_dining_table_ceiling_light_2
                 - light.living_room_led_strip
+                - light.living_room_8_bar_strip
                 - light.kitchen_counter_led_strip
           - action: homeassistant.turn_off
             target:
@@ -101,6 +103,7 @@ actions:
                 - light.living_room_tulip_lamp
                 - light.kitchen_dining_table_ceiling_light_2
                 - light.living_room_led_strip
+                - light.living_room_8_bar_strip
                 - light.kitchen_counter_led_strip
       - conditions:
           - condition: trigger
@@ -143,6 +146,7 @@ actions:
                 - light.living_room_tulip_lamp
                 - light.kitchen_dining_table_ceiling_light_2
                 - light.living_room_led_strip
+                - light.living_room_8_bar_strip
                 - light.kitchen_counter_led_strip
       - conditions:
           - condition: trigger

@@ -24,6 +24,7 @@ sequence:
           music_mode: input_boolean.shared_music_mode
           strips:
             light.living_room_led_strip: select.living_room_led_strip_preset
+            light.living_room_8_bar_strip: select.living_room_8_bar_strip_preset
             light.kitchen_counter_led_strip: select.kitchen_counter_led_strip_preset
         bedroom:
           music_mode: input_boolean.bedroom_music_mode

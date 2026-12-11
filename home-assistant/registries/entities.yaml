@@ -125,6 +125,10 @@
   icon: mdi:led-strip-variant
   labels: []
   name: 'Music Mode: Kitchen Counter LED Strip'
+- entity_id: input_boolean.music_mode_living_room_8_bar_strip
+  icon: mdi:led-strip-variant
+  labels: []
+  name: 'Music Mode: Living Room 8-Bar Strip'
 - entity_id: input_boolean.music_mode_led_strip
   icon: mdi:led-strip-variant
   labels: []
@@ -1011,4 +1015,34 @@
   labels: []
 - disabled_by: integration
   entity_id: switch.watchman_pre_release
+  labels: []
+- entity_id: light.living_room_8_bar_strip_output_1
+  labels: []
+  name: Living Room 8-Bar Strip Output 1
+- entity_id: light.living_room_8_bar_strip_output_2
+  labels: []
+  name: Living Room 8-Bar Strip Output 2
+- entity_id: light.living_room_8_bar_strip_output_3
+  labels: []
+  name: Living Room 8-Bar Strip Output 3
+- entity_id: light.living_room_8_bar_strip_output_4
+  labels: []
+  name: Living Room 8-Bar Strip Output 4
+- disabled_by: integration
+  entity_id: sensor.living_room_8_bar_strip_free_memory
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.living_room_8_bar_strip_uptime
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.living_room_8_bar_strip_wi_fi_bssid
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.living_room_8_bar_strip_wi_fi_channel
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.living_room_8_bar_strip_wi_fi_rssi
+  labels: []
+- disabled_by: integration
+  entity_id: sensor.living_room_8_bar_strip_wi_fi_signal
   labels: []
