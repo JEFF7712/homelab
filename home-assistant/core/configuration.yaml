@@ -396,6 +396,10 @@ music_director:
       default_effect: blade_power_plus
       # With a song timeline, this strip swells with the singing and melody.
       stems: [vocals, other]
+    living-room-8-bar-strip:
+      effect_select: input_select.music_mode_effect
+      default_effect: blade_power_plus
+      stems: [vocals, other]
     kitchen-counter-led-strip:
       effect_select: input_select.music_mode_kitchen_counter_effect
       # Audio-reactive: bass-driven pulses with sparks on the beat (LedFx

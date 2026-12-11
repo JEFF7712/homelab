@@ -76,7 +76,8 @@ Music Mode independently.
 The Living Room 8-Bar Strip exposes one WLED light per output.
 `light.living_room_8_bar_strip` groups the four outputs for on/off,
 brightness and colour controls. The LedFx device and virtual
-`living-room-8-bar-strip` send 241 pixels over DDP across all four outputs.
+`living-room-8-bar-strip` send 241 pixels over DDP across all four outputs. Both living room strips
+share the living room effect selector and have independent participation toggles.
 
 ### Ending a session
 
