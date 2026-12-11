@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA = 1
-VERSION = "0.6.4"
+VERSION = "0.6.5"
 # UW–Madison letter scale; individual syllabi may set their own cutoffs.
 DEFAULT_TARGETS = {"A": 93.0, "AB": 88.0, "B": 83.0, "BC": 78.0, "C": 70.0}
 DEFAULT_BASE_URL = "https://canvas.wisc.edu"
@@ -927,6 +927,14 @@ NOT_EXAM_EVENT = re.compile(
     r"|regrades?|solutions?|grades? (?:posted|released))\b",
     re.IGNORECASE,
 )
+EXAM_ADMIN = re.compile(
+    r"\b(?:e-?mails?|notifications?)\b[^.;\n]{0,160}\b(?:sent|posted|released|distributed)\b"
+    r"|\b(?:room|seating) assignments?\b[^.;\n]{0,100}\b(?:sent|posted|released)\b",
+    re.IGNORECASE,
+)
+EXAM_ROOM = re.compile(
+    r"\b(?:room|location|venue)\s*:\s*(?P<room>[^.;\n]+)", re.IGNORECASE
+)
 MAKEUP = re.compile(r"\b(make-?\s?up|conflict|alternate)\b", re.IGNORECASE)
 CLOCK = re.compile(r"(\d{1,2})(?::(\d{2}))?\s*([ap])?\.?m?\.?", re.IGNORECASE)
 
@@ -1067,6 +1075,7 @@ def exam_dates_in_text(
         if (
             not line.strip()
             or NOT_EXAM_EVENT.search(line)
+            or EXAM_ADMIN.search(line)
             or re.search(
                 r"\b(?:alternate|conflict|make-?up) exam requests?\b",
                 line,
@@ -1130,6 +1139,13 @@ def exam_dates_in_text(
             # Several dates on one line are a list or a range, not one exam.
             continue
         sections = sections or pending_sections or section_scope
+        if (
+            not explicit_exam
+            and not sections
+            and re.fullmatch(r"\s*[-•]?\s*\d{1,2}/\d{1,2}\s*", line)
+        ):
+            # A bare fraction in a table is not evidence that an exam occurs.
+            continue
         pending_sections = []
         month, day, explicit = dates[0]
         if not (1 <= month <= 12 and 1 <= day <= 31):
@@ -1153,6 +1169,7 @@ def exam_dates_in_text(
         time = TIME.search(line)
         time_text = time.group(1).strip() if time else None
         start_at, end_at = _times(date, time_text)
+        room = EXAM_ROOM.search(line)
         last_exam = {
             "date": date.isoformat(),
             "time": time_text,
@@ -1163,6 +1180,9 @@ def exam_dates_in_text(
             else "exam",
             "exam_type": exam_type(context),
             "applicable_sections": sections,
+            "location": room["room"].split(" (http", 1)[0].strip(" ,")
+            if room
+            else None,
             "text": " ".join(line.split())[:200],
         }
         found.append(last_exam)
@@ -1311,7 +1331,18 @@ def exam_schedule(
         syllabus = html_to_text(c.get("syllabus_html"))
         if syllabus:
             scanned["syllabus"] = True
-            texts.append(({"kind": "syllabus", "title": "Syllabus"}, syllabus, None))
+            texts.append(
+                (
+                    {
+                        "kind": "syllabus",
+                        "title": "Syllabus",
+                        "url": page_url(snapshot, c, "").removesuffix("/pages/")
+                        + "/assignments/syllabus",
+                    },
+                    syllabus,
+                    None,
+                )
+            )
         for p in c.get("pages", []):
             scanned["pages"] += 1
             source = {
@@ -1351,6 +1382,7 @@ def exam_schedule(
                     end_at=found["end_at"],
                     applicable_sections=found["applicable_sections"],
                     exam_type=found["exam_type"],
+                    location=found.get("location"),
                     locations_by_section=found.get("locations_by_section"),
                 )
         found_here = sum(1 for key in entries if key[0] == c["id"])
