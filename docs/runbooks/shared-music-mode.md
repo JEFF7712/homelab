@@ -484,7 +484,8 @@ Home Assistant pod, since the agent VM has no route to the IoT VLAN), `apply
 <name> --reboot` fixes drift and `flash <name>` installs the pinned firmware.
 CI's weekly schedule runs the same check (`wled-drift-weekly`, read-only) and
 posts drift or an unreachable controller to ntfy.
-Procedure for a new or replaced controller: `skills/wled-controller/SKILL.md`.
+Follow the [WLED controller skill](../../.agents/skills/wled-controller/SKILL.md)
+to add or replace a controller.
 
 #### Preset library
 
@@ -565,6 +566,12 @@ Living room (`10.0.20.181`, `wled-living-room`, Secret `wled-living-room`):
   `POST /api/virtuals/living-room-led-strip`
   `{"segments": [["living-room-led-strip", 0, 50, true],
   ["living-room-led-strip", 51, 102, false]]}`.
+
+Living Room 8-Bar Strip (`10.0.20.138`, `wled-living-room-8-bar`, Secret
+`wled-living-room-8-bar`) uses a 12 V, 8 A supply and 241 WS2815 LEDs.
+The first three outputs drive 60 LEDs each on GPIOs 16, 2 and 17. Output 4
+drives 61 LEDs on GPIO 18. The global limiter stays at 6000 mA. Boot preset 1
+restores one segment per output, and the shared presets apply to all four.
 
 Kitchen counter (`10.0.20.113`, `wled-kitchen-counter`, Secret
 `wled-kitchen-counter`): one output of 179 WS2815 LEDs (12 mA per LED) on

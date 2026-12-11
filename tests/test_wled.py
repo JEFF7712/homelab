@@ -84,15 +84,22 @@ class ConfigTest(unittest.TestCase):
         self.assertIn(f"/v{firmware['version']}/", firmware["url"])
         self.assertTrue(firmware["url"].endswith("/" + firmware["asset"]))
 
-    def test_power_limit_and_length_for_single_output(self) -> None:
+    def test_power_limit_and_total_length_across_outputs(self) -> None:
         for name, entry in self.config["controllers"].items():
             with self.subTest(controller=name):
                 settings = entry["settings"]
                 global_limit = settings["hw.led.maxpwr"]
                 self.assertGreater(global_limit, 0)
-                # WLED uses the global limit when it is set.
-                self.assertIn(settings["hw.led.ins.0.maxpwr"], (0, global_limit))
-                self.assertEqual(settings["hw.led.total"], settings["hw.led.ins.0.len"])
+                outputs = {
+                    path.removesuffix(".len"): length
+                    for path, length in settings.items()
+                    if path.startswith("hw.led.ins.") and path.endswith(".len")
+                }
+                self.assertTrue(outputs)
+                self.assertEqual(settings["hw.led.total"], sum(outputs.values()))
+                for output in outputs:
+                    # WLED uses the global limit when it is set.
+                    self.assertIn(settings[f"{output}.maxpwr"], (0, global_limit))
 
     def test_repeating_a_baseline_path_is_rejected(self) -> None:
         bad = json.loads((ROOT / wled.CONFIG).read_text())

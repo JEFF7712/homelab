@@ -76,6 +76,58 @@
         }
       }
     },
+    "living-room-8-bar": {
+      "device": "living_room_8_bar_wled",
+      "secret": "wled-living-room-8-bar",
+      "segments": [0, 1, 2, 3],
+      "settings": {
+        "id.name": "Living Room 8-Bar Strip",
+        "id.mdns": "wled-living-room-8-bar",
+        "def.ps": 1,
+        "hw.led.total": 241,
+        "hw.led.maxpwr": 6000,
+        "hw.led.ins.0.type": 22,
+        "hw.led.ins.0.pin": [16],
+        "hw.led.ins.0.start": 0,
+        "hw.led.ins.0.len": 60,
+        "hw.led.ins.0.order": 1,
+        "hw.led.ins.0.ledma": 255,
+        "hw.led.ins.0.maxpwr": 0,
+        "hw.led.ins.1.type": 22,
+        "hw.led.ins.1.pin": [2],
+        "hw.led.ins.1.start": 60,
+        "hw.led.ins.1.len": 60,
+        "hw.led.ins.1.order": 1,
+        "hw.led.ins.1.ledma": 255,
+        "hw.led.ins.1.maxpwr": 0,
+        "hw.led.ins.2.type": 22,
+        "hw.led.ins.2.pin": [17],
+        "hw.led.ins.2.start": 120,
+        "hw.led.ins.2.len": 60,
+        "hw.led.ins.2.order": 1,
+        "hw.led.ins.2.ledma": 255,
+        "hw.led.ins.2.maxpwr": 0,
+        "hw.led.ins.3.type": 22,
+        "hw.led.ins.3.pin": [18],
+        "hw.led.ins.3.start": 180,
+        "hw.led.ins.3.len": 61,
+        "hw.led.ins.3.order": 1,
+        "hw.led.ins.3.ledma": 255,
+        "hw.led.ins.3.maxpwr": 0
+      },
+      "presets": {
+        "1": {
+          "n": "Default 8-Bar Segments",
+          "mainseg": 0,
+          "seg": [
+            {"id": 0, "start": 0, "stop": 60},
+            {"id": 1, "start": 60, "stop": 120},
+            {"id": 2, "start": 120, "stop": 180},
+            {"id": 3, "start": 180, "stop": 241}
+          ]
+        }
+      }
+    },
     "kitchen-counter": {
       "device": "kitchen_counter_wled",
       "secret": "wled-kitchen-counter",
