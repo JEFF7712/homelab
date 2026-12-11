@@ -237,6 +237,7 @@ class ExposureTest(unittest.TestCase):
             sorted(
                 [
                     "wled-kitchen-counter.rupan.dev",
+                    "wled-living-room-8-bar.rupan.dev",
                     "wled-living-room.rupan.dev",
                     "wled-rupan-bedroom.rupan.dev",
                 ]

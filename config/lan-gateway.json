@@ -31,6 +31,11 @@
       "origin": "http://wled-living-room.cloudflare:80"
     },
     {
+      "name": "wled-living-room-8-bar.rupan.dev",
+      "enabled": true,
+      "origin": "http://wled-living-room-8-bar.cloudflare:80"
+    },
+    {
       "name": "wled-kitchen-counter.rupan.dev",
       "enabled": true,
       "origin": "http://wled-kitchen-counter.cloudflare:80"
