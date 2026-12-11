@@ -49,6 +49,7 @@ triggers:
   - trigger: state
     entity_id:
       - input_boolean.music_mode_led_strip
+      - input_boolean.music_mode_living_room_8_bar_strip
       - input_boolean.music_mode_kitchen_counter_strip
     to:
       - "on"
@@ -99,6 +100,7 @@ actions:
         - ceiling_strip
       strips:
         input_boolean.music_mode_led_strip: light.living_room_led_strip
+        input_boolean.music_mode_living_room_8_bar_strip: light.living_room_8_bar_strip
         input_boolean.music_mode_kitchen_counter_strip: light.kitchen_counter_led_strip
       taking_part: >-
         {% set ns = namespace(on=[]) %}

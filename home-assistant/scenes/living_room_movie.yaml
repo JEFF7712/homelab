@@ -10,6 +10,7 @@ entities:
     color_temp_kelvin: 2700
   # The strip's WLED library preset (config/wled/controllers.json).
   select.living_room_led_strip_preset: "Movie"
+  select.living_room_8_bar_strip_preset: "Movie"
   light.kitchen_lights:
     state: "off"
   switch.kitchen_mushroom_lamp:

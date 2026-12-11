@@ -14,6 +14,14 @@ views:
       - type: iframe
         url: https://wled-living-room.rupan.dev
         aspect_ratio: 100%
+  - title: Living Room 8-Bar Strip
+    path: living-room-8-bar
+    icon: mdi:led-strip-variant
+    type: panel
+    cards:
+      - type: iframe
+        url: https://wled-living-room-8-bar.rupan.dev
+        aspect_ratio: 100%
   - title: Kitchen Counter
     path: kitchen-counter
     icon: mdi:countertop

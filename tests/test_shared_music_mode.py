@@ -105,7 +105,13 @@ class TestSharedMusicMode(unittest.TestCase):
         dashboard = (
             REPO_ROOT / "home-assistant" / "dashboards" / "shared-spaces.yaml"
         ).read_text(encoding="utf-8")
-        for area in ("led_strip", "kitchen_counter_strip", "good_vibes_sign", *AREAS):
+        for area in (
+            "led_strip",
+            "living_room_8_bar_strip",
+            "kitchen_counter_strip",
+            "good_vibes_sign",
+            *AREAS,
+        ):
             entity = f"input_boolean.music_mode_{area}"
             helper = yaml.safe_load(
                 (
@@ -139,6 +145,7 @@ class TestSharedMusicMode(unittest.TestCase):
             director["strips"],
             {
                 "input_boolean.music_mode_led_strip": "living-room-led-strip",
+                "input_boolean.music_mode_living_room_8_bar_strip": "living-room-8-bar-strip",
                 "input_boolean.music_mode_kitchen_counter_strip": "kitchen-counter-led-strip",
             },
         )
@@ -243,6 +250,7 @@ class TestSharedMusicMode(unittest.TestCase):
         areas = script["sequence"][0]["variables"]["areas"]
         expected = {
             "light.living_room_led_strip": "input_boolean.music_mode_led_strip",
+            "light.living_room_8_bar_strip": "input_boolean.music_mode_living_room_8_bar_strip",
             "light.kitchen_counter_led_strip": "input_boolean.music_mode_kitchen_counter_strip",
         }
         for area, config in areas.items():
@@ -343,6 +351,20 @@ class TestSharedMusicMode(unittest.TestCase):
                 "light.living_room_wled_gledopto_segment_1",
             ],
         )
+        eight_bar_group = next(
+            item
+            for item in config["light"]
+            if item.get("platform") == "group"
+            and item.get("name") == "Living Room 8-Bar Strip"
+        )
+        self.assertEqual(eight_bar_group["unique_id"], "living_room_8_bar_strip_group")
+        self.assertEqual(
+            eight_bar_group["entities"],
+            [
+                f"light.living_room_8_bar_strip_output_{number}"
+                for number in range(1, 5)
+            ],
+        )
 
     def test_automation_joins_leaves_and_repaints_taking_part_areas(self) -> None:
         automation = self._automation()
@@ -371,6 +393,7 @@ class TestSharedMusicMode(unittest.TestCase):
             set(triggers["strip"]["entity_id"]),
             {
                 "input_boolean.music_mode_led_strip",
+                "input_boolean.music_mode_living_room_8_bar_strip",
                 "input_boolean.music_mode_kitchen_counter_strip",
             },
         )
@@ -401,6 +424,7 @@ class TestSharedMusicMode(unittest.TestCase):
             automation["actions"][0]["variables"]["strips"],
             {
                 "input_boolean.music_mode_led_strip": "light.living_room_led_strip",
+                "input_boolean.music_mode_living_room_8_bar_strip": "light.living_room_8_bar_strip",
                 "input_boolean.music_mode_kitchen_counter_strip": "light.kitchen_counter_led_strip",
             },
         )

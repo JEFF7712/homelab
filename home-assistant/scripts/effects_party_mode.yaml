@@ -14,6 +14,7 @@ sequence:
     target:
       entity_id:
         - select.living_room_led_strip_preset
+        - select.living_room_8_bar_strip_preset
         - select.kitchen_counter_led_strip_preset
     data:
       option: Party

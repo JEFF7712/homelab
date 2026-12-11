@@ -14,6 +14,7 @@ dashboard. The toggles keep their last values between sessions.
 | Toggle | Lights | While taking part |
 | --- | --- | --- |
 | `input_boolean.music_mode_led_strip` | living room WLED strip | LedFx effect and colours |
+| `input_boolean.music_mode_living_room_8_bar_strip` | Living Room 8-Bar Strip | LedFx effect and colours |
 | `input_boolean.music_mode_kitchen_counter_strip` | kitchen counter WLED strip | LedFx effect and colours |
 | `input_boolean.music_mode_kitchen_ceiling` | kitchen ceiling 1, 2 | one shade |
 | `input_boolean.music_mode_dining_table` | dining table 1, 2 | one shade |
@@ -48,14 +49,14 @@ back under Music Mode, and the end of the session restores the earlier
 snapshot.
 
 While Music Mode is on, only selected lights are lit. Starting it snapshots
-every area to `scene.pre_music_<area>` and both WLED strips to
+every area to `scene.pre_music_<area>` and the shared WLED strips to
 `scene.pre_music_led_strip`, then locks Adaptive Lighting for every area's
 lights. Selected areas are painted (`script.shared_music_area` step
 `join`). The other areas are switched off (`standby`) with no fade because
 the Zigbee bulbs fade to off slowly and unreliably. Each WLED strip also
 switches off when its toggle is off. Toggling an area or strip mid-session
 updates it immediately and keeps the snapshot. Turning Music Mode off
-restores every area and both strips
+restores every area and strip
 and hands the areas back to Adaptive Lighting (`leave`). Bulbs change once
 per track, and on colour or brightness changes, at
 `number.music_mode_brightness` (default 70%), scaled by the song section
@@ -69,8 +70,14 @@ device and virtual both use ID `kitchen-counter-led-strip` and have 179 pixels,
 with DDP and one virtual segment `["kitchen-counter-led-strip", 0, 178, false]`.
 LedFx stores the device and virtual on its `ledfx-data` volume. WLED has one 179-LED
 WS2815 output on GPIO 16 (12 V 6 A supply); its settings are under WLED
-controller settings below. Each strip has its own
-virtual so either can leave Music Mode while the other continues.
+controller settings below. Each strip has its own virtual and can leave
+Music Mode independently.
+
+The Living Room 8-Bar Strip exposes one WLED light per output.
+`light.living_room_8_bar_strip` groups the four outputs for on/off,
+brightness and colour controls. The LedFx device and virtual
+`living-room-8-bar-strip` send 241 pixels over DDP across all four outputs. Both living room strips
+share the living room effect selector and have independent participation toggles.
 
 ### Ending a session
 
@@ -507,7 +514,7 @@ Users of the library:
 
 - Scenes: the bedroom scenes (Bright, Movie, Night Light, Party, Pink,
   Relax) and the living room Movie scene set their strip's preset; the shared
-  Party script sets Party on both shared strips.
+  Party script sets Party on all shared strips.
 - `script.evening_strips`: the lighting director's evening switch-on
   (sunset, or arriving after dark) gives each strip it lit the Sunset look,
   unless that room's Music Mode is on.
