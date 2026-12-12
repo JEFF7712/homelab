@@ -97,10 +97,13 @@ def valid_controls(c: dict) -> bool:
         and re.fullmatch(r"(?:#[a-fA-F0-9]{6})?", c["color"]) is not None
         and isinstance(c.get("art", ""), str)
         and re.fullmatch(r"(?:[a-f0-9]{864})?", c.get("art", "")) is not None
+        and isinstance(c.get("bars"), list)
+        and len(c["bars"]) in (4, 8)
+        and all(v in ("group", "off", "track", *rules.EFFECTS) for v in c["bars"])
         and isinstance(c.get("effects"), dict)
         and all(
             c["effects"].get(k) in ("auto", "track", *rules.EFFECTS)
-            for k in ("windows", "counter", "dining")
+            for k in ("windows", "counter", "dining", "bars")
         )
     )
 
@@ -166,7 +169,7 @@ def application():
                         and len(msg.data) == 1004
                     ):
                         worker.stdin.write(b"F" + msg.data)
-                        await ws.send_bytes(await read(4 + 1 + 9 + 401 * 3 + 17))
+                        await ws.send_bytes(await read(4 + 1 + 9 + 881 * 3 + 17))
                     else:
                         break
             except (

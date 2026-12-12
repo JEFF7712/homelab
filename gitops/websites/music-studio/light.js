@@ -6,10 +6,11 @@ const WIDTH = 160,
   ROWS = 24;
 const gamma = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.8);
 
-function segment(start, end, offset, count) {
+function segment(start, end, offset, count, shared) {
   const axis = end.clone().sub(start),
     length = axis.length();
   axis.normalize();
+  if (shared) return { start, axis, length, offset, count, weights: shared };
   const weights = new Float32Array(WIDTH * ROWS * count);
   for (let y = 0; y < ROWS; y++) {
     const radius = 0.018 * Math.pow(320, y / (ROWS - 1));
@@ -88,6 +89,7 @@ function emitters(scene, points) {
 
 export function installLighting(scene, strips) {
   const segments = [];
+  let barWeights;
   let total = 0;
   for (const strip of strips) {
     strip.offset = total;
@@ -106,8 +108,18 @@ export function installLighting(scene, strips) {
             [0, bend],
             [bend, points.length],
           ];
-    for (const [a, b] of spans)
-      segments.push(segment(points[a], points[b - 1], strip.offset + a, b - a));
+    for (const [a, b] of spans) {
+      const bar = strip.id.startsWith("bar");
+      const span = segment(
+        points[a],
+        points[b - 1],
+        strip.offset + a,
+        b - a,
+        bar ? barWeights : null,
+      );
+      if (bar) barWeights = span.weights;
+      segments.push({ ...span, core: strip.core });
+    }
   }
   const data = new Uint8Array(WIDTH * ROWS * segments.length * 4);
   const map = new T.DataTexture(
@@ -146,7 +158,7 @@ export function installLighting(scene, strips) {
      float bounce=.065+.14*smoothstep(.12,1.8,d);
      float visibility=1.;
      if(row<3. && p.z>1.4) visibility*=1.-.9*smoothstep(.6,1.3,p.z-1.4);
-     if(row>=3.) {
+     if(row>=3. && row<5.) {
         // Counter lip shields the ceiling and cabinet backs.
         visibility*=1.-.91*smoothstep(1.09,1.18,p.y);
         if(row==3.) visibility*=1.-.92*smoothstep(1.28,1.48,p.z);
@@ -203,9 +215,11 @@ export function installLighting(scene, strips) {
       }
       core.instanceColor.needsUpdate = glow.instanceColor.needsUpdate = true;
     }
-    segments.forEach((seg, i) =>
-      illuminate(seg, rgb, data, i * WIDTH * ROWS * 4),
-    );
+    segments.forEach((seg, i) => {
+      const base = i * WIDTH * ROWS * 4;
+      if (seg.core.visible) illuminate(seg, rgb, data, base);
+      else data.fill(0, base, base + WIDTH * ROWS * 4);
+    });
     map.needsUpdate = true;
   };
 }

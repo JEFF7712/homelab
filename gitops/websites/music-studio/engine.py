@@ -45,11 +45,11 @@ PROFILES = (
 SECTIONS = (sections.NORMAL, sections.QUIET, sections.LOUD, sections.BLACKOUT)
 
 
-def physical(windows, dining, counter):
+def physical(windows, dining, counter, bars):
     """LedFx copy mapping. Reversal happens after interpolation."""
     return (
         np.concatenate(
-            (interpolate_pixels(windows, 51)[::-1], windows, dining, counter)
+            (interpolate_pixels(windows, 51)[::-1], windows, dining, counter, bars)
         )
         .clip(0, 255)
         .astype(np.uint8)
@@ -94,7 +94,8 @@ class Session:
         self.drops = sections.DropDetector()
         self.tick = -1
         self.flash = -100
-        self.transitions = {k: Transitions(n) for k, n, _, _ in PROFILES}
+        self.transitions = {}
+        self.lengths = {}
         self.cover = None
         self.cover_data = ""
         self.prior_key = None
@@ -155,8 +156,28 @@ class Session:
                 palette.neon_sign(p),
             ]
         )
-        for key, n, default, gain in PROFILES:
-            name = self.cfg["effects"][key]
+        # One contiguous virtual by default. Overrides replace just one 60-pixel slice.
+        bars = self.cfg["bars"]
+        profiles = [*PROFILES, ("bars", 60 * len(bars), "blade_power_plus", 1)]
+        for i, value in enumerate(bars):
+            if value not in ("group", "off"):
+                profiles.append((f"bar{i}", 60, value, 1))
+        lengths = {k: n for k, n, _, _ in profiles}
+        for key, old_length in self.lengths.items():
+            if lengths.get(key) != old_length:
+                self.effects.pop(key)[2]._deactivate()
+                if key in self.fades:
+                    self.fades.pop(key)[1]._deactivate()
+                del self.transitions[key]
+        self.lengths = lengths
+        for key, n, default, gain in profiles:
+            if key not in self.transitions:
+                self.transitions[key] = Transitions(n)
+            name = (
+                self.cfg["effects"].get(key, "auto")
+                if key in ("windows", "dining", "counter", "bars")
+                else default
+            )
             if name == "auto":
                 name = default
             if name == "track":
@@ -218,7 +239,7 @@ class Session:
         if section != self.section or label != self.label:
             self.section, self.label = section, label
             self.apply()
-        outputs = []
+        outputs = {}
         for key, (_, config, effect) in self.effects.items():
             effect._render()
             pixels = effect.get_pixels().clip(0, 255)
@@ -244,8 +265,16 @@ class Session:
                 pixels = (
                     pixels * (1 - amount) + np.array(self.colors[2]) * amount * strength
                 )
-            outputs.append(pixels)
-        return physical(*outputs)
+            outputs[key] = pixels
+        # Fixed wire size so changing layouts cannot desynchronise the stream.
+        bars = np.zeros((480, 3), dtype=np.uint8)
+        bars[: len(outputs["bars"])] = outputs["bars"].clip(0, 255)
+        for i, value in enumerate(self.cfg["bars"]):
+            if value != "group":
+                bars[i * 60 : (i + 1) * 60] = (
+                    0 if value == "off" else outputs[f"bar{i}"].clip(0, 255)
+                )
+        return physical(outputs["windows"], outputs["dining"], outputs["counter"], bars)
 
 
 if __name__ == "__main__":
