@@ -8,7 +8,7 @@ from pathlib import Path
 
 import yaml
 
-from scripts.websites.studio import ROOT, SITE, package
+from scripts.websites.studio import ROOT, SITE, manifests, package
 
 
 class MusicStudioTests(unittest.TestCase):
@@ -21,6 +21,10 @@ class MusicStudioTests(unittest.TestCase):
                 (SITE / "director.zip").read_bytes(),
                 "Regenerate with python -m scripts.websites.studio",
             )
+
+    def test_assets_match_source(self) -> None:
+        for name, contents in manifests().items():
+            self.assertTrue((SITE / name).read_text() == contents, name)
 
     def test_preview(self) -> None:
         spec = importlib.util.spec_from_file_location("studio", SITE / "server.py")

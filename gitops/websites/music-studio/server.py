@@ -14,7 +14,7 @@ GENRES = ("House", "Ambient", "Hip-hop", "Rock", "Soul", "Pop")
 ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/studio.js": ("studio.js", "text/javascript"),
-    "/three.js": ("three.js.gz", "text/javascript"),
+    "/three.js": ("/vendor/three.js.gz", "text/javascript"),
     "/room.json": ("/model/room.json", "application/json"),
 }
 

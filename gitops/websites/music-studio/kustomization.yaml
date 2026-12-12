@@ -1,16 +1,9 @@
 apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
-namespace: music-studio
 resources:
   - namespace.yaml
   - network-policy.yaml
   - deployment.yaml
   - service.yaml
-configMapGenerator:
-  - name: studio
-    files:
-      - index.html
-      - studio.js
-      - three.js.gz
-      - server.py
-      - director.zip
+  - app.yaml
+  - vendor.yaml

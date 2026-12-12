@@ -808,7 +808,7 @@ Power+ and counter Power. Track Auto uses the director's family and effect
 selection with the genre as a stable key. WebGL approximates LedFx and
 light spill. The model covers the windows and counter, with estimated paths.
 
-After editing the director's pure modules, run
+After editing Studio assets or the director’s pure modules, run
 `python -m scripts.websites.studio` and `python -m unittest tests.test_music_studio`.
 The deterministic zip carries those modules into the website ConfigMap.
 The room geometry comes from the studio-model Secret in music-studio,

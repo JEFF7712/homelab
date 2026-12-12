@@ -10,6 +10,8 @@ spec:
       app: music-studio-web
   template:
     metadata:
+      annotations:
+        studio.rupan.dev/assets: 139c5683453bbe7f034908246837a99dabde6f34e1c135a97da26451248b00ff
       labels:
         app: music-studio-web
     spec:
@@ -46,6 +48,9 @@ spec:
               cpu: 100m
               memory: 128Mi
           volumeMounts:
+            - name: vendor
+              mountPath: /vendor
+              readOnly: true
             - name: studio
               mountPath: /app
               readOnly: true
@@ -61,6 +66,9 @@ spec:
             runAsNonRoot: true
             runAsUser: 101
       volumes:
+        - name: vendor
+          configMap:
+            name: studio-vendor
         - name: studio
           configMap:
             name: studio

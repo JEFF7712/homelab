@@ -29,6 +29,7 @@ A new host with no application of its own inherits the owner-only wildcard `*.ru
 - MCP servers for remote AI clients: owner Allow plus `oauth_configuration` (managed OAuth) limited to the client's redirect URI, and have the origin verify `Cf-Access-Jwt-Assertion` (as `canvas-mcp.rupan.dev` does).
 
 ## Gotchas
+- Register each hostname in `config/uptime/external-endpoints.json` and run `tests.test_uptime_monitor`. Keep Access sites off the public status page.
 
 - Origins must be in-cluster Service DNS (`http://svc.namespace:port`), never a Cilium LB VIP (`10.0.40.x`) which `cloudflared` blackholes.
 - DNS stays out of tofu. A wildcard `*.rupan.dev` record already resolves new names (check with `getent hosts <host>`), so step 6 is only needed for hosts outside it. If the runbook's "Known gaps" section changes, this skill follows it.

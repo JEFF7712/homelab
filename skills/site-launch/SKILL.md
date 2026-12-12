@@ -60,6 +60,8 @@ Publish a Forgejo PR, pass Woodpecker validation, and merge through main protect
 
 ## Gotchas
 
+- Classify each new namespace in `config/orchestrator/evidence-namespaces.json`. Handwritten website kustomizations accept only apiVersion, kind and resources. Put ConfigMaps in explicit sibling manifests.
+
 - Tunnel parity includes hostname, service and path. Preserve ingress order when adding path-scoped rules.
 - Promotion is verification-only and never mirrors content; only `publisher-<project>` can write its destination. Candidates the producer has not published are skipped, not queued.
 - `registry-promote-first-party` needs the Woodpecker maintenance cron and repository-scoped `FORGEJO_PUBLISH_TOKEN`; promotion creates a review PR and cannot write protected main.
