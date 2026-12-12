@@ -33,6 +33,14 @@
 
   networking.hostName = "nas-01";
 
+  # Give the existing numeric Radarr file owner a host identity for systemd.
+  users.groups.media-relocate.gid = 1001;
+  users.users.media-relocate = {
+    isSystemUser = true;
+    uid = 911;
+    group = "media-relocate";
+  };
+
   # One fixed batch. Its recovery snapshot expires under normal Sanoid retention.
   systemd.services.media-rebalance-dec12 = {
     description = "Verify and relocate cold single-link movies to media3";
@@ -42,8 +50,8 @@
     unitConfig.ConditionPathIsDirectory = "/mnt/media-tank/.zfs/snapshot/autosnap_2026-12-12_00:00:11_daily/movies";
     serviceConfig = {
       Type = "simple";
-      User = "911";
-      Group = "1001";
+      User = "media-relocate";
+      Group = "media-relocate";
       NoNewPrivileges = true;
       Nice = 15;
       IOSchedulingClass = "idle";
