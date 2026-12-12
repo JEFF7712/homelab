@@ -33,6 +33,24 @@
 
   networking.hostName = "nas-01";
 
+  # One fixed batch. Its recovery snapshot expires under normal Sanoid retention.
+  systemd.services.media-rebalance-dec12 = {
+    description = "Verify and relocate cold single-link movies to media3";
+    wantedBy = [ "multi-user.target" ];
+    requires = [ "media-extra-branches.service" ];
+    after = [ "media-extra-branches.service" ];
+    unitConfig.ConditionPathIsDirectory = "/mnt/media-tank/.zfs/snapshot/autosnap_2026-12-12_00:00:11_daily/movies";
+    serviceConfig = {
+      Type = "simple";
+      User = "911";
+      Group = "1001";
+      NoNewPrivileges = true;
+      Nice = 15;
+      IOSchedulingClass = "idle";
+      ExecStart = "${pkgs.python3}/bin/python ${../../modules/media_rebalance.py}";
+    };
+  };
+
   power.ups = {
     enable = true;
     mode = "standalone";
