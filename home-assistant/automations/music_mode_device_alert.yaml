@@ -11,6 +11,7 @@ triggers:
     entity_id:
       - light.living_room_led_strip
       - light.living_room_8_bar_strip
+      - light.dining_room_strip
       - light.kitchen_counter_led_strip
       - light.kitchen_ceiling_light_1
       - light.kitchen_ceiling_light_2
@@ -41,6 +42,7 @@ actions:
       owners:
         light.living_room_led_strip: input_boolean.music_mode_led_strip
         light.living_room_8_bar_strip: input_boolean.music_mode_living_room_8_bar_strip
+        light.dining_room_strip: input_boolean.music_mode_dining_room_strip
         light.kitchen_counter_led_strip: input_boolean.music_mode_kitchen_counter_strip
         light.kitchen_ceiling_light_1: input_boolean.music_mode_kitchen_ceiling
         light.kitchen_ceiling_light_2: input_boolean.music_mode_kitchen_ceiling

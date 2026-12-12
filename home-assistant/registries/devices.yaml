@@ -65,3 +65,6 @@
 - area_id: living_room
   id: ea35c3c3f34b60cf16a867163515642f
   name_by_user: Living Room 8-Bar Strip
+- area_id: kitchen
+  id: c4990fb8bfc9e41b13c7b4a6ac043761
+  name_by_user: Dining Room Strip

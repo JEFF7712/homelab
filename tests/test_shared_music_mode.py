@@ -108,6 +108,7 @@ class TestSharedMusicMode(unittest.TestCase):
         for area in (
             "led_strip",
             "living_room_8_bar_strip",
+            "dining_room_strip",
             "kitchen_counter_strip",
             "good_vibes_sign",
             *AREAS,
@@ -146,6 +147,7 @@ class TestSharedMusicMode(unittest.TestCase):
             {
                 "input_boolean.music_mode_led_strip": "living-room-led-strip",
                 "input_boolean.music_mode_living_room_8_bar_strip": "living-room-8-bar-strip",
+                "input_boolean.music_mode_dining_room_strip": "dining-room-strip",
                 "input_boolean.music_mode_kitchen_counter_strip": "kitchen-counter-led-strip",
             },
         )
@@ -251,6 +253,7 @@ class TestSharedMusicMode(unittest.TestCase):
         expected = {
             "light.living_room_led_strip": "input_boolean.music_mode_led_strip",
             "light.living_room_8_bar_strip": "input_boolean.music_mode_living_room_8_bar_strip",
+            "light.dining_room_strip": "input_boolean.music_mode_dining_room_strip",
             "light.kitchen_counter_led_strip": "input_boolean.music_mode_kitchen_counter_strip",
         }
         for area, config in areas.items():
@@ -341,7 +344,7 @@ class TestSharedMusicMode(unittest.TestCase):
             item
             for item in config["light"]
             if item.get("platform") == "group"
-            and item.get("name") == "Living Room LED Strip"
+            and item.get("name") == "Living Room Window Strips"
         )
         self.assertEqual(group["unique_id"], "living_room_led_strip_group")
         self.assertEqual(
@@ -394,6 +397,7 @@ class TestSharedMusicMode(unittest.TestCase):
             {
                 "input_boolean.music_mode_led_strip",
                 "input_boolean.music_mode_living_room_8_bar_strip",
+                "input_boolean.music_mode_dining_room_strip",
                 "input_boolean.music_mode_kitchen_counter_strip",
             },
         )
@@ -425,6 +429,7 @@ class TestSharedMusicMode(unittest.TestCase):
             {
                 "input_boolean.music_mode_led_strip": "light.living_room_led_strip",
                 "input_boolean.music_mode_living_room_8_bar_strip": "light.living_room_8_bar_strip",
+                "input_boolean.music_mode_dining_room_strip": "light.dining_room_strip",
                 "input_boolean.music_mode_kitchen_counter_strip": "light.kitchen_counter_led_strip",
             },
         )

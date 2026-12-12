@@ -13,8 +13,9 @@ dashboard. The toggles keep their last values between sessions.
 
 | Toggle | Lights | While taking part |
 | --- | --- | --- |
-| `input_boolean.music_mode_led_strip` | living room WLED strip | LedFx effect and colours |
+| `input_boolean.music_mode_led_strip` | Living Room Window Strips | LedFx effect and colours |
 | `input_boolean.music_mode_living_room_8_bar_strip` | Living Room 8-Bar Strip | LedFx effect and colours |
+| `input_boolean.music_mode_dining_room_strip` | Dining Room Strip | LedFx effect and colours |
 | `input_boolean.music_mode_kitchen_counter_strip` | kitchen counter WLED strip | LedFx effect and colours |
 | `input_boolean.music_mode_kitchen_ceiling` | kitchen ceiling 1, 2 | one shade |
 | `input_boolean.music_mode_dining_table` | dining table 1, 2 | one shade |
@@ -76,8 +77,11 @@ Music Mode independently.
 The Living Room 8-Bar Strip exposes one WLED light per output.
 `light.living_room_8_bar_strip` groups the four outputs for on/off,
 brightness and colour controls. The LedFx device and virtual
-`living-room-8-bar-strip` send 241 pixels over DDP across all four outputs. Both living room strips
-share the living room effect selector and have independent participation toggles.
+`living-room-8-bar-strip` send 241 pixels over DDP across all four outputs. The two living room strips
+and Dining Room Strip share the living room effect selector. Each has its
+own participation toggle. The dining room virtual `dining-room-strip` uses DDP
+for 119 pixels. Home Assistant places `light.dining_room_strip` in the Kitchen
+area with the dining table lights.
 
 ### Ending a session
 
