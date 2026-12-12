@@ -40,12 +40,14 @@ function disk(x, y, z, a, h, c) {
 const wood = 0x946445,
   ink = 0x20212a,
   cream = 0xeee6df;
+let door;
 for (let [k, [v, i]] of Object.entries(scan)) {
   let g = new T.BufferGeometry();
   g.setAttribute("position", new T.Float32BufferAttribute(v.flat(), 3));
   g.setIndex(i);
   g.computeVertexNormals();
   g.computeBoundingBox();
+  if (k === "Door3") door = g.boundingBox;
   let { x, y, z } = g.boundingBox.getCenter(new T.Vector3()),
     { x: w, y: h, z: d } = g.boundingBox.getSize(new T.Vector3());
   if (
@@ -154,7 +156,8 @@ let lamp = light(-4.96, 1.6, -1.8, 0xffdaa4, 1, 3),
   sky = new T.HemisphereLight(0xfffaff, 0xd6c5bb, 1);
 scene.add(sky);
 let views = {
-  Windows: [-3.66, 1.28, 1.03, -3.16, 1.37, -2.2],
+  Windows: [-3.27, 1.28, 1.03, -3.27, 1.37, -2.2],
+  Dining: [-0.24, 1.46, 0.94, -0.24, 1.33, -2.2],
   Lounge: [-0.55, 1.64, 0.41, -3.52, 1.19, -0.67],
   Kitchen: [0.35, 1.48, -0.62, 0.68, 1.22, 1.8],
   Plan: [-0.81, 9, 1.41, -0.81, 0, 1.35],
@@ -220,19 +223,22 @@ function strip(id, n, path, reverse = false) {
   }
   strips.push({ mesh, lights, n, id, reverse });
 }
-strip(
-  "left",
-  51,
-  [
-    [-4.55, 2.15, -2.164],
-    [-3.71, 2.15, -2.164],
-  ],
-  true,
-);
-strip("right", 52, [
-  [-2.87, 2.23, -2.164],
-  [-1.99, 2.23, -2.164],
-]);
+// The two window rails are level despite the scan's different frame heights.
+const windowRail = 2.23;
+function wallStrip(id, pixels, left, right, height, reverse = false) {
+  strip(
+    id,
+    pixels,
+    [
+      [left, height, -2.164],
+      [right, height, -2.164],
+    ],
+    reverse,
+  );
+}
+wallStrip("left", 51, -4.55, -3.71, windowRail, true);
+wallStrip("right", 52, -2.87, -1.99, windowRail);
+wallStrip("dining", 119, door.min.x, door.max.x, door.max.y + 0.05);
 strip("counter", 179, [
   [1.46, 1.091, 1.106],
   [-0.49, 1.091, 1.106],
