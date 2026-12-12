@@ -22,6 +22,13 @@
         "mac_address": "14:c1:9f:59:cd:60",
         "subnet_id": "542fde27-1972-42e1-9376-057b5cae2f5e"
       },
+      "dining_room_wled": {
+        "description": "Dining Room Strip WLED controller",
+        "hostname": "wled-dining-room",
+        "ip_address": "10.0.20.102",
+        "mac_address": "64:89:14:53:13:f4",
+        "subnet_id": "542fde27-1972-42e1-9376-057b5cae2f5e"
+      },
       "feit_switch_01": {
         "description": "Feit Electric smart switch",
         "hostname": "feit-switch-01",
@@ -1099,6 +1106,32 @@
           ]
         },
         "sequence": 311
+      },
+      "infrastructure-allow-dining-room-wled": {
+        "description": "Allow infrastructure and LedFx to Dining Room Strip",
+        "enabled": true,
+        "filter": {
+          "action": "pass",
+          "destination": {
+            "net": "10.0.20.102/32",
+            "port": "wled_ports"
+          },
+          "direction": "in",
+          "ip_protocol": "inet",
+          "log": false,
+          "protocol": "TCP/UDP",
+          "quick": true,
+          "source": {
+            "net": "10.0.30.0/24",
+            "port": ""
+          }
+        },
+        "interface": {
+          "interface": [
+            "opt3"
+          ]
+        },
+        "sequence": 324
       },
       "infrastructure-allow-dns": {
         "description": "Allow infrastructure to OPNsense DNS",
