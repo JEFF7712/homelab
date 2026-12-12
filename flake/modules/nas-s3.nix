@@ -68,19 +68,19 @@ in
       requires = [ "tank-s3.mount" ];
       serviceConfig = {
         DynamicUser = lib.mkForce false;
-        # The permission pre-start ran past the default 90s while activation
-        # re-imported tank and restarted backups (2026-11-23), leaving WAL
-        # archiving down until an operator restarted Garage.
+        # A cold tank can stall during boot. Retry even after a pre-start timeout.
+        Restart = "on-failure";
+        RestartSec = "30s";
         TimeoutStartSec = "5min";
         User = "garage";
         Group = "garage";
+        # Only prepare the roots. Walking the entire object store blocked WAL uploads after reboot.
         ExecStartPre = [
           "+${pkgs.writeShellScript "ensure-garage-storage-permissions" ''
             set -eu
             ${pkgs.coreutils}/bin/install -d -m 0700 -o garage -g garage /persist/garage
             ${pkgs.coreutils}/bin/install -d -m 0700 -o garage -g garage /persist/garage/meta
             ${pkgs.coreutils}/bin/install -d -m 0750 -o garage -g garage /tank/s3
-            ${pkgs.coreutils}/bin/chown -R garage:garage /persist/garage /tank/s3
             if [ ! -f ${lib.escapeShellArg cfg.environmentFile} ]; then
               secret=$(${pkgs.coreutils}/bin/od -A n -v -t x1 /dev/urandom | ${pkgs.coreutils}/bin/tr -d ' \n' | ${pkgs.coreutils}/bin/head -c 64)
               echo "GARAGE_RPC_SECRET=$secret" > ${lib.escapeShellArg cfg.environmentFile}

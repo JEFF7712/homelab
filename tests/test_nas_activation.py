@@ -30,7 +30,8 @@ class NasActivationTest(unittest.TestCase):
                     "   dataDir = c.services.restic.server.dataDir;"
                     "   readerGroups = c.users.users.backup-reader.extraGroups;"
                     " };"
-                    " garage = c.systemd.services.garage.serviceConfig.TimeoutStartSec; }",
+                    " garage = { inherit (c.systemd.services.garage.serviceConfig)"
+                    " TimeoutStartSec Restart RestartSec; }; }",
                 ],
                 capture_output=True,
                 text=True,
@@ -45,8 +46,11 @@ class NasActivationTest(unittest.TestCase):
         self.assertFalse(evaluated["local"])
         self.assertFalse(evaluated["platform"])
 
-    def test_garage_start_outlasts_a_busy_pool(self) -> None:
-        self.assertEqual(self.evaluate()["garage"], "5min")
+    def test_garage_retries_after_a_busy_pool_timeout(self) -> None:
+        self.assertEqual(
+            self.evaluate()["garage"],
+            {"TimeoutStartSec": "5min", "Restart": "on-failure", "RestartSec": "30s"},
+        )
 
     def test_restic_repository_remains_readable_after_activation(self) -> None:
         restic = self.evaluate()["restic"]
