@@ -32,25 +32,25 @@ TABLES = {
         "coursework",
         "Assignments including undated work. Use ids for batches.",
         "course id name due_at state completion",
-        "course_id missing group group_weight points_possible submission_platform requires_student_action requires_canvas_submission instructions links unlock_at lock_at url updated_at",
+        "course_id missing group group_weight points_possible submission_platform requires_student_action action_needed_now assignment_requires_student_work action_reason platform_source requires_canvas_submission instructions links unlock_at lock_at url updated_at",
         "due_at updated_at unlock_at lock_at",
-        "state completion submission_platform group missing",
+        "state completion submission_platform group missing action_needed_now",
     ),
     "query_submissions": Table(
         "grades",
         "One latest submission state per assignment, including unsubmitted work. Select comments and rubric for feedback.",
         "course id name state submitted_at score points_possible",
-        "course_id grade graded_at due_at late missing excused attempt workflow_state comments rubric url",
+        "course_id grade graded_at due_at late missing excused attempt workflow_state comments rubric submission_attachments url",
         "submitted_at graded_at due_at",
         "state workflow_state late missing excused",
     ),
     "query_events": Table(
         "coursework",
-        "Course calendar events by start time. Assignment deadlines are in query_assignments.",
-        "course id title start_at end_at",
-        "course_id location all_day body url",
+        "Course calendar events by start time. Set include_exams to add dates discovered in course materials.",
+        "course id title start_at end_at location url",
+        "course_id all_day body kind primary_source corroborating_source_count applicable_sections applies_to_student confidence date due_at",
         "start_at end_at",
-        "location all_day",
+        "location all_day kind",
     ),
     "query_files": Table(
         "files",
@@ -148,7 +148,15 @@ def tool(name: str, table: Table) -> Row:
             {
                 key: array(
                     "boolean"
-                    if key in {"late", "missing", "excused", "all_day", "cached"}
+                    if key
+                    in {
+                        "late",
+                        "missing",
+                        "excused",
+                        "all_day",
+                        "cached",
+                        "action_needed_now",
+                    }
                     else "string",
                     **({"enum": OPTIONS[key]} if key in OPTIONS else {}),
                 )
@@ -169,6 +177,12 @@ def tool(name: str, table: Table) -> Row:
         "descending": {"type": "boolean", "default": False},
         **PAGE,
     }
+    if name == "query_events":
+        props["include_exams"] = {
+            "type": "boolean",
+            "default": False,
+            "description": "Include applicable exams found in syllabus and pages. Inferred events have no Canvas event ID.",
+        }
     return {
         "name": name,
         "description": table.description
@@ -227,24 +241,49 @@ def page(rows: list[Row], args: Row, snapshot: Row) -> Row:
     }
 
 
-def _rows(name: str, snapshot: Row, c: Row, now: dt.datetime) -> Iterator[Row]:
+def _rows(
+    name: str,
+    snapshot: Row,
+    c: Row,
+    now: dt.datetime,
+    include_exams: bool,
+    file_text: data.FileText | None,
+) -> Iterator[Row]:
     if name == "query_files":
         for f in c.get("files", []):
             yield {
                 **f,
                 "name": f.get("display_name"),
-                "types": data.file_types(f),
+                "types": data.file_types(f, c),
                 "cached": bool(f.get("local_path")),
                 "url": data.file_url(snapshot, c, f["id"]),
             }
     elif name in {"query_events", "query_announcements"}:
+        contexts = {}
+        if name == "query_events" and include_exams:
+            exams = data.exam_schedule(
+                snapshot, now, str(c["id"]), include_past=True, file_text=file_text
+            )["exams"]
+            contexts = data.exam_contexts(exams)
+            for exam in exams:
+                if any(src["kind"] == "calendar" for src in exam["sources"]) or (
+                    exam["applicable_sections"]
+                    and exam["applies_to_student"] is not True
+                ):
+                    continue
+                yield exam
         for item in c.get(
             "calendar" if name == "query_events" else "announcements", []
         ):
+            context = contexts.get(("calendar", item.get("id")), {})
             yield {
+                **context,
                 **item,
-                "location": item.get("location_name"),
-                "url": item.get("html_url"),
+                "kind": "exam"
+                if data.EXAM.search(item.get("title") or "")
+                else "event",
+                "location": item.get("location_name") or context.get("location"),
+                "url": item.get("html_url") or context.get("url"),
             }
     elif name == "query_assignment_history":
         yield from c.get("assignment_history", [])
@@ -316,17 +355,27 @@ def _enrich(row: Row, fields: set[str], c: Row, now: dt.datetime) -> None:
                 "completion",
                 "submission_platform",
                 "requires_student_action",
+                "action_needed_now",
+                "action_reason",
+                "assignment_requires_student_work",
+                "platform_source",
                 "requires_canvas_submission",
             }
         )
         and "completion" not in row
     ):
-        status = data.work_status(a, now)
+        status = data.work_status(a, now, c)
         status.pop("state")
         row.update(status)
 
 
-def query(name: str, args: Row, snapshot: Row, now: dt.datetime) -> Row:
+def query(
+    name: str,
+    args: Row,
+    snapshot: Row,
+    now: dt.datetime,
+    file_text: data.FileText | None = None,
+) -> Row:
     table = TABLES[name]
     fields = args.get("fields", table.defaults.split())
     dates = table.dates.split()
@@ -351,7 +400,9 @@ def query(name: str, args: Row, snapshot: Row, now: dt.datetime) -> Row:
     where = args.get("where", {})
     ids = set(args.get("ids", []))
     for cid, c in courses.items():
-        for row in _rows(name, snapshot, c, now):
+        for row in _rows(
+            name, snapshot, c, now, args.get("include_exams", False), file_text
+        ):
             if ids and row.get("id") not in ids:
                 continue
             if since or before:

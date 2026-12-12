@@ -40,7 +40,7 @@ def _tasks(
             items[a["id"]] = (group.get("name") or "", a)
     rows = []
     for key, (group_name, a) in items.items():
-        status = data.work_status(a, now)
+        status = data.work_status(a, now, course)
         submission = a.get("submission") or {}
         flagged = key in missing or submission.get("missing")
         if status["state"] in {"excused", "unpublished", "submitted_ungraded"}:
@@ -200,25 +200,28 @@ def briefing(
         )
         # Calendar and assignment exams are represented directly so their IDs
         # survive and two events on the same day aren't collapsed.
+        contexts = data.exam_contexts(exams["exams"])
         for event in c.get("calendar", []):
+            context = contexts.get(("calendar", event["id"]), {})
             title = event.get("title") or ""
             sections = data.exam_sections(title) if data.EXAM.search(title) else []
             if sections and data.exam_applies_to_student(c, sections) is not True:
                 continue
             start = data.parse_time(event.get("start_at"))
-            stop = data.parse_time(event.get("end_at"))
+            stop = data.parse_time(event.get("end_at") or context.get("end_at"))
             if not start or start >= end or (stop or start) <= now:
                 continue
             events.append(
                 {
+                    **context,
                     "id": f"{cid}:calendar:{event['id']}",
                     "course": c.get("course_code"),
                     "kind": "exam"
                     if data.EXAM.search(event.get("title") or "")
                     else "event",
                     "title": event.get("title"),
-                    "url": event.get("html_url"),
-                    "location": event.get("location_name"),
+                    "url": event.get("html_url") or context.get("url"),
+                    "location": event.get("location_name") or context.get("location"),
                     "all_day": bool(event.get("all_day")),
                     "start_at": start.astimezone(zone).isoformat(),
                     "end_at": stop.astimezone(zone).isoformat() if stop else None,
@@ -253,6 +256,7 @@ def briefing(
                 {
                     "id": f"{cid}:{exam['kind']}:{exam['date']}:{index}",
                     **exam,
+                    "sources": [exam["primary_source"]],
                     "date": start.astimezone(zone).date().isoformat()
                     if start
                     else exam["date"],

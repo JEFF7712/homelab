@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA = 1
-VERSION = "0.7.0"
+VERSION = "0.8.0"
 # UW–Madison letter scale; individual syllabi may set their own cutoffs.
 DEFAULT_TARGETS = {"A": 93.0, "AB": 88.0, "B": 83.0, "BC": 78.0, "C": 70.0}
 DEFAULT_BASE_URL = "https://canvas.wisc.edu"
@@ -665,7 +665,9 @@ def assignment_state(assignment: dict[str, Any], now: dt.datetime) -> str:
     return "upcoming"
 
 
-def work_status(assignment: dict[str, Any], now: dt.datetime) -> dict[str, Any]:
+def work_status(
+    assignment: dict[str, Any], now: dt.datetime, course: dict[str, Any] | None = None
+) -> dict[str, Any]:
     """What the assignment asks of you, kept apart from what Canvas can see.
 
     requires_student_action is True, False or None (unknown); completion is
@@ -703,8 +705,36 @@ def work_status(assignment: dict[str, Any], now: dt.datetime) -> dict[str, Any]:
         completion = "not_done"
     else:
         completion = "unknown" if action is not False else "not_done"
+    source = None
+    policy = (course or {}).get("grading_policy", {}).get("homework_platform")
+    if (
+        platform == "external tool"
+        and policy
+        and re.search(
+            r"\b(?:hw|homework)(?=\d|\b)", assignment.get("name", ""), re.IGNORECASE
+        )
+    ):
+        platform = policy["value"]
+        source = policy["source"]
+    needed = (
+        False
+        if completion == "done" or state == "unpublished" or action is False
+        else None
+        if completion == "unknown" or action is None
+        else True
+    )
     return {
         "state": state,
+        "assignment_requires_student_work": action,
+        "action_needed_now": needed,
+        "action_reason": None
+        if needed is False
+        else "verify completion"
+        if needed is None
+        else "missing"
+        if state == "missing"
+        else "no submission recorded",
+        **({"platform_source": source} if source else {}),
         "counts_toward_grade": counts,
         "requires_canvas_submission": canvas,
         "requires_student_action": action,
@@ -735,7 +765,7 @@ def upcoming_assignments(
                     "due_at": assignment["due_at"],
                     "points_possible": assignment.get("points_possible"),
                     "id": assignment.get("id"),
-                    **work_status(assignment, now),
+                    **work_status(assignment, now, c),
                     "url": assignment.get("html_url"),
                 }
             )
@@ -762,6 +792,31 @@ def find_assignment(course: dict[str, Any], query: str | int) -> dict[str, Any]:
             f"no assignment matches {text!r} in {course.get('course_code')}"
         )
     raise CanvasLookupError(f"{text!r} matches several assignments: {names}")
+
+
+def embedded_criteria(markup: str | None) -> list[dict[str, str]]:
+    """Only read explicit two-column criterion tables with a header."""
+    criteria = []
+    for table in re.findall(
+        r"<table\b[^>]*>(.*?)</table>", markup or "", re.IGNORECASE | re.DOTALL
+    ):
+        header = False
+        for row in re.findall(
+            r"<tr\b[^>]*>(.*?)</tr>", table, re.IGNORECASE | re.DOTALL
+        ):
+            cells = [
+                html_to_text(cell).strip()
+                for cell in re.findall(
+                    r"<t[dh]\b[^>]*>(.*?)</t[dh]>", row, re.IGNORECASE | re.DOTALL
+                )
+            ]
+            if len(cells) != 2 or not all(cells):
+                continue
+            if cells[0].casefold() in {"criterion", "criteria", "evaluation criteria"}:
+                header = True
+            elif header:
+                criteria.append({"criterion": cells[0], "details": cells[1]})
+    return criteria
 
 
 def assignment_detail(
@@ -800,13 +855,14 @@ def assignment_detail(
         "unlock_at": assignment.get("unlock_at"),
         "lock_at": assignment.get("lock_at"),
         "points_possible": assignment.get("points_possible"),
-        **work_status(assignment, now),
+        **work_status(assignment, now, course),
         "submission_types": assignment.get("submission_types"),
         "allowed_attempts": assignment.get("allowed_attempts"),
         "instructions": html_to_text(assignment.get("description")),
         "links": html_links(assignment.get("description")),
         "images": html_images(assignment.get("description"), course),
         "rubric": rubric,
+        "instruction_criteria": embedded_criteria(assignment.get("description")),
         "submission": {
             "submitted_in_canvas": _submitted(submission),
             **{
@@ -1297,6 +1353,7 @@ def exam_schedule(
                     event["start_at"],
                     {
                         "kind": "calendar",
+                        "event_id": event.get("id"),
                         "title": event.get("title"),
                         "url": event.get("html_url"),
                     },
@@ -1399,6 +1456,26 @@ def exam_schedule(
                 else None,
             }
         )
+    for exam in entries.values():
+        sources = exam["sources"]
+        # Prefer a dedicated notice to recurring course home pages.
+        primary = max(
+            sources,
+            key=lambda source: (
+                bool(source.get("url")),
+                source["kind"] == "calendar",
+                bool(
+                    re.search(
+                        r"\b(?:final|exam|midterm)s?\b",
+                        source.get("title") or "",
+                        re.IGNORECASE,
+                    )
+                ),
+            ),
+        )
+        exam.update(primary_source=primary, corroborating_source_count=len(sources) - 1)
+        if not exam.get("url"):
+            exam["url"] = primary.get("url")
     exams = sorted(entries.values(), key=lambda e: (e["date"], e["course"] or ""))
     return {
         "exams": exams,
@@ -1411,6 +1488,40 @@ def exam_schedule(
     }
 
 
+def exam_contexts(exams: list[dict[str, Any]]) -> dict[tuple[str, int], dict[str, Any]]:
+    """Join merged instructor evidence back to original Canvas rows by ID."""
+    contexts = {}
+    for exam in exams:
+        for source in exam["sources"]:
+            kind = source["kind"]
+            identifier = (
+                source.get("event_id")
+                if kind == "calendar"
+                else source.get("assignment_id")
+            )
+            if identifier is None:
+                continue
+            contexts[kind, identifier] = {
+                key: exam[key]
+                for key in (
+                    "location",
+                    "url",
+                    "start_at",
+                    "end_at",
+                    "time",
+                    "primary_source",
+                    "corroborating_source_count",
+                    "applicable_sections",
+                    "applies_to_student",
+                    "confidence",
+                    "date",
+                    "exam_type",
+                )
+                if exam.get(key) is not None
+            }
+    return contexts
+
+
 def schedule(
     snapshot: dict[str, Any],
     now: dt.datetime,
@@ -1421,6 +1532,8 @@ def schedule(
     """One timeline: calendar events, assignment deadlines and exams."""
     end = now + dt.timedelta(days=days)
     rows = []
+    exams = exam_schedule(snapshot, now, course, file_text=file_text)["exams"]
+    contexts = exam_contexts(exams)
     for c in _courses(snapshot, course):
         for event in c.get("calendar", []):
             title = event.get("title") or ""
@@ -1428,15 +1541,19 @@ def schedule(
             if sections and exam_applies_to_student(c, sections) is not True:
                 continue
             start = parse_time(event.get("start_at"))
+            context = contexts.get(("calendar", event.get("id")), {})
             if start and now <= start <= end:
                 rows.append(
                     {
                         "course": c.get("course_code"),
                         "kind": "event",
+                        **context,
                         "title": event.get("title"),
                         "at": event["start_at"],
-                        "location": event.get("location_name"),
-                        "url": event.get("html_url"),
+                        "end_at": event.get("end_at") or context.get("end_at"),
+                        "location": event.get("location_name")
+                        or context.get("location"),
+                        "url": event.get("html_url") or context.get("url"),
                     }
                 )
         for _, a in _assignments(c):
@@ -1446,13 +1563,17 @@ def schedule(
                     {
                         "course": c.get("course_code"),
                         "kind": "due",
+                        **contexts.get(("assignment", a.get("id", -1)), {}),
                         "title": a["name"],
                         "at": a["due_at"],
                         **{
                             k: v
-                            for k, v in work_status(a, now).items()
+                            for k, v in work_status(a, now, c).items()
                             if k
                             in {
+                                "action_needed_now",
+                                "action_reason",
+                                "assignment_requires_student_work",
                                 "requires_student_action",
                                 "submission_platform",
                                 "completion",
@@ -1461,7 +1582,7 @@ def schedule(
                         "url": a.get("html_url"),
                     }
                 )
-    for exam in exam_schedule(snapshot, now, course, file_text=file_text)["exams"]:
+    for exam in exams:
         if (
             exam["confidence"] != "canvas"
             and exam["date"] <= end.date().isoformat()
@@ -1471,6 +1592,20 @@ def schedule(
             rows.append(
                 {
                     "course": exam["course"],
+                    **{
+                        k: exam.get(k)
+                        for k in (
+                            "location",
+                            "url",
+                            "start_at",
+                            "applicable_sections",
+                            "applies_to_student",
+                            "confidence",
+                            "primary_source",
+                            "corroborating_source_count",
+                            "exam_type",
+                        )
+                    },
                     "kind": f"{exam['kind']} (from syllabus text)",
                     "title": exam["title"],
                     "at": exam.get("start_at") or exam["date"],
@@ -1594,6 +1729,8 @@ def project_grade(
     group_weights: dict[str, float] | None = None,
     group_rules: dict[str, dict[str, int]] | None = None,
     now: dt.datetime | None = None,
+    assignment_scores: dict[str, float] | None = None,
+    group_scores: dict[str, float] | None = None,
 ) -> dict[str, Any]:
     """Current percentage and the average needed on work not yet scored.
 
@@ -1638,6 +1775,7 @@ def project_grade(
             items.append(
                 {
                     "name": assignment["name"],
+                    "id": assignment.get("id"),
                     "points": float(assignment["points_possible"]),
                     "score": float(score) if score is not None else None,
                     "kind": kind,
@@ -1795,6 +1933,54 @@ def project_grade(
             earned, possible = earned + e, possible + p
         return 100 * earned / possible if possible else None
 
+    current = percent(None, None)
+    assumptions = []
+    for scores, is_group in ((group_scores, True), (assignment_scores, False)):
+        if scores is None:
+            continue
+        if not isinstance(scores, dict):
+            raise CanvasLookupError("Scenario scores must be maps of percentages")
+        for label, score in scores.items():
+            if (
+                isinstance(score, bool)
+                or not isinstance(score, (int, float))
+                or not 0 <= score <= 100
+            ):
+                raise CanvasLookupError(
+                    "Scenario scores must be percentages from 0 to 100"
+                )
+            if is_group:
+                chosen = _match_group(groups, label)
+                if not chosen or not chosen["items"] or chosen.get("fixed"):
+                    raise CanvasLookupError(
+                        f"Unknown, empty or repeated group {label!r}"
+                    )
+                chosen["fixed"] = True
+                items = chosen["items"]
+            else:
+                matches = [
+                    (g, i)
+                    for g in groups
+                    for i in g["items"]
+                    if str(i.get("id")) == label or _norm(i["name"]) == _norm(label)
+                ]
+                if (
+                    len(matches) != 1
+                    or matches[0][0].get("fixed")
+                    or matches[0][1].get("fixed")
+                ):
+                    raise CanvasLookupError(
+                        f"Unknown, ambiguous or conflicting assignment {label!r}"
+                    )
+                items = [matches[0][1]]
+            for item in items:
+                item.update(
+                    kind="graded", score=item["points"] * score / 100, fixed=True
+                )
+            assumptions.append(
+                {"group" if is_group else "assignment": label, "percent": score}
+            )
+
     unknown_work = [
         {
             "name": i["name"],
@@ -1807,7 +1993,6 @@ def project_grade(
         if i["kind"] == "unknown"
     ]
     has_unknown = bool(unknown_work)
-    current = percent(None, None)
     floor = percent(0.0, 0.0)
     ceiling = percent(1.0, 1.0)
     if floor is not None and ceiling is not None and floor > ceiling + 1e-9:
@@ -1909,6 +2094,11 @@ def project_grade(
         "has_unknown_scores": has_unknown,
         "weighted_groups": weighted,
         "current_percent": rounded(current),
+        "score_assumptions": assumptions,
+        "variables": [
+            i["name"] for g in groups for i in g["items"] if i["kind"] != "graded"
+        ]
+        + [g["name"] for g in groups if weighted and g["weight"] and not g["items"]],
         "if_zero_on_remaining": rounded(floor),
         "if_perfect_on_remaining": rounded(ceiling),
         "bounds": {
@@ -2172,10 +2362,25 @@ def _pair_key(name: str) -> str:
 def lecture_number(name: str) -> float:
     """The lecture number: "CHEM562_F2026_L12.pdf" -> 12, not 562."""
     words = _words(name)
-    found = re.search(r"\b(?:lectures?|lec|l) (\d+)\b", words) or re.search(
-        r"\d+", words
+    found = re.search(r"\b(?:lectures?|lec|l) (\d+)\b", words)
+    if not found or (
+        found[1].startswith("0")
+        and re.search(
+            r"\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]* \d+", words
+        )
+    ):
+        return math.inf
+    return int(found[1])
+
+
+def lecture_key(name: str) -> str:
+    return " ".join(
+        re.sub(
+            r"\b(?:unannotated|annotated|blank|unmarked|marked up|completed)\b",
+            "",
+            _words(name),
+        ).split()
     )
-    return int(found.group(found.lastindex or 0)) if found else math.inf
 
 
 MAX_TOPICS = 15
@@ -2256,11 +2461,17 @@ def course_overview(
     cached = extracted = pages = transcribed = 0
     for item in seen.values():
         f, types = item["entry"], item["types"]
-        text = file_text(f) if file_text and f.get("local_path") else None
+        text = (
+            file_text(f)
+            if detail == "full" and file_text and f.get("local_path")
+            else None
+        )
         cached += bool(f.get("local_path"))
-        extracted += text is not None
+        extracted += any(page.strip() for page in text or [])
         pages += len(text or [])
-        transcript: dict[str, Any] = (transcripts(f) if transcripts else None) or {}
+        transcript: dict[str, Any] = (
+            transcripts(f) if detail == "full" and transcripts else None
+        ) or {}
         transcribed += len(transcript.get("pages", {}))
         brief: dict[str, Any] = {"file_id": f["id"], "name": f.get("display_name")}
         if text is not None:
@@ -2282,7 +2493,18 @@ def course_overview(
             else:
                 group.setdefault("papers", []).append(brief)
         elif "lecture" in types and "solution" not in types:
-            lecture = {**brief, "folder": f.get("folder")}
+            name = f.get("display_name") or ""
+            number = lecture_number(name)
+            sections = exam_sections(f.get("folder") or "") or (
+                exam_sections(name) if number == math.inf else []
+            )
+            lecture = {
+                **brief,
+                "folder": f.get("folder"),
+                "lecture_number": None if number == math.inf else number,
+                "applicable_sections": sections,
+                "student_section_match": exam_applies_to_student(course, sections),
+            }
             if transcript.get("pages"):
                 lecture["transcribed_pages"] = len(transcript["pages"])
                 lecture["topics"] = transcript_topics(transcript)
@@ -2302,12 +2524,7 @@ def course_overview(
     videos = course_videos(course, captions)
     groups: dict[str, list[dict[str, Any]]] = {}
     for lecture in lectures:
-        key = re.sub(
-            r"\b(?:unannotated|annotated|blank|unmarked|marked up)\b",
-            "",
-            _words(lecture["name"] or ""),
-        )
-        groups.setdefault(" ".join(key.split()), []).append(lecture)
+        groups.setdefault(lecture_key(lecture["name"] or ""), []).append(lecture)
     up_next = [
         exam for exam in schedule["exams"] if exam["applies_to_student"] is not False
     ]
@@ -2330,7 +2547,8 @@ def course_overview(
                             "confidence",
                         )
                     },
-                    "source": exam["sources"][0],
+                    "location": exam.get("location"),
+                    "source": exam.get("primary_source") or exam["sources"][0],
                 }
                 for exam in up_next[:5]
             ],
@@ -2343,7 +2561,9 @@ def course_overview(
                         {k: item[k] for k in ("name", "file_id")} for item in variants
                     ],
                 }
-                for variants in list(groups.values())[-5:]
+                for variants in [
+                    v for v in groups.values() if v[0].get("lecture_number") is not None
+                ][-5:]
             ],
             "coverage": {
                 **file_coverage(course),
@@ -2832,6 +3052,54 @@ def _hit_key(hit: dict[str, Any]) -> tuple[Any, ...]:
     return (hit["course"], hit["kind"], hit["title"], hit.get("page_number"))
 
 
+# Explicit, inspectable vocabulary bridges. Never lower the embedding threshold.
+_CONCEPTS = {
+    "central limit theorem": (
+        r"\b(?:averages?|sums?|means?)\b",
+        r"\b(?:independent|samples?|observations?)\b",
+        r"\b(?:normal(?:ly)?|gaussian|bell[ -]shaped)\b",
+    ),
+    "law of large numbers": (
+        r"\b(?:mean|average)\b",
+        r"\bconverg\w*",
+        r"\b(?:expectation|expected|population)\b",
+    ),
+    "bayes theorem": (
+        r"\bprior\b",
+        r"\b(?:update|posterior)\b",
+        r"\b(?:data|evidence|probability)\b",
+    ),
+}
+
+
+def concept_query(query: str) -> str | None:
+    for concept, conditions in _CONCEPTS.items():
+        if all(re.search(pattern, query, re.IGNORECASE) for pattern in conditions):
+            return concept
+    return None
+
+
+def _role(hit: dict[str, Any]) -> str:
+    title = hit["title"].lower()
+    excerpt = hit.get("excerpt", "")
+    if (
+        re.search(r"(?im)^\s*(bibliography|references|works cited)\s*$", excerpt)
+        or len(re.findall(r"\b(?:19|20)\d\d[a-z]?\b", excerpt)) >= 4
+    ):
+        return "bibliography"
+    if "syllabus" in title or hit["kind"] == "syllabus":
+        return "administrative"
+    if re.search(r"\b(?:worked example|example \d+)\b", excerpt, re.IGNORECASE):
+        return "worked_example"
+    if "solution" in hit["types"]:
+        return "solution"
+    if "exam" in hit["types"]:
+        return "problem_statement"
+    if "handout" in title or "lecture" in hit["types"]:
+        return "instructional_content"
+    return "unknown"
+
+
 def search_materials(
     snapshot: dict[str, Any],
     query: str,
@@ -2861,6 +3129,33 @@ def search_materials(
     files = {f["id"]: (f, c) for c in courses for f in c.get("files", [])}
     filtered = bool(resource_types or exclude_types or folder)
 
+    expanded = concept_query(query) if mode != "keyword" else None
+
+    def rerank(hits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+        reference_query = re.search(
+            r"\b(?:bibliography|references|syllabus|schedule|policy)\b",
+            query,
+            re.IGNORECASE,
+        )
+
+        def priority(pair: tuple[int, dict[str, Any]]) -> float:
+            rank, hit = pair
+            role = hit["page_role"]
+            penalty = (
+                0
+                if reference_query
+                else {
+                    "administrative": 8,
+                    "bibliography": 15,
+                    "instructional_content": -1.5,
+                }.get(role, 0)
+            )
+            if (expanded or query).lower() in hit.get("excerpt", "").lower():
+                penalty -= 2
+            return rank + penalty
+
+        return [hit for _, hit in sorted(enumerate(hits), key=priority)][:limit]
+
     def keep(hit: dict[str, Any]) -> bool:
         match = files.get(hit.get("file_id"))
         if match is None:
@@ -2871,6 +3166,9 @@ def search_materials(
             hit["types"] = file_types(entry, owner)
             if entry.get("cache_stale"):
                 hit["cache_stale"] = True
+        hit["page_role"] = _role(hit)
+        if hit["kind"] == "transcription":
+            hit["verify_with_image"] = True
         if folder and (
             entry is None or folder.lower() not in (entry.get("folder") or "").lower()
         ):
@@ -2895,13 +3193,22 @@ def search_materials(
         )
 
     keyword = [] if mode == "semantic" and semantic else lexical()
+    if expanded:
+        additional = [
+            {**hit, "expanded_query": expanded}
+            for hit in _keyword_hits(
+                courses, snapshot, expanded, file_text, transcripts, captions
+            )
+            if keep(hit)
+        ]
+        keyword = _distinct([*additional, *keyword])
     if semantic is None or mode == "keyword":
-        return keyword[:limit]
+        return rerank(keyword)
     by_id = {c["id"]: c for c in courses}
     meaning = []
     # Filters drop candidates, so they draw from a deeper semantic ranking.
     depth = 400 if filtered else max(limit, 50)
-    for similarity, info in semantic(query, set(by_id), depth):
+    for similarity, info in semantic(expanded or query, set(by_id), depth):
         c = by_id[info["course_id"]]
         hit = {
             "course": c.get("course_code"),
@@ -2932,8 +3239,20 @@ def search_materials(
             meaning.append(hit)
     if mode == "semantic":
         if meaning:
-            return [{**h, "match": "semantic"} for h in meaning[:limit]]
-        return [{**h, "match": "keyword"} for h in lexical()[:limit]]
+            if expanded:
+                return rerank(
+                    _distinct(
+                        [
+                            *keyword,
+                            *[
+                                {**h, "match": "semantic", "expanded_query": expanded}
+                                for h in meaning
+                            ],
+                        ]
+                    )
+                )
+            return rerank([{**h, "match": "semantic"} for h in meaning])
+        return rerank(keyword or lexical())
     fused: dict[tuple[Any, ...], dict[str, Any]] = {}
     for source, hits in (("keyword", keyword), ("semantic", meaning)):
         for rank, hit in enumerate(hits):
@@ -2954,9 +3273,9 @@ def search_materials(
             if source == "semantic":
                 entry["similarity"] = hit["similarity"]
                 entry["confidence"] = hit.get("confidence")
-    ranked = _distinct(sorted(fused.values(), key=lambda h: h["rrf"], reverse=True))[
-        :limit
-    ]
+    ranked = rerank(
+        _distinct(sorted(fused.values(), key=lambda h: h["rrf"], reverse=True))
+    )
     for hit in ranked:
         matched = hit.pop("matched")
         hit["match"] = "both" if len(set(matched)) == 2 else matched[0]

@@ -210,6 +210,7 @@ def _study_citations(
     semantic: data.SemanticSearch | None,
     transcripts: data.Transcripts | None,
     captions: data.Captions | None,
+    exclusions: list[re.Pattern[str]] | None = None,
 ) -> list[dict[str, Any]]:
     hits = data.search_materials(
         snapshot,
@@ -227,6 +228,26 @@ def _study_citations(
     for hit in hits:
         if not hit.get("page_number") and not hit.get("start"):
             continue
+        if exclusions:
+            evidence = [hit.get("excerpt", "")]
+            if hit.get("file_id") and hit.get("page_number"):
+                entry = next(
+                    (f for f in course.get("files", []) if f["id"] == hit["file_id"]),
+                    None,
+                )
+                if not entry:
+                    continue
+                number = hit["page_number"]
+                pages = (file_text(entry) if file_text else None) or []
+                scan = (transcripts(entry) if transcripts else None) or {}
+                evidence.extend(
+                    [
+                        pages[number - 1] if 1 <= number <= len(pages) else "",
+                        scan.get("pages", {}).get(number, ""),
+                    ]
+                )
+            if any(pattern.search(" ".join(evidence)) for pattern in exclusions):
+                continue
         citation = {
             key: hit[key]
             for key in (
@@ -321,6 +342,32 @@ def exam_study_guide(
         queries = [
             (row["text"], "instructor scope") for row in scope if row["role"] == "topic"
         ][:MAX_TOPICS]
+    exclusions = []
+    for statement in scope:
+        if statement["role"] != "exclusion":
+            continue
+        text = statement["text"]
+        if re.search(r"conditional (?:distributions?|densit\w+)", text, re.IGNORECASE):
+            exclusions.append(
+                re.compile(
+                    r"\bconditional\s+(?:distributions?|densit\w+|pdf|pmf|cdf)\b|\b(?:pdf|density|distribution)\b.{0,80}\bgiven\b",
+                    re.IGNORECASE | re.DOTALL,
+                )
+            )
+        if re.search(r"conditional expectations?", text, re.IGNORECASE):
+            exclusions.append(
+                re.compile(
+                    r"\bconditional\s+expectations?\b|\bE\s*[\[(][^\])]{1,40}(?:\||\\mid)",
+                    re.IGNORECASE,
+                )
+            )
+        prefix = SCOPE_EXCLUSION.split(text)[0].strip(" .-")
+        if prefix and len(prefix.split()) <= 6:
+            exclusions.append(
+                re.compile(r"\b" + re.escape(prefix) + r"\b", re.IGNORECASE)
+            )
+    if exclusions:
+        result["instructor_scope"]["practice_screening"] = "page-level heuristic"
     groups = []
     for query, basis in dict.fromkeys(queries):
         if not re.search(r"\w{2,}", query):
@@ -346,6 +393,7 @@ def exam_study_guide(
             semantic,
             transcripts,
             captions,
+            exclusions,
         )
         groups.append(
             {"text": query, "basis": basis, "review": review, "practice": practice}

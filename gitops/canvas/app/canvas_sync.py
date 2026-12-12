@@ -32,6 +32,7 @@ import canvas_data as data
 import canvas_kaltura
 import canvas_notify
 import canvas_pdf
+import canvas_policy
 import canvas_semantic as semantic_index
 import canvas_vision
 import canvas_youtube
@@ -404,6 +405,11 @@ class Syncer:
                 course["sections_complete"] = all(
                     codes.get(section_id) for section_id in section_ids
                 )
+            course["grading_policy"] = canvas_policy.extract(
+                {"base_url": self.config.base_url},
+                course,
+                data.file_text_loader(self.config.data),
+            )
             courses.append(course)
         current = {c["id"] for c in courses}
         # Courses leave the active list when a term ends; keep their last
@@ -847,6 +853,24 @@ class Syncer:
                 submission = by_assignment.get(assignment.get("id"))
                 if not submission:
                     continue
+                # Never persist signed attachment URLs or promote private submissions to course files.
+                attachments = [
+                    {
+                        **pick(f, ("id", "display_name", "size", "content-type")),
+                        "source": "submission",
+                    }
+                    for f in submission.get("attachments") or []
+                ]
+                for comment in submission.get("submission_comments") or []:
+                    attachments.extend(
+                        {
+                            **pick(f, ("id", "display_name", "size", "content-type")),
+                            "source": "comment",
+                        }
+                        for f in comment.get("attachments") or []
+                    )
+                if attachments:
+                    assignment["submission_attachments"] = attachments
                 comments = [
                     {
                         "author": c.get("author_name"),
