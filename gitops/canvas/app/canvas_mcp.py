@@ -21,6 +21,7 @@ import json
 import os
 import sys
 import tempfile
+from collections import Counter
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -173,7 +174,7 @@ TOOLS: list[dict[str, Any]] = [
             "Canvas drop rules apply; weighted groups with nothing posted count as "
             "remaining. Supply syllabus policy Canvas lacks with future_work, "
             "group_weights and group_rules; duplicates of Canvas work are rejected. "
-            "Present letters as definitive only when projection_complete is true; "
+            "Read target_results for statuses. Partial model figures in diagnostics are not actionable. "
             "with unknown scores, needed_average_on_unscored_percent replaces "
             "needed_average_on_remaining_percent."
         ),
@@ -396,7 +397,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "read_course_file",
         "description": (
-            "Contents of a cached course file by id. For PDFs, mode=auto (default) "
+            "Contents of a cached course file or cached submission PDF by id. For PDFs, mode=auto (default) "
             "returns extracted text for typed pages and a rendered page image for "
             "handwritten notes, scans, diagrams and equation-heavy pages, where "
             "extracted text is missing or garbled; each page says what was sent "
@@ -490,6 +491,19 @@ TOOLS: list[dict[str, Any]] = [
                     "type": "string",
                     "description": "Assignment ID or distinctive part of its name",
                 },
+                "intent": {
+                    "type": "string",
+                    "enum": list(canvas_materials.INTENTS),
+                    "default": "complete",
+                    "description": "Learn and practice exclude labeled solutions. Verify prefers answer keys. Complete favors direct assignment links.",
+                },
+                "prefer_types": canvas_query.array(
+                    "string", enum=list(data.FILE_TYPES + data.KIND_TYPES)
+                ),
+                "exclude_types": canvas_query.array(
+                    "string", enum=list(data.FILE_TYPES + data.KIND_TYPES)
+                ),
+                "include_related_problems": {"type": "boolean", "default": True},
                 "focus": {
                     "type": "string",
                     "maxLength": 500,
@@ -841,6 +855,7 @@ class Server:
         fenced: bool = True,
         deps: Path | None = None,
         lock_path: Path | None = None,
+        structured_only: bool = False,
     ) -> None:
         self.data_dir = data_dir
         self.deps = deps or Path(os.environ.get("CANVAS_DEPS", "/deps"))
@@ -850,6 +865,7 @@ class Server:
         self.clock = clock or (lambda: dt.datetime.now(dt.UTC))
         self.tools = enabled_tools(scopes)
         self.fenced = fenced
+        self.structured_only = structured_only
         self.file_text = data.file_text_loader(data_dir)
         self.transcripts = data.transcript_loader(data_dir)
         self.captions = data.caption_loader(data_dir)
@@ -925,6 +941,19 @@ class Server:
             and (vector_files / f"{f['id']}.json").is_file()
             for f in extractable
         )
+        caption_gaps: Counter[str] = Counter()
+        for video in course.get("videos", []):
+            if self.captions(video) is not None:
+                continue
+            error = str(video.get("captions_error") or "")
+            reason = (
+                "metadata_access_denied"
+                if "LTI metadata unavailable (HTTP 403)" in error
+                else "unpublished"
+                if error == "no captions published"
+                else "unavailable"
+            )
+            caption_gaps[reason] += 1
         coverage: dict[str, Any] = {
             "course": course.get("course_code"),
             **data.file_coverage(course),
@@ -941,12 +970,24 @@ class Server:
             ),
             "pages": len(course.get("pages", [])),
             "videos": len(course.get("videos", [])),
-            "videos_with_transcripts": sum(
-                self.captions(v) is not None for v in course.get("videos", [])
-            ),
+            "videos_with_transcripts": len(course.get("videos", []))
+            - caption_gaps.total(),
+            "caption_gaps": dict(caption_gaps),
         }
         if course.get("errors"):
             coverage["errors"] = course["errors"]
+        gaps = {
+            "sources": bool(
+                coverage["source_errors"] or coverage["inaccessible_file_links"]
+            ),
+            "downloads": coverage["cached"] < len(files)
+            or bool(coverage["stale_files"]),
+            "extraction": extracted < len(extractable),
+            "index_files": vector_count < len(extractable),
+            "captions": bool(caption_gaps),
+        }
+        coverage["limitations"] = [k for k, v in gaps.items() if v]
+        coverage["coverage_state"] = "partial" if any(gaps.values()) else "unknown"
         return coverage
 
     def read_files(
@@ -1034,12 +1075,12 @@ class Server:
             item = dict(item)
             if "_structured" in item:
                 same = item["text"] == json.dumps(
-                    item["_structured"], indent=1, default=str
+                    item["_structured"], separators=(",", ":"), default=str
                 )
                 item["_structured"] = fence(item["_structured"])
                 if same:  # text mirrors the payload; a header may be smaller
                     item["text"] = json.dumps(
-                        item["_structured"], indent=1, default=str
+                        item["_structured"], separators=(",", ":"), default=str
                     )
             elif item.get("type") == "text" and name in FILE_READERS:
                 item["text"] = fence(item["text"], "text")
@@ -1217,6 +1258,10 @@ class Server:
                 self.semantic_index.search if self.semantic_index.available() else None,
                 args.get("focus", ""),
                 args.get("limit", 6),
+                intent=args.get("intent", "complete"),
+                prefer_types=args.get("prefer_types"),
+                exclude_types=args.get("exclude_types"),
+                include_related_problems=args.get("include_related_problems", True),
             )
         elif name == "search_course_materials":
             index = self.semantic_index if self.semantic_index.available() else None
@@ -1362,7 +1407,23 @@ class Server:
         if not MIN_DPI <= dpi <= MAX_DPI:
             raise ToolError(f"dpi must be between {MIN_DPI} and {MAX_DPI}")
         snapshot = self.snapshot()
-        course, entry = data.find_file(snapshot, file_id)
+        try:
+            course, entry = data.find_file(snapshot, file_id)
+        except data.CanvasLookupError:
+            if not {"query_submissions", "read_course_file"} <= self.tools:
+                raise
+            item = next(
+                (
+                    (c, f)
+                    for c in snapshot["courses"]
+                    for f in c.get("submission_files", [])
+                    if f["id"] == file_id
+                ),
+                None,
+            )
+            if item is None:
+                raise
+            course, entry = item
         path = self.cached_path(entry)
         mime = entry.get("content_type") or "application/octet-stream"
         info = {
@@ -1378,7 +1439,10 @@ class Server:
             "cache_stale": bool(entry.get("cache_stale")),
             "url": data.file_url(snapshot, course, file_id),
         }
-        if mode == "text":
+        if entry.get("private_submission"):
+            info["private_submission"] = True
+            info.pop("url")
+        elif mode == "text":
             return self.text_pages(entry, info, first_page, last_page)
         if mime == "application/pdf" and mode != "document":
             return self.pdf_pages(
@@ -1477,12 +1541,17 @@ class Server:
         try:
             pdfium = canvas_pdf.load(self.deps, "pypdfium2", self.data_dir / "deps")
         except (ImportError, RuntimeError) as error:
-            if mode == "auto" and self.file_text(entry) is not None:
+            if (
+                mode == "auto"
+                and not entry.get("private_submission")
+                and self.file_text(entry) is not None
+            ):
                 info["images_unavailable"] = f"PDF rendering is not installed: {error}"
                 return self.text_pages(entry, info, first_page, last_page)
             raise ToolError(f"PDF page rendering is unavailable: {error}") from error
-        cached = self.file_text(entry)
-        transcript = self.transcripts(entry) or {"pages": {}}
+        private = entry.get("private_submission")
+        cached = None if private else self.file_text(entry)
+        transcript = (None if private else self.transcripts(entry)) or {"pages": {}}
         content: list[dict[str, Any]] = []
         returned: list[dict[str, Any]] = []
         chunks: list[str] = []
@@ -1615,7 +1684,10 @@ def _pdfium_text(page: Any) -> str:
 def _text(value: Any, structured: dict[str, Any] | None = None) -> dict[str, Any]:
     """JSON text for language models; the same data (or `structured`) is also
     returned as MCP structuredContent for programmatic clients."""
-    content = {"type": "text", "text": json.dumps(value, indent=1, default=str)}
+    content = {
+        "type": "text",
+        "text": json.dumps(value, separators=(",", ":"), default=str),
+    }
     payload = structured if structured is not None else value
     if isinstance(payload, dict):
         content["_structured"] = json.loads(json.dumps(payload, default=str))
@@ -1666,9 +1738,13 @@ def handle(server: Server, message: dict[str, Any]) -> dict[str, Any] | None:
                 reply["result"]["structuredContent"] = structured[0]
                 # Only opt in when the caller consumes structuredContent.
                 meta = params.get("_meta")
+                compact = (
+                    meta.get("canvas/structuredOnly", server.structured_only)
+                    if isinstance(meta, dict)
+                    else server.structured_only
+                )
                 if (
-                    isinstance(meta, dict)
-                    and meta.get("canvas/structuredOnly") is True
+                    compact is True
                     and params["name"] not in FILE_READERS
                     and len(content) == 1
                 ):
@@ -1817,6 +1893,7 @@ def main(argv: list[str]) -> None:
         data_dir,
         scopes=scopes,
         fenced=os.environ.get("CANVAS_MCP_FENCE", "1") != "0",
+        structured_only=os.environ.get("CANVAS_MCP_STRUCTURED_ONLY") == "1",
     )
     if len(argv) > 1 and argv[1] == "serve-http":
         verifier = AccessVerifier(

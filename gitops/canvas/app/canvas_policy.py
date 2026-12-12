@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import datetime as dt
 import re
+from decimal import Decimal
 from typing import Any
 
 import canvas_data as data
@@ -15,11 +16,49 @@ _COMPONENT = re.compile(
 )
 
 
+POLICY_VERSION = 2
+_LETTERS = ("A", "AB", "B", "BC", "C", "D")
+_PERCENT = r"(\d{1,3}(?:\.\d{1,2})?)\s*%"
+_SCALE_ROW = re.compile(
+    r"(?<!\w)(AB|BC|A|B|C|D)\s*:?\s*(?:(≥|>=)\s*)?"
+    + _PERCENT
+    + r"(?:\s*(?:[-–—−]|to)\s*"
+    + _PERCENT
+    + r")?",
+    re.IGNORECASE,
+)
+
+
+def _percentage_table(text: str) -> Row:
+    """Accept a complete contiguous table with consistent endpoint precision."""
+    rows = list(_SCALE_ROW.finditer(text))
+    if tuple(row[1].upper() for row in rows) != _LETTERS:
+        return {}
+    result = {}
+    upper = Decimal(100)
+    end = rows[0].start()
+    for row in rows:
+        letter, minimum, low, high = row.groups()
+        if text[end : row.start()].strip(" \t\r\n,;|") or bool(minimum) == bool(high):
+            return {}
+        if minimum != rows[0][2] or not 0 < Decimal(low) < upper:
+            return {}
+        if high:
+            limit = Decimal(high)
+            step = Decimal(1).scaleb(-len(high.partition(".")[2]))
+            if limit != (upper - step if result else upper) or limit < Decimal(low):
+                return {}
+        upper = Decimal(low)
+        result[letter.upper()] = float(upper)
+        end = row.end()
+    return result
+
+
 def _cutoffs(text: str) -> Row:
     matches = _RANGE.findall(text)
-    if not matches or not re.search(
-        r"grade (?:lines|cutoffs|thresholds)", text, re.IGNORECASE
-    ):
+    if not matches:
+        return _percentage_table(text)
+    if not re.search(r"grade (?:lines|cutoffs|thresholds)", text, re.IGNORECASE):
         return {}
     high = 100
     values = {}
@@ -120,7 +159,14 @@ def extract(snapshot: Row, course: Row, file_text: data.FileText) -> Row:
                 "kind": "syllabus",
                 "url": f"{snapshot.get('base_url') or data.DEFAULT_BASE_URL}/courses/{course['id']}/assignments/syllabus",
             },
-            data.html_to_text(course.get("syllabus_html")),
+            data.html_to_text(
+                re.sub(
+                    r"</t[dh]>",
+                    r"\g<0> ",
+                    course.get("syllabus_html") or "",
+                    flags=re.IGNORECASE,
+                )
+            ),
         )
     ]
     for f in course.get("files", []):
@@ -247,7 +293,7 @@ def project(
     snapshot: Row, course: Row, args: Row, now: dt.datetime, file_text: data.FileText
 ) -> Row:
     policy = course.get("grading_policy")
-    if policy is None:
+    if policy is None or course.get("grading_policy_version") != POLICY_VERSION:
         policy = extract(snapshot, course, file_text)
     components = policy.get("components", {}).get("value", {})
     targets = args.get("targets") or policy.get("targets", {}).get("value")
@@ -305,20 +351,59 @@ def project(
         result["notes"].append(
             "Scheduled exams are missing from the model. Verify their grade contribution before drawing conclusions."
         )
-    if pending or policy["conflicts"] or not targets or (auto and future):
+    incomplete = bool(
+        pending
+        or result["requires_future_work"]
+        or result["assignment_coverage"]["error"]
+        or ("components" in policy["conflicts"] and not manual)
+        or ("targets" in policy["conflicts"] and not args.get("targets"))
+    )
+    if incomplete or not targets or (auto and future):
         result["projection_complete"] = False
-    if not result["projection_complete"] or may_lower:
-        for field in (
-            "needed_average_on_remaining_percent",
-            "needed_average_on_unscored_percent",
-        ):
-            for letter, value in (result[field] or {}).items():
-                if isinstance(value, str) and (
-                    not result["projection_complete"] or value == "out of reach"
-                ):
-                    result[field][letter] = None
+
+    field = (
+        "needed_average_on_unscored_percent"
+        if result["has_unknown_scores"]
+        else "needed_average_on_remaining_percent"
+    )
+    values = result[field] or {}
+    result["target_results"] = []
+    for letter, cutoff in result["policy"]["targets"].items():
+        value = values.get(letter)
+        status = (
+            "insufficient_data"
+            if incomplete
+            or value is None
+            or (value == "secured" and not result["projection_complete"])
+            else "secured"
+            if value == "secured"
+            else "unreachable_under_assumptions"
+            if value == "out of reach"
+            else "attainable"
+        )
+        result["target_results"].append(
+            {
+                "target": letter,
+                "cutoff": cutoff,
+                "status": status,
+                "required_score": value if status == "attainable" else None,
+            }
+        )
+    if incomplete:
+        result["diagnostics"] = {"partial_model": {field: values}}
+        result[field] = None
+        result["notes"].append(
+            "The partial model omits potentially counted work or has conflicting evidence. Its estimates are diagnostic only."
+        )
+    else:
+        for letter, value in values.items():
+            if isinstance(value, str) and (
+                not result["projection_complete"]
+                or (may_lower and value == "out of reach")
+            ):
+                values[letter] = None
     if not result["projection_complete"]:
         result["notes"].append(
-            "Conditional model only. Null targets cannot be determined reliably."
+            "Conditional model only. Check policy sources and assumptions before using a target."
         )
     return result

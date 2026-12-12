@@ -47,8 +47,8 @@ TABLES = {
     "query_events": Table(
         "coursework",
         "Course calendar events by start time. Set include_exams to add dates discovered in course materials.",
-        "course id title start_at end_at location url",
-        "course_id all_day body kind primary_source corroborating_source_count applicable_sections applies_to_student confidence date due_at",
+        "course id event_id title date start_at end_at location url",
+        "course_id all_day body kind primary_source corroborating_source_count applicable_sections applies_to_student confidence due_at",
         "start_at end_at",
         "location all_day kind",
     ),
@@ -178,10 +178,11 @@ def tool(name: str, table: Table) -> Row:
         **PAGE,
     }
     if name == "query_events":
+        props["ids"]["items"] = {"type": ["integer", "string"]}
         props["include_exams"] = {
             "type": "boolean",
             "default": False,
-            "description": "Include applicable exams found in syllabus and pages. Inferred events have no Canvas event ID.",
+            "description": "Include applicable exams found in syllabus and pages. Use string event_id values in ids to retrieve inferred exams or native events.",
         }
     return {
         "name": name,
@@ -197,6 +198,14 @@ TOOLS = [tool(name, table) for name, table in TABLES.items()]
 def validate(value: Any, spec: Row, path: str = "arguments") -> None:
     """Validate the small schema subset used by the composable tools."""
     kind = spec["type"]
+    if isinstance(kind, list):
+        if (
+            type(value) not in (int, str)
+            or isinstance(value, str)
+            and not value.strip()
+        ):
+            raise Error(f"{path} must be an integer or a nonempty string")
+        return
     expected = {
         "object": dict,
         "array": list,
@@ -271,7 +280,7 @@ def _rows(
                     and exam["applies_to_student"] is not True
                 ):
                     continue
-                yield exam
+                yield {**exam, "id": exam["event_id"]}
         for item in c.get(
             "calendar" if name == "query_events" else "announcements", []
         ):
@@ -279,6 +288,9 @@ def _rows(
             yield {
                 **context,
                 **item,
+                "event_id": data.calendar_id(c["id"], item["id"])
+                if "id" in item
+                else None,
                 "kind": "exam"
                 if data.EXAM.search(item.get("title") or "")
                 else "event",
@@ -401,9 +413,14 @@ def query(
     ids = set(args.get("ids", []))
     for cid, c in courses.items():
         for row in _rows(
-            name, snapshot, c, now, args.get("include_exams", False), file_text
+            name,
+            snapshot,
+            c,
+            now,
+            args.get("include_exams", False) or any(isinstance(i, str) for i in ids),
+            file_text,
         ):
-            if ids and row.get("id") not in ids:
+            if ids and row.get("id") not in ids and row.get("event_id") not in ids:
                 continue
             if since or before:
                 at = data.parse_time(row.get(date))
@@ -423,6 +440,8 @@ def query(
 
     def order(row: Row) -> Any:
         value = row[sort]
+        if sort == "id" and name == "query_events":
+            return _event_order(value)
         return (
             data.parse_time(value)
             if sort in dates
@@ -431,7 +450,16 @@ def query(
             else value
         )
 
-    rows.sort(key=lambda r: (r["course_id"], r.get("id") or 0, r.get("field", "")))
+    def _event_order(value: int | str) -> tuple[bool, int | str]:
+        return (isinstance(value, str), value)
+
+    rows.sort(
+        key=lambda r: (
+            r["course_id"],
+            _event_order(r.get("id") or 0),
+            r.get("field", ""),
+        )
+    )
     ordered = sorted(
         (r for r in rows if r.get(sort) is not None),
         key=order,
@@ -442,7 +470,39 @@ def query(
     for row in result["rows"]:
         _enrich(row, set(fields), courses[row["course_id"]], now)
     result["rows"] = [{field: r.get(field) for field in fields} for r in result["rows"]]
-    result["errors"] = {
-        str(cid): c["errors"] for cid, c in courses.items() if c.get("errors")
-    }
+    # ID lookups report failures in relevant sources even when an item is absent.
+    sources = {
+        "query_assignments": {"assignments"},
+        "query_submissions": {"assignments", "feedback"},
+        "query_assignment_history": {"assignments"},
+        "query_announcements": {"announcements"},
+        "query_events": {
+            "calendar",
+            "sections",
+            "assignments",
+            "pages",
+            "files",
+            "linked pages",
+            "linked files",
+        },
+        "query_files": {
+            "files",
+            "folders",
+            "module items",
+            "modules",
+            "linked files",
+            "linked pages",
+            "pages",
+        },
+    }[name]
+    errors = {}
+    for cid, c in courses.items():
+        relevant = {
+            key: value
+            for key, value in (c.get("errors") or {}).items()
+            if not ids or key in sources
+        }
+        if relevant:
+            errors[str(cid)] = relevant
+    result["errors"] = errors
     return result
