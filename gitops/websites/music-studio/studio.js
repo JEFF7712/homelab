@@ -1,3 +1,4 @@
+import { installLighting } from "/light.js";
 import * as T from "/three.js";
 const { OrbitControls, RoundedBoxGeometry } = T;
 const scan = await fetch("/room.json").then((r) => r.json());
@@ -5,23 +6,34 @@ const $ = (s) => document.querySelector(s),
   main = $("main"),
   scene = new T.Scene(),
   cam = new T.PerspectiveCamera(71, 1, 0.02, 80),
-  r = new T.WebGLRenderer({ antialias: false, preserveDrawingBuffer: false });
+  r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false });
 main.append(r.domElement);
 r.setClearColor(0x12141e);
 let orbit = new OrbitControls(cam, r.domElement);
-new ResizeObserver(() => {
+function resize() {
   let w = main.clientWidth,
     h = main.clientHeight;
-  r.setPixelRatio(Math.min(1, Math.sqrt(1400000 / (w * h))));
+  const scale = $("#scale").value;
+  r.setPixelRatio(
+    scale === "auto"
+      ? Math.min(devicePixelRatio, Math.sqrt(2600000 / (w * h)))
+      : scale === "native"
+        ? devicePixelRatio
+        : +scale,
+  );
   r.setSize(w, h);
   cam.aspect = w / h;
   cam.fov = (2 * Math.atan(0.714 / Math.min(1, cam.aspect)) * 180) / Math.PI;
   cam.updateProjectionMatrix();
-}).observe(main);
+}
+new ResizeObserver(resize).observe(main);
+$("#scale").onchange = resize;
 let mat = (c) => new T.MeshLambertMaterial({ color: c, side: T.DoubleSide });
 function add(g, c, x = 0, y = 0, z = 0) {
   let m = new T.Mesh(g, c.isMaterial ? c : mat(c));
   m.position.set(x, y, z);
+  m.receiveShadow = true;
+  m.castShadow = true;
   scene.add(m);
   return m;
 }
@@ -155,6 +167,15 @@ function light(x, y, z, c, p, d) {
 let lamp = light(-4.96, 1.6, -1.8, 0xffdaa4, 1, 3),
   sky = new T.HemisphereLight(0xfffaff, 0xd6c5bb, 1);
 scene.add(sky);
+r.shadowMap.enabled = true;
+r.shadowMap.type = T.PCFShadowMap;
+lamp.castShadow = true;
+lamp.shadow.mapSize.set(512, 512);
+lamp.shadow.bias = -0.004;
+lamp.shadow.normalBias = 0.022;
+shade.castShadow = false;
+r.shadowMap.autoUpdate = false;
+r.shadowMap.needsUpdate = true;
 let views = {
   Windows: [-3.27, 1.28, 1.03, -3.27, 1.37, -2.2],
   Dining: [-0.24, 1.46, 0.94, -0.24, 1.33, -2.2],
@@ -180,17 +201,8 @@ orbit.addEventListener(
   "change",
   () => (ceiling.visible = cam.position.y < 2.51),
 );
-let swatches = [...document.querySelectorAll("input[type=color]")],
-  palette = $("#palette");
-function paint(colors) {
-  swatches.forEach((el, i) => (el.value = colors[i]));
-}
-palette.onchange = () => {
-  if (palette.value === "Twilight") paint(["#386aff", "#9b49ff", "#ff4499"]);
-};
-for (const input of swatches) input.oninput = () => (palette.value = "Custom");
 let strips = [];
-function strip(id, n, path, reverse = false) {
+function strip(id, n, path) {
   let curve = new T.CurvePath();
   for (let i = 1; i < path.length; i++)
     curve.add(
@@ -199,44 +211,17 @@ function strip(id, n, path, reverse = false) {
         new T.Vector3(...path[i]),
       ),
     );
-  let mesh = new T.InstancedMesh(
-      new T.SphereGeometry(0.012, 8, 6),
-      new T.MeshBasicMaterial(),
-      n,
-    ),
-    lights = [];
-  scene.add(mesh);
-  for (let i = 0; i < n; i++)
-    mesh.setMatrixAt(
-      i,
-      new T.Matrix4().setPosition(curve.getPoint(i / (n - 1))),
-    );
-  let count = n > 100 ? 5 : 3;
-  for (let i = 0; i < count; i++) {
-    let p = curve.getPoint((i + 0.5) / count);
-    if (id == "counter") {
-      p.y -= 0.125;
-      p.z -= 0.1;
-      if (p.x < -0.49) p.x -= 0.09;
-    } else p.z += 0.134;
-    lights.push(light(...p.toArray(), 0xffffff, 1, 1.65));
-  }
-  strips.push({ mesh, lights, n, id, reverse });
+  strips.push({ id, n, curve });
 }
 // The two window rails are level despite the scan's different frame heights.
 const windowRail = 2.23;
-function wallStrip(id, pixels, left, right, height, reverse = false) {
-  strip(
-    id,
-    pixels,
-    [
-      [left, height, -2.164],
-      [right, height, -2.164],
-    ],
-    reverse,
-  );
+function wallStrip(id, pixels, left, right, height) {
+  strip(id, pixels, [
+    [left, height, -2.164],
+    [right, height, -2.164],
+  ]);
 }
-wallStrip("left", 51, -4.55, -3.71, windowRail, true);
+wallStrip("left", 51, -4.55, -3.71, windowRail);
 wallStrip("right", 52, -2.87, -1.99, windowRail);
 wallStrip("dining", 119, door.min.x, door.max.x, door.max.y + 0.05);
 strip("counter", 179, [
@@ -245,188 +230,590 @@ strip("counter", 179, [
   [-0.55, 1.091, 1.17],
   [-0.55, 1.091, 2.07],
 ]);
-let audio = new Audio(),
-  ctx,
-  fft,
-  bins = new Uint8Array(128),
-  t = 0,
-  prev = performance.now(),
-  run = true,
-  loaded = false,
+// Area order matches music_director.areas. The sign is a switched neon glow.
+const fixtures = [];
+function fixture(id, area, bulb, mesh, intensity) {
+  fixtures.push({ id, area, bulb, mesh, intensity });
+  if (mesh) mesh.castShadow = false;
+}
+fixture("lamp", 2, lamp, shade, 1.15);
+for (const x of [0.05, 1.25]) {
+  disk(x, 2.34, 1.72, 0.009, 0.34, ink);
+  fixture(
+    "kitchen",
+    0,
+    light(x, 2.13, 1.72, 0xffffff, 0, 3.3),
+    disk(x, 2.16, 1.72, 0.112, 0.14, cream),
+    1.7,
+  );
+}
+disk(0.71, 2.28, -1.14, 0.012, 0.46, ink);
+const bowl = disk(0.71, 2.035, -1.14, 0.225, 0.11, cream);
+for (const x of [0.6, 0.82])
+  fixture("table", 1, light(x, 2.02, -1.14, 0xffffff, 0, 3), bowl, 1.2);
+fixture(
+  "tulip",
+  3,
+  light(-5.17, 0.84, 0.74, 0xffffff, 0, 1.6),
+  disk(-5.24, 0.79, 0.74, 0.082, 0.18, cream),
+  0.48,
+);
+fixture(
+  "apollo",
+  4,
+  light(-3.6, 2.36, -0.25, 0xffffff, 0, 3.7),
+  box(-3.6, 2.49, -0.25, 1.9, 0.02, 0.035, cream),
+  1.4,
+);
+fixture("sign", 5, light(-3.28, 1.61, -2.05, 0xff2386, 0, 1.5), null, 0.36);
+let areas = new Uint8Array(17);
+const target = new T.Color();
+function roomLights(dt) {
+  const follow = $("#follow").checked;
+  for (const { id, area, bulb, mesh, intensity } of fixtures) {
+    const enabled = $("#" + id).checked && (area !== 5 || areas[16]);
+    const power = enabled ? (follow ? areas[15] / 100 : 1) : 0;
+    if (area === 5) target.set(0xff2288);
+    else if (follow)
+      target
+        .setRGB(...areas.slice(area * 3, area * 3 + 3))
+        .multiplyScalar(1 / 255);
+    else target.set(0xffd9aa);
+    if (follow && area !== 5) target.convertSRGBToLinear();
+    bulb.color.lerp(target, dt);
+    bulb.intensity += (power * intensity - bulb.intensity) * dt;
+    if (mesh)
+      mesh.material.emissive
+        .copy(bulb.color)
+        .multiplyScalar(bulb.intensity * 2.6);
+  }
+}
+
+const illuminate = installLighting(scene, strips);
+const outputs = [
+  { key: "windows", name: "Windows", start: 0, count: 103 },
+  { key: "dining", name: "Dining", start: 103, count: 119 },
+  { key: "counter", name: "Counter", start: 222, count: 179 },
+];
+const playlist = $("#playlist"),
+  seek = $("#seek"),
   play = $("#play"),
-  seek = $("#seek");
-function state(v) {
-  run = v;
-  play.textContent = v ? "Pause" : "Play";
+  files = [];
+const label = (name) =>
+  name
+    .replaceAll("_", " ")
+    .replace(/\b\w/g, (s) => s.toUpperCase())
+    .replace(" Plus", "+");
+let socket,
+  ready = false,
+  ctx,
+  source,
+  buffer,
+  samples,
+  loading = false,
+  revision = 0;
+let running = true,
+  position = 0,
+  origin = performance.now() / 1000,
+  duration = 32,
+  trackKey = "demo";
+let queue = [],
+  frame = new Uint8Array(1203),
+  dirty = true,
+  info,
+  activeCue,
+  currentSection = "normal";
+let testing = false,
+  lastSignal = 0,
+  lastConfig = "",
+  samplePower = 0;
+const tell = (text) => ($("#status").textContent = text);
+const clock = () => (buffer ? ctx.currentTime : performance.now() / 1000);
+const time = () => (running ? Math.max(0, clock() - origin) : position);
+const stamp = (t) =>
+  Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
+for (const device of outputs) {
+  const row = document.createElement("label");
+  const toggle = document.createElement("input");
+  toggle.type = "checkbox";
+  toggle.checked = true;
+  const select = document.createElement("select");
+  select.setAttribute("aria-label", device.name + " effect");
+  select.add(new Option("Auto", "auto"));
+  select.add(new Option("Track Auto", "track"));
+  row.append(toggle, device.name + " · " + device.count, select);
+  const canvas = document.createElement("canvas");
+  canvas.width = device.count;
+  canvas.height = 1;
+  const context = canvas.getContext("2d");
+  Object.assign(device, {
+    select,
+    toggle,
+    context,
+    line: context.createImageData(device.count, 1),
+  });
+  canvas.title = "Raw RGB in controller order · pixel 0 at left";
+  $("#outputs").append(row, canvas);
+  toggle.onchange = () => (dirty = true);
+  select.onchange = () => configure();
 }
-audio.onended = () => state(false);
-async function start() {
-  try {
-    await ctx.resume();
-    await audio.play();
-    state(true);
-  } catch {
-    state(false);
-    $("#track").textContent = "Cannot play file · Try MP3 or WAV";
+// Keep the original file and embedded artwork in this tab. Look for a JPEG
+// cover in the tag area, sending only 12 x 12 RGB samples for palette selection.
+async function artwork(file) {
+  const data = new Uint8Array(await file.slice(0, 4194304).arrayBuffer());
+  for (let i = 0; i < data.length - 3; i++) {
+    if (data[i] !== 255 || data[i + 1] !== 216 || data[i + 2] !== 255) continue;
+    for (let j = i + 3; j < data.length - 1; j++) {
+      if (data[j] !== 255 || data[j + 1] !== 217) continue;
+      try {
+        const image = await createImageBitmap(
+          file.slice(i, j + 2, "image/jpeg"),
+          { resizeWidth: 12, resizeHeight: 12 },
+        );
+        const canvas = document.createElement("canvas");
+        canvas.width = canvas.height = 12;
+        const c = canvas.getContext("2d");
+        c.drawImage(image, 0, 0, 12, 12);
+        image.close();
+        return [...c.getImageData(0, 0, 12, 12).data]
+          .filter((_, k) => k % 4 !== 3)
+          .map((v) => v.toString(16).padStart(2, "0"))
+          .join("");
+      } catch {
+        return "";
+      }
+    }
+    break;
+  }
+  return "";
+}
+const pins = new Map();
+let art = "";
+function pinStatus() {
+  $("#pin").disabled = !buffer;
+  $("#unpin").disabled = !buffer || !pins.has(trackKey);
+  $("#artStatus").textContent =
+    (art ? "Cover palette" : "Genre palette") +
+    " · " +
+    (pins.has(trackKey) ? "Look pinned in this tab" : "Pins stay in this tab");
+}
+$("#pin").onclick = () => {
+  pins.set(trackKey, controls());
+  pinStatus();
+};
+$("#unpin").onclick = () => {
+  pins.delete(trackKey);
+  pinStatus();
+};
+function restorePin() {
+  const pin = pins.get(trackKey);
+  if (pin) {
+    $("#flash").checked = pin.flash;
+    for (const key of ["genre", "bpm", "energy", "mood", "power"])
+      $("#" + key).value = pin[key];
+    $("#tempo").value = pin.bpm;
+    $("#pct").value = pin.power + "%";
+    $("#override").checked = !!pin.color;
+    if (pin.color) $("#color").value = pin.color;
+    for (const d of outputs) d.select.value = pin.effects[d.key];
+  }
+  pinStatus();
+}
+
+function controls() {
+  return {
+    genre: $("#genre").value,
+    bpm: +$("#bpm").value,
+    mood: +$("#mood").value,
+    energy: +$("#energy").value,
+    key: trackKey,
+    art,
+    power: +$("#power").value,
+    flash: $("#flash").checked,
+    color: $("#override").checked ? $("#color").value : "",
+    section: buffer
+      ? $("#section").value
+      : activeCue?.name === "build"
+        ? "intro"
+        : activeCue?.name === "drop"
+          ? "chorus"
+          : activeCue?.name || "",
+    effects: Object.fromEntries(outputs.map((d) => [d.key, d.select.value])),
+  };
+}
+function syncClock(reset = false, preview = false) {
+  if (ready)
+    socket.postMessage({
+      position: running ? clock() - origin : position,
+      duration,
+      playing: running && !loading,
+      reset,
+      preview,
+    });
+}
+function configure(testDrop = false) {
+  if (!ready) return;
+  const cfg = controls(),
+    config = JSON.stringify(cfg);
+  if (config !== lastConfig || testDrop) {
+    socket.postMessage({ config: { ...cfg, testDrop } });
+    lastConfig = config;
+    if (!running && !loading) syncClock(true, true);
   }
 }
-play.onclick = () => {
-  if (!loaded) state(!run);
-  else if (run) {
-    audio.pause();
-    state(false);
-  } else start();
-};
-$("#file").onchange = (e) => {
-  let f = e.target.files[0];
-  if (!f) return;
-  if (!ctx) {
-    ctx = new AudioContext();
-    fft = ctx.createAnalyser();
-    fft.fftSize = 256;
-    ctx.createMediaElementSource(audio).connect(fft).connect(ctx.destination);
+function connect() {
+  if (socket) socket.terminate();
+  ready = false;
+  lastConfig = "";
+  queue = [];
+  tell("Connecting to LedFx…");
+  const ws = (socket = new Worker("/stream.js"));
+  function disconnected() {
+    if (ws !== socket) return;
+    ready = false;
+    ws.terminate();
+    socket = null;
+    pause();
+    tell("LedFx disconnected · press Play to retry");
   }
-  if (audio.src) URL.revokeObjectURL(audio.src);
-  loaded = true;
-  $("#track").textContent = f.name;
-  audio.src = URL.createObjectURL(f);
-  audio.onloadedmetadata = () => (seek.max = audio.duration);
-  start();
-};
-seek.oninput = () => {
-  t = +seek.value;
-  if (loaded) audio.currentTime = t;
-};
-let sheet,
-  revision = 0,
-  active;
-async function refresh() {
+  ws.onerror = disconnected;
+  ws.onmessage = ({ data }) => {
+    if (ws !== socket) return;
+    if (data.disconnected) {
+      disconnected();
+      return;
+    }
+    if (data.effects) {
+      for (const { select } of outputs)
+        if (select.length === 2)
+          for (const name of data.effects)
+            select.add(new Option(label(name), name));
+      ready = true;
+      configure();
+      lastSignal = performance.now();
+      ws.postMessage({ samples });
+      syncClock(true);
+      return;
+    }
+    if (data.frame.byteLength !== 1234) return;
+    const bytes = new Uint8Array(data.frame);
+    const at = new DataView(data.frame).getUint32(0, true);
+    if (at > time() * 60 + 30 || loading) return;
+    samplePower = data.meter;
+    lastSignal = performance.now();
+    queue.push({ at, bytes });
+    if (queue.length > 50) queue.shift();
+  };
+}
+setInterval(() => syncClock(), 1000);
+setInterval(() => {
+  if (!running || loading) return;
+  const t = time();
+  if (t >= duration) {
+    if (buffer && playlist.selectedIndex < files.length) {
+      playlist.selectedIndex++;
+      load();
+      return;
+    }
+    if (buffer) {
+      pause();
+      seekTo(0);
+      return;
+    }
+    seekTo(0);
+    return;
+  }
+  if (!buffer && info) {
+    const cue = info.cues.findLast((c) => c.time <= t);
+    if (cue && cue !== activeCue) {
+      activeCue = cue;
+      configure(cue.name === "drop");
+      [...$("#cues").children].forEach((b) =>
+        b.classList.toggle("active", cue.name === b.textContent),
+      );
+    }
+  }
+}, 35);
+
+function pause() {
+  if (running) position = Math.min(duration, time());
+  running = false;
+  if (source) {
+    source.stop();
+    source.disconnect();
+    source = null;
+  }
+  play.textContent = "Play";
+  syncClock();
+}
+function start() {
+  if (loading) return;
+  if (!socket) connect();
+  if (position >= duration) position = 0;
+  origin = clock() - position;
+  if (buffer) {
+    ctx.resume();
+    source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.connect(ctx.destination);
+    origin += 0.24;
+    source.start(ctx.currentTime + 0.24, position);
+  }
+  running = true;
+  play.textContent = "Pause";
+  syncClock(true);
+}
+function seekTo(t) {
+  const resume = running;
+  pause();
+  position = Math.min(duration, t);
+  queue = [];
+  activeCue = null;
+  if (resume) start();
+  else {
+    if (!buffer && info) {
+      activeCue = info.cues.findLast((c) => c.time <= position);
+      configure();
+      [...$("#cues").children].forEach((b) =>
+        b.classList.toggle("active", b.textContent === activeCue?.name),
+      );
+    }
+    syncClock(true, true);
+  }
+}
+play.onclick = () => (running ? pause() : start());
+seek.oninput = () => seekTo(+seek.value);
+
+async function load() {
   const token = ++revision;
+  pause();
+  position = 0;
+  queue = [];
+  frame.fill(0);
+  dirty = true;
+  activeCue = null;
+  buffer = null;
+  samples = null;
+  loading = true;
+  const file = files[playlist.selectedIndex - 1];
+  $("#section").hidden = !file;
+  $("#cues").hidden = !!file;
+  $("#guide").textContent = file
+    ? "Song sections follow LedFx loudness. Adjust the estimated tempo, genre and mood if needed."
+    : "64-beat demo · synthesized input";
+  $("#section").value = "";
+  try {
+    if (file) {
+      tell("Decoding locally…");
+      ctx ??= new AudioContext();
+      await ctx.resume();
+      const decoder = ctx;
+      const [decoded, thumbnail] = await Promise.all([
+        decoder.decodeAudioData(await file.arrayBuffer()),
+        artwork(file),
+      ]);
+      if (token !== revision) return;
+      // Send a separate downmix to the analyzer. Playback uses the full stereo buffer.
+      const offline = new OfflineAudioContext(
+        1,
+        Math.ceil(decoded.duration * 30000),
+        30000,
+      );
+      const mix = offline.createBufferSource();
+      mix.buffer = decoded;
+      mix.connect(offline.destination);
+      mix.start();
+      const mono = (await offline.startRendering()).getChannelData(0);
+      if (token !== revision) return;
+      art = thumbnail;
+      buffer = decoded;
+      samples = mono;
+      duration = buffer.duration;
+      // A stable local key avoids sending song names to the server.
+      const hash = await crypto.subtle.digest(
+        "SHA-256",
+        new TextEncoder().encode(file.name + "|" + file.size),
+      );
+      if (token !== revision) return;
+      trackKey = [...new Uint8Array(hash)]
+        .map((v) => v.toString(16).padStart(2, "0"))
+        .join("");
+      analyse(mono);
+    } else {
+      art = "";
+      trackKey = "demo";
+      duration = info?.duration || 32;
+    }
+    restorePin();
+    if (ready) socket.postMessage({ samples });
+    seek.max = duration;
+    configure();
+    loading = false;
+    start();
+  } catch (error) {
+    if (token === revision) {
+      loading = false;
+      tell("Could not decode · try MP3 or WAV");
+    }
+  }
+}
+function analyse(data) {
+  // Estimate tempo by autocorrelation of positive changes in 10 ms RMS.
+  const n = Math.min(12000, Math.floor(data.length / 300)),
+    onsets = new Float32Array(n);
+  let prev = 0,
+    total = 0;
+  for (let j = 0; j < n; j++) {
+    let energy = 0;
+    for (let i = 0; i < 300; i++) energy += data[j * 300 + i] ** 2;
+    const rms = Math.sqrt(energy / 300);
+    onsets[j] = Math.max(0, rms - prev);
+    prev = rms;
+    total += rms;
+  }
+  let best = 0,
+    bpm = 120;
+  if (n >= 800)
+    for (let lag = 34; lag <= 90; lag++) {
+      let score = 0;
+      for (let i = lag; i < n; i++) score += onsets[i] * onsets[i - lag];
+      if (score > best) {
+        best = score;
+        bpm = Math.round(6000 / lag);
+      }
+    }
+  $("#bpm").value = bpm;
+  $("#tempo").value = bpm;
+  $("#energy").value = Math.min(
+    100,
+    Math.round((420 * total) / Math.max(1, n)),
+  );
+}
+$("#file").onchange = (e) => {
+  const first = files.length + 1;
+  for (const f of e.target.files) {
+    files.push(f);
+    playlist.add(new Option(f.name));
+  }
+  e.target.value = "";
+  if (files.length >= first) {
+    playlist.selectedIndex = first;
+    load();
+  }
+};
+playlist.onchange = load;
+async function demo() {
   const params = new URLSearchParams(
     ["genre", "bpm", "energy", "mood"].map((id) => [id, $("#" + id).value]),
   );
-  try {
-    const response = await fetch("/director?" + params);
-    if (!response.ok) throw Error("Director unavailable");
-    const next = await response.json();
-    if (token !== revision) return;
-    sheet = next;
-    if (!loaded) {
-      seek.max = sheet.duration;
-      $("#track").textContent = "Demo loop · " + sheet.bpm + " BPM";
-    }
-    $("#cues").replaceChildren(
-      ...sheet.cues.map((cue) => {
-        const b = document.createElement("button");
-        b.textContent = cue.name;
-        b.onclick = () => {
-          seek.value = cue.time;
-          seek.oninput();
-        };
-        return b;
-      }),
-    );
-  } catch {
-    if (token === revision)
-      $("#status").textContent = "Director unavailable · reload to reconnect";
-  }
+  const next = await fetch("/director?" + params).then((r) => r.json());
+  if (buffer || loading) return;
+  info = next;
+  duration = info.duration;
+  seek.max = duration;
+  $("#cues").replaceChildren(
+    ...info.cues.map((cue) => {
+      const b = document.createElement("button");
+      b.textContent = cue.name;
+      b.onclick = () => seekTo(cue.time);
+      return b;
+    }),
+  );
 }
-for (const id of ["genre", "bpm", "energy", "mood"])
-  $("#" + id).onchange = refresh;
-$("#bpm").oninput = () => ($("#tempo").textContent = $("#bpm").value);
-await refresh();
-function animate(effect, x, bass, u, cue) {
-  switch (effect) {
-    case "blade_power_plus":
-      return x < Math.min(1, bass * (0.94 + cue.drive)) ? 1 : 0.07;
-    case "power":
-      return 0.1 + 0.9 * bass ** 2;
-    case "bands":
-    case "energy":
-      return 0.1 + 0.9 * Math.max(0, 1 - 3 * Math.abs(x - bass));
-    case "scroll":
-    case "wavelength":
-      return 0.5 + 0.45 * Math.sin(9 * x - u * 4);
-    case "strobe":
-      return 0.2 + 0.8 * bass;
-    default:
-      return 0.58 + 0.38 * Math.sin(x * 5 - u);
-  }
+for (const label of ["intro", "verse", "chorus", "break", "bridge", "outro"])
+  $("#section").add(new Option("Force " + label, label));
+for (const id of [
+  "genre",
+  "bpm",
+  "energy",
+  "mood",
+  "power",
+  "flash",
+  "override",
+  "section",
+  "color",
+]) {
+  $("#" + id).onchange = () => {
+    if (id === "color") $("#override").checked = true;
+    configure();
+    if (!buffer && ["genre", "bpm", "energy", "mood"].includes(id)) demo();
+  };
 }
-function draw(now) {
-  if (!sheet) return;
-  if (run) {
-    if (loaded) {
-      t = audio.currentTime;
-      fft.getByteFrequencyData(bins);
-    } else t = (t + (now - prev) / 1000) % sheet.duration;
+$("#power").oninput = () => ($("#pct").value = $("#power").value + "%");
+$("#bpm").oninput = () => ($("#tempo").value = $("#bpm").value);
+$("#drop").onclick = () => {
+  if (!running) start();
+  configure(true);
+};
+$("#indexes").onclick = () => {
+  testing = !testing;
+  $("#inspect").hidden = !testing;
+  $("#indexes").classList.toggle("active", testing);
+  dirty = true;
+};
+$("#device").onchange = () => {
+  $("#index").max = outputs[+$("#device").value].count - 1;
+  $("#index").value = 0;
+  $("#index").oninput();
+};
+$("#index").oninput = () => {
+  dirty = true;
+  $("#number").value = $("#index").value;
+};
+$("#exposure").oninput = () => (dirty = true);
+function display() {
+  const rgb = testing ? new Uint8Array(1203) : frame.slice();
+  if (testing) {
+    const p = 3 * (outputs[+$("#device").value].start + +$("#index").value);
+    rgb.fill(255, p, p + 3);
   }
-  prev = now;
-  seek.value = t;
-  $("#time").textContent =
-    Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
-  const phase = t % sheet.duration;
-  const cue = sheet.cues.findLast((c) => c.time <= phase);
-  if (active !== cue) {
-    active = cue;
-    $("#status").textContent =
-      sheet.family +
-      " · Track Auto selects " +
-      sheet.effect.replaceAll("_", " ");
-    [...$("#cues").children].forEach((b) =>
-      b.classList.toggle("active", b.textContent === cue.name),
-    );
-  }
-  if (palette.value === "Director") paint(cue.colors);
-  let bass = loaded ? bins[1] / 255 : Math.exp(-7 * (phase % (60 / sheet.bpm))),
-    u = t * $("#speed").value,
-    e = $("#effect").selectedIndex - 2,
-    power = $("#power").value / 100,
-    cols = swatches.map((s) => new T.Color(s.value));
-  $("#meter div").style.width = bass * 100 + "%";
-  sky.intensity = 0.06 + $("#ambient").value * 0.044;
-  lamp.intensity = $("#lamp").checked ? 1.3 : 0;
-  shade.material.emissive.set(lamp.intensity ? 0xffdda8 : 0);
-  for (let { mesh, lights, n, id, reverse } of strips) {
-    let on = $("#" + id).checked;
-    for (let l of lights) l.color.set(0);
-    for (let i = 0; i < n; i++) {
-      let x = (reverse ? n - 1 - i : i) / (n - 1),
-        w = 1 + Math.sin(4 * x - u * 2),
-        c = cols[0]
-          .clone()
-          .lerp(cols[1], Math.min(1, w))
-          .lerp(cols[2], Math.max(0, w - 1)),
-        a = 0.65 + 0.35 * bass;
-      if (e == 1) a = 0.08 + bass ** 2;
-      if (e == 2)
-        a = 0.04 + Math.max(0, 1 - 6 * Math.abs(x - ((u * 0.55) % 1)));
-      if (e == 3) {
-        c.copy(cols[0]);
-        a = 1;
-      }
-      if (e == 4) {
-        c.set(0xffffff);
-        a = Math.round((n - 1) * x) == Math.floor(((u * 0.35) % 1) * n) ? 1 : 0;
-      }
-      if (e < 0) {
-        const kitchen = id === "counter";
-        const name =
-          e === -1 ? sheet.effect : kitchen ? "power" : "blade_power_plus";
-        a =
-          animate(name, x, bass, u, cue) *
-          cue.brightness *
-          (kitchen ? 0.55 : 1);
-        if (cue.name === "drop" && phase - cue.time < 0.13) a = 1;
-      }
-      c.multiplyScalar(on ? power * a : 0);
-      lights[Math.floor((i / n) * lights.length)].color.add(c);
-      mesh.setColorAt(i, c.multiplyScalar(2.5));
+  for (const { toggle, start, count, line, context } of outputs) {
+    if (!toggle.checked && !testing)
+      rgb.fill(0, 3 * start, 3 * (start + count));
+    for (let i = 0; i < count; i++) {
+      const k = 3 * (start + i);
+      line.data.set(rgb.subarray(k, k + 3), i * 4);
+      line.data[i * 4 + 3] = 255;
     }
-    mesh.instanceColor.needsUpdate = true;
-    for (let l of lights) l.intensity = (1.05 * lights.length) / n;
+    context.putImageData(line, 0, 0);
   }
-  r.render(scene, cam);
+  illuminate(rgb, +$("#exposure").value / 100);
+}
+let lastDraw = performance.now();
+function draw() {
   requestAnimationFrame(draw);
+  const t = time();
+  let latest;
+  while (queue.length && queue[0].at <= Math.round(t * 60))
+    latest = queue.shift().bytes;
+  if (latest) {
+    frame = latest.slice(14, 1217);
+    areas = latest.slice(1217);
+    currentSection = ["normal", "quiet", "loud", "blackout"][latest[4]];
+    const colors = [5, 8, 11].map(
+      (i) => "rgb(" + latest.slice(i, i + 3).join(",") + ")",
+    );
+    $("#swatches").style.background =
+      "linear-gradient(90deg," + colors.join(",") + ")";
+    if (ready) tell("LedFx 2.2.1 · " + currentSection + " · 401 LEDs");
+    dirty = true;
+  }
+  if (ready && running && !loading && performance.now() - lastSignal > 3500)
+    tell("Waiting for LedFx frames…");
+  if (dirty) {
+    display();
+    dirty = false;
+  }
+  seek.value = Math.min(t, duration);
+  $("#time").textContent = stamp(t) + " / " + stamp(duration);
+  $("#meter div").style.width = samplePower * 100 + "%";
+  sky.intensity = 0.025 + $("#ambient").value * 0.038;
+  const now = performance.now();
+  roomLights(1 - Math.exp(-(now - lastDraw) / 550));
+  lastDraw = now;
+  r.render(scene, cam);
 }
+pinStatus();
+demo();
+connect();
 requestAnimationFrame(draw);

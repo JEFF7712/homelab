@@ -26,6 +26,61 @@ class MusicStudioTests(unittest.TestCase):
         for name, contents in manifests().items():
             self.assertTrue((SITE / name).read_text() == contents, name)
 
+    def test_frame_controls_are_bounded(self) -> None:
+        spec = importlib.util.spec_from_file_location("studio", SITE / "server.py")
+        assert spec and spec.loader
+        server = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(server)
+        controls = {
+            "genre": "House",
+            "bpm": 120,
+            "mood": 50,
+            "energy": 70,
+            "power": 70,
+            "flash": True,
+            "key": "demo",
+            "section": "",
+            "color": "",
+            "art": "",
+            "effects": {"windows": "auto", "counter": "power", "dining": "track"},
+        }
+        self.assertTrue(server.valid_controls(controls))
+        for field, value in [
+            ("genre", "unknown"),
+            ("section", "unknown"),
+            ("bpm", 0),
+            ("power", 101),
+            ("art", "00"),
+            ("effects", {}),
+            ("color", "bad"),
+            ("effects", controls["effects"] | {"dining": "not_an_effect"}),
+        ]:
+            with self.subTest(field=field):
+                self.assertFalse(server.valid_controls(controls | {field: value}))
+
+    def test_isolated_engine_image_and_mounts(self) -> None:
+        source = list(
+            yaml.safe_load_all((ROOT / "gitops/music-assistant/ledfx.yaml").read_text())
+        )
+        live = next(doc for doc in source if doc["kind"] == "Deployment")
+        studio = yaml.safe_load((SITE / "deployment.yaml").read_text())
+        pod = studio["spec"]["template"]["spec"]
+        self.assertEqual(
+            pod["containers"][0]["image"],
+            live["spec"]["template"]["spec"]["containers"][0]["image"],
+        )
+        self.assertFalse(pod["automountServiceAccountToken"])
+        self.assertFalse(pod.get("hostNetwork"))
+        self.assertFalse(any("hostPath" in volume for volume in pod["volumes"]))
+        self.assertEqual(
+            [
+                volume["secret"]["secretName"]
+                for volume in pod["volumes"]
+                if "secret" in volume
+            ],
+            ["studio-model"],
+        )
+
     def test_preview(self) -> None:
         spec = importlib.util.spec_from_file_location("studio", SITE / "server.py")
         assert spec and spec.loader

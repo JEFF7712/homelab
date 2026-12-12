@@ -798,21 +798,49 @@ has `external_ledfx: true` and a `strip_looks` entry, nas-01's
 
 ## Music Studio
 
-[Music Studio](https://music-studio.rupan.dev) is an isolated preview behind
-the Roommates Access policy. It takes no credentials and has no egress.
-Use the camera buttons, then select a cue to replay a transition. Load audio
-plays a local file in the browser. Match the tempo and genre manually.
-The 64-beat rehearsal loops independently of song structure. The director
-uses synthetic track features and a demo timeline. Auto approximates Blade
-Power+ and counter Power. Track Auto uses the director's family and effect
-selection with the genre as a stable key. WebGL approximates LedFx and
-light spill. The model places both window strips at the same height and
-the 119-pixel dining room strip above the sliding glass door to their right.
-The Dining camera shows that strip. Its direction and the counter path are estimates.
+[Music Studio](https://music-studio.rupan.dev) is behind the Roommates Access
+policy. The isolated deployment uses the same image as shared LedFx. Each
+browser session has its own analysis and effect process, up to four at once.
+The pod has no egress, physical devices, PulseAudio socket or HA credentials.
+Closing the tab ends the session. Idle streams expire after two minutes.
+
+Add songs accepts multiple local files. The browser plays stereo and sends
+30 kHz mono samples in 500-sample blocks over the same-origin WebSocket.
+Only audio samples, a track hash, thumbnail colours and control values go to
+the process. Recordings and pins are never saved on the server. The worker
+buffers 14 ticks ahead and the browser selects frames against playback time.
+The raw RGB rows show the full controller order. Pixel test isolates one LED
+at a time. The window pair uses a 52-pixel virtual. LedFx interpolates the
+first 51 pixels in reverse. Dining (119) and counter (179) both start at the
+left when facing them. The 8-bar is intentionally omitted.
+
+Each strip has Auto, Track Auto and the ten shared strip effects. Auto uses
+Blade Power+ for windows and dining, Power at 55% gain for the counter.
+A drop uses the shared ramp, hold and fade timings. Music Director uses the
+live loudness fallback on songs. The 64-beat cue sheet is only for the demo.
+Tempo and energy are estimates. Adjust genre and mood manually. Studio samples
+embedded JPEG art near the start of a file and falls back to the vibe palette.
+The track hash differs from HA's artist/title/album key and can change Track
+Auto choices. No HA metadata, song-timeline stems or saved HA pins are read.
+The 60 Hz analysis stream drives one render per tick, while the physical
+LedFx devices request 62 Hz. Random sparks, frame timing and transitions
+can differ. Pins are local to the tab.
+
+The renderer uses WLED colour gamma 2.8, an approximate 4 A window limiter,
+and a distance table that sums each LED's light in linear RGB. Wall and
+ceiling spill, fixture locations and brightness are estimates. The sign
+control previews its glow. Exposure and render scale affect only the view.
+The room model uses the scan for the door width and equal window rail heights.
 
 After editing Studio assets or the director’s pure modules, run
 `python -m scripts.websites.studio` and `python -m unittest tests.test_music_studio`.
-The deterministic zip carries those modules into the website ConfigMap.
+The deterministic zip carries the pure modules into the website ConfigMap.
+After a LedFx upgrade, also exercise all effects, segment order and copy
+interpolation from gitops/websites/music-studio in the pinned LedFx image.
+Mount the directory read-only at /studio with no network, set HOME to a
+writable tmpfs and run `/app/.venv/bin/python -B /studio/check_engine.py`.
+For browser checks forward the service to 127.0.0.1 port 8811, the local
+origin allowed for WebSocket tests.
 The room geometry comes from the studio-model Secret in music-studio,
 encrypted in gitops/secrets. Keep raw photos and the USDZ outside Git.
 The website owns the namespace. On initial creation reconcile secrets again

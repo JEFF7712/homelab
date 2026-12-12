@@ -36,7 +36,18 @@ binaryData:
 
 
 def manifests() -> dict[str, str]:
-    app = config_map("studio", ("index.html", "studio.js", "server.py", "director.zip"))
+    app = config_map(
+        "studio",
+        (
+            "index.html",
+            "studio.js",
+            "light.js",
+            "stream.js",
+            "engine.py",
+            "server.py",
+            "director.zip",
+        ),
+    )
     vendor = config_map("studio-vendor", ("three.js.gz", "THREE-LICENSE.txt"))
     digest = hashlib.sha256((app + vendor).encode()).hexdigest()
     deployment = re.sub(
