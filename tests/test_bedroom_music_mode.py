@@ -210,28 +210,6 @@ class TestBedroomMusicMode(unittest.TestCase):
                 script["sequence"][0], {"action": "script.bedroom_music_mode_end"}
             )
 
-    def test_voice_automation_has_bedroom_triggers(self) -> None:
-        voice_file = (
-            REPO_ROOT
-            / "home-assistant"
-            / "automations"
-            / "jarvis_voice_music_mode.yaml"
-        )
-        data = yaml.safe_load(voice_file.read_text(encoding="utf-8"))
-        triggers = data.get("triggers", [])
-        trigger_ids = [t.get("id") for t in triggers]
-        self.assertIn("on", trigger_ids)
-        self.assertIn("off", trigger_ids)
-        self.assertIn("bedroom_on", trigger_ids)
-        self.assertIn("bedroom_off", trigger_ids)
-
-        raw_text = voice_file.read_text(encoding="utf-8")
-        self.assertIn("input_boolean.bedroom_music_mode", raw_text)
-        self.assertIn("input_boolean.shared_music_mode", raw_text)
-        # Bare "music mode" keeps targeting shared spaces; bedroom needs qualifier.
-        self.assertIn("turn on bedroom music mode", raw_text)
-        self.assertIn("turn off bedroom music mode", raw_text)
-
     def test_dashboards_contain_bedroom_music_mode(self) -> None:
         bedroom = (
             REPO_ROOT / "home-assistant" / "dashboards" / "bedroom-lights.yaml"

@@ -27,7 +27,7 @@
 #
 # Growth: append new cases with fresh ids; never renumber. Recorded model
 # outputs live in tests/fixtures/jev_decisions/<model>.json, produced by
-# scripts/record_jev_decisions.py. Scored by tests/test_jev_decision_bench.py.
+# scripts/record_jev_decisions.py. Scored by scripts/jev_decision_bench.py.
 # Schema validated by tests/test_jev_decision_corpus.py against the live
 # router allowlists.
 

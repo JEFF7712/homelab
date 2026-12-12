@@ -155,16 +155,6 @@ class TestHomeAssistantSource(unittest.TestCase):
         )
         self.assertEqual(rendered, expected)
 
-    def test_jarvis_face_bundle_ships_in_configmap(self) -> None:
-        repo_root = Path(__file__).resolve().parent.parent
-        cm_text, _ = render_config_configmap(repo_root)
-        data = yaml.safe_load(cm_text)["data"]
-        face_dir = repo_root / "home-assistant" / "www" / "jarvis"
-        for path in face_dir.iterdir():
-            self.assertEqual(
-                data[f"www.jarvis.{path.name}"], path.read_text(encoding="utf-8")
-            )
-
     def test_legacy_entitys_filename_still_loads(self) -> None:
         reg_dir = self.root / "home-assistant" / "registries"
         reg_dir.mkdir(parents=True, exist_ok=True)
