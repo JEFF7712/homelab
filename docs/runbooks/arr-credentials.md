@@ -21,7 +21,8 @@ hour) before checking sync or restarting consumers. The sync CronJob runs every
 | `LIDARR_API_KEY`, `SEERR_API_KEY` | Used by the sync job for API auth |
 
 The job is test-first: it runs each download client's own connection test
-and only rewrites the password when the test fails. Any failure exits
+and accepts both HTTP 200 and HTTP 204 before and after a password update.
+It only rewrites the password when the test fails. Any failure exits
 nonzero, so a failing CronJob means credentials drifted somewhere the job
 cannot write (see below).
 

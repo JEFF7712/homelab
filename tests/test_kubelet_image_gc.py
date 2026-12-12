@@ -53,10 +53,13 @@ class KubeletImageGcTest(unittest.TestCase):
     def test_homelab_04_collects_only_near_full_shared_persist(self) -> None:
         self.assertEqual(self.thresholds("homelab-04"), (95, 90))
 
+    def test_small_nodes_collect_before_rollout_pressure(self) -> None:
+        for node in ["homelab-02", "homelab-03"]:
+            with self.subTest(node=node):
+                self.assertEqual(self.thresholds(node), (65, 60))
+
     def test_other_nodes_keep_fleet_default(self) -> None:
-        # homelab-02/03 have 58 GiB disks: 70% starts GC well before the
-        # 15 GiB imagefs eviction threshold (74% used there).
-        for node in ["homelab-01", "homelab-02", "homelab-03", "homelab-05"]:
+        for node in ["homelab-01", "homelab-05"]:
             with self.subTest(node=node):
                 self.assertEqual(self.thresholds(node), (70, 60))
 

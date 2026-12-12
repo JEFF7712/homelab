@@ -93,7 +93,7 @@ def sync_arr_download_client(
             f"{api_root}/downloadclient/test",
             with_password(client, password),
         )
-        if status == 200:
+        if status in (200, 204):
             print(f"{app}: qBittorrent client {cid} test OK")
             continue
         print(f"{app}: qBittorrent client {cid} test failed, updating")
@@ -114,7 +114,7 @@ def sync_arr_download_client(
             f"{api_root}/downloadclient/test",
             with_password(client, password),
         )
-        if status == 200:
+        if status in (200, 204):
             print(f"{app}: qBittorrent client {cid} updated and OK")
         else:
             problems.append(
