@@ -1,3 +1,4 @@
+import { installWalk } from "/walk.js";
 import { installLighting } from "/light.js";
 import * as T from "/three.js";
 const { OrbitControls, RoundedBoxGeometry } = T;
@@ -176,6 +177,7 @@ lamp.shadow.normalBias = 0.022;
 shade.castShadow = false;
 r.shadowMap.autoUpdate = false;
 r.shadowMap.needsUpdate = true;
+const walk = installWalk(scene, cam, orbit, ceiling, r.domElement);
 let views = {
   Windows: [-3.27, 1.28, 1.03, -3.27, 1.37, -2.2],
   Dining: [-0.24, 1.46, 0.94, -0.24, 1.33, -2.2],
@@ -185,9 +187,10 @@ let views = {
 };
 for (let [name, v] of Object.entries(views)) {
   let b = document.createElement("button");
-  $("nav").append(b);
+  $("nav").insertBefore(b, $("#walk"));
   b.textContent = name;
   b.onclick = () => {
+    walk.leave();
     let old = $("nav .active");
     if (old) old.className = "";
     b.className = "active";
@@ -809,6 +812,7 @@ function draw() {
   $("#meter div").style.width = samplePower * 100 + "%";
   sky.intensity = 0.025 + $("#ambient").value * 0.038;
   const now = performance.now();
+  walk.tick((now - lastDraw) / 1000);
   roomLights(1 - Math.exp(-(now - lastDraw) / 550));
   lastDraw = now;
   r.render(scene, cam);
