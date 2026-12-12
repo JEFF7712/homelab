@@ -247,6 +247,13 @@ budget is the declared 5 GiB: at the measured average of 19 segments a day
 7 at the busiest observed day. The hourly platform backup stops Garage for a
 few seconds; archiving retries and catches up without action.
 
+After a switchover, check both instances. The former primary must upload
+its pending WAL before it can rejoin as a replica. If Barman cannot connect,
+check `journalctl -u garage` on nas-01. Garage prepares only its storage
+roots and retries failed starts after 30 seconds. Preserve both WAL queues.
+Verify that both queues drain, continuous archiving succeeds and
+`pg_stat_replication` shows a streaming replica.
+
 If `WalArchiveBacklogHigh` fires and the NAS will not be back before the
 backlog nears 5 GiB, stop archiving rather than let the node disk fill:
 
