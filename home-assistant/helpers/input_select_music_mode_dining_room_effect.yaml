@@ -1,0 +1,3 @@
+name: 'Music Mode: Dining Room Effect'
+icon: null
+entity_id: input_select.music_mode_dining_room_effect

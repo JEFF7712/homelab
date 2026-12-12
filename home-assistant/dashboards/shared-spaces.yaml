@@ -496,6 +496,8 @@ views:
               {% if effects %}
               **Windows** {{ effects.get('living-room-led-strip', '') | replace('_', ' ') | title }} ·
               **Counter** {{ effects.get('kitchen-counter-led-strip', '') | replace('_', ' ') | title }}<br>
+              **8-Bar** {{ effects.get('living-room-8-bar-strip', '') | replace('_', ' ') | title }} ·
+              **Dining** {{ effects.get('dining-room-strip', '') | replace('_', ' ') | title }}<br>
               {%- endif %}
               {%- for area, c in areas.items() %}
               {% set hex = '#%02x%02x%02x' | format(c[0], c[1], c[2]) -%}
@@ -531,6 +533,18 @@ views:
               {% endif %}
           - entity: input_select.music_mode_effect
             name: Windows Effect
+            icon: mdi:auto-fix
+            features:
+              - type: select-options
+            type: tile
+          - entity: input_select.music_mode_living_room_8_bar_effect
+            name: 8-Bar Effect
+            icon: mdi:auto-fix
+            features:
+              - type: select-options
+            type: tile
+          - entity: input_select.music_mode_dining_room_effect
+            name: Dining Effect
             icon: mdi:auto-fix
             features:
               - type: select-options

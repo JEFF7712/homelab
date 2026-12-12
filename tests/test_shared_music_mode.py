@@ -532,6 +532,28 @@ class TestSharedMusicMode(unittest.TestCase):
         )
         entities = [card.get("entity") for card in music]
         self.assertEqual(entities[1], "input_boolean.shared_music_mode")
+        config = yaml.load(
+            (REPO_ROOT / "home-assistant/core/configuration.yaml").read_text(
+                encoding="utf-8"
+            ),
+            Loader=HaLoader,
+        )
+        profiles = config["music_director"]["profiles"]
+        selectors = {
+            profiles[v]["effect_select"]
+            for v in config["music_director"]["strips"].values()
+        }
+        self.assertEqual(len(selectors), 4)
+        for selector in selectors:
+            self.assertEqual(entities.count(selector), 1)
+            self.assertEqual(
+                music[entities.index(selector)]["features"],
+                [{"type": "select-options"}],
+            )
+            self.assertEqual(
+                config["input_select"][selector.split(".")[1]]["options"],
+                config["input_select"]["music_mode_effect"]["options"],
+            )
         # Colour is picked on the integration's light; brightness on its number.
         colour = music[entities.index("light.music_mode_colour")]
         self.assertEqual(colour["type"], "custom:mushroom-light-card")

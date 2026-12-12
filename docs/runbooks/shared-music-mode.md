@@ -77,9 +77,8 @@ Music Mode independently.
 The Living Room 8-Bar Strip exposes one WLED light per output.
 `light.living_room_8_bar_strip` groups the four outputs for on/off,
 brightness and colour controls. The LedFx device and virtual
-`living-room-8-bar-strip` send 241 pixels over DDP across all four outputs. The two living room strips
-and Dining Room Strip share the living room effect selector. Each has its
-own participation toggle. The dining room virtual `dining-room-strip` uses DDP
+`living-room-8-bar-strip` send 241 pixels over DDP across all four outputs. Each strip has its own
+effect selector and participation toggle. The dining room virtual `dining-room-strip` uses DDP
 for 119 pixels. Home Assistant places `light.dining_room_strip` in the Kitchen
 area with the dining table lights.
 
@@ -649,8 +648,7 @@ entry wins; the dropdowns still take precedence. Example:
 
 ## Manual effect override
 
-**Windows Effect** (`input_select.music_mode_effect`) and **Counter Effect**
-(`input_select.music_mode_kitchen_counter_effect`) apply independently and
+**Windows Effect**, **8-Bar Effect**, **Dining Effect** and **Counter Effect** apply independently and
 hold across tracks. **Auto** uses the strip's default, and **Track Auto**
 picks by genre. An album pin applies in either automatic mode. The dashboard
 shows the actual effect for each strip from `sensor.music_director`'s

@@ -1,0 +1,3 @@
+name: 'Music Mode: Living Room 8-Bar Effect'
+icon: null
+entity_id: input_select.music_mode_living_room_8_bar_effect
