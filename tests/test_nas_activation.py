@@ -30,6 +30,10 @@ class NasActivationTest(unittest.TestCase):
                     "   dataDir = c.services.restic.server.dataDir;"
                     "   readerGroups = c.users.users.backup-reader.extraGroups;"
                     " };"
+                    " mover = let svc = c.systemd.services.media-rebalance-dec12.serviceConfig;"
+                    " user = c.users.users.${svc.User}; in {"
+                    " inherit (user) uid isSystemUser;"
+                    " gid = c.users.groups.${svc.Group}.gid; };"
                     " garage = { inherit (c.systemd.services.garage.serviceConfig)"
                     " TimeoutStartSec Restart RestartSec; }; }",
                 ],
@@ -45,6 +49,11 @@ class NasActivationTest(unittest.TestCase):
         evaluated = self.evaluate()
         self.assertFalse(evaluated["local"])
         self.assertFalse(evaluated["platform"])
+
+    def test_media_mover_resolves_to_existing_file_owner(self) -> None:
+        self.assertEqual(
+            self.evaluate()["mover"], {"uid": 911, "gid": 1001, "isSystemUser": True}
+        )
 
     def test_garage_retries_after_a_busy_pool_timeout(self) -> None:
         self.assertEqual(
