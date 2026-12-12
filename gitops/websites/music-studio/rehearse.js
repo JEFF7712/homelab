@@ -21,12 +21,19 @@ const time = () =>
 const stamp = (t) =>
   Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 
+const meters = document.querySelectorAll("#levels progress");
 function paint(t) {
-  const { rgb, index } = show.frame(t);
+  const { rgb, index, levels } = show.frame(t);
+  meters.forEach((meter, i) => (meter.value = levels[i]));
   if (last !== index) {
     last = index;
     $("#now").textContent =
-      show.scenes[index].name +
+      show.scenes[index].name.replaceAll("_", " ") +
+      " · " +
+      show.scenes[index].motif +
+      " " +
+      Math.round(show.scenes[index].level * 100) +
+      "%" +
       " · Cue " +
       (index + 1) +
       " of " +
@@ -82,9 +89,9 @@ function silent() {
   audio = null;
   status.textContent = "Silent preview · Audio stays in this tab.";
 }
-function install(data, plan) {
+function install(data, plan, compare = false) {
   const candidate = compile(data, plan, +$("#bars").value);
-  if (show) stop();
+  if (show && !compare) stop();
   if (track !== data) {
     if (show) silent();
     position = 0;
@@ -95,16 +102,18 @@ function install(data, plan) {
   last = -1;
   seek.max = show.duration;
   $("#title").textContent = plan.title;
+  $("#concept").textContent = plan.concept || "";
+  $("#concept").hidden = !plan.concept;
   editor.value = JSON.stringify(plan, null, 2);
   $("#cues").replaceChildren(
     ...show.scenes.map((s) => {
       const b = document.createElement("button");
-      b.textContent = stamp(s.start) + " · " + s.name;
+      b.textContent = stamp(s.start) + " · " + s.name.replaceAll("_", " ");
       b.onclick = () => jump(s.start);
       return b;
     }),
   );
-  paint(position);
+  paint(time());
 }
 $("#bars").onchange = () => {
   if (!show) return;
@@ -173,8 +182,7 @@ async function edit(action) {
     $("#error").textContent = error.message;
   }
 }
-$("#apply").onclick = () =>
-  edit(() => install(track, JSON.parse(editor.value)));
+$("#apply").onclick = () => edit(() => custom(JSON.parse(editor.value)));
 $("#save").onclick = () =>
   edit(() => {
     const plan = JSON.parse(editor.value);
@@ -187,6 +195,58 @@ $("#save").onclick = () =>
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   });
+const song = $("#song"),
+  version = $("#version");
+const library = new Map();
+function rules(data, title) {
+  const cues = [{ name: "Opening", beat: null, motif: "drift", level: 0.4 }];
+  for (const s of data.sections) {
+    const beat = data.beats.findIndex(
+      (t) => t > 0 && t >= s.start - 0.05 && t < data.duration,
+    );
+    if (beat < 0 || beat <= (cues.at(-1).beat ?? -1) || s.label === "start")
+      continue;
+    const chorus = s.label === "chorus";
+    cues.push({
+      name: s.label,
+      beat,
+      motif: chorus ? "bloom" : s.label === "verse" ? "voice" : "tide",
+      level: chorus ? 0.8 : 0.5,
+    });
+  }
+  return { title, palette: stateside.palette, cues };
+}
+
+function register(id, timeline, plan, label, ai) {
+  const versions = new Map([[label, plan]]);
+  if (ai) versions.set("Local AI", ai);
+  if (label !== "Section rules")
+    versions.set("Section rules", rules(timeline, plan.title));
+  for (const variant of versions.values()) compile(timeline, variant);
+  library.set(id, { timeline, versions });
+  const option = new Option(plan.title, id);
+  if (id === "import" && song.querySelector('[value="import"]'))
+    song.remove(song.length - 1);
+  song.add(option);
+}
+function select(id) {
+  const { timeline, versions } = library.get(id);
+  song.value = id;
+  version.replaceChildren(
+    ...[...versions.keys()].map((label) => new Option(label, label)),
+  );
+  install(timeline, versions.get(version.value));
+}
+function custom(plan) {
+  install(track, plan);
+  const { versions } = library.get(song.value);
+  if (!versions.has("Edited")) version.add(new Option("Edited", "Edited"));
+  versions.set("Edited", plan);
+  version.value = "Edited";
+}
+song.onchange = () => select(song.value);
+version.onchange = () =>
+  install(track, library.get(song.value).versions.get(version.value), true);
 for (const id of ["open", "timeline"])
   $("#" + id).onchange = (e) =>
     edit(async () => {
@@ -195,34 +255,28 @@ for (const id of ["open", "timeline"])
       if (!file) return;
       if (file.size > 2000000) throw new Error("File too large");
       const data = JSON.parse(await file.text());
-      if (id === "open") install(track, data);
-      else {
-        const cues = [
-          { name: "Opening", beat: null, motif: "drift", level: 0.4 },
-        ];
-        for (const s of data.sections) {
-          const beat = data.beats.findIndex(
-            (t) => t > 0 && t >= s.start - 0.05,
-          );
-          if (
-            beat < 0 ||
-            beat <= (cues.at(-1).beat ?? -1) ||
-            s.label === "start"
-          )
-            continue;
-          const chorus = s.label === "chorus";
-          cues.push({
-            name: s.label,
-            beat,
-            motif: chorus ? "bloom" : s.label === "verse" ? "voice" : "tide",
-            level: chorus ? 0.8 : 0.5,
-          });
-        }
-        install(data, { title: file.name, palette: stateside.palette, cues });
-      }
+      if (id === "timeline")
+        register("import", data, rules(data, file.name), "Section rules");
+      else if (data.timeline && data.score)
+        register("import", data.timeline, data.score, "Imported show");
+      else return custom(data);
+      select("import");
     });
 try {
-  install(await (await fetch("/stateside.json")).json(), stateside);
+  const [data, examples] = await Promise.all(
+    ["stateside", "shows"].map(async (name) =>
+      (await fetch("/" + name + ".json")).json(),
+    ),
+  );
+  register("stateside", data, stateside, "Original", examples.stateside);
+  register(
+    "reminder",
+    examples.reminder.timeline,
+    examples.reminder.score,
+    "Local AI",
+  );
+  select("stateside");
+  song.disabled = version.disabled = false;
   tick();
 } catch (error) {
   status.textContent = error.message;

@@ -17,6 +17,7 @@ ASSETS = {
     "/score.js": ("score.js", "text/javascript"),
     "/rehearse.js": ("rehearse.js", "text/javascript"),
     "/stateside.json": ("stateside.json", "application/json"),
+    "/shows.json": ("shows.json", "application/json"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/studio.js": ("studio.js", "text/javascript"),
     "/walk.js": ("walk.js", "text/javascript"),
