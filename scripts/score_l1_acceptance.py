@@ -26,7 +26,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import yaml
 
 from scripts.record_jev_decisions import find_repo_root
-from tests.test_jev_decision_bench import percentile, score_case
+from scripts.jev_decision_bench import percentile, score_case
 
 
 def main() -> int:

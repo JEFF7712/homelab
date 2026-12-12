@@ -20,7 +20,7 @@ REPO_ROOT = Path(__file__).resolve().parent.parent
 if str(REPO_ROOT) not in sys.path:
     sys.path.insert(0, str(REPO_ROOT))
 
-bench = importlib.import_module("tests.test_jev_decision_bench")
+bench = importlib.import_module("scripts.jev_decision_bench")
 CORPUS_PATH = bench.CORPUS_PATH
 FIXTURE_DIR = bench.FIXTURE_DIR
 gate_failures = bench.gate_failures
