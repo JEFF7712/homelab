@@ -804,6 +804,29 @@ browser session has its own analysis and effect process, up to four at once.
 The pod has no egress, physical devices, PulseAudio socket or HA credentials.
 Closing the tab ends the session. Idle streams expire after two minutes.
 
+### Score rehearsal
+
+[Rehearse a full song](https://music-studio.rupan.dev/score) runs locally in
+the browser. The Stateside example pairs an agent-authored score with
+the v2 timeline's beats, sections, drops and 10 Hz stem levels. No audio
+or library paths ship with it. Play silently or pair the matching 168.04 s
+recording. The player checks duration within 0.75 s, which cannot distinguish
+edits of equal length. It samples the audio clock on each frame.
+
+Edit choreography accepts JSON. The palette colours drive the background,
+vocal and moving accents in order. Cue beats are increasing zero-based
+indices into the measured beat grid, with null at song start. Opening a v2
+timeline with four stems creates a rule-based starting score. Load the
+timeline before reopening a saved score. Save edits locally before leaving.
+The 642 pixels represent the two window rails, eight schematic bars, dining
+strip and counter. Bar splits and directions are uncalibrated. No packets go
+to WLED. Run `node --test gitops/websites/music-studio/check_score.mjs`
+and regenerate the site assets after editing. To verify a rollout, open
+/score and jump to Hold, then play through Full bloom at 119.52 s.
+Revert the website change and generated ConfigMap together to roll back.
+
+### Room simulator
+
 Select Walk to start between the lounge and dining table at 1.64 m eye height.
 Use WASD, arrow keys or the on-screen stick to move and drag the scene to look
 around. Escape or Walk returns to the previous view. Any camera preset exits

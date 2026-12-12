@@ -41,6 +41,10 @@ def manifests() -> dict[str, str]:
         (
             "index.html",
             "studio.js",
+            "score.html",
+            "score.js",
+            "rehearse.js",
+            "stateside.json",
             "walk.js",
             "light.js",
             "stream.js",
