@@ -60,6 +60,9 @@
       padding: 8px 13px;
       cursor: pointer;
     }
+    select {
+      max-width: 100%;
+    }
     button:hover,
     label:hover,
     summary:hover {
@@ -74,6 +77,20 @@
       width: 100%;
       accent-color: #89ebd7;
       margin: 1em 0;
+    }
+    #levels {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 12px;
+      margin: 10px 0;
+      color: #b9bacb;
+      font-size: 13px;
+    }
+    #levels progress {
+      display: block;
+      width: 100%;
+      height: 7px;
+      accent-color: #89ebd7;
     }
     #clock {
       font-variant-numeric: tabular-nums;
@@ -107,8 +124,21 @@
       <option value="8">8 bars · 881 pixels</option>
     </select>
   </header>
+  <div class="controls" style="margin-top: 1em">
+    <select id="song" aria-label="Rehearsal track" disabled></select>
+    <select id="version" aria-label="Choreography" disabled></select>
+  </div>
   <h1 id="title">Loading score…</h1>
+  <p id="concept"></p>
   <p id="now"></p>
+  <div id="levels">
+    <div>Vocals<progress aria-label="Vocal level" value="0"></progress></div>
+    <div>Bass<progress aria-label="Bass level" value="0"></progress></div>
+    <div>Drums<progress aria-label="Drum level" value="0"></progress></div>
+    <div>
+      Other<progress aria-label="Other instruments" value="0"></progress>
+    </div>
+  </div>
   <canvas
     width="1200"
     height="420"
@@ -146,7 +176,11 @@
       <button id="apply">Apply edits</button
       ><button id="save">Save score</button>
       <label
-        >Open score<input hidden type="file" accept=".json" id="open"
+        >Open score or AI show<input
+          hidden
+          type="file"
+          accept=".json"
+          id="open"
       /></label>
       <label
         >Open v2 timeline<input hidden type="file" accept=".json" id="timeline"

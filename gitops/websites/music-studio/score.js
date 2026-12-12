@@ -194,7 +194,7 @@ export function compile(timeline, score, bars = 4) {
       : 1;
     if (mix < 1) layer(index - 1, 1 - mix);
     layer(index, mix);
-    return { rgb, index, beat };
+    return { rgb, index, beat, levels: [voice, bass, drums, pad] };
   }
   return { duration, scenes, frame, fixtures };
 }

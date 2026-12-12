@@ -807,10 +807,11 @@ Closing the tab ends the session. Idle streams expire after two minutes.
 ### Score rehearsal
 
 [Rehearse a full song](https://music-studio.rupan.dev/score) runs locally in
-the browser. The Stateside example pairs an agent-authored score with
-the v2 timeline's beats, sections, drops and 10 Hz stem levels. No audio
-or library paths ship with it. Play silently or pair the matching 168.04 s
-recording. The player checks duration within 0.75 s, which cannot distinguish
+the browser. Choose Stateside (168.04 s) or Reminder (218.879 s).
+Switch between Local AI and Section rules while playing to compare at the
+same position. Stateside also has the original authored score. Changing
+songs releases the recording. Play silently or pair matching local audio.
+No recording or library path ships with the examples. The player checks duration within 0.75 s, which cannot distinguish
 edits of equal length. It samples the audio clock on each frame.
 
 Edit choreography accepts JSON. The palette colours drive the background,
@@ -824,6 +825,47 @@ to WLED. Run `node --test gitops/websites/music-studio/check_score.mjs`
 and regenerate the site assets after editing. To verify a rollout, open
 /score and jump to Hold, then play through Full bloom at 119.52 s.
 Revert the website change and generated ConfigMap together to roll back.
+
+### Generate a show offline
+
+Use a [schema 2 timeline](song-timeline.md) with four stems. The generator
+uses the [local model](inference.md) through a loopback port-forward.
+Start it in a separate terminal with
+`kubectl -n inference port-forward svc/llm 19181:8080`. Studio has no
+inference access. From the repository root with Node 24, run
+
+```sh
+cd gitops/websites/music-studio
+node director.mjs stateside.json 'Stateside · PinkPantheress' --brief
+node director.mjs stateside.json 'Stateside · PinkPantheress' \
+  'Neon seen through rain on a night train. Let the first drop foreshadow the second.' > /tmp/show.json
+```
+
+For a library track, forward `kubectl -n media port-forward svc/song-timeline
+18890:8890` and use `curl --fail --get --data-urlencode "path=$relative"
+http://127.0.0.1:18890/timeline -o /tmp/timeline.json -w '%{http_code}'`
+with the path relative to the music root. HTTP 202 queues analysis. Retry
+until HTTP 200 before using /tmp/timeline.json as the first argument.
+
+Replace the timeline, title and optional direction for other tracks. Open
+the resulting file with **Edit choreography → Open score or AI show**.
+It contains a timeline and a score. Save score exports just the editable
+score. Apply edits before comparing, and save them before leaving.
+
+The director groups section starts and builds and drops of strength at
+least 0.2 by beat. It sends the model a compact brief with 2–32 phrases,
+including each stem's average level, plus the direction. Timing comes from
+the grid. The model selects a concept, palette, cue names, motifs and
+intensities. The model chooses hush, soft, steady, rising, strong or peak.
+The compiler maps these to 32, 44, 56, 70, 84 and 100 percent and scales
+each colour so its brightest channel reaches 255 before dimming.
+The director samples 16 frames per cue of at least five seconds
+and requests a revision when every sampled channel stays below 28 in a cue
+or the whole sampled show peaks below 120. This heuristic checks visibility
+only. Up to three attempts cover revisions, busy responses and invalid plans.
+Check warnings on stderr before using a valid score with outstanding issues.
+Stop the port-forward when done. Test without the GPU using
+`node --test check_director.mjs check_score.mjs` from the site directory.
 
 ### Room simulator
 
