@@ -25,8 +25,7 @@ steps:
     commands:
       - >-
         nix develop ./flake#ci -c bash -e -c 'python -m scripts.ci.run fmt -- just
-        fmt-check & f=$!; python -m scripts.ci.run jev -- python
-        scripts/jev_decision_gate.py & j=$!; python -m scripts.ci.run gate --
+        fmt-check & f=$!; python -m scripts.ci.run gate --
         python -m scripts.ci.validate repository & c=$!; rc=0; wait "$f" ||
-        rc=1; wait "$j" || rc=1; wait "$c" || rc=1; python -m
+        rc=1; wait "$c" || rc=1; python -m
         scripts.ci.timings_report || true; exit $rc'

@@ -787,19 +787,14 @@ ClusterSecretStore). Without it the exporter still serves `/metrics` with
 `connected=0`, and the dashboard shows no turns. The exporter source is
 `gitops/voice/exporter/exporter.py`; `gitops/voice/kustomization.yaml`
 generates the unhashed `jarvis-exporter-code` ConfigMap from it, as it does
-`satellite-patch-code` from `gitops/voice/satellite/`. Exporter logic is
-covered by `tests/test_jarvis_exporter.py`, which executes the exact script in
-the rendered ConfigMap.
+`satellite-patch-code` from `gitops/voice/satellite/`.
 
 ### Eval loop
 
 `tests/jarvis_voice_eval_corpus.yaml` holds 30 to 80 canonical commands with
 their expected routing (`local` vs `llm`), target entities, tools, and replies.
-`tests/test_jarvis_voice_eval.py` keeps the corpus consistent offline: local
-entries must name an intent overridden in
-`home-assistant/custom_sentences/en/jarvis_terse.yaml`, reply `Done.`, and
-target only entities defined in `home-assistant/core/configuration.yaml` or
-`home-assistant/scripts/`.
+Voice and Jarvis are disabled. The voice unit tests and the automatic Jev
+fixture check have been retired. Keep the corpus for optional manual evaluation.
 
 Whenever the model, prompt, Whisper version, or exposures change, run the
 corpus live with `just jarvis-eval-live` (`python -m scripts.jarvis_eval`,
