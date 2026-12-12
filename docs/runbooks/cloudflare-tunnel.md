@@ -324,6 +324,8 @@ were preserved; this cleanup did not change who can reach a hostname.
 | `Bypass - Photos, files and dashboards` | `books.rupan.dev`, `grafana.rupan.dev`, `photos.rupan.dev`, `media.rupan.dev`, `jellyfin.rupan.dev`, `audiobooks.rupan.dev` |
 | `Bypass - Music, sync and tools` | `music.rupan.dev`, `nix.rupan.dev`, `soluble.rupan.dev`, `obsidian.rupan.dev` |
 
+Music Studio (`music-studio.rupan.dev`) uses the same `Roommates` Allow policy as Forgejo. Keep the room model behind Access.
+
 LedFx (`ledfx.rupan.dev`) inherits the wildcard owner-only `Main - Rupan`
 Allow policy. It has no origin user authentication, so never add it to a public
 bypass. Its local Home Assistant integrations use the internal service address.

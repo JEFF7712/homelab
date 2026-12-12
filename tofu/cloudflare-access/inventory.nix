@@ -505,6 +505,28 @@
       ];
       type = "self_hosted";
     };
+    music_studio = {
+      app_launcher_visible = true;
+      auto_redirect_to_identity = false;
+      destinations = [
+        {
+          type = "public";
+          uri = "music-studio.rupan.dev";
+        }
+      ];
+      domain = "music-studio.rupan.dev";
+      enable_binding_cookie = false;
+      http_only_cookie_attribute = true;
+      name = "Music Studio";
+      options_preflight_bypass = false;
+      policies = [
+        {
+          id = "\${cloudflare_zero_trust_access_policy.roommates.id}";
+          precedence = 1;
+        }
+      ];
+      type = "self_hosted";
+    };
     games = {
       allowed_idps = [ "d052562e-7c79-4bcc-bb0c-1808eb5e9c66" ];
       app_launcher_visible = true;
