@@ -47,6 +47,12 @@ in
       primaryInterface = cfg.primaryInterface;
       nodeIp = cfg.nodeIp;
       serverAddress = cfg.serverAddress;
+      # Leave ~20 GiB free at the start of collection on the 58 GiB nodes.
+      # Rollouts can pull several GiB before the next kubelet GC cycle.
+      imageGc = {
+        highThreshold = 65;
+        lowThreshold = 60;
+      };
     };
 
     services.k3s.extraFlags = [

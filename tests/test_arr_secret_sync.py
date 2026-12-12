@@ -105,6 +105,17 @@ class TestArrSync(unittest.TestCase):
         methods = [m for m, _ in calls]
         self.assertNotIn("PUT", methods)
 
+    def test_no_content_is_success_before_and_after_update(self):
+        for attempts, methods in [
+            ([], ["GET", "POST"]),
+            ([(400, []), (202, qbit_client())], ["GET", "POST", "PUT", "POST"]),
+        ]:
+            problems, calls = self.run_sync(
+                [(200, [qbit_client()]), *attempts, (204, None)]
+            )
+            self.assertEqual(problems, [])
+            self.assertEqual([method for method, _ in calls], methods)
+
     def test_failing_client_is_updated_and_retested(self):
         problems, calls = self.run_sync(
             [
