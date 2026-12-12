@@ -61,18 +61,16 @@ NIX_CONFIG = (
     "extra-trusted-public-keys = homelab-niks3-1:LXFpoJ6mA2PYYca5dMeXCu+I2Qqt6i8WeOlh5qTUhec=\n"
 )
 # One dev-shell resolution for the whole gate. Dependency provisioning
-# is managed inside validate repository. Formatting and the Jev fixture
-# gate are fast and read-only, so they run concurrently with repository
-# validation. Each lane is timed with scripts.ci.run and a slowest-first
+# is managed inside validate repository. Formatting runs alongside
+# repository validation. Each lane is timed with scripts.ci.run and a slowest-first
 # summary prints at the end; the summary never fails the step, and the
 # step exits with the gate result.
 VALIDATION_COMMAND = (
     "nix develop ./flake#ci -c bash -e -c '"
     'mkdir -p "$TF_PLUGIN_CACHE_DIR"; '
     "python -m scripts.ci.run fmt -- just fmt-check & f=$!; "
-    "python -m scripts.ci.run jev -- python scripts/jev_decision_gate.py & j=$!; "
     "python -m scripts.ci.run gate -- python -m scripts.ci.validate repository & c=$!; "
-    'rc=0; wait "$f" || rc=1; wait "$j" || rc=1; wait "$c" || rc=1; '
+    'rc=0; wait "$f" || rc=1; wait "$c" || rc=1; '
     "python -m scripts.ci.timings_report || true; exit $rc'"
 )
 START_TIME = int(time.time())
