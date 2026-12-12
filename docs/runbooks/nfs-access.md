@@ -53,6 +53,18 @@ files stay readable and writable, but new media goes to `tank/media` and the
 `media-extra-branches` sets the mode by rewriting the whole branch list, never
 by removing and re-adding the branch.
 
+### December 12 capacity recovery
+
+The one-time `media-rebalance-dec12` service moves a fixed batch of single-link
+movies from tank to media3 as the media owner. It uses the December 12 daily
+snapshot for inventory and recovery. It checks SHA-256 before publishing each
+copy and leaves every hardlinked download in place. Check progress with
+`journalctl -u media-rebalance-dec12`. A conflict stops the service with the
+source intact. Compare both branches against the snapshot before resuming.
+For rollback, copy back from the snapshot to the original branch, verify
+contents and metadata, then retire the duplicate on media3. Let Sanoid
+expire snapshots normally. Until then the source blocks remain allocated.
+
 ## Offline archive
 
 `media2/offline` (2 TB Seagate, mounted at `/tank/offline`) holds the Kiwix
