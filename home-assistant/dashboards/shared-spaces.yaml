@@ -219,7 +219,7 @@ views:
             hold_action:
               action: more-info
           - entity: light.living_room_led_strip
-            name: Living Room LED Strip
+            name: Living Room Window Strips
             icon: mdi:led-strip-variant
             fill_container: true
             type: custom:mushroom-light-card
@@ -232,6 +232,18 @@ views:
               action: more-info
           - entity: light.living_room_8_bar_strip
             name: Living Room 8-Bar Strip
+            icon: mdi:led-strip-variant
+            fill_container: true
+            type: custom:mushroom-light-card
+            show_brightness_control: true
+            show_color_control: true
+            collapsible_controls: true
+            tap_action:
+              action: toggle
+            hold_action:
+              action: more-info
+          - entity: light.dining_room_strip
+            name: Dining Room Strip
             icon: mdi:led-strip-variant
             fill_container: true
             type: custom:mushroom-light-card
@@ -635,7 +647,7 @@ views:
             type: heading
           - type: custom:mushroom-template-card
             entity: input_boolean.music_mode_led_strip
-            primary: Living Room LED Strip
+            primary: Living Room Window Strips
             secondary: >-
               {% if is_state('input_boolean.music_mode_led_strip', 'on') %}
                 Joins: LedFx effect
@@ -678,6 +690,33 @@ views:
               {% endif %}
             badge_icon: >-
               {% if is_state('input_boolean.music_mode_living_room_8_bar_strip', 'on') %}
+                mdi:music-note
+              {% endif %}
+            badge_color: purple
+            tap_action:
+              action: toggle
+            hold_action:
+              action: more-info
+            grid_options:
+              columns: 6
+          - type: custom:mushroom-template-card
+            entity: input_boolean.music_mode_dining_room_strip
+            primary: Dining Room Strip
+            secondary: >-
+              {% if is_state('input_boolean.music_mode_dining_room_strip', 'on') %}
+                LedFx effects enabled
+              {% else %}
+                LedFx effects disabled
+              {% endif %}
+            icon: mdi:led-strip-variant
+            icon_color: >-
+              {% if is_state('input_boolean.music_mode_dining_room_strip', 'on') %}
+                purple
+              {% else %}
+                disabled
+              {% endif %}
+            badge_icon: >-
+              {% if is_state('input_boolean.music_mode_dining_room_strip', 'on') %}
                 mdi:music-note
               {% endif %}
             badge_color: purple

@@ -6,7 +6,7 @@ show_in_sidebar: true
 # gateway (docs/runbooks/lan-gateway.md, LAN-only hosts): away from home
 # these tabs stay blank.
 views:
-  - title: Living Room
+  - title: Living Room Window Strips
     path: living-room
     icon: mdi:sofa
     type: panel
@@ -21,6 +21,14 @@ views:
     cards:
       - type: iframe
         url: https://wled-living-room-8-bar.rupan.dev
+        aspect_ratio: 100%
+  - title: Dining Room Strip
+    path: dining-room
+    icon: mdi:led-strip-variant
+    type: panel
+    cards:
+      - type: iframe
+        url: https://wled-dining-room.rupan.dev
         aspect_ratio: 100%
   - title: Kitchen Counter
     path: kitchen-counter
