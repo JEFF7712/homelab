@@ -711,7 +711,8 @@ class TestDynamics(unittest.TestCase):
         profiles = core["music_director"]["profiles"]
         self.assertEqual(set(profiles), set(core["music_director"]["strips"].values()))
         self.assertEqual(
-            len({profile["effect_select"] for profile in profiles.values()}), 2
+            len({profile["effect_select"] for profile in profiles.values()}),
+            len(profiles),
         )
         for profile in profiles.values():
             helper = profile["effect_select"].split(".", 1)[1]
