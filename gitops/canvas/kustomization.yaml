@@ -9,13 +9,17 @@ configMapGenerator:
   - name: canvas-code
     files:
       - app/canvas_access.py
+      - app/canvas_briefing.py
       - app/canvas_client.py
       - app/canvas_data.py
       - app/canvas_demo.py
       - app/canvas_kaltura.py
+      - app/canvas_materials.py
       - app/canvas_mcp.py
       - app/canvas_notify.py
       - app/canvas_pdf.py
+      - app/canvas_query.py
+      - app/canvas_resources.py
       - app/canvas_semantic.py
       - app/canvas_study.py
       - app/canvas_sync.py

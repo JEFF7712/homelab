@@ -26,9 +26,13 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, TextIO
 
+import canvas_briefing
 import canvas_data as data
 import canvas_demo
+import canvas_materials
 import canvas_pdf
+import canvas_query
+import canvas_resources
 import canvas_semantic as semantic
 import canvas_study
 from canvas_access import AccessDenied, AccessVerifier
@@ -91,6 +95,37 @@ TOOLS: list[dict[str, Any]] = [
             "courses are from past terms."
         ),
         "inputSchema": _schema({"include_other": INCLUDE_OTHER}),
+    },
+    {
+        "name": "get_briefing",
+        "description": (
+            "Prioritized work and calendar for today and the following days. "
+            "Includes Canvas missing work, recent deadline moves, exams and overlapping events. "
+            "Verify external submissions and syllabus dates. Check coverage for sync gaps. "
+            "Conflicts reference agenda IDs. Defaults to active academic courses."
+        ),
+        "inputSchema": _schema(
+            {
+                "days": {
+                    "type": "integer",
+                    "minimum": 1,
+                    "maximum": 30,
+                    "default": 7,
+                    "description": "Calendar days including today",
+                },
+                "course": COURSE,
+                "prioritize": {
+                    "type": "boolean",
+                    "default": True,
+                    "description": "False returns tasks in source order without suggested actions, instead of priorities.",
+                },
+                "timezone": {
+                    "type": "string",
+                    "default": "America/Chicago",
+                    "description": "IANA time zone for day boundaries and display",
+                },
+            }
+        ),
     },
     {
         "name": "get_upcoming_assignments",
@@ -268,7 +303,7 @@ TOOLS: list[dict[str, Any]] = [
         "name": "get_recent_changes",
         "description": (
             "What changed in the last N days: pages and files updated, assignments "
-            "posted or edited, grades entered and announcements. Catches updates "
+            "posted or edited, deadline changes (previous_due_at and due_at, timed at sync), grades entered and announcements. Catches updates "
             "instructors post on pages instead of announcements. Each event has a "
             "stable id; poll with since (an ISO timestamp) instead of days."
         ),
@@ -411,6 +446,31 @@ TOOLS: list[dict[str, Any]] = [
                 },
             },
             ("files",),
+        ),
+    },
+    {
+        "name": "get_assignment_materials",
+        "description": (
+            "Find study materials for one assignment. Prefer direct links, then same-module resources, "
+            "then keyword and semantic suggestions. Use focus for a specific concept. "
+            "Only linked items are explicit references. Use read_course_file with file_id "
+            "and first_page and last_page set to page_number to inspect a cited page."
+        ),
+        "inputSchema": _schema(
+            {
+                "course": COURSE,
+                "assignment": {
+                    "type": "string",
+                    "description": "Assignment ID or distinctive part of its name",
+                },
+                "focus": {
+                    "type": "string",
+                    "maxLength": 500,
+                    "description": "Optional topic or problem text",
+                },
+                "limit": {"type": "integer", "minimum": 1, "maximum": 15, "default": 6},
+            },
+            ("course", "assignment"),
         ),
     },
     {
@@ -629,6 +689,7 @@ SCOPES: dict[str, set[str]] = {
         "get_course_staff",
     },
     "coursework": {
+        "get_briefing",
         "get_upcoming_assignments",
         "get_missing_assignments",
         "get_assignment",
@@ -640,13 +701,18 @@ SCOPES: dict[str, set[str]] = {
     },
     "grades": {"get_grades", "project_grade", "get_feedback"},
     "files": {
+        "navigate_document",
         "get_course_overview",
         "list_course_files",
         "read_course_file",
         "read_course_files",
         "read_video_transcript",
     },
-    "search": {"search_course_materials"},
+    "search": {
+        "get_resource_relations",
+        "search_course_materials",
+        "get_assignment_materials",
+    },
     "communication": {
         "get_recent_announcements",
         "list_discussions",
@@ -655,6 +721,13 @@ SCOPES: dict[str, set[str]] = {
     },
     "inbox": {"get_inbox", "get_conversation"},
 }
+COMPOSABLE = {
+    t["name"]: t["inputSchema"] for t in [*canvas_query.TOOLS, *canvas_resources.TOOLS]
+}
+TOOLS.extend(canvas_query.TOOLS)
+TOOLS.extend(canvas_resources.TOOLS)
+for query_name, table in canvas_query.TABLES.items():
+    SCOPES[table.scope].add(query_name)
 ALWAYS = {"canvas_status"}
 FILE_READERS = {"read_course_file", "read_course_files"}
 
@@ -873,6 +946,8 @@ class Server:
     def call(self, name: str, args: dict[str, Any]) -> list[dict[str, Any]]:
         if name not in self.tools:
             raise ToolError(f"tool {name!r} is not available on this server")
+        if name in COMPOSABLE:
+            canvas_query.validate(args, COMPOSABLE[name])
         content = self._call(name, args)
         if not self.fenced:
             return content
@@ -917,6 +992,26 @@ class Server:
         other = bool(args.get("include_other"))
         if name == "list_courses":
             result: Any = data.course_summary(snapshot, other)
+        elif name in canvas_query.TABLES:
+            result = canvas_query.query(name, args, snapshot, now)
+        elif name == "get_resource_relations":
+            result = canvas_resources.relations(snapshot, args)
+        elif name == "navigate_document" and args.get("view") == "outline":
+            result = self.document_outline(snapshot, args)
+        elif name == "navigate_document":
+            result = canvas_resources.navigate(
+                snapshot, args, self.file_text, self.transcripts
+            )
+        elif name == "get_briefing":
+            result = canvas_briefing.briefing(
+                snapshot,
+                now,
+                args.get("days", 7),
+                course,
+                args.get("timezone"),
+                self.file_text,
+                args.get("prioritize", True),
+            )
         elif name == "get_upcoming_assignments":
             result = data.upcoming_assignments(
                 snapshot, now, int(args.get("days", 7)), course, other
@@ -1027,6 +1122,17 @@ class Server:
                 args.get("start"),
                 args.get("end"),
             )
+        elif name == "get_assignment_materials":
+            result = canvas_materials.materials(
+                snapshot,
+                args["course"],
+                args["assignment"],
+                self.file_text,
+                self.transcripts,
+                self.semantic_index.search if self.semantic_index.available() else None,
+                args.get("focus", ""),
+                args.get("limit", 6),
+            )
         elif name == "search_course_materials":
             index = self.semantic_index if self.semantic_index.available() else None
             result = data.search_materials(
@@ -1103,6 +1209,35 @@ class Server:
                 response["incomplete_assignment_coverage"] = affected
         return [_text(response)]
 
+    def cached_path(self, entry: dict[str, Any]) -> Path:
+        if not entry.get("local_path"):
+            raise ToolError(
+                f"{entry.get('display_name')} is not cached (locked, over the size cap or not yet downloaded)"
+            )
+        root = (self.data_dir / "files").resolve()
+        path = (self.data_dir / entry["local_path"]).resolve()
+        if not path.is_relative_to(root) or not path.is_file():
+            raise ToolError(f"cached copy of file {entry['id']} is missing")
+        return path
+
+    def document_outline(
+        self, snapshot: dict[str, Any], args: dict[str, Any]
+    ) -> dict[str, Any]:
+        if {"phrase", "first_page", "last_page", "context_chars"} & args.keys():
+            raise ToolError("Page filters apply only to view=pages")
+        _, entry = data.find_file(snapshot, args["file_id"])
+        if entry.get("content_type") != "application/pdf":
+            raise ToolError("Outline requires a cached PDF")
+        path = self.cached_path(entry)
+        try:
+            pdf = canvas_pdf.load(self.deps, "pypdf")
+            with path.open("rb") as stream:
+                return canvas_resources.outline(snapshot, args, pdf.PdfReader(stream))
+        except data.CanvasLookupError:
+            raise
+        except Exception as error:
+            raise ToolError("Could not read PDF bookmarks. Try view=pages.") from error
+
     def read_file(
         self,
         file_id: int,
@@ -1118,14 +1253,7 @@ class Server:
             raise ToolError(f"dpi must be between {MIN_DPI} and {MAX_DPI}")
         snapshot = self.snapshot()
         course, entry = data.find_file(snapshot, file_id)
-        if not entry.get("local_path"):
-            raise ToolError(
-                f"{entry.get('display_name')} is not cached (locked, over the size cap or not yet downloaded)"
-            )
-        root = (self.data_dir / "files").resolve()
-        path = (self.data_dir / entry["local_path"]).resolve()
-        if not path.is_relative_to(root) or not path.is_file():
-            raise ToolError(f"cached copy of file {file_id} is missing")
+        path = self.cached_path(entry)
         mime = entry.get("content_type") or "application/octet-stream"
         info = {
             "synced_at": snapshot.get("synced_at"),
@@ -1370,7 +1498,16 @@ def handle(server: Server, message: dict[str, Any]) -> dict[str, Any] | None:
     if "id" not in message:
         return None  # notification (initialized, cancelled)
     reply: dict[str, Any] = {"jsonrpc": "2.0", "id": message["id"]}
-    params = message.get("params") or {}
+    params = message.get("params", {})
+    if not isinstance(params, dict) or (
+        method == "tools/call"
+        and (
+            not isinstance(params.get("arguments", {}), dict)
+            or not isinstance(params.get("name"), str)
+        )
+    ):
+        reply["error"] = {"code": -32602, "message": "invalid params"}
+        return reply
     if method == "initialize":
         requested = params.get("protocolVersion")
         reply["result"] = {
@@ -1402,6 +1539,7 @@ def handle(server: Server, message: dict[str, Any]) -> dict[str, Any] | None:
             ToolError,
             data.CanvasLookupError,
             KeyError,
+            OverflowError,
             ValueError,
             TypeError,
         ) as error:

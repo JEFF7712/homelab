@@ -53,7 +53,10 @@ class CanvasClient:
         parsed = urllib.parse.urlsplit(base_url)
         if parsed.scheme != "https" or not parsed.hostname:
             raise ValueError(f"Canvas base URL must be https: {base_url!r}")
-        self.base = f"https://{parsed.hostname}"
+        if parsed.username is not None:
+            raise ValueError("Canvas base URL must not contain credentials")
+        self.base = f"https://{parsed.netloc}"
+        self.port = parsed.port if parsed.port is not None else 443
         self.host = parsed.hostname
         self.token = token
         self.timeout = timeout
@@ -72,7 +75,13 @@ class CanvasClient:
         return url
 
     def _open(self, url: str) -> Any:
-        if urllib.parse.urlsplit(url).hostname != self.host:
+        target = urllib.parse.urlsplit(url)
+        if (
+            target.scheme != "https"
+            or target.hostname != self.host
+            or target.username is not None
+            or (target.port if target.port is not None else 443) != self.port
+        ):
             raise ValueError(f"refusing to send the Canvas token to {url}")
         request = urllib.request.Request(url, method="GET")
         request.add_header("User-Agent", USER_AGENT)
@@ -82,6 +91,7 @@ class CanvasClient:
         try:
             response = self.opener.open(request, timeout=self.timeout)
         except urllib.error.HTTPError as error:
+            error.close()
             if error.code == 401:
                 raise CanvasAuthError(f"Canvas rejected the token ({url})") from None
             raise CanvasHTTPError(error.code, url) from None
@@ -118,13 +128,14 @@ class CanvasClient:
         partial = target.with_name(target.name + ".part")
         target.parent.mkdir(parents=True, exist_ok=True)
         written = 0
-        with self._open(url) as response, partial.open("wb") as out:
-            while chunk := response.read(1 << 16):
-                written += len(chunk)
-                if written > max_bytes:
-                    out.close()
-                    partial.unlink(missing_ok=True)
-                    raise CanvasHTTPError(413, url)
-                out.write(chunk)
-        partial.replace(target)
-        return written
+        try:
+            with self._open(url) as response, partial.open("wb") as out:
+                while chunk := response.read(1 << 16):
+                    written += len(chunk)
+                    if written > max_bytes:
+                        raise CanvasHTTPError(413, url)
+                    out.write(chunk)
+            partial.replace(target)
+            return written
+        finally:
+            partial.unlink(missing_ok=True)
