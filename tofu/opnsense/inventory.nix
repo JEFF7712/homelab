@@ -104,6 +104,13 @@
         mac = "70:4b:ca:8d:e9:64";
         network = "clients";
       };
+      dining_room_wled = {
+        description = "Dining Room Strip WLED controller";
+        hostname = "wled-dining-room";
+        address = "10.0.20.102";
+        mac = "64:89:14:53:13:f4";
+        network = "clients";
+      };
       kitchen_counter_wled = {
         description = "Kitchen counter WLED controller (Gledopto)";
         hostname = "wled-kitchen-counter";
@@ -1286,6 +1293,30 @@
           };
           destination = {
             net = "${config.homelab.devices.living_room_8_bar_wled.address}/32";
+            port = "wled_ports";
+          };
+        };
+      };
+      infrastructure-allow-dining-room-wled = {
+        description = "Allow infrastructure and LedFx to Dining Room Strip";
+        enabled = true;
+        sequence = 324;
+        interface = {
+          interface = [ "opt3" ];
+        };
+        filter = {
+          action = "pass";
+          direction = "in";
+          ip_protocol = "inet";
+          protocol = "TCP/UDP";
+          quick = true;
+          log = false;
+          source = {
+            net = config.homelab.networks.infrastructure.cidr;
+            port = "";
+          };
+          destination = {
+            net = "${config.homelab.devices.dining_room_wled.address}/32";
             port = "wled_ports";
           };
         };
