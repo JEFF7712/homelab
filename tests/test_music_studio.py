@@ -42,7 +42,13 @@ class MusicStudioTests(unittest.TestCase):
             "section": "",
             "color": "",
             "art": "",
-            "effects": {"windows": "auto", "counter": "power", "dining": "track"},
+            "effects": {
+                "windows": "auto",
+                "counter": "power",
+                "dining": "track",
+                "bars": "auto",
+            },
+            "bars": ["group"] * 4,
         }
         self.assertTrue(server.valid_controls(controls))
         for field, value in [
@@ -52,6 +58,8 @@ class MusicStudioTests(unittest.TestCase):
             ("power", 101),
             ("art", "00"),
             ("effects", {}),
+            ("bars", ["group"] * 5),
+            ("bars", ["invalid"] * 8),
             ("color", "bad"),
             ("effects", controls["effects"] | {"dining": "not_an_effect"}),
         ]:
