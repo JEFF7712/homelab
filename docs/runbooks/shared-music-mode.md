@@ -806,7 +806,9 @@ The 64-beat rehearsal loops independently of song structure. The director
 uses synthetic track features and a demo timeline. Auto approximates Blade
 Power+ and counter Power. Track Auto uses the director's family and effect
 selection with the genre as a stable key. WebGL approximates LedFx and
-light spill. The model covers the windows and counter, with estimated paths.
+light spill. The model places both window strips at the same height and
+the 119-pixel dining room strip above the sliding glass door to their right.
+The Dining camera shows that strip. Its direction and the counter path are estimates.
 
 After editing Studio assets or the director’s pure modules, run
 `python -m scripts.websites.studio` and `python -m unittest tests.test_music_studio`.
