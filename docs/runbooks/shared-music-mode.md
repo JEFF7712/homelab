@@ -804,6 +804,13 @@ browser session has its own analysis and effect process, up to four at once.
 The pod has no egress, physical devices, PulseAudio socket or HA credentials.
 Closing the tab ends the session. Idle streams expire after two minutes.
 
+Select Walk to start between the lounge and dining table at 1.64 m eye height.
+Use WASD, arrow keys or the on-screen stick to move and drag the scene to look
+around. Escape or Walk returns to the previous view. Any camera preset exits
+directly to that view. Movement stays level and uses the rendered walls and
+furniture as approximate obstacles. Run the collision tests with
+`node --test gitops/websites/music-studio/check_walk.mjs` on Node 24.
+
 Add songs accepts multiple local files. The browser plays stereo and sends
 30 kHz mono samples in 500-sample blocks over the same-origin WebSocket.
 Only audio samples, a track hash, thumbnail colours and control values go to

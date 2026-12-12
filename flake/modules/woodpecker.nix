@@ -242,11 +242,11 @@ in
       # build images accumulated to ~90G on the shared /persist disk.
       autoPrune = {
         enable = true;
-        dates = "weekly";
+        dates = "daily";
         flags = [
           "--all"
           "--filter"
-          "until=168h"
+          "until=48h"
         ];
       };
     };
@@ -418,7 +418,9 @@ in
       };
       script = ensureDeployNetwork;
     };
-    # The weekly system prune deletes every network without a container,
+    # Catch up on activation without waiting until midnight. Keep Docker volumes.
+    systemd.timers.docker-prune.timerConfig.OnActiveSec = "2min";
+    # The daily system prune deletes every network without a container,
     # including an idle deploy network, and the oneshot above stays active, so
     # nothing recreated it and deploy jobs failed to start (2026-11-23).
     systemd.services.docker-prune = {

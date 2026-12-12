@@ -22,7 +22,8 @@ class CiDeployNetworkTest(unittest.TestCase):
                     "--json",
                     f"path:{ROOT}?dir=flake#nixosConfigurations.homelab-04.config",
                     "--apply",
-                    "c: { prune = c.virtualisation.docker.autoPrune.enable;"
+                    "c: { prune = c.virtualisation.docker.autoPrune;"
+                    " timer = c.systemd.timers.docker-prune.timerConfig;"
                     " post = c.systemd.services.docker-prune.postStart;"
                     ' create = c.systemd.services."ci-deploy-network".script;'
                     " path = map (p: p.name or p) c.systemd.services.docker-prune.path;"
@@ -33,7 +34,12 @@ class CiDeployNetworkTest(unittest.TestCase):
                 check=True,
             ).stdout
         )
-        self.assertTrue(evaluated["prune"])
+        self.assertTrue(evaluated["prune"]["enable"])
+        self.assertEqual(evaluated["timer"]["OnCalendar"], ["daily"])
+        self.assertEqual(evaluated["timer"]["OnActiveSec"], "2min")
+        self.assertEqual(
+            evaluated["prune"]["flags"], ["--all", "--filter", "until=48h"]
+        )
         self.assertIn("docker network create", evaluated["post"])
         self.assertIn(" ci-deploy", evaluated["post"])
         self.assertEqual(evaluated["post"].strip(), evaluated["create"].strip())
