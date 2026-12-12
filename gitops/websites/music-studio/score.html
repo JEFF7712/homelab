@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Score rehearsal · Music Studio</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      background: #0a0b11;
+      color: #f7f4ff;
+      font: 15px/1.5 system-ui;
+      margin: 4vh auto;
+      padding: 0 4%;
+      max-width: 1100px;
+    }
+    header,
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+    header {
+      justify-content: space-between;
+    }
+    a,
+    small,
+    output {
+      color: #89ebd7;
+    }
+    small {
+      letter-spacing: 0.13em;
+    }
+    h1 {
+      letter-spacing: -0.045em;
+      font-size: clamp(24px, 4vw, 42px);
+      margin: 0.6em 0 0.1em;
+    }
+    p {
+      color: #b9bacb;
+      margin: 0.4em 0 1em;
+    }
+    canvas {
+      width: 100%;
+      display: block;
+      background: radial-gradient(ellipse, #161529, #07070b);
+      border-radius: 18px;
+    }
+    button,
+    select,
+    label,
+    summary {
+      font: inherit;
+      color: inherit;
+      background: #21212f;
+      border: 1px solid #37374c;
+      border-radius: 10px;
+      padding: 8px 13px;
+      cursor: pointer;
+    }
+    button:hover,
+    label:hover,
+    summary:hover {
+      border-color: #89ebd7;
+    }
+    #play,
+    .active {
+      background: #89ebd7;
+      color: #0a0b11;
+    }
+    #seek {
+      width: 100%;
+      accent-color: #89ebd7;
+      margin: 1em 0;
+    }
+    #clock {
+      font-variant-numeric: tabular-nums;
+    }
+    #cues {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin: 18px 0;
+    }
+    #cues button {
+      font-size: 13px;
+    }
+    textarea {
+      width: 100%;
+      height: 320px;
+      background: #101019;
+      color: #d8d6ff;
+      font: 14px monospace;
+      padding: 12px;
+    }
+    output {
+      display: block;
+      margin: 0.6em 0;
+    }
+  </style>
+  <header>
+    <a href="/">← Music Studio</a
+    ><select id="bars" aria-label="Bar layout">
+      <option value="4">4 bars · 641 pixels</option>
+      <option value="8">8 bars · 881 pixels</option>
+    </select>
+  </header>
+  <h1 id="title">Loading score…</h1>
+  <p id="now"></p>
+  <canvas
+    width="1200"
+    height="420"
+    aria-label="Schematic of window rails, couch bars, dining and counter strips"
+  ></canvas>
+  <input
+    type="range"
+    min="0"
+    value="0"
+    step=".01"
+    id="seek"
+    aria-label="Song position"
+  />
+  <div class="controls">
+    <button id="play">Play</button><span id="clock"></span>
+    <label
+      >Pair local audio<input hidden type="file" accept="audio/*" id="audio"
+    /></label>
+    <button id="silent">Silent preview</button>
+  </div>
+  <output id="status" role="status"
+    >Silent preview · Pair the matching recording for sound. Audio stays in this
+    tab.</output
+  >
+  <div id="cues"></div>
+  <details>
+    <summary>Edit choreography</summary>
+    <p>
+      Beat 0 is the first detected beat. Use null for the opening cue. Choose
+      voice, tide, gather, bloom or drift and a level from 0 to 1. Apply to
+      audition edits, then save a copy before leaving.
+    </p>
+    <textarea id="editor" spellcheck="false" aria-label="Score JSON"></textarea>
+    <div class="controls">
+      <button id="apply">Apply edits</button
+      ><button id="save">Save score</button>
+      <label
+        >Open score<input hidden type="file" accept=".json" id="open"
+      /></label>
+      <label
+        >Open v2 timeline<input hidden type="file" accept=".json" id="timeline"
+      /></label>
+    </div>
+    <output id="error" role="alert"></output>
+  </details>
+  <script type="module" src="/rehearse.js"></script>
+</html>
