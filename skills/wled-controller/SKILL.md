@@ -37,6 +37,8 @@ A factory reset loses every setting and both passwords. Keep the config entry an
 - A WLED reboot turns the strip off (`def.on: false`); `apply --reboot` and `flash` put back the on/brightness/segment state they saw before.
 - Renaming in WLED changes the Home Assistant device name only when the device has no `name_by_user`; entity IDs never change.
 
+- When renaming a LedFx device, capture its virtual's segments first. A name-only device update can reset the virtual to a single segment. Restore the original segment ranges and directions and verify the mapping after renaming.
+
 ## Maintaining this skill
 
 Living doc: when a session learns something durable about WLED (a new board, firmware quirk or setting), update this file, `config/wled/controllers.json` and the runbook together. Verify with `python -m unittest tests.test_wled` and `just fmt-check`.
