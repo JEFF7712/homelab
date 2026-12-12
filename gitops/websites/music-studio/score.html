@@ -49,6 +49,7 @@
       border-radius: 18px;
     }
     button,
+    select,
     label,
     summary {
       font: inherit;
@@ -100,14 +101,18 @@
     }
   </style>
   <header>
-    <a href="/">← Music Studio</a><small>REHEARSAL / 642 PIXELS</small>
+    <a href="/">← Music Studio</a
+    ><select id="bars" aria-label="Bar layout">
+      <option value="4">4 bars · 641 pixels</option>
+      <option value="8">8 bars · 881 pixels</option>
+    </select>
   </header>
   <h1 id="title">Loading score…</h1>
   <p id="now"></p>
   <canvas
     width="1200"
     height="420"
-    aria-label="Schematic of window rails, eight bars, dining and counter strips"
+    aria-label="Schematic of window rails, couch bars, dining and counter strips"
   ></canvas>
   <input
     type="range"

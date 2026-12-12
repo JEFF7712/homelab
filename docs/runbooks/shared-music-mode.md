@@ -818,8 +818,8 @@ vocal and moving accents in order. Cue beats are increasing zero-based
 indices into the measured beat grid, with null at song start. Opening a v2
 timeline with four stems creates a rule-based starting score. Load the
 timeline before reopening a saved score. Save edits locally before leaving.
-The 642 pixels represent the two window rails, eight schematic bars, dining
-strip and counter. Bar splits and directions are uncalibrated. No packets go
+Choose four 60-pixel bars (641 visible room pixels) or eight (881).
+The schematic omits the unmatched controller address. No packets go
 to WLED. Run `node --test gitops/websites/music-studio/check_score.mjs`
 and regenerate the site assets after editing. To verify a rollout, open
 /score and jump to Hold, then play through Full bloom at 119.52 s.

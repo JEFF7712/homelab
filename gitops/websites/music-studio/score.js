@@ -1,26 +1,31 @@
-// Logical positions only. The bars are paired by output, not a wiring map.
-export const fixtures = [
-  ["Window L", 51, -1, 0],
-  ["Window R", 52, -0.75, 0],
-  ...Array.from({ length: 8 }, (_, i) => [
-    "Bar " + (i + 1),
-    i === 7 ? 31 : 30,
-    (i - 3.5) / 7,
-    1,
-  ]),
-  ["Dining", 119, 0.72, 0],
-  ["Counter", 179, 1, 0],
-];
-const pixels = fixtures.flatMap(([, n, x, vertical]) =>
-  Array.from({ length: n }, (_, i) => {
-    const u = i / (n - 1);
-    return {
-      x: x + (vertical ? 0 : 0.23 * (u - 0.5)),
-      y: vertical ? u : 0.5,
-      vertical,
-    };
-  }),
-);
+// Schematic coordinates. Only visible pixels participate.
+function layout(bars) {
+  requireValue(bars === 4 || bars === 8, "Choose four or eight bars");
+  const fixtures = [
+    ["Window L", 51, -1, 0],
+    ["Window R", 52, -0.75, 0],
+    ...Array.from({ length: bars }, (_, i) => [
+      "Bar " + (i + 1),
+      60,
+      (i - (bars - 1) / 2) / 7,
+      1,
+    ]),
+    ["Dining", 119, 0.72, 0],
+    ["Counter", 179, 1, 0],
+  ];
+  const pixels = fixtures.flatMap(([, n, x, vertical]) =>
+    Array.from({ length: n }, (_, i) => {
+      const u = i / (n - 1);
+      return {
+        x: x + (vertical ? 0 : 0.23 * (u - 0.5)),
+        y: vertical ? u : 0.5,
+        vertical,
+      };
+    }),
+  );
+
+  return { fixtures, pixels };
+}
 
 // Beat zero is the first detected beat, 14.5 seconds into this recording.
 export const stateside = {
@@ -47,7 +52,8 @@ const bell = (x) => Math.exp(-x * x);
 function requireValue(ok, message) {
   if (!ok) throw new Error(message);
 }
-export function compile(timeline, score) {
+export function compile(timeline, score, bars = 4) {
+  const { fixtures, pixels } = layout(bars);
   const { duration, beats, stems } = timeline;
   requireValue(
     timeline.version === 2 &&
@@ -190,5 +196,5 @@ export function compile(timeline, score) {
     layer(index, mix);
     return { rgb, index, beat };
   }
-  return { duration, scenes, frame };
+  return { duration, scenes, frame, fixtures };
 }

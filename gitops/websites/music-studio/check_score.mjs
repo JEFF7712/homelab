@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compile, stateside, fixtures } from "./score.js";
+import { compile, stateside } from "./score.js";
 import timeline from "./stateside.json" with { type: "json" };
 
 const show = compile(timeline, stateside);
@@ -18,13 +18,16 @@ test("both drops land precisely and seeking is independent of playback history",
 });
 test("the entire song fits the strip layout and fades to black", () => {
   assert.deepEqual(
-    fixtures.map((f) => f[1]),
-    [51, 52, 30, 30, 30, 30, 30, 30, 30, 31, 119, 179],
+    show.fixtures.map((f) => f[1]),
+    [51, 52, 60, 60, 60, 60, 119, 179],
   );
+  const expanded = compile(timeline, stateside, 8);
+  assert.equal(expanded.frame(32).rgb.length, 881 * 3);
+  assert.throws(() => compile(timeline, stateside, 6), /four or eight/);
   const used = new Set();
   for (let t = 0; t < show.duration; t += 0.1) {
     const { rgb, index } = show.frame(t);
-    assert.equal(rgb.length, 642 * 3);
+    assert.equal(rgb.length, 641 * 3);
     if (rgb.some(Boolean)) used.add(index);
   }
   assert.equal(used.size, stateside.cues.length);

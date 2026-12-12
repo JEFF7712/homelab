@@ -1,4 +1,4 @@
-import { compile, fixtures, stateside } from "./score.js";
+import { compile, stateside } from "./score.js";
 const $ = (s) => document.querySelector(s);
 const ctx = $("canvas").getContext("2d");
 const seek = $("#seek"),
@@ -39,9 +39,8 @@ function paint(t) {
   ctx.textAlign = "center";
   ctx.font = "20px system-ui";
   let p = 0;
-  fixtures.forEach(([name, count], i) => {
-    const bar = i >= 2 && i <= 9;
-    const x = bar ? 306 + (i - 2) * 84 : i < 2 ? 55 : 938;
+  show.fixtures.forEach(([name, count, offset, bar], i) => {
+    const x = bar ? 600 + offset * 588 : i < 2 ? 55 : 938;
     const y = bar ? 360 : i % 2 ? 285 : 142;
     ctx.fillStyle = "#b8b6cb";
     ctx.fillText(name, bar ? x : x + 105, bar ? 64 : y - 38);
@@ -84,7 +83,7 @@ function silent() {
   status.textContent = "Silent preview · Audio stays in this tab.";
 }
 function install(data, plan) {
-  const candidate = compile(data, plan);
+  const candidate = compile(data, plan, +$("#bars").value);
   if (show) stop();
   if (track !== data) {
     if (show) silent();
@@ -107,6 +106,11 @@ function install(data, plan) {
   );
   paint(position);
 }
+$("#bars").onchange = () => {
+  if (!show) return;
+  show = compile(track, score, +$("#bars").value);
+  paint(time());
+};
 function tick() {
   if (playing) {
     const t = time();
