@@ -323,6 +323,14 @@
     "description": "LAN gateway: same-name HTTPS on the LAN without the Cloudflare Tunnel",
     "domain": "rupan.dev",
     "enabled": "1",
+    "hostname": "wled-dining-room",
+    "rr": "A",
+    "server": "10.0.40.19"
+  },
+  {
+    "description": "LAN gateway: same-name HTTPS on the LAN without the Cloudflare Tunnel",
+    "domain": "rupan.dev",
+    "enabled": "1",
     "hostname": "wled-kitchen-counter",
     "rr": "A",
     "server": "10.0.40.19"

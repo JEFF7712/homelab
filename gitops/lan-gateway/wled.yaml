@@ -48,6 +48,27 @@ subsets:
 apiVersion: v1
 kind: Service
 metadata:
+  name: wled-dining-room
+spec:
+  ports:
+    - name: http
+      port: 80
+      targetPort: 80
+---
+apiVersion: v1
+kind: Endpoints
+metadata:
+  name: wled-dining-room
+subsets:
+  - addresses:
+      - ip: 10.0.20.102
+    ports:
+      - name: http
+        port: 80
+---
+apiVersion: v1
+kind: Service
+metadata:
   name: wled-kitchen-counter
 spec:
   ports:

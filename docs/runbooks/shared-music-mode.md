@@ -547,7 +547,7 @@ Settings that matter for Music Mode and why:
   `ota-passcode`, `ap-password`); `check` compares their lengths.
 - DNS `10.0.20.1` (OPNsense), NTP on (US Central), Wi-Fi sleep off, 42 fps.
 
-Living room (`10.0.20.181`, `wled-living-room`, Secret `wled-living-room`):
+Living Room Window Strips (`10.0.20.181`, `wled-living-room`, Secret `wled-living-room`):
 
 - One output: 103 WS2812B LEDs on GPIO 16. A phantom second output (30 LEDs
   on GPIO 2, nothing attached) took 902 mA of the limit until it was removed
@@ -568,7 +568,7 @@ Living room (`10.0.20.181`, `wled-living-room`, Secret `wled-living-room`):
 - LedFx device `living-room-led-strip` has 103 pixels; its virtual uses two
   segments, 0-50 and 51-102, in `copy` mode as a 52-pixel virtual.
   Segment 0 is reversed so that both strips start from the inner window
-  edges with the existing wiring. Changing the device's pixel count resets
+  edges with the existing wiring. Updating the device name or pixel count can reset
   the virtual to one segment. Restore the pair with
   `POST /api/virtuals/living-room-led-strip`
   `{"segments": [["living-room-led-strip", 0, 50, true],
@@ -579,6 +579,10 @@ Living Room 8-Bar Strip (`10.0.20.138`, `wled-living-room-8-bar`, Secret
 The first three outputs drive 60 LEDs each on GPIOs 16, 2 and 17. Output 4
 drives 61 LEDs on GPIO 18. The global limiter stays at 6000 mA. Boot preset 1
 restores one segment per output, and the shared presets apply to all four.
+
+Dining Room Strip (`10.0.20.102`, `wled-dining-room`, Secret
+`wled-dining-room`) drives 119 WS2815 LEDs on GPIO 16 with a 12 V, 4 A
+supply and a 3200 mA limit. Its single segment spans pixels 0–118.
 
 Kitchen counter (`10.0.20.113`, `wled-kitchen-counter`, Secret
 `wled-kitchen-counter`): one output of 179 WS2815 LEDs (12 mA per LED) on

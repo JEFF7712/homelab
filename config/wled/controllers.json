@@ -54,7 +54,7 @@
       "secret": "wled-living-room",
       "segments": [0, 1],
       "settings": {
-        "id.name": "Living Room LED Strip",
+        "id.name": "Living Room Window Strips",
         "id.mdns": "wled-living-room",
         "def.ps": 1,
         "hw.led.total": 103,
@@ -126,6 +126,23 @@
             {"id": 3, "start": 180, "stop": 241}
           ]
         }
+      }
+    },
+    "dining-room": {
+      "device": "dining_room_wled",
+      "secret": "wled-dining-room",
+      "settings": {
+        "id.name": "Dining Room Strip",
+        "id.mdns": "wled-dining-room",
+        "def.ps": 0,
+        "hw.led.total": 119,
+        "hw.led.maxpwr": 3200,
+        "hw.led.ins.0.type": 22,
+        "hw.led.ins.0.pin": [16],
+        "hw.led.ins.0.len": 119,
+        "hw.led.ins.0.ledma": 255,
+        "hw.led.ins.0.order": 0,
+        "hw.led.ins.0.maxpwr": 3200
       }
     },
     "kitchen-counter": {
