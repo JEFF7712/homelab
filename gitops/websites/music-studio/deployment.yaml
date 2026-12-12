@@ -11,7 +11,7 @@ spec:
   template:
     metadata:
       annotations:
-        studio.rupan.dev/assets: d44068d9d0121a6256baa9094360982046e744be4937f612a16de6d9fe057ab1
+        studio.rupan.dev/assets: 598a3fe6386dbda7a58a48512628e1f04e1939005d3104150acd01c60b54960f
       labels:
         app: music-studio-web
     spec:
@@ -22,8 +22,13 @@ spec:
           type: RuntimeDefault
       containers:
         - name: web
-          image: registry.rupan.dev/upstream/docker.io/library/python@sha256:c6ead215bfd31f1e433d968853b7a769989117115b728874824e6c0a27cb96fc  # yamllint disable-line rule:line-length
-          command: ["python", "-B", "/app/server.py"]
+          image: registry.rupan.dev/upstream/ghcr.io/ledfx/ledfx@sha256:fda3622040f6fb207440575f232826f31ded4bc5900a3d650c3ce4f31235beeb  # yamllint disable-line rule:line-length
+          command: ["/app/.venv/bin/python", "-B", "/studio/server.py"]
+          env:
+            - name: HOME
+              value: /tmp
+            - name: OPENBLAS_NUM_THREADS
+              value: "1"
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -42,17 +47,19 @@ spec:
             periodSeconds: 10
           resources:
             limits:
-              cpu: 500m
-              memory: 256Mi
+              cpu: "2"
+              memory: 1536Mi
             requests:
               cpu: 100m
               memory: 128Mi
           volumeMounts:
+            - name: scratch
+              mountPath: /tmp
             - name: vendor
               mountPath: /vendor
               readOnly: true
             - name: studio
-              mountPath: /app
+              mountPath: /studio
               readOnly: true
             - name: model
               mountPath: /model
@@ -64,8 +71,12 @@ spec:
                 - ALL
             readOnlyRootFilesystem: true
             runAsNonRoot: true
-            runAsUser: 101
+            runAsUser: 1000
       volumes:
+        - name: scratch
+          emptyDir:
+            medium: Memory
+            sizeLimit: 32Mi
         - name: vendor
           configMap:
             name: studio-vendor

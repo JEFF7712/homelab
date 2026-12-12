@@ -1,10 +1,11 @@
-"""Stateless room preview. Only synthetic track features reach this server."""
+"""Room preview and isolated, in-memory LedFx sessions."""
 
+import asyncio
 import json
+import re
 import sys
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import tempfile
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit
 
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT / "director.zip"))
@@ -15,6 +16,8 @@ ASSETS = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/studio.js": ("studio.js", "text/javascript"),
     "/three.js": ("/vendor/three.js.gz", "text/javascript"),
+    "/light.js": ("light.js", "text/javascript"),
+    "/stream.js": ("stream.js", "text/javascript"),
     "/room.json": ("/model/room.json", "application/json"),
 }
 
@@ -57,55 +60,163 @@ def preview(genre: str, bpm: int, energy: int, mood: int) -> dict:
             variant, base.intensity + sections.SECTION_INTENSITY[cue.section]
         )
         cues.append(
-            dict(
-                time=cue.time,
-                name=cue.label or cue.kind,
-                brightness=sections.SECTION_BRIGHTNESS[cue.section],
-                drive=sections.SECTION_DRIVE[cue.section],
-                colors=[palette.to_hex(c) for c in palette.triad(colors)],
-            )
+            {
+                "time": cue.time,
+                "name": cue.label or cue.kind,
+                "brightness": sections.SECTION_BRIGHTNESS[cue.section],
+                "drive": sections.SECTION_DRIVE[cue.section],
+                "colors": [palette.to_hex(c) for c in palette.triad(colors)],
+            }
         )
-    return dict(family=family, effect=effect, bpm=bpm, duration=64 * beat, cues=cues)
+    return {
+        "family": family,
+        "effect": effect,
+        "bpm": bpm,
+        "duration": 64 * beat,
+        "cues": cues,
+    }
 
 
-class Handler(BaseHTTPRequestHandler):
-    def do_GET(self) -> None:
-        try:
-            url = urlsplit(self.path)
-            if url.path == "/director":
-                args = dict(parse_qsl(url.query, max_num_fields=4, strict_parsing=True))
-                body = json.dumps(
+def valid_controls(c: dict) -> bool:
+    def number(k, lo, hi):
+        return type(c.get(k)) is int and lo <= c[k] <= hi
+
+    return (
+        isinstance(c, dict)
+        and c.get("genre") in GENRES
+        and number("bpm", 60, 180)
+        and number("mood", 0, 100)
+        and number("energy", 0, 100)
+        and number("power", 0, 100)
+        and type(c.get("flash")) is bool
+        and c.get("section") in ("", *choreo.SECTION_OF_LABEL)
+        and isinstance(c.get("key"), str)
+        and len(c["key"]) <= 64
+        and isinstance(c.get("color"), str)
+        and re.fullmatch(r"(?:#[a-fA-F0-9]{6})?", c["color"]) is not None
+        and isinstance(c.get("art", ""), str)
+        and re.fullmatch(r"(?:[a-f0-9]{864})?", c.get("art", "")) is not None
+        and isinstance(c.get("effects"), dict)
+        and all(
+            c["effects"].get(k) in ("auto", "track", *rules.EFFECTS)
+            for k in ("windows", "counter", "dining")
+        )
+    )
+
+
+def application():
+    from aiohttp import WSMsgType, web
+
+    slots = asyncio.Semaphore(4)
+
+    async def stream(request):
+        # Access protects the public route. Reject cross-site WebSocket handshakes.
+        origin = request.headers.get("Origin")
+        local = (
+            request.host in ("127.0.0.1:8811", "localhost:8811")
+            and origin == f"http://{request.host}"
+        )
+        if not local and origin != "https://music-studio.rupan.dev":
+            raise web.HTTPForbidden()
+        if slots.locked():
+            raise web.HTTPServiceUnavailable()
+        async with slots:
+            ws = web.WebSocketResponse(
+                max_msg_size=2048, heartbeat=25, receive_timeout=120, compress=False
+            )
+            await ws.prepare(request)
+            scratch = tempfile.TemporaryDirectory()
+            worker = await asyncio.create_subprocess_exec(
+                sys.executable,
+                "-Bu",
+                str(ROOT / "engine.py"),
+                scratch.name,
+                stdin=asyncio.subprocess.PIPE,
+                stdout=asyncio.subprocess.PIPE,
+            )
+
+            async def read(n):
+                return await asyncio.wait_for(worker.stdout.readexactly(n), 15)
+
+            try:
+                if await read(1) != b"R":
+                    raise RuntimeError("LedFx initialization failed")
+                await ws.send_json({"effects": rules.EFFECTS})
+                configured = False
+                start = asyncio.get_running_loop().time()
+                credits = 90.0
+                async for msg in ws:
+                    now = asyncio.get_running_loop().time()
+                    credits = min(90.0, credits + 90 * (now - start)) - 1
+                    start = now
+                    if credits < 0:
+                        break
+                    if msg.type == WSMsgType.TEXT:
+                        cfg = json.loads(msg.data)
+                        if not valid_controls(cfg):
+                            break
+                        worker.stdin.write(b"C" + json.dumps(cfg).encode() + b"\n")
+                        if await read(1) != b"C":
+                            break
+                        configured = True
+                    elif (
+                        configured
+                        and msg.type == WSMsgType.BINARY
+                        and len(msg.data) == 1004
+                    ):
+                        worker.stdin.write(b"F" + msg.data)
+                        await ws.send_bytes(await read(4 + 1 + 9 + 401 * 3 + 17))
+                    else:
+                        break
+            except (
+                ValueError,
+                TimeoutError,
+                asyncio.IncompleteReadError,
+                ConnectionError,
+            ):
+                pass
+            finally:
+                if worker.returncode is None:
+                    worker.kill()
+                await worker.wait()
+                scratch.cleanup()
+                await ws.close()
+            return ws
+
+    async def get(request):
+        headers = {
+            "Cache-Control": "private, no-store",
+            "X-Content-Type-Options": "nosniff",
+            "Content-Security-Policy": "default-src 'self'; connect-src 'self' wss://music-studio.rupan.dev; style-src 'self' 'unsafe-inline'; media-src blob:; frame-ancestors 'none'; base-uri 'none'",
+        }
+        if request.path == "/director":
+            try:
+                args = request.query
+                return web.json_response(
                     preview(
                         args["genre"],
                         int(args["bpm"]),
                         int(args["energy"]),
                         int(args["mood"]),
-                    )
-                ).encode()
-                mime = "application/json"
-            elif url.path in ASSETS:
-                path, mime = ASSETS[url.path]
-                body = (ROOT / path).read_bytes()
-            else:
-                self.send_error(404)
-                return
-        except (KeyError, ValueError):
-            self.send_error(400)
-            return
-        self.send_response(200)
-        self.send_header("Cache-Control", "private, no-store")
-        self.send_header("Content-Type", mime)
-        self.send_header("Content-Length", str(len(body)))
-        self.send_header("X-Content-Type-Options", "nosniff")
-        self.send_header(
-            "Content-Security-Policy",
-            "default-src 'self'; style-src 'self' 'unsafe-inline'; media-src blob:; frame-ancestors 'none'; base-uri 'none'",
-        )
-        if url.path == "/three.js":
-            self.send_header("Content-Encoding", "gzip")
-        self.end_headers()
-        self.wfile.write(body)
+                    ),
+                    headers=headers,
+                )
+            except (KeyError, ValueError):
+                raise web.HTTPBadRequest()
+        path, mime = ASSETS[request.path]
+        if request.path == "/three.js":
+            headers["Content-Encoding"] = "gzip"
+        headers["Content-Type"] = mime
+        return web.Response(body=(ROOT / path).read_bytes(), headers=headers)
+
+    app = web.Application()
+    for path in (*ASSETS, "/director"):
+        app.router.add_get(path, get)
+    app.router.add_get("/frames", stream)
+    return app
 
 
 if __name__ == "__main__":
-    ThreadingHTTPServer(("0.0.0.0", 8080), Handler).serve_forever()
+    from aiohttp import web
+
+    web.run_app(application(), host="0.0.0.0", port=8080, access_log=None)

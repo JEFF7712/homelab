@@ -15,7 +15,7 @@
       color: #f4f2fc;
       font: 14px system-ui;
       display: grid;
-      grid-template-columns: 1fr 294px;
+      grid-template-columns: 1fr 326px;
       height: 100dvh;
     }
     main {
@@ -28,13 +28,13 @@
     }
     aside {
       background: #18191f;
-      padding: 25px;
+      padding: 20px;
       overflow: auto;
     }
     h1 {
       font-size: 25px;
       letter-spacing: -1px;
-      margin: 9px 0 24px;
+      margin: 6px 0 10px;
     }
     small,
     h2 {
@@ -179,19 +179,78 @@
       font-size: 12px;
       color: #babac9;
     }
+    #playlist,
+    #genre {
+      margin-top: 10px;
+    }
+    #outputs label {
+      margin: 10px 0 5px;
+      font-size: 12px;
+    }
+    #outputs select {
+      width: 54%;
+      padding: 6px;
+      font-size: 12px;
+    }
+    #outputs canvas {
+      width: 100%;
+      height: 10px;
+      image-rendering: pixelated;
+      background: #080910;
+    }
+    #status {
+      font-size: 12px;
+      min-height: 16px;
+    }
+    #scale {
+      width: 52%;
+    }
+    #swatches {
+      height: 7px;
+      margin: 7px 0;
+      border-radius: 6px;
+    }
+    #time {
+      font-variant-numeric: tabular-nums;
+      font-size: 12px;
+    }
+    #color {
+      height: 25px;
+    }
+    #meter {
+      height: 4px;
+    }
+    [hidden] {
+      display: none !important;
+    }
+    @media (max-width: 760px) {
+      nav {
+        gap: 3px;
+      }
+      nav button {
+        padding: 7px 8px;
+        font-size: 11px;
+      }
+      footer {
+        font-size: 11px;
+      }
+    }
   </style>
   <main>
     <nav></nav>
-    <footer>Drag to orbit · Scroll to zoom · Right drag to pan</footer>
+    <footer>Drag to orbit · Pinch or scroll to zoom</footer>
   </main>
   <aside>
     <small>● &nbsp;SIMULATION ONLY</small>
     <h1>Living room</h1>
-    <div id="track">Demo loop · 120 BPM</div>
+    <div id="status" role="status">Connecting to LedFx…</div>
+    <select id="playlist" aria-label="Playlist">
+      <option>Demo · synthesized beats</option>
+    </select>
     <div id="meter"><div></div></div>
     <input
-      aria-label="Timeline"
       id="seek"
+      aria-label="Position"
       type="range"
       min="0"
       max="32"
@@ -199,17 +258,55 @@
       step=".01"
     />
     <div class="row">
-      <button id="play">Pause</button><span id="time">0:00</span
-      ><label class="file"
-        >Load audio<input hidden id="file" type="file" accept="audio/*"
+      <button id="play">Pause</button><span id="time">0:00</span>
+      <label class="file"
+        >Add songs<input hidden multiple type="file" id="file" accept="audio/*"
+      /></label>
+    </div>
+    <p>
+      Playback stays in this tab. Private LedFx receives audio samples and
+      thumbnail colours during playback. No recordings are saved.
+    </p>
+    <h2>STRIPS · 401 PIXELS</h2>
+    <div id="outputs"></div>
+    <label
+      >Brightness <output id="pct">70%</output
+      ><input type="range" id="power" min="10" max="100" value="70"
+    /></label>
+    <label>Flash on drops<input type="checkbox" id="flash" checked /></label>
+    <div class="row">
+      <button id="drop">Test drop</button
+      ><button id="indexes">Pixel test</button>
+    </div>
+    <div id="inspect" hidden>
+      <select id="device" aria-label="Test device">
+        <option value="0">Window pair</option>
+        <option value="1">Dining</option>
+        <option value="2">Counter</option>
+      </select>
+      <label
+        >Pixel <output id="number">0</output
+        ><input id="index" type="range" min="0" max="102" value="0"
       /></label>
     </div>
     <h2>MUSIC DIRECTOR</h2>
-    <div id="status" role="status">Loading cue sheet…</div>
     <div id="cues"></div>
-    <p>
-      64-beat demo · Audio stays on this device. Match the tempo to your song.
-    </p>
+    <p id="guide">Demo cue sheet · 64 beats</p>
+    <select id="section" aria-label="Section" hidden>
+      <option value="">Follow audio</option>
+    </select>
+    <label
+      >Colour override<input id="override" type="checkbox" /><input
+        type="color"
+        id="color"
+        value="#663bff"
+        aria-label="Colour"
+    /></label>
+    <div id="swatches"></div>
+    <div class="row">
+      <button id="pin">Pin look</button><button id="unpin">Unpin</button>
+    </div>
+    <p id="artStatus">Pins stay in this tab.</p>
     <select aria-label="Genre" id="genre">
       <option>House</option>
       <option>Ambient</option>
@@ -224,41 +321,26 @@
     /></label>
     <label>Energy<input type="range" id="energy" value="68" /></label>
     <label>Mood<input type="range" id="mood" value="45" /></label>
-    <h2>STRIP EFFECT</h2>
-    <select aria-label="Effect" id="effect">
-      <option value="auto">Auto · Blade + Power</option>
-      <option value="track">Track Auto</option>
-      <option>Drift</option>
-      <option>Bass pulse</option>
-      <option>Chase</option>
-      <option>Solid</option>
-      <option>Index test</option>
-    </select>
-    <label
-      >Speed<input id="speed" type="range" min="0" max="2" step=".05" value="1"
-    /></label>
-    <label>Brightness<input id="power" type="range" value="85" /></label>
-    <h2>PALETTE</h2>
-    <select aria-label="Palette" id="palette">
-      <option>Director</option>
-      <option>Twilight</option>
-      <option>Custom</option>
-    </select>
-    <div class="row">
-      <input aria-label="Low" type="color" /><input
-        aria-label="Middle"
-        type="color"
-      /><input aria-label="High" type="color" />
-    </div>
-    <h2>LIGHTS</h2>
-    <label>Left window · 51<input id="left" type="checkbox" checked /></label>
-    <label>Right window · 52<input id="right" type="checkbox" checked /></label>
-    <label
-      >Dining room · 119<input id="dining" type="checkbox" checked
-    /></label>
-    <label>Counter · 179<input id="counter" type="checkbox" checked /></label>
+    <h2>ROOM</h2>
+    <label>Music colours<input id="follow" type="checkbox" checked /></label>
+    <label>Kitchen ceiling<input id="kitchen" type="checkbox" /></label>
+    <label>Dining table<input id="table" type="checkbox" /></label>
+    <label>Tulip lamp<input id="tulip" type="checkbox" /></label>
+    <label>Ceiling strip<input id="apollo" type="checkbox" /></label>
+    <label>Good Vibes glow<input id="sign" type="checkbox" /></label>
     <label>Floor lamp<input id="lamp" type="checkbox" checked /></label>
-    <label>Room light<input id="ambient" type="range" value="32" /></label>
+    <label>Room light<input id="ambient" type="range" value="13" /></label>
+    <label
+      >Exposure<input id="exposure" type="range" min="20" max="200" value="100"
+    /></label>
+    <label
+      >Render scale<select id="scale">
+        <option value="auto">Auto</option>
+        <option value="1">1×</option>
+        <option value="2">2×</option>
+        <option value="native">Native</option>
+      </select></label
+    >
   </aside>
   <script type="module" src="/studio.js"></script>
 </html>
