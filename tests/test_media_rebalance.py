@@ -18,6 +18,10 @@ class MediaRebalanceTest(unittest.TestCase):
         self.source.write_bytes(b"original")
         self.source.chmod(0o644)
         self.target = root / "other" / "movie"
+        # Nix build sandboxes may not implement extended attributes.
+        self.attributes = self.enterContext(
+            patch.object(os, "listxattr", return_value=[])
+        )
         usage = patch.object(balance.shutil, "disk_usage")
         usage.start().return_value.free = 2**40
         self.addCleanup(usage.stop)
@@ -31,6 +35,13 @@ class MediaRebalanceTest(unittest.TestCase):
         self.assertFalse(self.source.exists())
         self.assertEqual(self.target.read_bytes(), b"original")
         self.assertEqual(self.target.stat().st_mtime_ns, before.st_mtime_ns)
+
+    def test_extended_metadata_blocks_move(self) -> None:
+        self.attributes.return_value = ["user.metadata"]
+        with self.assertRaises(RuntimeError):
+            self.move()
+        self.assertTrue(self.source.exists())
+        self.assertFalse(self.target.exists())
 
     def test_hardlinks_are_never_split(self) -> None:
         os.link(self.source, self.source.with_name("download"))
