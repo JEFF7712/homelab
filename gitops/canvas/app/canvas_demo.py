@@ -75,6 +75,16 @@ def snapshot(now: dt.datetime) -> dict[str, Any]:
         "syllabus_html": "<h2>Grading</h2><ul><li>Homework 40%</li><li>Midterm 25%</li>"
         "<li>Final exam 35%</li></ul><p>Full syllabus: "
         '<a href="/courses/1/files/501/download">DEMO101_Syllabus.pdf</a></p>',
+        "deadline_changes": [
+            {
+                "at": _at(now, -1, 12),
+                "assignment_id": 15,
+                "title": "HW5: Assemblies",
+                "url": "https://canvas.example.edu/courses/1/assignments/15",
+                "previous_due_at": _at(now, 3),
+                "due_at": _at(now, 1),
+            }
+        ],
         "assignment_groups": [
             {
                 "name": "Homework",
@@ -95,7 +105,9 @@ def snapshot(now: dt.datetime) -> dict[str, Any]:
                         10,
                         _at(now, 1),
                         types=["external_tool"],
-                        description="<p>Submit on Gradescope.</p>",
+                        description=(
+                            '<p>Calculate torque using the <a href="/courses/1/pages/gear-notes">gear ratio</a>. Submit on Gradescope.</p>'
+                        ),
                     ),
                     _assignment(16, "HW6: Tolerances", 10, _at(now, 8)),
                 ],
@@ -114,6 +126,7 @@ def snapshot(now: dt.datetime) -> dict[str, Any]:
         ],
         "modules": [
             {
+                "id": 401,
                 "name": "Week 1: Widgets",
                 "position": 1,
                 "items": [
@@ -121,10 +134,17 @@ def snapshot(now: dt.datetime) -> dict[str, Any]:
                 ],
             },
             {
+                "id": 402,
                 "name": "Week 2: Gears",
                 "position": 2,
                 "items": [
-                    {"title": "Gear notes", "type": "Page", "page_url": "gear-notes"}
+                    {"title": "Gear notes", "type": "Page", "page_url": "gear-notes"},
+                    {"title": "Lecture 1 slides", "type": "File", "content_id": 502},
+                    {
+                        "title": "HW5: Assemblies",
+                        "type": "Assignment",
+                        "content_id": 15,
+                    },
                 ],
             },
         ],
@@ -147,6 +167,8 @@ def snapshot(now: dt.datetime) -> dict[str, Any]:
         },
         "announcements": [
             {
+                "id": 601,
+                "html_url": "https://canvas.example.edu/courses/1/discussion_topics/601",
                 "title": "Midterm grades",
                 "posted_at": _at(now, -5, 14),
                 "message": "<p>Midterm scores will be released next week.</p>",
@@ -349,6 +371,9 @@ def prepare(data_dir: Path, now: dt.datetime | None = None) -> Path:
                 "cues": DEMO_CUES,
             }
         )
+    )
+    (data_dir / "text" / "502.json").write_text(
+        json.dumps({"updated_at": FILE_VERSION, "pages": [slides.read_text()]})
     )
     (data_dir / "snapshot.json").write_text(json.dumps(snap))
     (data_dir / "status.json").write_text(

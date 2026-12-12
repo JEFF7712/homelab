@@ -42,6 +42,7 @@ from canvas_data import (
     html_to_text,
     linked_file_ids,
     linked_page_slugs,
+    parse_time,
 )
 
 ASSIGNMENT_KEYS = (
@@ -63,6 +64,7 @@ ASSIGNMENT_KEYS = (
 )
 SUBMISSION_KEYS = (
     "score",
+    "attempt",
     "grade",
     "submitted_at",
     "graded_at",
@@ -209,6 +211,107 @@ def _score(raw: dict[str, Any]) -> dict[str, Any] | None:
     return None
 
 
+def _tracked(course: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Only instructor-defined fields. Never retain personal submission data here."""
+    fields = (
+        "name",
+        "due_at",
+        "lock_at",
+        "unlock_at",
+        "points_possible",
+        "allowed_attempts",
+    )
+    result = {}
+    for group in course.get("assignment_groups", []):
+        for a in group["assignments"]:
+            if "id" not in a:
+                continue
+            row = pick(a, fields)
+            if "description" in a:
+                row["instructions"] = html_to_text(a["description"])
+            if "rubric" in a:
+                row["rubric"] = json.dumps(
+                    a["rubric"] or [], sort_keys=True, ensure_ascii=False
+                )
+            result[str(a["id"])] = row
+    return result
+
+
+def _diff_text(before: str, after: str) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Bound history size. Show context around the first changed character."""
+    offset = next(
+        (i for i, (a, b) in enumerate(zip(before, after)) if a != b),
+        min(len(before), len(after)),
+    )
+    start = max(0, offset - 120)
+
+    def snippet(value: str) -> dict[str, Any]:
+        return {
+            "excerpt": value[start : start + 480],
+            "start": start,
+            "length": len(value),
+        }
+
+    return snippet(before), snippet(after)
+
+
+def record_history(
+    course: dict[str, Any], old: dict[str, Any], now: dt.datetime
+) -> None:
+    cutoff = now - dt.timedelta(days=120)
+    for kind in ("deadline_changes", "assignment_history"):
+        course[kind] = [
+            e for e in old.get(kind, []) if dt.datetime.fromisoformat(e["at"]) >= cutoff
+        ]
+    baseline = old.get("assignment_baseline")
+    if baseline is None:
+        baseline = _tracked(old)
+        for key, due in old.get("deadline_baseline", {}).items():
+            baseline.setdefault(key, {})["due_at"] = due
+    if "assignments" in course.get("errors", {}):
+        course["assignment_baseline"] = baseline
+        return
+    current = _tracked(course)
+    for group in course["assignment_groups"]:
+        for a in group["assignments"]:
+            key = str(a.get("id"))
+            if key not in baseline:
+                continue
+            previous = baseline[key]
+            for field, after in current[key].items():
+                if field not in previous:
+                    continue
+                before = previous[field]
+                if before == after or (
+                    field.endswith("_at") and parse_time(before) == parse_time(after)
+                ):
+                    continue
+                common = {"at": now.isoformat(), "url": a.get("html_url")}
+                if field == "due_at":
+                    course["deadline_changes"].append(
+                        {
+                            **common,
+                            "assignment_id": a["id"],
+                            "title": a["name"],
+                            "previous_due_at": before,
+                            "due_at": after,
+                        }
+                    )
+                    continue
+                if field in {"instructions", "rubric", "name"}:
+                    before, after = _diff_text(before or "", after or "")
+                course["assignment_history"].append(
+                    {
+                        **common,
+                        "id": a["id"],
+                        "name": a["name"],
+                        "field": field,
+                        "before": before,
+                        "after": after,
+                    }
+                )
+
+
 class Syncer:
     def __init__(
         self,
@@ -239,6 +342,14 @@ class Syncer:
 
     def run(self, previous: dict[str, Any] | None) -> dict[str, Any]:
         profile = self.client.get("/users/self/profile")
+        if previous and (
+            previous.get("base_url", self.config.base_url).rstrip("/")
+            != self.config.base_url.rstrip("/")
+            or previous.get("profile", {}).get("id", profile["id"]) != profile["id"]
+        ):
+            raise ValueError(
+                "Canvas account or site changed. Use a separate data directory."
+            )
         old = {c["id"]: c for c in (previous or {}).get("courses", [])}
         account: dict[str, Any] = {}
         enrolled: dict[int, set[int]] = {}
@@ -271,6 +382,7 @@ class Syncer:
                 continue
             course = self.course(raw, old.get(raw["id"]))
             course_id = raw["id"]
+            record_history(course, old.get(course_id) or {}, self.now)
             section_ids = enrolled.get(course_id)
             if section_ids:
                 course["student_section_ids"] = sorted(section_ids)

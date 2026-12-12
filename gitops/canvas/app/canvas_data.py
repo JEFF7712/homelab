@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA = 1
-VERSION = "0.6.5"
+VERSION = "0.7.0"
 # UW–Madison letter scale; individual syllabi may set their own cutoffs.
 DEFAULT_TARGETS = {"A": 93.0, "AB": 88.0, "B": 83.0, "BC": 78.0, "C": 70.0}
 DEFAULT_BASE_URL = "https://canvas.wisc.edu"
@@ -2598,8 +2598,8 @@ def recent_changes(
         start = moment
     rows: list[dict[str, Any]] = []
 
-    def add(c: dict[str, Any], kind: str, when: str | None, **fields: Any) -> None:
-        moment = parse_time(when)
+    def add(c: dict[str, Any], kind: str, at: str | None, **fields: Any) -> None:
+        moment = parse_time(at)
         if moment is not None and start < moment <= now + dt.timedelta(days=1):
             # Stable per event: the same change has the same id on every poll.
             identity = next(
@@ -2625,12 +2625,14 @@ def recent_changes(
                     "id": hashlib.sha1(event.encode()).hexdigest()[:12],
                     "course": c.get("course_code"),
                     "kind": kind,
-                    "at": when,
+                    "at": at,
                     **fields,
                 }
             )
 
     for c in _courses(snapshot, course, include_other):
+        for change in c.get("deadline_changes", []):
+            add(c, "deadline changed", **change)
         for p in c.get("pages", []):
             add(
                 c,
@@ -2693,7 +2695,7 @@ def recent_changes(
                 topic_id=topic.get("id"),
                 url=topic.get("html_url"),
             )
-    return sorted(rows, key=lambda r: r["at"], reverse=True)
+    return sorted(rows, key=lambda r: parse_time(r["at"]) or now, reverse=True)
 
 
 def documents(

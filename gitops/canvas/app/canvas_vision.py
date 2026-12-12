@@ -332,6 +332,7 @@ class Transcriber:
                         record["pages"][str(number)] = self.page(entry, number, pdfium)
                         done += 1
                     except urllib.error.HTTPError as error:
+                        error.close()
                         if error.code in BUSY:
                             raise  # loading or overloaded: the next round retries
                         # The endpoint refused this page (too large, bad output):
