@@ -236,6 +236,7 @@ class ExposureTest(unittest.TestCase):
             sorted(lan_only_hosts()),
             sorted(
                 [
+                    "wled-dining-room.rupan.dev",
                     "wled-kitchen-counter.rupan.dev",
                     "wled-living-room-8-bar.rupan.dev",
                     "wled-living-room.rupan.dev",
