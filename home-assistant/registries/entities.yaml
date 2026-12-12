@@ -1053,7 +1053,6 @@
 - entity_id: light.dining_room_strip
   labels:
     - shared_space
-  name: Dining Room Strip
 - disabled_by: integration
   entity_id: sensor.dining_room_strip_free_memory
   labels: []
