@@ -1020,6 +1020,9 @@
 - disabled_by: integration
   entity_id: switch.watchman_pre_release
   labels: []
+- entity_id: light.living_room_8_bar_strip
+  labels:
+    - shared_space
 - entity_id: light.living_room_8_bar_strip_output_1
   labels: []
   name: Living Room 8-Bar Strip Output 1

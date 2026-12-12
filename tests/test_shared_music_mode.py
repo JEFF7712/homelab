@@ -822,6 +822,43 @@ class TestMusicModeEndsBeforeSharedLightChanges(unittest.TestCase):
     def _first_actions(self, steps: list) -> list[str]:
         return [step.get("action", "") for step in steps if isinstance(step, dict)]
 
+    def test_shared_buttons_target_every_shared_strip(self) -> None:
+        root = REPO_ROOT / "home-assistant"
+        core = yaml.load(
+            (root / "core/configuration.yaml").read_text(), Loader=HaLoader
+        )
+        strips = next(
+            group["entities"]
+            for group in core["light"]
+            if group.get("unique_id") == "shared_strips"
+        )
+        registry = yaml.safe_load((root / "registries/entities.yaml").read_text())
+        shared = {
+            row["entity_id"]
+            for row in registry
+            if "shared_space" in row.get("labels", [])
+        }
+        self.assertIn("light.living_room_8_bar_strip", strips)
+        self.assertFalse(set(strips) - shared)
+        for power in ("on", "off"):
+            script = yaml.safe_load(
+                (root / f"scripts/shared_lights_{power}.yaml").read_text()
+            )
+            actions = [
+                step for step in _walk(script["sequence"]) if isinstance(step, dict)
+            ]
+            switch = next(
+                step
+                for step in actions
+                if step.get("action") == f"homeassistant.turn_{power}"
+            )
+            self.assertEqual(switch["target"]["label_id"], "shared_space")
+            if power == "off":
+                scene = next(
+                    step for step in actions if step.get("action") == "scene.create"
+                )
+                self.assertFalse(set(strips) - set(scene["data"]["snapshot_entities"]))
+
     def test_shared_light_scripts_end_music_mode_first(self) -> None:
         for name in ("shared_lights_off", "shared_lights_on"):
             with self.subTest(name=name):
