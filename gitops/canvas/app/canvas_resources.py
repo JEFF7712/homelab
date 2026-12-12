@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import re
 from typing import Any
 from urllib.parse import unquote, urlsplit
@@ -11,7 +12,17 @@ from canvas_query import PAGE, Row, array, page, schema
 
 Key = tuple[str, int | str]
 KINDS = ["assignment", "file", "page", "announcement", "syllabus", "module"]
-RELATIONS = ["links_to", "linked_from", "belongs_to", "contains", "same_module"]
+RELATIONS = [
+    "links_to",
+    "linked_from",
+    "belongs_to",
+    "contains",
+    "same_module",
+    "solution_to",
+    "has_solution",
+    "completed_version_of",
+    "has_completed_version",
+]
 TOOLS = [
     {
         "name": "get_resource_relations",
@@ -37,10 +48,26 @@ TOOLS = [
                 "file_id": {"type": "integer", "minimum": 1},
                 "view": {
                     "type": "string",
-                    "enum": ["pages", "outline"],
+                    "enum": ["pages", "outline", "blocks"],
                     "default": "pages",
                 },
                 "phrase": {"type": "string"},
+                "after_block": {
+                    "type": "string",
+                    "description": "Resume after a block ID from view=blocks.",
+                },
+                "block_kind": {
+                    "type": "string",
+                    "enum": [
+                        "heading",
+                        "proof",
+                        "example",
+                        "problem",
+                        "solution",
+                        "equation",
+                        "paragraph",
+                    ],
+                },
                 "first_page": {"type": "integer", "minimum": 1},
                 "last_page": {"type": "integer", "minimum": 1},
                 "context_chars": {
@@ -189,7 +216,23 @@ def relations(snapshot: Row, args: Row) -> Row:
         target = nodes.get(
             k, {"kind": k[0], "resource_id": str(k[1]), "unresolved": True}
         )
-        rows.append({"relation": relation, **target, **extra})
+        evidence = extra.pop(
+            "evidence",
+            {
+                "type": "canvas_link"
+                if relation in {"links_to", "linked_from"}
+                else "module_order"
+            },
+        )
+        rows.append(
+            {
+                "relation": relation,
+                **target,
+                "evidence": evidence,
+                "confidence": extra.pop("confidence", "high"),
+                **extra,
+            }
+        )
 
     for source, target in sorted(edges):
         if key == source:
@@ -207,6 +250,45 @@ def relations(snapshot: Row, args: Row) -> Row:
         neighbors(c, key).items(), key=lambda pair: pair[1][0]
     ):
         emit("same_module", k, module=module, distance=distance)
+    if kind == "file":
+        title = nodes[key]["title"] or ""
+        source_words = data._words(title)
+        source_solution = bool(data._SOLUTION.search(source_words))
+        source_completed = "completed" in source_words.split()
+        pages = {a for a, b in edges if b == key and a[0] == "page"}
+        for other, node in nodes.items():
+            if other == key or other[0] != "file":
+                continue
+            name = node["title"] or ""
+            words = data._words(name)
+            relation = None
+            if source_solution != bool(data._SOLUTION.search(words)) and data._pair_key(
+                title
+            ) == data._pair_key(name):
+                relation = "solution_to" if source_solution else "has_solution"
+            elif source_completed != (
+                "completed" in words.split()
+            ) and data.lecture_key(title) == data.lecture_key(name):
+                relation = (
+                    "completed_version_of"
+                    if source_completed
+                    else "has_completed_version"
+                )
+            if relation:
+                shared = sorted(a for a in pages if (a, other) in edges)
+                evidence = {"type": "matching_filenames"}
+                if shared:
+                    evidence.update(
+                        type="matching_filenames_and_page_links",
+                        page=shared[0][1],
+                        url=nodes[shared[0]]["url"],
+                    )
+                emit(
+                    relation,
+                    other,
+                    evidence=evidence,
+                    confidence="high" if shared else "medium",
+                )
     return {"source": nodes[key], "course_id": c["id"], **page(rows, args, snapshot)}
 
 
@@ -238,6 +320,44 @@ def outline(snapshot: Row, args: Row, reader: Any) -> Row:
     }
 
 
+def _blocks(file_id: int, number: int, source: str, text: str) -> list[Row]:
+    """Content-bound anchors for extracted text, without guessing page geometry."""
+    rows = []
+    for line in re.split(
+        r"\n\s*\n|\n(?=\s*(?:proof|example|solution|problem|question|theorem)\b)",
+        text,
+        flags=re.IGNORECASE,
+    ):
+        line = " ".join(line.split())
+        if not line:
+            continue
+        prefix = re.match(
+            r"^(?:worked )?(proof|example|problem|question|solution)\b",
+            line,
+            re.IGNORECASE,
+        )
+        if prefix:
+            kind = prefix[1].lower().replace("question", "problem")
+        elif re.search(r"[=∑∫≈]", line):
+            kind = "equation"
+        elif len(line) < 80 and not line.endswith("."):
+            kind = "heading"
+        else:
+            kind = "paragraph"
+        digest = hashlib.sha256(line.encode()).hexdigest()[:12]
+        rows.append(
+            {
+                "block_id": f"{file_id}/{number}/{source}/{len(rows) + 1}/{digest}",
+                "page_number": number,
+                "source": source,
+                "kind": kind,
+                "verify_with_image": source == "transcription" or kind == "equation",
+                "text": line,
+            }
+        )
+    return rows
+
+
 def navigate(
     snapshot: Row, args: Row, file_text: data.FileText, transcripts: data.Transcripts
 ) -> Row:
@@ -258,11 +378,20 @@ def navigate(
     pattern = re.compile(re.escape(phrase), re.IGNORECASE) if phrase else None
     width = args.get("context_chars", 120)
     rows = []
+    blocks = args.get("view") == "blocks"
+    if not blocks and ("after_block" in args or "block_kind" in args):
+        raise data.CanvasLookupError("Block filters require view=blocks")
     for number in sorted(available):
         if not first <= number <= last:
             continue
         typed = pages[number - 1] if number <= len(pages) else ""
         sources = [("transcription", scans.get(number)), ("extraction", typed)]
+        if blocks:
+            for source, raw in sources:
+                if raw and raw.strip():
+                    rows.extend(_blocks(f["id"], number, source, raw))
+                    break
+            continue
         for source, raw in sources:
             text = " ".join((raw or "").split())
             if not text:
@@ -276,6 +405,7 @@ def navigate(
                 {
                     "page_number": number,
                     "source": source,
+                    "verify_with_image": source == "transcription",
                     "excerpt": text[start:end],
                     "characters": len(text),
                     "matches": sum(1 for _ in pattern.finditer(text))
@@ -287,6 +417,30 @@ def navigate(
         else:
             if not pattern:
                 rows.append({"page_number": number, "source": "no text"})
+    if blocks:
+        selected = []
+        waiting = args.get("after_block")
+        for i, row in enumerate(rows):
+            if waiting:
+                if row["block_id"] == waiting:
+                    waiting = None
+                continue
+            if "block_kind" in args and row["kind"] != args["block_kind"]:
+                continue
+            text = row.pop("text")
+            match = pattern.search(text) if pattern else None
+            if pattern and not match:
+                continue
+            start = max(0, match.start() - width) if match else 0
+            row.update(
+                excerpt=text[start : start + 2 * width + len(phrase)],
+                previous_block=rows[i - 1]["block_id"] if i else None,
+                next_block=rows[i + 1]["block_id"] if i + 1 < len(rows) else None,
+            )
+            selected.append(row)
+        if waiting:
+            raise data.CanvasLookupError("Block missing or stale in this range")
+        rows = selected
     return {
         "file_id": f["id"],
         "course_id": c["id"],

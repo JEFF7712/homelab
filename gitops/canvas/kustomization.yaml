@@ -18,6 +18,7 @@ configMapGenerator:
       - app/canvas_mcp.py
       - app/canvas_notify.py
       - app/canvas_pdf.py
+      - app/canvas_policy.py
       - app/canvas_query.py
       - app/canvas_resources.py
       - app/canvas_semantic.py
