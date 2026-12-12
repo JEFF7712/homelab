@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA = 1
-VERSION = "0.8.0"
+VERSION = "0.9.0"
 # UW–Madison letter scale; individual syllabi may set their own cutoffs.
 DEFAULT_TARGETS = {"A": 93.0, "AB": 88.0, "B": 83.0, "BC": 78.0, "C": 70.0}
 DEFAULT_BASE_URL = "https://canvas.wisc.edu"
@@ -1250,6 +1250,10 @@ def _title_year(title: str | None) -> int | None:
     return int(years.pop()) if len(years) == 1 else None
 
 
+def calendar_id(course_id: int, event_id: int) -> str:
+    return f"{course_id}:calendar:{event_id}"
+
+
 def exam_schedule(
     snapshot: dict[str, Any],
     now: dt.datetime,
@@ -1456,8 +1460,22 @@ def exam_schedule(
                 else None,
             }
         )
-    for exam in entries.values():
+    for (cid, day, kind, sections), exam in entries.items():
         sources = exam["sources"]
+        native = next(
+            (s["event_id"] for s in sources if s.get("event_id") is not None), None
+        )
+        assignment = next(
+            (s["assignment_id"] for s in sources if s.get("assignment_id") is not None),
+            None,
+        )
+        exam["event_id"] = (
+            calendar_id(cid, native)
+            if native is not None
+            else f"{cid}:assignment:{assignment}"
+            if assignment is not None
+            else f"{cid}:{kind.replace(' ', '-')}:{day}:{','.join(sections) or 'all'}"
+        )
         # Prefer a dedicated notice to recurring course home pages.
         primary = max(
             sources,
@@ -1547,6 +1565,9 @@ def schedule(
                     {
                         "course": c.get("course_code"),
                         "kind": "event",
+                        "event_id": calendar_id(c["id"], event["id"])
+                        if "id" in event
+                        else None,
                         **context,
                         "title": event.get("title"),
                         "at": event["start_at"],
@@ -1563,6 +1584,7 @@ def schedule(
                     {
                         "course": c.get("course_code"),
                         "kind": "due",
+                        "event_id": f"{c['id']}:assignment:{a['id']}",
                         **contexts.get(("assignment", a.get("id", -1)), {}),
                         "title": a["name"],
                         "at": a["due_at"],
@@ -1592,6 +1614,7 @@ def schedule(
             rows.append(
                 {
                     "course": exam["course"],
+                    "event_id": exam["event_id"],
                     **{
                         k: exam.get(k)
                         for k in (
@@ -3079,13 +3102,19 @@ def concept_query(query: str) -> str | None:
     return None
 
 
+def bibliography(text: str) -> bool:
+    return bool(
+        re.search(r"(?im)^\s*(bibliography|references|works cited)\s*$", text)
+        or len(re.findall(r"\b(?:19|20)\d\d[a-z]?\b", text)) >= 4
+        or len(re.findall(r"\((?:19|20)\d\d[a-z]?\)\.", text)) >= 2
+        or len(re.findall(r"(?:doi\.org/|arxiv\.org/abs/)", text, re.IGNORECASE)) >= 2
+    )
+
+
 def _role(hit: dict[str, Any]) -> str:
     title = hit["title"].lower()
     excerpt = hit.get("excerpt", "")
-    if (
-        re.search(r"(?im)^\s*(bibliography|references|works cited)\s*$", excerpt)
-        or len(re.findall(r"\b(?:19|20)\d\d[a-z]?\b", excerpt)) >= 4
-    ):
+    if hit.get("page_role") == "bibliography" or bibliography(excerpt):
         return "bibliography"
     if "syllabus" in title or hit["kind"] == "syllabus":
         return "administrative"
@@ -3389,6 +3418,11 @@ def _keyword_hits(
                     text[start : start + 360] if first >= 0 else text[:240]
                 ).strip(),
                 "match": "keyword",
+                **(
+                    {"page_role": "bibliography"}
+                    if kind == "file text" and bibliography(text)
+                    else {}
+                ),
                 **reference,
             }
         )

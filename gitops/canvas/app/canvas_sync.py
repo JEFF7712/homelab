@@ -115,6 +115,7 @@ class Config:
         self.data = Path(env("CANVAS_DATA", "/data"))
         self.interval = int(env("CANVAS_SYNC_INTERVAL", "1800"))
         self.max_file_bytes = int(env("CANVAS_MAX_FILE_MB", "50")) * 2**20
+        self.cache_submissions = env("CANVAS_CACHE_SUBMISSIONS", "0") == "1"
         self.files_budget = int(env("CANVAS_FILES_BUDGET_GB", "8")) * 2**30
         self.metrics_port = int(env("CANVAS_METRICS_PORT", "9464"))
         self.announcement_days = int(env("CANVAS_ANNOUNCEMENT_DAYS", "120"))
@@ -405,6 +406,7 @@ class Syncer:
                 course["sections_complete"] = all(
                     codes.get(section_id) for section_id in section_ids
                 )
+            course["grading_policy_version"] = canvas_policy.POLICY_VERSION
             course["grading_policy"] = canvas_policy.extract(
                 {"base_url": self.config.base_url},
                 course,
@@ -832,6 +834,51 @@ class Syncer:
             out.append(entry)
         return out
 
+    def submission_attachment(
+        self, course: dict[str, Any], raw: dict[str, Any], source: str
+    ) -> dict[str, Any]:
+        """Only cache PDFs linked by the scoped self-submissions response."""
+        meta = {
+            **pick(raw, ("id", "display_name", "size", "content-type")),
+            "source": source,
+            "cached": False,
+        }
+        file_id = raw.get("id")
+        if (
+            not self.config.cache_submissions
+            or type(file_id) is not int
+            or file_id <= 0
+            or raw.get("locked_for_user")
+            or raw.get("content-type") != "application/pdf"
+        ):
+            return meta
+        url = raw.get("url") or ""
+        path = url.partition("?")[0]
+        if path not in {
+            f"{self.client.base}/files/{file_id}/download",
+            f"{self.client.base}/courses/{course['id']}/files/{file_id}/download",
+        }:
+            return meta
+        files = course.setdefault("submission_files", [])
+        if not any(f["id"] == file_id for f in files):
+            try:
+                cached = self.cached_file(course["id"], raw, None, private=True)
+            except (CanvasAuthError, OSError, ValueError):
+                # Signed URLs must never be logged, including in exceptions.
+                return meta
+            if not cached:
+                return meta
+            files.append(
+                {
+                    **pick(raw, ("id", "display_name", "size", "updated_at")),
+                    **cached,
+                    "content_type": "application/pdf",
+                    "private_submission": True,
+                }
+            )
+        meta["cached"] = True
+        return meta
+
     def feedback(self, course: dict[str, Any], base: str) -> None:
         """Attach submission comments and rubric scores to each assignment."""
         submissions = _section(
@@ -855,18 +902,12 @@ class Syncer:
                     continue
                 # Never persist signed attachment URLs or promote private submissions to course files.
                 attachments = [
-                    {
-                        **pick(f, ("id", "display_name", "size", "content-type")),
-                        "source": "submission",
-                    }
+                    self.submission_attachment(course, f, "submission")
                     for f in submission.get("attachments") or []
                 ]
                 for comment in submission.get("submission_comments") or []:
                     attachments.extend(
-                        {
-                            **pick(f, ("id", "display_name", "size", "content-type")),
-                            "source": "comment",
-                        }
+                        self.submission_attachment(course, f, "comment")
                         for f in comment.get("attachments") or []
                     )
                 if attachments:
@@ -1247,12 +1288,18 @@ class Syncer:
         self.extracted += 1
 
     def cached_file(
-        self, course_id: int, raw: dict[str, Any], old: dict[str, Any] | None
+        self,
+        course_id: int,
+        raw: dict[str, Any],
+        old: dict[str, Any] | None,
+        *,
+        private: bool = False,
     ) -> dict[str, Any] | None:
         name = SAFE_NAME.sub("_", raw.get("display_name") or str(raw["id"]))[:120]
         version = raw.get("updated_at")
         revision = hashlib.sha256(json.dumps(version).encode()).hexdigest()[:16]
-        relative = f"files/{course_id}/{raw['id']}-{revision}-{name}"
+        directory = f"submission-{course_id}" if private else str(course_id)
+        relative = f"files/{directory}/{raw['id']}-{revision}-{name}"
         target = self.config.data / relative
         old = old or {}
         old_path = old.get("local_path")
@@ -1307,7 +1354,7 @@ def prune_cached_versions(
         f["local_path"]
         for generation in (previous or {}, snapshot)
         for course in generation.get("courses", [])
-        for f in course.get("files", [])
+        for f in [*course.get("files", []), *course.get("submission_files", [])]
         if f.get("local_path")
     }
     cutoff = time.time() - 24 * 60 * 60

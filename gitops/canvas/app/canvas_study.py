@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 import canvas_data as data
+from canvas_resources import question_spans
 
 MAX_TOPICS = 3
 MAX_EXCERPT_CHARS = 280
@@ -200,6 +201,57 @@ def _stated_scope(
     return [*important, *topics][:MAX_SCOPE_STATEMENTS]
 
 
+def _convolution_problem(text: str) -> bool:
+    text = " ".join(text.split())
+    if re.search(r"\bconvol(?:ve|ution)\w*\b", text, re.IGNORECASE):
+        return True
+    return bool(
+        re.search(r"\bindependent\b", text, re.IGNORECASE)
+        and re.search(
+            r"\b(?:density|distribution|mass function|pdf|pmf)\b[^.?!]{0,65}(?:\bsum of\b|\b[A-Z]\s*\+\s*[A-Z]\b)",
+            text,
+            re.IGNORECASE,
+        )
+    )
+
+
+def _practice_matches(
+    query: str, texts: list[str], exclusions: list[re.Pattern[str]]
+) -> list[tuple[str | None, str]]:
+    """Screen each numbered question against both text sources where possible."""
+    parts = [question_spans(t) for t in texts if t.strip()]
+    if not parts:
+        return []
+    numbers = [n for n, _ in parts[0]]
+    split = (
+        bool(numbers)
+        and len(set(numbers)) == len(numbers)
+        and all([n for n, _ in rows] == numbers for rows in parts)
+    )
+    candidates = (
+        [(n, [rows[i][1] for rows in parts]) for i, n in enumerate(numbers)]
+        if split
+        else [(None, texts)]
+    )
+    terms = set(re.findall(r"\b\w{3,}\b", query.casefold())) - data._SEARCH_STOPWORDS
+    matches = []
+    for number, versions in candidates:
+        evidence = "\n".join(versions)
+        if any(pattern.search(evidence) for pattern in exclusions):
+            continue
+        if "convolution" in terms:
+            if not _convolution_problem(evidence):
+                continue
+        elif (
+            split
+            and terms
+            and not terms.intersection(re.findall(r"\w+", evidence.casefold()))
+        ):
+            continue
+        matches.append((number, versions[0]))
+    return matches
+
+
 def _study_citations(
     snapshot: dict[str, Any],
     course: dict[str, Any],
@@ -216,7 +268,7 @@ def _study_citations(
         snapshot,
         query,
         str(course["id"]),
-        limit=maximum * 4,
+        limit=maximum * (12 if exclusions is not None else 4),
         file_text=file_text,
         semantic=semantic,
         transcripts=transcripts,
@@ -224,30 +276,47 @@ def _study_citations(
         resource_types=types,
         exclude_types=["solution"],
     )
+    if exclusions is not None and re.search(r"\bconvolution\b", query, re.IGNORECASE):
+        # A question can ask for a sum density without naming the method.
+        seen = {(h.get("file_id"), h.get("page_number")) for h in hits}
+        for hit in data.search_materials(
+            snapshot,
+            "independent",
+            str(course["id"]),
+            limit=100,
+            mode="keyword",
+            file_text=file_text,
+            transcripts=transcripts,
+            resource_types=types,
+            exclude_types=["solution"],
+        ):
+            key = (hit.get("file_id"), hit.get("page_number"))
+            if key not in seen and key[1]:
+                seen.add(key)
+                hits.append({**hit, "match": "distribution of independent sum"})
     citations = []
+    emitted = set()
     for hit in hits:
         if not hit.get("page_number") and not hit.get("start"):
             continue
-        if exclusions:
-            evidence = [hit.get("excerpt", "")]
-            if hit.get("file_id") and hit.get("page_number"):
-                entry = next(
-                    (f for f in course.get("files", []) if f["id"] == hit["file_id"]),
-                    None,
-                )
-                if not entry:
-                    continue
-                number = hit["page_number"]
-                pages = (file_text(entry) if file_text else None) or []
-                scan = (transcripts(entry) if transcripts else None) or {}
-                evidence.extend(
-                    [
-                        pages[number - 1] if 1 <= number <= len(pages) else "",
-                        scan.get("pages", {}).get(number, ""),
-                    ]
-                )
-            if any(pattern.search(" ".join(evidence)) for pattern in exclusions):
+        matches = [(None, hit.get("excerpt", ""))]
+        if exclusions is not None and hit.get("file_id"):
+            entry = next(
+                (f for f in course.get("files", []) if f["id"] == hit["file_id"]), None
+            )
+            if not entry:
                 continue
+            number = hit["page_number"]
+            pages = (file_text(entry) if file_text else None) or []
+            scan = (transcripts(entry) if transcripts else None) or {}
+            typed = pages[number - 1] if 1 <= number <= len(pages) else ""
+            machine = scan.get("pages", {}).get(number, "")
+            texts = (
+                [typed, machine] if hit["kind"] != "transcription" else [machine, typed]
+            )
+            matches = _practice_matches(
+                query, [t for t in texts if t.strip()], exclusions
+            )
         citation = {
             key: hit[key]
             for key in (
@@ -264,10 +333,20 @@ def _study_citations(
             )
             if hit.get(key) is not None
         }
-        citation["excerpt"] = hit.get("excerpt", "")[:MAX_EXCERPT_CHARS]
-        citations.append(citation)
-        if len(citations) == maximum:
-            break
+        for question, excerpt in matches:
+            if hit.get("file_id"):
+                identity = (hit["file_id"], hit["page_number"], question)
+                if identity in emitted:
+                    continue
+                emitted.add(identity)
+            row = {**citation, "excerpt": excerpt[:MAX_EXCERPT_CHARS]}
+            if question is not None:
+                row["question_number"] = question
+            elif hit.get("excerpt"):
+                row["excerpt"] = hit["excerpt"][:MAX_EXCERPT_CHARS]
+            citations.append(row)
+            if len(citations) == maximum:
+                return citations
     return citations
 
 
@@ -367,7 +446,9 @@ def exam_study_guide(
                 re.compile(r"\b" + re.escape(prefix) + r"\b", re.IGNORECASE)
             )
     if exclusions:
-        result["instructor_scope"]["practice_screening"] = "page-level heuristic"
+        result["instructor_scope"]["practice_screening"] = (
+            "numbered questions with page fallback"
+        )
     groups = []
     for query, basis in dict.fromkeys(queries):
         if not re.search(r"\w{2,}", query):

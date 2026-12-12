@@ -61,6 +61,8 @@ TOOLS = [
                     "enum": [
                         "heading",
                         "proof",
+                        "derivation",
+                        "theorem",
                         "example",
                         "problem",
                         "solution",
@@ -320,25 +322,68 @@ def outline(snapshot: Row, args: Row, reader: Any) -> Row:
     }
 
 
+_QUESTION = re.compile(
+    r"(?im)^[ \t]*(?:#{1,6}[ \t]+)?(?:\*\*)?"
+    r"(?:(?:problem|question|q)[ \t]*#?[ \t]*(\d{1,3})\b|(\d{1,2})[.)](?=\s))"
+)
+_DISPLAY = re.compile(r"(\$\$.*?\$\$|\\\[.*?\\\])", re.DOTALL)
+
+
+def question_spans(text: str) -> list[tuple[str, str]]:
+    """Keep subparts with their parent. Avoid splitting a lone numbered list item."""
+    matches = list(_QUESTION.finditer(text))
+    if len(matches) == 1 and not matches[0][1] and text[: matches[0].start()].strip():
+        return []
+    return [
+        (
+            m[1] or m[2],
+            text[
+                m.start() : matches[i + 1].start() if i + 1 < len(matches) else None
+            ].strip(),
+        )
+        for i, m in enumerate(matches)
+    ]
+
+
+def _segments(text: str):
+    # Preserve multi-line TeX displays, isolating them from prose and adjacent math.
+    for part in _DISPLAY.split(text):
+        if _DISPLAY.fullmatch(part):
+            yield part
+            continue
+        for line in re.split(
+            r"\n\s*\n|\n(?=[ \t]*(?:#{1,6}\s|\*\*|(?:proof|example|solution|problem|question|theorem|derivation|topics:)\b|\d{1,2}[.)]\s))",
+            part,
+            flags=re.IGNORECASE,
+        ):
+            yield from re.split(
+                r"(?im)(^[ \t]*(?:#{1,6}[ \t]+[^\n]+|grading(?: policy)?|grade cutoffs|assessment|learning objectives)[ \t]*$)",
+                line,
+            )
+
+
 def _blocks(file_id: int, number: int, source: str, text: str) -> list[Row]:
     """Content-bound anchors for extracted text, without guessing page geometry."""
     rows = []
-    for line in re.split(
-        r"\n\s*\n|\n(?=\s*(?:proof|example|solution|problem|question|theorem)\b)",
-        text,
-        flags=re.IGNORECASE,
-    ):
+    for line in _segments(text):
         line = " ".join(line.split())
         if not line:
             continue
+        plain = line.lstrip("# *")
         prefix = re.match(
-            r"^(?:worked )?(proof|example|problem|question|solution)\b",
-            line,
+            r"^(?:worked )?(proof|example|problem|question|solution|derivation|theorem)\b",
+            plain,
             re.IGNORECASE,
         )
         if prefix:
             kind = prefix[1].lower().replace("question", "problem")
-        elif re.search(r"[=∑∫≈]", line):
+        elif _QUESTION.match(line):
+            kind = "problem"
+        elif re.fullmatch(r"\$\$\s*\\text\{[^{}]+\}\s*\$\$", line) or line.startswith(
+            "#"
+        ):
+            kind = "heading"
+        elif _DISPLAY.fullmatch(line) or re.search(r"[=∑∫≈]", line):
             kind = "equation"
         elif len(line) < 80 and not line.endswith("."):
             kind = "heading"

@@ -214,7 +214,8 @@ def briefing(
             events.append(
                 {
                     **context,
-                    "id": f"{cid}:calendar:{event['id']}",
+                    "id": data.calendar_id(cid, event["id"]),
+                    "event_id": data.calendar_id(cid, event["id"]),
                     "course": c.get("course_code"),
                     "kind": "exam"
                     if data.EXAM.search(event.get("title") or "")
@@ -227,7 +228,7 @@ def briefing(
                     "end_at": stop.astimezone(zone).isoformat() if stop else None,
                 }
             )
-        for index, exam in enumerate(exams["exams"]):
+        for exam in exams["exams"]:
             if (
                 exam.get("applicable_sections")
                 and exam.get("applies_to_student") is not True
@@ -254,7 +255,7 @@ def briefing(
                 continue
             events.append(
                 {
-                    "id": f"{cid}:{exam['kind']}:{exam['date']}:{index}",
+                    "id": exam["event_id"],
                     **exam,
                     "sources": [exam["primary_source"]],
                     "date": start.astimezone(zone).date().isoformat()
