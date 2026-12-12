@@ -140,4 +140,6 @@ data:
         service: http://bindery.media:8787
       - hostname: canvas-mcp.rupan.dev
         service: http://canvas-mcp.canvas:8080
+      - hostname: music-studio.rupan.dev
+        service: http://music-studio-svc.music-studio:80
       - service: http_status:404

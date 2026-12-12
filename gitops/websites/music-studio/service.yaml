@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: music-studio-svc
+  namespace: music-studio
+spec:
+  type: ClusterIP
+  selector:
+    app: music-studio-web
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: http

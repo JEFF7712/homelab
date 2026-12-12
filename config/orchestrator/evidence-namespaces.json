@@ -39,6 +39,7 @@
     "voice"
   ],
   "excluded": {
+    "music-studio": "private room geometry and household listening sessions",
     "pod-agent": "holds another agent's credentials and sessions",
     "external-secrets": "syncs every secret in the cluster",
     "kube-system": "cluster control plane, Traefik and CoreDNS",
