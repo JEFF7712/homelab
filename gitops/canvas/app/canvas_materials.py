@@ -10,6 +10,13 @@ from canvas_resources import links, neighbors
 
 Row = dict[str, Any]
 Key = tuple[str, int | str]
+INTENTS = {
+    "complete": (),
+    "learn": ("lecture", "notes"),
+    "practice": ("practice", "exam", "homework"),
+    "verify": ("solution",),
+    "review": ("notes", "lecture"),
+}
 _SKIP = {
     "the",
     "and",
@@ -83,11 +90,31 @@ def materials(
     semantic: data.SemanticSearch | None = None,
     focus: str = "",
     limit: int = 6,
+    intent: str = "complete",
+    exclude_types: list[str] | None = None,
+    prefer_types: list[str] | None = None,
+    include_related_problems: bool = True,
 ) -> Row:
     if type(limit) is not int or not 1 <= limit <= 15:
         raise data.CanvasLookupError("limit must be an integer from 1 to 15")
     if not isinstance(focus, str) or len(focus) > 500:
         raise data.CanvasLookupError("focus must be text up to 500 characters")
+    if intent not in INTENTS or not isinstance(include_related_problems, bool):
+        raise data.CanvasLookupError(
+            "Invalid material intent or include_related_problems"
+        )
+    for labels in (exclude_types, prefer_types):
+        if labels is not None and (
+            not isinstance(labels, list) or not all(isinstance(t, str) for t in labels)
+        ):
+            raise data.CanvasLookupError("Material types must be arrays of labels")
+    data.check_types(exclude_types, prefer_types)
+    excluded = set(exclude_types or [])
+    if intent in ("learn", "practice"):
+        excluded.add("solution")
+    if not include_related_problems:
+        excluded.update(("practice", "exam", "homework"))
+    preferred = set(prefer_types or INTENTS[intent])
     course = data.find_course(snapshot, course_query)
     assignment = data.find_assignment(course, assignment_query)
     linked = {
@@ -122,6 +149,7 @@ def materials(
                         hit.get("page_number"),
                     )
                 ] = (score, hit.get("excerpt"))
+    types_by_id = {f["id"]: data.file_types(f, course) for f in course.get("files", [])}
     best = {}
     found = set()
     for kind, title, text, ref in data.documents(
@@ -131,6 +159,11 @@ def materials(
             continue
         key = ("page", ref["page"]) if kind == "page" else ("file", ref["file_id"])
         found.add(key)
+        types = types_by_id.get(ref.get("file_id"), ["page"])
+        if kind == "page":
+            types = ["page", *data.file_types({"display_name": title}, course)]
+        if excluded.intersection(types):
+            continue
         direct = key in linked
         neighbor = nearby.get(key)
         distance = neighbor[0] if neighbor else 0
@@ -157,7 +190,15 @@ def materials(
             reasons.append("keyword")
         if match:
             reasons.append("semantic")
+        preferred_match = bool(preferred.intersection(types))
+        if intent == "review" and re.search(
+            r"\b(?:review|summary|study guide)\b", title, re.IGNORECASE
+        ):
+            preferred_match = True
+        if preferred_match:
+            reasons.append("preferred material")
         rank = (
+            preferred_match,
             direct,
             bool(neighbor),
             len(words | heading),
@@ -168,7 +209,7 @@ def materials(
         )
         if key in best and best[key][0] >= rank:
             continue
-        row = {"kind": kind, "title": title, **ref, "reasons": reasons}
+        row = {"kind": kind, "title": title, **ref, "reasons": reasons, "types": types}
         if neighbor:
             row.update(module=neighbor[1], module_distance=distance)
         if words or heading:
@@ -189,6 +230,7 @@ def materials(
         "assignment": assignment["name"],
         "assignment_id": assignment["id"],
         "url": assignment.get("html_url"),
+        "intent": intent,
         "materials": [row for _, row in ranked[:limit]],
         "uncached_links": [
             {("file_id" if kind == "file" else "page"): value}

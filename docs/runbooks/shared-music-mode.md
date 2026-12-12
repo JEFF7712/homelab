@@ -842,7 +842,20 @@ buffers 14 ticks ahead and the browser selects frames against playback time.
 The raw RGB rows show the full controller order. Pixel test isolates one LED
 at a time. The window pair uses a 52-pixel virtual. LedFx interpolates the
 first 51 pixels in reverse. Dining (119) and counter (179) both start at the
-left when facing them. The 8-bar is intentionally omitted.
+left when facing them. Select Bars for a front view of the green couch.
+
+Above couch switches between four bars (641 room pixels) and eight bars
+(881). Each vertical metre has 60 LEDs, ordered left to right and bottom
+to top. Output 1 covers bars 1 and 2 in the planned layout, output 2 covers
+3 and 4, and so on. The current layout centres four bars on the same wall.
+The 26 cm pitch and 1.23 m lower edge are estimates. Studio uses 240 visible
+pixels for the current bars, while the WLED configuration lists 241.
+The simulation leaves the physical controller unchanged.
+
+Couch bars defaults to a single Blade Power+ virtual. Individual bar effects
+can replace each 60-pixel slice or turn it off. Pixel test shows the bar
+number (1–8) and local index (0–59). The frame reserves 480 RGB slots in
+both layouts, with unused slots zeroed in the four-bar layout.
 
 Each strip has Auto, Track Auto and the ten shared strip effects. Auto uses
 Blade Power+ for windows and dining, Power at 55% gain for the counter.

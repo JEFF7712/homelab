@@ -183,6 +183,7 @@ let views = {
   Dining: [-0.24, 1.46, 0.94, -0.24, 1.33, -2.2],
   Lounge: [-0.55, 1.64, 0.41, -3.52, 1.19, -0.67],
   Kitchen: [0.35, 1.48, -0.62, 0.68, 1.22, 1.8],
+  Bars: [-3.69, 1.38, -1.26, -3.69, 1.43, 1.65],
   Plan: [-0.81, 9, 1.41, -0.81, 0, 1.35],
 };
 for (let [name, v] of Object.entries(views)) {
@@ -233,6 +234,18 @@ strip("counter", 179, [
   [-0.55, 1.091, 1.17],
   [-0.55, 1.091, 2.07],
 ]);
+// Facing the couch (+Z), screen left is +X. Both halves of every
+// daisy chain start at the bottom. The four-bar layout uses the centre slots.
+const rails = [];
+for (let i = 0; i < 8; i++) {
+  const x = -3.69 + (3.5 - i) * 0.26;
+  const housing = box(x, 1.73, 1.65, 0.018, 1, 0.02, ink);
+  strip("bar" + i, 60, [
+    [x, 1.23 + 1 / 120, 1.63],
+    [x, 2.23 - 1 / 120, 1.63],
+  ]);
+  rails.push({ housing, strip: strips.at(-1) });
+}
 // Area order matches music_director.areas. The sign is a switched neon glow.
 const fixtures = [];
 function fixture(id, area, bulb, mesh, intensity) {
@@ -293,10 +306,20 @@ function roomLights(dt) {
 }
 
 const illuminate = installLighting(scene, strips);
+const basePixels = 401,
+  barPixels = 60,
+  frameBytes = (basePixels + barPixels * rails.length) * 3;
+const barGroup = {
+  key: "bars",
+  name: "Bars",
+  start: basePixels,
+  count: 240,
+};
 const outputs = [
   { key: "windows", name: "Windows", start: 0, count: 103 },
   { key: "dining", name: "Dining", start: 103, count: 119 },
   { key: "counter", name: "Counter", start: 222, count: 179 },
+  barGroup,
 ];
 const playlist = $("#playlist"),
   seek = $("#seek"),
@@ -321,7 +344,7 @@ let running = true,
   duration = 32,
   trackKey = "demo";
 let queue = [],
-  frame = new Uint8Array(1203),
+  frame = new Uint8Array(frameBytes),
   dirty = true,
   info,
   activeCue,
@@ -344,12 +367,16 @@ for (const device of outputs) {
   select.setAttribute("aria-label", device.name + " effect");
   select.add(new Option("Auto", "auto"));
   select.add(new Option("Track Auto", "track"));
-  row.append(toggle, device.name + " · " + device.count, select);
+  const caption = document.createElement("span");
+  caption.textContent = device.name + " · " + device.count;
+  row.append(toggle, caption, select);
   const canvas = document.createElement("canvas");
   canvas.width = device.count;
   canvas.height = 1;
   const context = canvas.getContext("2d");
   Object.assign(device, {
+    caption,
+    canvas,
     select,
     toggle,
     context,
@@ -360,6 +387,40 @@ for (const device of outputs) {
   toggle.onchange = () => (dirty = true);
   select.onchange = () => configure();
 }
+const barControls = rails.map((_, i) => {
+  const row = document.createElement("label"),
+    caption = document.createElement("span"),
+    select = document.createElement("select");
+  select.add(new Option("Follow group", "group"));
+  select.add(new Option("Off", "off"));
+  select.add(new Option("Track Auto", "track"));
+  select.onchange = () => configure();
+  row.append(caption, select);
+  $("#individual").append(row);
+  return { row, caption, select };
+});
+function layout() {
+  const count = +$("#layout").value;
+  barGroup.count = count * barPixels;
+  barGroup.caption.textContent = "Bars · " + barGroup.count;
+  barGroup.canvas.width = barGroup.count;
+  barGroup.line = barGroup.context.createImageData(barGroup.count, 1);
+  $("#pixelCount").textContent = basePixels + barGroup.count;
+  barControls.forEach(({ row, caption }, i) => {
+    row.hidden = i >= count;
+    const output = count === 4 ? i + 1 : Math.floor(i / 2) + 1;
+    caption.textContent = "Bar " + (i + 1) + " · Out " + output;
+  });
+  rails.forEach(({ housing, strip }, i) => {
+    const visible = count === 8 || (i >= 2 && i < 6);
+    housing.visible = strip.core.visible = strip.glow.visible = visible;
+  });
+  if ($("#device").value === "3") $("#device").onchange();
+  dirty = true;
+  configure();
+}
+$("#layout").onchange = layout;
+layout();
 // Keep the original file and embedded artwork in this tab. Look for a JPEG
 // cover in the tag area, sending only 12 x 12 RGB samples for palette selection.
 async function artwork(file) {
@@ -419,6 +480,9 @@ function restorePin() {
     $("#override").checked = !!pin.color;
     if (pin.color) $("#color").value = pin.color;
     for (const d of outputs) d.select.value = pin.effects[d.key];
+    barControls.forEach(
+      ({ select }, i) => (select.value = pin.bars[i] ?? "group"),
+    );
   }
   pinStatus();
 }
@@ -441,6 +505,9 @@ function controls() {
         : activeCue?.name === "drop"
           ? "chorus"
           : activeCue?.name || "",
+    bars: barControls
+      .slice(0, +$("#layout").value)
+      .map(({ select }) => select.value),
     effects: Object.fromEntries(outputs.map((d) => [d.key, d.select.value])),
   };
 }
@@ -487,8 +554,8 @@ function connect() {
       return;
     }
     if (data.effects) {
-      for (const { select } of outputs)
-        if (select.length === 2)
+      for (const { select } of [...outputs, ...barControls])
+        if (select.length <= 3)
           for (const name of data.effects)
             select.add(new Option(label(name), name));
       ready = true;
@@ -498,7 +565,7 @@ function connect() {
       syncClock(true);
       return;
     }
-    if (data.frame.byteLength !== 1234) return;
+    if (data.frame.byteLength !== 14 + frameBytes + 17) return;
     const bytes = new Uint8Array(data.frame);
     const at = new DataView(data.frame).getUint32(0, true);
     if (at > time() * 60 + 30 || loading) return;
@@ -761,11 +828,15 @@ $("#device").onchange = () => {
 };
 $("#index").oninput = () => {
   dirty = true;
-  $("#number").value = $("#index").value;
+  const i = +$("#index").value;
+  $("#number").value =
+    $("#device").value === "3"
+      ? Math.floor(i / barPixels) + 1 + " / " + (i % barPixels)
+      : i;
 };
 $("#exposure").oninput = () => (dirty = true);
 function display() {
-  const rgb = testing ? new Uint8Array(1203) : frame.slice();
+  const rgb = testing ? new Uint8Array(frameBytes) : frame.slice();
   if (testing) {
     const p = 3 * (outputs[+$("#device").value].start + +$("#index").value);
     rgb.fill(255, p, p + 3);
@@ -780,6 +851,14 @@ function display() {
     }
     context.putImageData(line, 0, 0);
   }
+  // Shift only the rendered geometry. The RGB monitor remains in wire order.
+  if (barGroup.count === 240) {
+    const start = 3 * basePixels,
+      shift = 3 * 2 * barPixels;
+    rgb.copyWithin(start + shift, start, start + 3 * barGroup.count);
+    rgb.fill(0, start, start + shift);
+    rgb.fill(0, start + shift + 3 * barGroup.count);
+  }
   illuminate(rgb, +$("#exposure").value / 100);
 }
 let lastDraw = performance.now();
@@ -790,15 +869,22 @@ function draw() {
   while (queue.length && queue[0].at <= Math.round(t * 60))
     latest = queue.shift().bytes;
   if (latest) {
-    frame = latest.slice(14, 1217);
-    areas = latest.slice(1217);
+    frame = latest.slice(14, 14 + frameBytes);
+    areas = latest.slice(14 + frameBytes);
     currentSection = ["normal", "quiet", "loud", "blackout"][latest[4]];
     const colors = [5, 8, 11].map(
       (i) => "rgb(" + latest.slice(i, i + 3).join(",") + ")",
     );
     $("#swatches").style.background =
       "linear-gradient(90deg," + colors.join(",") + ")";
-    if (ready) tell("LedFx 2.2.1 · " + currentSection + " · 401 LEDs");
+    if (ready)
+      tell(
+        "LedFx 2.2.1 · " +
+          currentSection +
+          " · " +
+          (basePixels + barGroup.count) +
+          " LEDs",
+      );
     dirty = true;
   }
   if (ready && running && !loading && performance.now() - lastSignal > 3500)

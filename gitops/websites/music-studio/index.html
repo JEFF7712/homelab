@@ -219,6 +219,15 @@
       margin: 10px 0 5px;
       font-size: 12px;
     }
+    #barPanel summary {
+      cursor: pointer;
+      color: #d5c6ff;
+    }
+    #individual label {
+      margin: 6px 0;
+      font-size: 12px;
+    }
+    #individual select,
     #outputs select {
       width: 54%;
       padding: 6px;
@@ -305,8 +314,19 @@
       Playback stays in this tab. Private LedFx receives audio samples and
       thumbnail colours during playback. No recordings are saved.
     </p>
-    <h2>STRIPS · 401 PIXELS</h2>
+    <h2>STRIPS · <span id="pixelCount">641</span> PIXELS</h2>
     <div id="outputs"></div>
+    <label
+      >Above couch<select id="layout" style="width: 54%; padding: 6px">
+        <option value="4">4 bars · current</option>
+        <option value="8">8 bars · planned</option>
+      </select></label
+    >
+    <details id="barPanel">
+      <summary>Individual bar effects</summary>
+      <p>Left to right · 60 pixels each · bottom to top</p>
+      <div id="individual"></div>
+    </details>
     <label
       >Brightness <output id="pct">70%</output
       ><input type="range" id="power" min="10" max="100" value="70"
@@ -321,6 +341,7 @@
         <option value="0">Window pair</option>
         <option value="1">Dining</option>
         <option value="2">Counter</option>
+        <option value="3">Couch bars</option>
       </select>
       <label
         >Pixel <output id="number">0</output
