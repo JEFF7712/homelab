@@ -1,0 +1,261 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  />
+  <title>Living Room · Music Mode</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #101116;
+      color: #f4f2fc;
+      font: 14px system-ui;
+      display: grid;
+      grid-template-columns: 1fr 294px;
+      height: 100dvh;
+    }
+    main {
+      position: relative;
+      min-width: 0;
+      min-height: 0;
+    }
+    canvas {
+      display: block;
+    }
+    aside {
+      background: #18191f;
+      padding: 25px;
+      overflow: auto;
+    }
+    h1 {
+      font-size: 25px;
+      letter-spacing: -1px;
+      margin: 9px 0 24px;
+    }
+    small,
+    h2 {
+      font: bold 11px monospace;
+      letter-spacing: 1.5px;
+      color: #aaa9ba;
+    }
+    small {
+      color: #93efd1;
+    }
+    h2 {
+      margin: 15px 0 10px;
+      border-top: 1px solid #353641;
+      padding-top: 12px;
+    }
+    button,
+    select,
+    .file {
+      background: #282932;
+      color: inherit;
+      padding: 10px 12px;
+      border: 1px solid #393945;
+      border-radius: 9px;
+      font: inherit;
+      cursor: pointer;
+    }
+    button:hover,
+    select:hover,
+    .file:hover {
+      background: #42404d;
+    }
+    select {
+      width: 100%;
+    }
+    label,
+    .row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin: 13px 0;
+      gap: 7px;
+    }
+    input {
+      accent-color: #bba3ff;
+      min-width: 0;
+    }
+    input[type="range"] {
+      width: 52%;
+    }
+    #seek {
+      width: 100%;
+      margin: 0;
+    }
+    input[type="color"] {
+      width: 31%;
+      border: none;
+      background: none;
+      height: 32px;
+      cursor: pointer;
+    }
+    nav {
+      position: absolute;
+      top: 18px;
+      left: 18px;
+      display: flex;
+      gap: 5px;
+      flex-wrap: wrap;
+    }
+    button.active,
+    #play {
+      background: #d5c6ff;
+      color: #181426;
+    }
+    footer {
+      position: absolute;
+      bottom: 18px;
+      left: 18px;
+      background: #14141cca;
+      padding: 10px;
+      border-radius: 8px;
+      font-size: 12px;
+    }
+    #track {
+      overflow: hidden;
+      white-space: nowrap;
+      text-overflow: ellipsis;
+      color: #babac9;
+      font-size: 12px;
+    }
+    #meter {
+      height: 6px;
+      background: #32333c;
+      margin: 12px 0;
+      border-radius: 6px;
+    }
+    #meter div {
+      background: #ac91ff;
+      height: 100%;
+      border-radius: 6px;
+    }
+    @media (max-width: 760px) {
+      body {
+        display: block;
+      }
+      main {
+        height: 52dvh;
+        position: sticky;
+        top: 0;
+        z-index: 2;
+      }
+      aside {
+        padding: 16px;
+      }
+      nav {
+        top: 8px;
+        left: 8px;
+      }
+      button {
+        font-size: 12px;
+        padding: 8px;
+      }
+      footer {
+        bottom: 6px;
+        left: 6px;
+      }
+    }
+    #cues {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-top: 10px;
+    }
+    #cues button {
+      font-size: 12px;
+      padding: 5px 7px;
+      text-transform: capitalize;
+    }
+    #status {
+      color: #d5c6ff;
+    }
+    p {
+      font-size: 12px;
+      color: #babac9;
+    }
+  </style>
+  <main>
+    <nav></nav>
+    <footer>Drag to orbit · Scroll to zoom · Right drag to pan</footer>
+  </main>
+  <aside>
+    <small>● &nbsp;SIMULATION ONLY</small>
+    <h1>Living room</h1>
+    <div id="track">Demo loop · 120 BPM</div>
+    <div id="meter"><div></div></div>
+    <input
+      aria-label="Timeline"
+      id="seek"
+      type="range"
+      min="0"
+      max="32"
+      value="0"
+      step=".01"
+    />
+    <div class="row">
+      <button id="play">Pause</button><span id="time">0:00</span
+      ><label class="file"
+        >Load audio<input hidden id="file" type="file" accept="audio/*"
+      /></label>
+    </div>
+    <h2>MUSIC DIRECTOR</h2>
+    <div id="status" role="status">Loading cue sheet…</div>
+    <div id="cues"></div>
+    <p>
+      64-beat demo · Audio stays on this device. Match the tempo to your song.
+    </p>
+    <select aria-label="Genre" id="genre">
+      <option>House</option>
+      <option>Ambient</option>
+      <option>Hip-hop</option>
+      <option>Rock</option>
+      <option>Soul</option>
+      <option>Pop</option>
+    </select>
+    <label
+      >Tempo <output id="tempo">120</output
+      ><input type="range" id="bpm" min="60" max="180" value="120"
+    /></label>
+    <label>Energy<input type="range" id="energy" value="68" /></label>
+    <label>Mood<input type="range" id="mood" value="45" /></label>
+    <h2>STRIP EFFECT</h2>
+    <select aria-label="Effect" id="effect">
+      <option value="auto">Auto · Blade + Power</option>
+      <option value="track">Track Auto</option>
+      <option>Drift</option>
+      <option>Bass pulse</option>
+      <option>Chase</option>
+      <option>Solid</option>
+      <option>Index test</option>
+    </select>
+    <label
+      >Speed<input id="speed" type="range" min="0" max="2" step=".05" value="1"
+    /></label>
+    <label>Brightness<input id="power" type="range" value="85" /></label>
+    <h2>PALETTE</h2>
+    <select aria-label="Palette" id="palette">
+      <option>Director</option>
+      <option>Twilight</option>
+      <option>Custom</option>
+    </select>
+    <div class="row">
+      <input aria-label="Low" type="color" /><input
+        aria-label="Middle"
+        type="color"
+      /><input aria-label="High" type="color" />
+    </div>
+    <h2>LIGHTS</h2>
+    <label>Left window · 51<input id="left" type="checkbox" checked /></label>
+    <label>Right window · 52<input id="right" type="checkbox" checked /></label>
+    <label>Counter · 179<input id="counter" type="checkbox" checked /></label>
+    <label>Floor lamp<input id="lamp" type="checkbox" checked /></label>
+    <label>Room light<input id="ambient" type="range" value="32" /></label>
+  </aside>
+  <script type="module" src="/studio.js"></script>
+</html>

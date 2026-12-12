@@ -795,3 +795,32 @@ has `external_ledfx: true` and a `strip_looks` entry, nas-01's
 4. Library lookup: `kubectl -n media logs deploy/navidrome -c lookup`; it
    needs the `navidrome` container's `/data` volume and opens the database
    read-only.
+
+## Music Studio
+
+[Music Studio](https://music-studio.rupan.dev) is an isolated preview behind
+the Roommates Access policy. It takes no credentials and has no egress.
+Use the camera buttons, then select a cue to replay a transition. Load audio
+plays a local file in the browser. Match the tempo and genre manually.
+The 64-beat rehearsal loops independently of song structure. The director
+uses synthetic track features and a demo timeline. Auto approximates Blade
+Power+ and counter Power. Track Auto uses the director's family and effect
+selection with the genre as a stable key. WebGL approximates LedFx and
+light spill. The model covers the windows and counter, with estimated paths.
+
+After editing the director's pure modules, run
+`python -m scripts.websites.studio` and `python -m unittest tests.test_music_studio`.
+The deterministic zip carries those modules into the website ConfigMap.
+The room geometry comes from the studio-model Secret in music-studio,
+encrypted in gitops/secrets. Keep raw photos and the USDZ outside Git.
+The website owns the namespace. On initial creation reconcile secrets again
+if Flux tried to install the Secret before the namespace existed.
+
+To rebuild the local Three.js dependency from gitops/websites/music-studio,
+install three@0.187.0 and esbuild@0.28.2 into a temporary directory, set
+NODE_PATH to its node_modules and run its esbuild binary with
+`vendor.js --format=esm --bundle --minify | gzip -n > three.js.gz`.
+Retain THREE-LICENSE.txt. Verify the origin by port-forwarding
+music-studio-svc port 80 and checking the room and cues, then check that
+unauthenticated requests to both / and /room.json redirect to Access.
+Revert the site and tunnel before removing the Access application.
