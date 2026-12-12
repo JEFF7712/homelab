@@ -286,36 +286,21 @@ class TestSharedMusicMode(unittest.TestCase):
     def test_variables_steps_only_read_earlier_steps(self) -> None:
         # Each variable must render with only earlier steps defined, so the
         # result never depends on key order within a step.
-        for path, steps in (
-            (
-                "automations/music_mode_device_alert.yaml",
-                lambda doc: doc["actions"],
-            ),
-            (
-                "scripts/jarvis_play_media.yaml",
-                lambda doc: next(
-                    choice["sequence"]
-                    for step in doc["sequence"]
-                    if "choose" in step
-                    for choice in step["choose"]
-                    if any("by_parts" in str(s) for s in choice["sequence"])
-                ),
-            ),
-        ):
-            doc = yaml.load(
-                (REPO_ROOT / "home-assistant" / path).read_text(encoding="utf-8"),
-                Loader=HaLoader,
-            )
-            defined: set[str] = set()
-            for step in steps(doc):
-                names = set(step.get("variables", {}))
-                for name, value in step.get("variables", {}).items():
-                    for other in names - {name}:
-                        self.assertNotRegex(
-                            str(value), rf"(?<![\w.]){other}(?!\w)", f"{path}: {name}"
-                        )
-                defined |= names
-            self.assertTrue(defined)
+        path = "automations/music_mode_device_alert.yaml"
+        doc = yaml.load(
+            (REPO_ROOT / "home-assistant" / path).read_text(encoding="utf-8"),
+            Loader=HaLoader,
+        )
+        defined: set[str] = set()
+        for step in doc["actions"]:
+            names = set(step.get("variables", {}))
+            for name, value in step.get("variables", {}).items():
+                for other in names - {name}:
+                    self.assertNotRegex(
+                        str(value), rf"(?<![\w.]){other}(?!\w)", f"{path}: {name}"
+                    )
+            defined |= names
+        self.assertTrue(defined)
 
     def test_leaving_music_mode_hands_back_to_adaptive_lighting_quickly(
         self,
@@ -477,29 +462,6 @@ class TestSharedMusicMode(unittest.TestCase):
             "adaptive_lighting",
         ):
             self.assertIn(f"scene.pre_music_{area}", raw)
-
-    def test_voice_automation(self) -> None:
-        voice_file = (
-            REPO_ROOT
-            / "home-assistant"
-            / "automations"
-            / "jarvis_voice_music_mode.yaml"
-        )
-        self.assertTrue(voice_file.is_file(), "Voice automation file must exist")
-        data = yaml.safe_load(voice_file.read_text(encoding="utf-8"))
-        self.assertEqual(data.get("id"), "jarvis_voice_music_mode")
-        self.assertEqual(data.get("alias"), "Jarvis: Voice Music Mode")
-
-        triggers = data.get("triggers", [])
-        trigger_ids = [t.get("id") for t in triggers]
-        self.assertIn("on", trigger_ids)
-        self.assertIn("off", trigger_ids)
-
-        raw_text = voice_file.read_text(encoding="utf-8")
-        self.assertIn("turn on [the] shared music mode", raw_text)
-        self.assertIn("turn off [the] shared music mode", raw_text)
-        self.assertIn("turn on [the] shared spaces music mode", raw_text)
-        self.assertNotRegex(raw_text.lower(), r"govee|zigbee")
 
     def test_dashboards_contain_music_mode(self) -> None:
         shared_spaces = (

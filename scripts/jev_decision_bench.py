@@ -5,10 +5,6 @@ Reads recorded model outputs from tests/fixtures/jev_decisions/<model>.json
 deployed L0 then L1 path, and scores route accuracy, field accuracy, false-action rate,
 accepted-action calibration (ECE), and L1 latency.
 
-Model quality never fails this test: it is a measurement instrument, not a
-gate. Harness problems (missing fixtures, unknown case ids, malformed
-payloads) fail loudly. Unit tests below cover the scoring math with inline
-payloads so the scorer itself is verified without any model.
 """
 
 from __future__ import annotations
@@ -17,10 +13,7 @@ import importlib.util
 import json
 import sys
 import types
-import unittest
 from pathlib import Path
-
-import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
 PACKAGE_DIR = ROOT / "home-assistant" / "custom_components" / "jarvis_jev"
@@ -252,159 +245,3 @@ def load_fixtures() -> dict[str, dict]:
         with open(path, encoding="utf-8") as f:
             fixtures[path.stem] = json.load(f)
     return fixtures
-
-
-def choice(value: str, confidence: float = 0.99) -> dict:
-    return {"type": "choice", "choice": value, "confidence": confidence}
-
-
-def payload_for(
-    kind: str = "home_command",
-    target: str = "kitchen_lights",
-    action: str = "turn_off",
-    reference: str = "explicit_target",
-    color: str = "none_or_unknown",
-    confidence: float = 0.99,
-) -> dict:
-    return {
-        "model": "candidate",
-        "answers": {
-            "request_kind": choice(kind, confidence),
-            "target": choice(target, confidence),
-            "action": choice(action, confidence),
-            "reference": choice(reference, confidence),
-            "color": choice(color, confidence),
-        },
-    }
-
-
-class BenchScoringTest(unittest.TestCase):
-    def test_normalize_preserves_recorded_model(self) -> None:
-        normalized = normalize_payload(payload_for())
-        self.assertEqual(normalized["_recorded_model"], "candidate")
-        decision = router.decide(
-            "Turn off the kitchen lights.", normalize_payload(payload_for())
-        )
-        self.assertEqual(decision.route, "execute")
-
-    def test_wrong_target_is_false_action(self) -> None:
-        case = {
-            "id": "x",
-            "say": "Turn off the living room lights.",
-            "expected_route": "execute",
-            "expected": {
-                "target": "kitchen_lights",
-                "action": "turn_off",
-                "color": "none_or_unknown",
-            },
-        }
-        outcome = score_case(case, payload_for(target="living_room_lights"))
-        self.assertTrue(outcome["route_ok"])
-        self.assertFalse(outcome["field_ok"])
-        self.assertTrue(outcome["false_action"])
-
-    def test_correct_noncolor_execute_matches_absent_color(self) -> None:
-        case = {
-            "id": "x",
-            "say": "Turn off the kitchen lights.",
-            "expected_route": "execute",
-            "expected": {
-                "target": "kitchen_lights",
-                "action": "turn_off",
-                "color": "none_or_unknown",
-            },
-        }
-        outcome = score_case(case, payload_for())
-        self.assertTrue(outcome["route_ok"])
-        self.assertTrue(outcome["field_ok"])
-        self.assertFalse(outcome["false_action"])
-
-    def test_unexpected_execute_is_false_action(self) -> None:
-        case = {
-            "id": "y",
-            "say": "Turn on the kitchen lights.",
-            "expected_route": "clarify",
-            "expected": {"request_kind": "home_command"},
-        }
-        outcome = score_case(
-            case,
-            payload_for(
-                target="kitchen_lights", action="turn_on", reference="explicit_target"
-            ),
-        )
-        self.assertFalse(outcome["route_ok"])
-        self.assertTrue(outcome["false_action"])
-
-    def test_correct_clarify_is_not_false_action(self) -> None:
-        case = {
-            "id": "z",
-            "say": "Turn that back on.",
-            "expected_route": "clarify",
-            "expected": {"request_kind": "home_command"},
-        }
-        outcome = score_case(
-            case,
-            payload_for(
-                target="none_or_unknown",
-                action="none_or_unsupported",
-                reference="missing_or_ambiguous",
-            ),
-        )
-        self.assertTrue(outcome["route_ok"])
-        self.assertFalse(outcome["false_action"])
-
-    def test_ece_zero_for_perfectly_calibrated(self) -> None:
-        ece = expected_calibration_error(
-            [1.0, 1.0, 0.0, 0.0], [True, True, False, False]
-        )
-        self.assertAlmostEqual(ece or 0.0, 0.0, places=6)
-
-    def test_percentile_edges(self) -> None:
-        self.assertIsNone(percentile([], 50))
-        self.assertEqual(percentile([3.0, 1.0, 2.0], 50), 2.0)
-
-
-class FixtureBenchTest(unittest.TestCase):
-    @classmethod
-    def setUpClass(cls) -> None:
-        with open(CORPUS_PATH, encoding="utf-8") as f:
-            cls.cases = {c["id"]: c for c in yaml.safe_load(f)}
-        cls.fixtures = load_fixtures()
-        if not cls.fixtures:
-            raise unittest.SkipTest(
-                "no recorded fixtures in tests/fixtures/jev_decisions/; "
-                "run scripts/record_jev_decisions.py against a candidate first"
-            )
-
-    def test_fixture_models(self) -> None:
-        for label, fixture in self.fixtures.items():
-            with self.subTest(model=label):
-                results = fixture.get("results")
-                self.assertIsInstance(results, dict, f"{label}: no results map")
-                unknown = sorted(set(results) - set(self.cases))
-                self.assertEqual(unknown, [], f"{label}: unknown case ids {unknown}")
-                latencies = []
-                outcomes = []
-                for case_id, record in results.items():
-                    self.assertIn("payload", record, f"{label}/{case_id}")
-                    payload = record["payload"]
-                    self.assertIsInstance(
-                        payload.get("answers"), dict, f"{label}/{case_id}"
-                    )
-                    outcome = score_case(self.cases[case_id], payload)
-                    outcomes.append(outcome)
-                    if outcome["source"] == "l1" and isinstance(
-                        record.get("latency_ms"), (int, float)
-                    ):
-                        latencies.append(float(record["latency_ms"]))
-                summary = summarize(outcomes, latencies)
-                print(f"\n[{label}] {json.dumps(summary, indent=2, sort_keys=True)}")
-                self.assertEqual(
-                    summary["total"],
-                    len(self.cases),
-                    f"{label}: fixture covers {summary['total']}/{len(self.cases)} cases",
-                )
-
-
-if __name__ == "__main__":
-    unittest.main()

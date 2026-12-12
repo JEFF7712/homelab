@@ -3,7 +3,7 @@
 Posts every corpus utterance through router.build_request to one
 /v1/systemone-compatible endpoint and writes
 tests/fixtures/jev_decisions/<label>.json for
-tests/test_jev_decision_bench.py to score. Measurement only: never asserts
+scripts/jev_decision_bench.py to score. Measurement only: never asserts
 quality, never executes home actions.
 
 Examples:

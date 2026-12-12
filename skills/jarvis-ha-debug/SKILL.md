@@ -36,7 +36,7 @@ HA always points at the stable gateway services, never directly at a backend. If
 
 ## Verify
 
-After a fix: `just jarvis-eval-live` (live pipeline routing; local device actions still execute, so run it when someone is home). Offline corpus consistency: `tests/test_jarvis_voice_eval.py`.
+After a fix: `just jarvis-eval-live` (live pipeline routing; local device actions still execute, so run it when someone is home).
 
 ## Maintaining this skill
 
