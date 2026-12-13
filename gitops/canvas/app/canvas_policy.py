@@ -16,7 +16,7 @@ _COMPONENT = re.compile(
 )
 
 
-POLICY_VERSION = 2
+POLICY_VERSION = 3
 _LETTERS = ("A", "AB", "B", "BC", "C", "D")
 _PERCENT = r"(\d{1,3}(?:\.\d{1,2})?)\s*%"
 _SCALE_ROW = re.compile(
@@ -169,6 +169,31 @@ def extract(snapshot: Row, course: Row, file_text: data.FileText) -> Row:
             ),
         )
     ]
+    # Some courses keep the syllabus as a page, such as "Policies and Grading".
+    for p in course.get("pages", []):
+        if p.get("url") and re.search(
+            r"\b(?:syllab\w*|grading|polic(?:y|ies))\b",
+            p.get("title") or "",
+            re.IGNORECASE,
+        ):
+            sources.append(
+                (
+                    {
+                        "kind": "page",
+                        "page": p["url"],
+                        "title": p.get("title"),
+                        "url": data.page_url(snapshot, course, p["url"]),
+                    },
+                    data.html_to_text(
+                        re.sub(
+                            r"</t[dh]>",
+                            r"\g<0> ",
+                            p.get("body") or "",
+                            flags=re.IGNORECASE,
+                        )
+                    ),
+                )
+            )
     for f in course.get("files", []):
         if (
             f.get("cache_stale")
@@ -196,7 +221,11 @@ def extract(snapshot: Row, course: Row, file_text: data.FileText) -> Row:
                     "value": targets,
                     "source": source,
                     "may_lower": bool(
-                        re.search(r"may be lowered", flat, re.IGNORECASE)
+                        re.search(
+                            r"may be lowered|may (?:lead us to )?lower",
+                            flat,
+                            re.IGNORECASE,
+                        )
                     ),
                 }
             )
@@ -372,9 +401,7 @@ def project(
         value = values.get(letter)
         status = (
             "insufficient_data"
-            if incomplete
-            or value is None
-            or (value == "secured" and not result["projection_complete"])
+            if incomplete or value is None
             else "secured"
             if value == "secured"
             else "unreachable_under_assumptions"

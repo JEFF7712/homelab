@@ -42,13 +42,13 @@ TOOLS = [
     },
     {
         "name": "navigate_document",
-        "description": "Read PDF bookmarks with view=outline, browse page previews or find a literal phrase across extracted and transcribed pages. Numbers are 1-based. Inspect uncertain pages with read_course_file. Previews are text snippets, not authored headings.",
+        "description": "Read PDF bookmarks with view=outline, browse page previews or find a literal phrase across extracted and transcribed pages. view=questions lists numbered questions with every page and lettered part they span. view=blocks marks blocks with their question_id and, inside a multi-equation derivation, its parent; block_kind=derivation returns those derivations with their child blocks. Numbers are 1-based. Inspect uncertain pages with read_course_file. Previews are text snippets, not authored headings.",
         "inputSchema": schema(
             {
                 "file_id": {"type": "integer", "minimum": 1},
                 "view": {
                     "type": "string",
-                    "enum": ["pages", "outline", "blocks"],
+                    "enum": ["pages", "outline", "blocks", "questions"],
                     "default": "pages",
                 },
                 "phrase": {"type": "string"},
@@ -345,6 +345,119 @@ def question_spans(text: str) -> list[tuple[str, str]]:
     ]
 
 
+_SUBQUESTION = re.compile(
+    r"(?:^|(?<=[\s:.;]))\(([a-h])\)(?=\s)|^[ \t]*([a-h])\)(?=\s)", re.MULTILINE
+)
+
+
+def _subquestions(text: str, expected: str) -> list[str]:
+    """Part labels in order, ignoring ones that do not continue the sequence."""
+    labels = []
+    for match in _SUBQUESTION.finditer(text):
+        label = match[1] or match[2]
+        if label == expected:
+            labels.append(label)
+            expected = chr(ord(label) + 1)
+    return labels
+
+
+def page_texts(
+    f: Row, file_text: data.FileText, transcripts: data.Transcripts | None
+) -> dict[int, str]:
+    """Each page's best text: a transcription where present, else extraction."""
+    pages = file_text(f) or []
+    scans = ((transcripts(f) if transcripts else None) or {}).get("pages", {})
+    numbers = set(range(1, len(pages) + 1)) | set(scans)
+    out = {}
+    for number in sorted(numbers):
+        text = scans.get(number) or (pages[number - 1] if number <= len(pages) else "")
+        if text and text.strip():
+            out[number] = text
+    return out
+
+
+# Pages after the last question that are not part of it.
+_CLOSING_PAGE = re.compile(
+    r"(?i)intentionally (?:left )?blank|\bscratch (?:paper|work|page)\b"
+    r"|\bformula sheet\b|\bend of (?:the )?exam\b|\btable of (?:the )?"
+    r"(?:standard )?normal\b"
+)
+
+
+def questions(file_id: int, texts: dict[int, str]) -> list[Row]:
+    """Numbered questions with every page and lettered part they span.
+
+    A page without a question number continues the open question, so a part
+    (c) printed on the next page stays with question 2.
+    """
+    found: list[Row] = []
+    current: Row | None = None
+
+    def add_parts(question: Row, text: str, number: int) -> None:
+        parts = question["subquestions"]
+        expected = chr(ord(parts[-1]["label"]) + 1) if parts else "a"
+        question["subquestions"] += [
+            {"label": label, "page_number": number}
+            for label in _subquestions(text, expected)
+        ]
+
+    for number, text in sorted(texts.items()):
+        spans = question_spans(text)
+        if not spans and _CLOSING_PAGE.search(text):
+            current = None
+            continue
+        lead = text[: text.find(spans[0][1])] if spans else text
+        if current is not None and len(lead.split()) >= 4:
+            if number not in current["pages"]:
+                current["pages"].append(number)
+            add_parts(current, lead, number)
+        for label, body in spans:
+            identity = f"{file_id}:q{label}"
+            if any(q["question_id"] == identity for q in found):
+                identity += f"@p{number}"
+            current = {
+                "question_id": identity,
+                "question_number": label,
+                "pages": [number],
+                "subquestions": [],
+                "excerpt": " ".join(body.split())[:280],
+            }
+            add_parts(current, body, number)
+            found.append(current)
+    return found
+
+
+def question_at(entities: list[Row], number: int, label: str | None) -> Row | None:
+    """The question a numbered span belongs to, or the one a page continues."""
+    if label is not None:
+        return next(
+            (
+                e
+                for e in entities
+                if e["question_number"] == label and number in e["pages"]
+            ),
+            None,
+        )
+    spanning = [e for e in entities if number in e["pages"]]
+    continued = [e for e in spanning if e["pages"][0] < number]
+    if len(spanning) == 1:
+        return spanning[0]
+    return continued[0] if len(continued) == 1 else None
+
+
+# Section titles in extracted PDF text, which separates lines with single
+# newlines: "3. Grading", "GRADING POLICY", "Late Work Policy" or "Exams:".
+_TITLE_WORD = r"(?:[A-Z][\w'’&/-]*|of|and|the|for|in|to|a|an|on|or|&)"
+_SECTION_HEADING = re.compile(
+    r"^([ \t]*(?:"
+    r"(?:(?:\d{1,2}(?:\.\d{1,2})*\.?|[IVX]{1,4}\.)[ \t]+)?"
+    r"[A-Z][\w'’&/-]*(?:[ \t]+" + _TITLE_WORD + r"){0,6}:?"
+    r"|[A-Z][A-Z0-9 &/,()'’-]{2,60}"
+    r")[ \t]*)$",
+    re.MULTILINE,
+)
+
+
 def _segments(text: str):
     # Preserve multi-line TeX displays, isolating them from prose and adjacent math.
     for part in _DISPLAY.split(text):
@@ -356,10 +469,11 @@ def _segments(text: str):
             part,
             flags=re.IGNORECASE,
         ):
-            yield from re.split(
+            for piece in re.split(
                 r"(?im)(^[ \t]*(?:#{1,6}[ \t]+[^\n]+|grading(?: policy)?|grade cutoffs|assessment|learning objectives)[ \t]*$)",
                 line,
-            )
+            ):
+                yield from _SECTION_HEADING.split(piece)
 
 
 def _blocks(file_id: int, number: int, source: str, text: str) -> list[Row]:
@@ -377,6 +491,8 @@ def _blocks(file_id: int, number: int, source: str, text: str) -> list[Row]:
         )
         if prefix:
             kind = prefix[1].lower().replace("question", "problem")
+        elif source == "extraction" and _SECTION_HEADING.fullmatch(line):
+            kind = "heading"
         elif _QUESTION.match(line):
             kind = "problem"
         elif re.fullmatch(r"\$\$\s*\\text\{[^{}]+\}\s*\$\$", line) or line.startswith(
@@ -403,6 +519,79 @@ def _blocks(file_id: int, number: int, source: str, text: str) -> list[Row]:
     return rows
 
 
+def _assign_questions(rows: list[Row], entities: list[Row]) -> None:
+    """Mark each block with the question it belongs to, across page breaks."""
+    current = None
+    for row in rows:
+        number = row["page_number"]
+        start = _QUESTION.match(row["text"])
+        if start:
+            current = question_at(entities, number, start[1] or start[2])
+        elif current is None or number not in current["pages"]:
+            continued = question_at(entities, number, None)
+            current = (
+                continued if continued and continued["pages"][0] < number else None
+            )
+        if current:
+            row["question_id"] = current["question_id"]
+
+
+# Short explanation lines between equations, which look like headings.
+_CONNECTIVE = re.compile(
+    r"(?i)(?:since|so|thus|hence|then|therefore|by|using|where|because|which|"
+    r"and|now|taking|substituting|plugging|applying|letting|it follows)\b"
+)
+
+
+def _derivations(file_id: int, rows: list[Row]) -> list[Row]:
+    """Runs of two or more equations, with their short connecting text.
+
+    A labeled derivation or proof opens a run. Runs continue onto the next
+    page, so one derivation can span a page break.
+    """
+    groups: list[Row] = []
+    run: list[Row] = []
+
+    def close() -> None:
+        while run and run[-1]["kind"] != "equation":
+            run.pop()
+        if sum(r["kind"] == "equation" for r in run) >= 2:
+            ids = [r["block_id"] for r in run]
+            parent = f"{file_id}/derivation/{run[0]['page_number']}/{ids[0].rsplit('/', 1)[-1]}"
+            for r in run:
+                r["parent"] = parent
+            groups.append(
+                {
+                    "block_id": parent,
+                    "page_number": run[0]["page_number"],
+                    "pages": sorted({r["page_number"] for r in run}),
+                    "source": run[0]["source"],
+                    "kind": "derivation",
+                    "verify_with_image": True,
+                    "children": ids,
+                    "text": " ".join(r["text"] for r in run),
+                }
+            )
+        run.clear()
+
+    for row in rows:
+        kind = row["kind"]
+        if kind in ("derivation", "proof"):
+            close()
+            run.append(row)
+        elif kind == "equation" or (
+            run
+            and kind in ("paragraph", "heading")
+            and len(row["text"]) <= 200
+            and (kind == "paragraph" or _CONNECTIVE.match(row["text"]))
+        ):
+            run.append(row)
+        else:
+            close()
+    close()
+    return groups
+
+
 def navigate(
     snapshot: Row, args: Row, file_text: data.FileText, transcripts: data.Transcripts
 ) -> Row:
@@ -426,6 +615,21 @@ def navigate(
     blocks = args.get("view") == "blocks"
     if not blocks and ("after_block" in args or "block_kind" in args):
         raise data.CanvasLookupError("Block filters require view=blocks")
+    entities = []
+    if blocks or args.get("view") == "questions":
+        entities = questions(f["id"], page_texts(f, file_text, transcripts))
+    if args.get("view") == "questions":
+        if "phrase" in args:
+            raise data.CanvasLookupError("Search questions with view=pages")
+        rows = [q for q in entities if any(first <= n <= last for n in q["pages"])]
+        return {
+            "file_id": f["id"],
+            "course_id": c["id"],
+            "name": f.get("display_name"),
+            "url": data.file_url(snapshot, c, f["id"]),
+            "question_count": len(entities),
+            **page(rows, args, snapshot),
+        }
     for number in sorted(available):
         if not first <= number <= last:
             continue
@@ -463,14 +667,35 @@ def navigate(
             if not pattern:
                 rows.append({"page_number": number, "source": "no text"})
     if blocks:
-        selected = []
+        _assign_questions(rows, entities)
+        groups = _derivations(f["id"], rows)
+        position = {row["block_id"]: i for i, row in enumerate(rows)}
+        candidates = rows
+        if args.get("block_kind") == "derivation":
+            grouped = {child for g in groups for child in g["children"]}
+            candidates = sorted(
+                groups
+                + [
+                    r
+                    for r in rows
+                    if r["kind"] == "derivation" and r["block_id"] not in grouped
+                ],
+                key=lambda r: position[r.get("children", [r["block_id"]])[0]],
+            )
+        elif "block_kind" in args:
+            candidates = [r for r in rows if r["kind"] == args["block_kind"]]
+        anchors = {
+            **position,
+            **{g["block_id"]: position[g["children"][-1]] for g in groups},
+        }
         waiting = args.get("after_block")
-        for i, row in enumerate(rows):
-            if waiting:
-                if row["block_id"] == waiting:
-                    waiting = None
-                continue
-            if "block_kind" in args and row["kind"] != args["block_kind"]:
+        if waiting and waiting not in anchors:
+            raise data.CanvasLookupError("Block missing or stale in this range")
+        selected = []
+        for row in candidates:
+            first_child = position[row.get("children", [row["block_id"]])[0]]
+            last_child = position[row.get("children", [row["block_id"]])[-1]]
+            if waiting and first_child <= anchors[waiting]:
                 continue
             text = row.pop("text")
             match = pattern.search(text) if pattern else None
@@ -479,12 +704,14 @@ def navigate(
             start = max(0, match.start() - width) if match else 0
             row.update(
                 excerpt=text[start : start + 2 * width + len(phrase)],
-                previous_block=rows[i - 1]["block_id"] if i else None,
-                next_block=rows[i + 1]["block_id"] if i + 1 < len(rows) else None,
+                previous_block=rows[first_child - 1]["block_id"]
+                if first_child
+                else None,
+                next_block=rows[last_child + 1]["block_id"]
+                if last_child + 1 < len(rows)
+                else None,
             )
             selected.append(row)
-        if waiting:
-            raise data.CanvasLookupError("Block missing or stale in this range")
         rows = selected
     return {
         "file_id": f["id"],
