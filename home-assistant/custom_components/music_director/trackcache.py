@@ -219,9 +219,21 @@ class PlaylistStore:
 
     async def async_replace(
         self, playlists: dict[str, list[PlaylistSong]], partial: bool
-    ) -> None:
+    ) -> list[str]:
         """Store a run's playlists: all of them (dropping deleted ones), or
-        with partial, only the named ones."""
+        with partial, only the named ones. A playlist that came back empty
+        keeps its stored songs: Music Assistant answers with empty playlists
+        while its Spotify provider is still starting (every playlist emptied
+        on 2026-12-13). Returns the names kept that way."""
+        kept = [
+            name
+            for name, songs in playlists.items()
+            if not songs and self.playlists.get(name)
+        ]
+        playlists = {
+            name: self.playlists[name] if name in kept else songs
+            for name, songs in playlists.items()
+        }
         self.playlists = {**self.playlists, **playlists} if partial else playlists
         await self._storage.async_save(
             {
@@ -229,3 +241,4 @@ class PlaylistStore:
                 for name, songs in self.playlists.items()
             }
         )
+        return kept
