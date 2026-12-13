@@ -10,9 +10,10 @@ const { OrbitControls, RoundedBoxGeometry } = T;
 export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
   let dirty = true;
   const loader = new T.GLTFLoader();
-  const [scan, visibility, ...collections] = await Promise.all([
+  const [scan, visibility, transport, ...collections] = await Promise.all([
     fetch("/room.json").then((r) => r.json()),
     fetch("/visibility.rgba").then((r) => r.arrayBuffer()),
+    fetch("/bounce.bin").then((r) => r.arrayBuffer()),
     ...["seating", "textiles", "joinery"].map((name) =>
       loader.loadAsync("/" + name + ".glb"),
     ),
@@ -209,7 +210,7 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
     l.position.set(x, y, z);
     return l;
   }
-  let lamp = light(-4.96, 1.6, -1.8, 0xffdaa4, 1, 3),
+  let lamp = light(-4.96, 1.6, -1.8, 0xffdaa4, 1, 5.5),
     sky = new T.HemisphereLight(0xfffaff, 0xd6c5bb, 1);
   scene.add(sky);
   r.shadowMap.enabled = true;
@@ -232,7 +233,7 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
     Strips: [-1.65, 6.9, 0.32, -1.65, 1.6, -0.2],
     Windows: [-3.27, 1.28, 1.03, -3.27, 1.37, -2.2],
     Dining: [-0.24, 1.46, 0.94, -0.24, 1.33, -2.2],
-    Lounge: [-0.55, 1.64, 0.41, -3.52, 1.19, -0.67],
+    Lounge: [-0.79, 1.556, 0.126, -3.69, 1.205, -0.205],
     Kitchen: [0.35, 1.48, -0.62, 0.68, 1.22, 1.8],
     Bars: [-3.69, 1.38, -1.26, -3.69, 1.43, 1.65],
     Sofa: [-4.33, 1.055, 1.074, -2.86, 1.214, -1.96],
@@ -353,7 +354,7 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
       mesh.material = mesh.material.clone();
     }
   }
-  fixture("lamp", 2, lamp, shade, 1.15);
+  fixture("lamp", 2, lamp, shade, 1.6);
   for (const x of [0.05, 1.25]) {
     disk(x, 2.34, 1.72, 0.009, 0.34, ink);
     fixture(
@@ -409,11 +410,19 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
       if (mesh)
         mesh.material.emissive
           .copy(bulb.color)
-          .multiplyScalar(bulb.intensity * 2.6);
+          .multiplyScalar(bulb.intensity * (id === "lamp" ? 0.25 : 2.6));
     }
   }
 
-  const update = installLighting(scene, strips, contacts, visibility);
+  const ceilingFill = new T.Color(0);
+  const update = installLighting(
+    scene,
+    strips,
+    contacts,
+    visibility,
+    transport,
+    ceilingFill,
+  );
   const render = optics(r, scene, cam);
   let exposure = 1;
   function illuminate(rgb, level) {
@@ -436,6 +445,7 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
     sky.intensity = 0.03 + ambient * 0.033 + daylightLevel * 1.55;
     walk?.tick(dt);
     roomLights(walking ? 1 - Math.exp(-dt / 0.55) : 1, areas);
+    ceilingFill.copy(lamp.color).multiplyScalar(lamp.intensity);
     reflection(cinematic() && cam.position.y < 2.51, daylightLevel);
     for (const strip of strips)
       strip.core.material.uniforms.ambient.value = 0.012 + sky.intensity * 0.23;
