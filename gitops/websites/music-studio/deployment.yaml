@@ -11,7 +11,7 @@ spec:
   template:
     metadata:
       annotations:
-        studio.rupan.dev/assets: 282b321dc698756c0647e2083f8be26e0af3e55228d06a376d800ef58e322102
+        studio.rupan.dev/assets: 1a80b6fdd388ad1bad401de97866ba39dfa73979c505d8c7c4ba8aa30a636c4a
       labels:
         app: music-studio-web
     spec:
@@ -25,6 +25,11 @@ spec:
           image: registry.rupan.dev/upstream/ghcr.io/ledfx/ledfx@sha256:fda3622040f6fb207440575f232826f31ded4bc5900a3d650c3ce4f31235beeb  # yamllint disable-line rule:line-length
           command: ["/app/.venv/bin/python", "-B", "/studio/server.py"]
           env:
+            - name: STUDIO_LIBRARY_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: studio-library-music-studio
+                  key: key
             - name: HOME
               value: /tmp
             - name: OPENBLAS_NUM_THREADS

@@ -44,9 +44,8 @@ def manifests() -> dict[str, str]:
             "score.html",
             "score.js",
             "rehearse.js",
-            "stateside.json",
-            "shows.json",
             "walk.js",
+            "library.js",
             "light.js",
             "stream.js",
             "engine.py",
@@ -54,7 +53,10 @@ def manifests() -> dict[str, str]:
             "director.zip",
         ),
     )
-    vendor = config_map("studio-vendor", ("three.js.gz", "THREE-LICENSE.txt"))
+    vendor = config_map(
+        "studio-vendor",
+        ("three.js.gz", "THREE-LICENSE.txt", "stateside.json", "shows.json"),
+    )
     digest = hashlib.sha256((app + vendor).encode()).hexdigest()
     deployment = re.sub(
         r"studio\.rupan\.dev/assets: .*",

@@ -801,8 +801,35 @@ has `external_ledfx: true` and a `strip_looks` entry, nas-01's
 [Music Studio](https://music-studio.rupan.dev) is behind the Roommates Access
 policy. The isolated deployment uses the same image as shared LedFx. Each
 browser session has its own analysis and effect process, up to four at once.
-The pod has no egress, physical devices, PulseAudio socket or HA credentials.
+The pod has no physical devices, PulseAudio socket or HA credentials.
+Its only configured egress is TCP 8095 on homelab-05 (Music Assistant).
 Closing the tab ends the session. Idle streams expire after two minutes.
+
+### Music Assistant in the 3D room
+
+Open Music Assistant to browse tracks, albums and playlists. An empty search
+browses the synced library. Enter a query to search all sources, or select
+Library, Local, Spotify or YouTube Music. Open a collection to browse its
+tracks. Select a song to play, use + to queue, or use More and Play shown to
+queue the displayed results. The queue belongs to this tab. Provider availability,
+stream limits and seek support still apply. All Roommates use the Music Assistant
+server’s configured providers.
+
+Studio signs POST requests to the Music Assistant runtime extension at
+`/studio-library` with a dedicated shared key. The two namespace copies are
+SOPS-encrypted in `gitops/secrets/studio-library-*.sops.yaml`. Rotate them
+together and restart both deployments after Flux applies the secrets.
+The extension accepts catalog lookups and audio for previously returned IDs.
+It never accepts arbitrary media URLs, controls a player or edits a playlist.
+Search again if cached IDs expire or Music Assistant restarts. When upgrading
+Music Assistant, verify the startup hook, provider lookup, playlist traversal
+and PCM output against the pinned runtime. Revert the Studio and Music Assistant
+changes together if the adapter breaks. Local file playback remains independent.
+
+The browser buffers 48 kHz stereo PCM, then schedules audio and sends a 30 kHz
+downmix to LedFx. Pausing closes the stream and resuming requests the playback
+position again. The starting tempo and energy use the first three seconds.
+Music Assistant streams use the vibe palette without embedded cover art.
 
 ### Score rehearsal
 

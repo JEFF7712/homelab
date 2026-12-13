@@ -6,6 +6,7 @@ let samples,
   tick = 0,
   playing = false,
   meter = 0;
+const blocks = new Map();
 const socket = new WebSocket(
   new URL("/frames", location.href).href.replace(/^http/, "ws"),
 );
@@ -16,7 +17,15 @@ socket.onmessage = ({ data }) => {
 };
 socket.onclose = () => postMessage({ disconnected: true });
 self.onmessage = ({ data }) => {
-  if ("samples" in data) samples = data.samples;
+  if ("samples" in data) {
+    samples = data.samples;
+    blocks.clear();
+  }
+  if (data.block) {
+    blocks.set(data.second, data.block);
+    for (const second of blocks.keys())
+      if (second < data.second - 16) blocks.delete(second);
+  }
   if (data.config) {
     bpm = data.config.bpm;
     socket.send(JSON.stringify(data.config));
@@ -40,7 +49,9 @@ function send(at) {
   for (let i = 0; i < 500; i++) {
     const index = at * 500 + i;
     let v;
-    if (samples) v = samples[index] || 0;
+    if (samples === "stream")
+      v = blocks.get(Math.floor(at / 60))?.[index % 30000] || 0;
+    else if (samples) v = samples[index] || 0;
     else {
       const t = index / 30000,
         b = (t * bpm) / 60;

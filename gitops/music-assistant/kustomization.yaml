@@ -14,3 +14,4 @@ configMapGenerator:
   - name: music-assistant-player-recovery
     files:
       - runtime/recovery.py
+      - runtime/studio_library.py
