@@ -108,19 +108,61 @@ def _tasks(
     return rows
 
 
+def _exam_priorities(
+    events: list[Row],
+    tasks: list[Row],
+    now: dt.datetime,
+    today: dt.date,
+    zone: dt.tzinfo,
+) -> list[Row]:
+    """Exams within three days need preparation even with no task in Canvas."""
+    # An exam that Canvas lists as an assignment is already a task.
+    listed = {
+        (t["course"], t["due_at"][:10])
+        for t in tasks
+        if "exam deadline" in t["reasons"] and t.get("due_at")
+    }
+    rows = []
+    for event in events:
+        if event.get("kind") != "exam":
+            continue
+        start = data.parse_time(event.get("start_at"))
+        day = start.astimezone(zone).date() if start else None
+        if day is None and event.get("date"):
+            day = dt.date.fromisoformat(event["date"])
+        if day is None or (day - today).days > 2:
+            continue
+        if (event.get("course"), day.isoformat()) in listed:
+            continue
+        soon = start <= now + dt.timedelta(hours=24) if start else day <= today
+        rows.append(
+            {
+                "course": event.get("course"),
+                "event_id": event["id"],
+                "title": event.get("title"),
+                "url": event.get("url"),
+                "start_at": event.get("start_at"),
+                "date": day.isoformat(),
+                "location": event.get("location"),
+                "reasons": ["exam within 24h" if soon else "exam within 3 days"],
+                "action": "prepare",
+            }
+        )
+    return rows
+
+
 def _priority(row: Row) -> tuple[int, dt.datetime]:
     reasons = row["reasons"]
     if "Canvas marks missing" in reasons or "past due" in reasons:
         rank = 0
-    elif "due within 24h" in reasons:
+    elif "due within 24h" in reasons or "exam within 24h" in reasons:
         rank = 1
-    elif "deadline earlier" in reasons:
+    elif "deadline earlier" in reasons or "exam within 3 days" in reasons:
         rank = 2
     else:
         rank = 3
-    return rank, data.parse_time(row["due_at"]) or dt.datetime.max.replace(
-        tzinfo=dt.UTC
-    )
+    when = row.get("due_at") or row.get("start_at") or row.get("date")
+    return rank, data.parse_time(when) or dt.datetime.max.replace(tzinfo=dt.UTC)
 
 
 def _conflicts(events: list[Row]) -> list[Row]:
@@ -273,7 +315,9 @@ def briefing(
             .astimezone(dt.UTC)
         )
     )
-    if not prioritize:
+    if prioritize:
+        tasks += _exam_priorities(events, tasks, now, today, zone)
+    else:
         for task in tasks:
             task.pop("action")
     return {

@@ -132,6 +132,9 @@ def materials(
         if terms
         else None
     )
+    objects = data.math_objects(
+        focus or data.html_to_text(assignment.get("description")) + assignment["name"]
+    )
     # Use the index for ranking only. Resolve citations and snippets against
     # the current course snapshot even if the index is still rebuilding.
     meaning = {}
@@ -181,6 +184,12 @@ def materials(
         # Only cite a numbered page if that page itself matched.
         if ref.get("page_number") and not (words or match):
             continue
+        shown = [o for o in objects if text and data.shows_math_object(o, text)]
+        # A focused practice or answer request needs the named object itself,
+        # not a problem that only shares words such as "mean" and "variance".
+        practicing = intent in ("practice", "verify") and focus and objects
+        if practicing and text and not shown and not direct:
+            continue
         reasons = []
         if direct:
             reasons.append("linked in assignment")
@@ -197,8 +206,11 @@ def materials(
             preferred_match = True
         if preferred_match:
             reasons.append("preferred material")
+        if shown:
+            reasons.append("shows " + ", ".join(shown))
         rank = (
             preferred_match,
+            len(shown),
             direct,
             bool(neighbor),
             len(words | heading),
