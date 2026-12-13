@@ -2,7 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { once } from "node:events";
 import { createSocket } from "node:dgram";
-import { checkOwner, diningShow, transport } from "./player.mjs";
+import {
+  calibrationShow,
+  checkOwner,
+  diningShow,
+  transport,
+} from "./player.mjs";
 import {
   compile,
   roomFrame,
@@ -201,3 +206,89 @@ test(
     assert.equal((await post("frame")).status, 409);
   },
 );
+
+test("isolated late samples drop without bypassing ownership checks or extending the idle deadline", async () => {
+  let now = 0,
+    checks = 0;
+  const sent = [];
+  const p = transport(
+    { duration: 4, packet: (t) => t },
+    async () => ++checks,
+    (t) => sent.push(t),
+    () => now,
+  );
+  await p.command("arm");
+  await p.command("frame", 0);
+  now = 630;
+  assert.equal(await p.command("frame", 0.4, 230), "Skipped");
+  now = 670;
+  assert.equal(await p.command("frame", 0.67), "Checked");
+  assert.equal(checks, 2);
+  now = 710;
+  await p.command("frame", 0.71);
+  assert.deepEqual(sent, [0, 0.71]);
+  now = 1590;
+  await p.command("frame", 1.3, 290);
+  now = 1720;
+  await assert.rejects(p.command("frame", 1.72), /idle/);
+  await assert.rejects(p.command("arm", 0, 175), /Stale/);
+  await p.command("arm");
+  await assert.rejects(p.command("frame", 2, 1000), /Stale/);
+  await assert.rejects(p.command("frame", 2), /idle/);
+});
+
+test("three audible markers align with the first, middle and final LED", async () => {
+  const { recording } = await import("./calibration.mjs");
+  const wav = recording(),
+    show = calibrationShow(),
+    rate = wav.readUInt32LE(24);
+  assert.equal(wav.toString("ascii", 0, 4), "RIFF");
+  assert.equal(wav.length, 44 + 2 * rate * show.duration);
+  for (const [t, i] of [
+    [2, 0],
+    [8, 59],
+    [14, 118],
+  ]) {
+    const byte = 44 + 2 * t * rate;
+    assert.equal(wav.readInt16LE(byte - 2), 0);
+    assert.ok(wav.readInt16LE(byte + 2) > 0);
+    assert.equal(show.packet(t)[10 + i * 3], 64);
+    assert.ok(show.packet(t - 0.001)[10 + i * 3] < 64);
+  }
+  assert.ok(
+    show
+      .packet(15)
+      .subarray(10)
+      .every((b) => b === 0),
+  );
+});
+
+test("signed advance moves the light sample only and pads both ends", async () => {
+  let now = 0;
+  const show = calibrationShow(),
+    frames = [];
+  const p = transport(
+    show,
+    async () => "owner",
+    (packet) => frames.push(packet),
+    () => now,
+  );
+  await p.command("arm");
+  for (const [time, advance] of [
+    [0, -80],
+    [1.92, 80],
+    [2.08, -80],
+    [15.99, 80],
+  ]) {
+    now += 40;
+    await p.command("frame", time, 0, advance);
+  }
+  assert.deepEqual(frames, [
+    show.packet(0),
+    show.packet(2),
+    show.packet(2),
+    show.packet(0),
+  ]);
+  now += 40;
+  await assert.rejects(p.command("frame", 1, 0, 501), /advance/);
+});

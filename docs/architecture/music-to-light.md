@@ -4,7 +4,7 @@ Create a show that feels written for a particular recording and room. A listener
 should recognize the chorus when its visual motif returns, feel the build before
 the drop and see the finale develop something introduced earlier.
 
-Reviewed 2026-12-12 for the single-strip player.
+Reviewed 2026-12-13 for single-strip calibration and playback recovery.
 Update this page when a milestone changes. Record the date, evidence and remaining
 limitations. Keep operating procedures in the linked runbooks.
 
@@ -32,7 +32,11 @@ cannot be expressed.
 1. **Next — commission the dining strip.** The [player](../../scripts/music_score/player.mjs)
    maps 119 pixels in ascending order. The controller count and LedFx segment
    were confirmed by read-only checks. [Loopback tests](../../scripts/music_score/check_player.mjs)
-   cover both pairs, timing jumps and ownership changes. Test the idle handoff
+   cover both pairs, timing jumps and ownership changes. A local 16-second
+   calibration sweep now pairs three tones with known LED positions. A browser
+   trial with one injected 240 ms delay skipped that sample and completed all
+   three markers. Injecting a 1.15 s delay released output. These tests measure
+   software behaviour only. Test the idle handoff
    in person with the strip on. Measure first and last accent offsets, confirm
    left-to-right orientation and test release on pause, stop, override and
    disconnect. Polling cannot guarantee exclusive ownership. Expand beyond

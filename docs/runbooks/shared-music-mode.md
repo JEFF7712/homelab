@@ -896,11 +896,20 @@ preview-only. From the repository root on Node 24, start with the simulation.
 
 ```sh
 node --test scripts/music_score/check_player.mjs
-node scripts/music_score/player.mjs stateside context
+node scripts/music_score/player.mjs calibrate
 ```
 
-Open the temporary loopback URL in the same machine's browser. Choose the
-matching audio and click **Start output**. Use `stateside` or `reminder` and
+Open the temporary loopback URL in the same machine's browser. Select
+**Start output**. The generated 16-second track pairs three tones at 2, 8
+and 14 seconds with amber accents at the left end, centre and right end.
+A teal marker travels between them. The preview brightens the RGB values from
+the outgoing packet for visibility. The counters measure sends, late requests
+and the longest gap between browser replies. They cannot measure LED latency
+or confirm UDP delivery.
+
+For a song, stop the calibration process with Ctrl+C and run
+`node scripts/music_score/player.mjs stateside context`. Open the new URL,
+choose matching audio and click **Start output**. Use `stateside` or `reminder` and
 `context` or `grid`. The audio stays in the tab. Duration must match within
 0.75 seconds, which can still admit a different edit. Confirm the terminal
 counts UDP frames, seek across a transition and pause. The counter should stop.
@@ -912,7 +921,7 @@ Confirm the strip is on with an easily recognized steady look. Close any other
 player for the same controller. Start a new session explicitly with
 
 ```sh
-node scripts/music_score/player.mjs stateside context --dining
+node scripts/music_score/player.mjs calibrate --dining
 ```
 
 The address comes from the DHCP reservation. Confirm the page says **Dining
@@ -922,7 +931,9 @@ It refuses an off strip. It never changes presets, power or brightness settings.
 Each [DDP](https://kno.wled.ge/interfaces/ddp/) packet contains 119 RGB triples
 scaled to a quarter of the rendered channel values. The browser samples the
 audio playhead at a target of 25 fps. Time spent checking ownership can skip
-frames. The player discards stale samples and sends no catch-up bursts.
+frames. Frames more than 150 ms late are skipped without extending the idle
+deadline. A request at least one second late or over a second without output
+requires rearming. The player sends no catch-up bursts.
 
 Pause, hide the tab or click **Release** to stop sending. Release leaves
 audio playback alone. Expect the last frame to persist until WLED's realtime
@@ -933,11 +944,18 @@ or state changes. This can miss brief overlaps or another sender at the same IP.
 Avoid competing sessions. If recovery fails, quit the player, inspect active
 senders and confirm WLED reports `live: false` before resuming normal control.
 
-For the first in-room trial, record the strip and audible transients together.
-Compare the direction against the schematic, then measure light onset relative
-to matching audio accents near the beginning and end. Record both offsets and
-their difference in the [plan](../architecture/music-to-light.md). Confirm
-manual override, pause and closing the player each relinquish the strip.
+For the first in-room trial, set **Light advance** to zero. Record the strip
+and tones together. For each marker subtract the audible onset time from the
+first amber frame time. If the light consistently trails by 80 ms, enter 80.
+If it leads by 40 ms, enter -40. Release before adjusting, then replay the
+calibration. A single offset cannot correct growing drift. Record the offsets,
+camera frame rate and output device in the [plan](../architecture/music-to-light.md).
+Confirm manual override, pause and closing the player each relinquish the strip.
+
+For a song run `node scripts/music_score/player.mjs stateside context --dining`
+and enter the measured value in the new tab before starting. Advance accepts
+whole milliseconds from -500 to 500. It shifts only the light sampling time,
+pads out-of-range samples with black and resets to zero on page load.
 
 ### Blind comparison
 
