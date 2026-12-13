@@ -1,0 +1,22 @@
+{
+  "version": 1,
+  "title": "Stateside · PinkPantheress",
+  "timelineSha256": "58b44af2cb3e72037dbfde922530b63b181bf23968abaaf65aad1b6472f89d6c",
+  "scope": "track",
+  "method": "editorial paraphrase of criticism",
+  "reviewed": "2026-12-12",
+  "claims": [
+    {
+      "kind": "narrative",
+      "author": "Claire Davidson",
+      "source": "https://thesinglesjukebox.com/pinkpantheress-stateside/",
+      "reading": "A crush is flying in. She keeps checking his approach, stranded in the cold, unsure whether he wants her as much as she wants him."
+    },
+    {
+      "kind": "tension",
+      "author": "Claire Davidson",
+      "source": "https://thesinglesjukebox.com/pinkpantheress-stateside/",
+      "reading": "The breezy confidence starts to sound like someone trying to convince herself. As anticipation swells, her voice nearly disappears into the rush."
+    }
+  ]
+}

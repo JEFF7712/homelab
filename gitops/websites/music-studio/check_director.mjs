@@ -126,3 +126,98 @@ test("both bundled AI shows compile on both layouts and pass visibility review",
     }
   }
 });
+
+test("interpretations change only the brief and fail closed on a stale analysis", async () => {
+  const { default: doc } = await import("./stateside.ir.json", {
+    with: { type: "json" },
+  });
+  const baseline = prepare(timeline, doc.title);
+  const enriched = prepare(timeline, doc.title, doc);
+  const { interpretations, ...rest } = enriched.brief;
+  assert.deepEqual(rest, baseline.brief);
+  assert.deepEqual(enriched.timeline, baseline.timeline);
+  assert.equal(interpretations.length, 2);
+  assert.deepEqual(Object.keys(interpretations[0]), [
+    "kind",
+    "reading",
+    "author",
+  ]);
+  assert.throws(() => prepare(timeline, "Other", doc), /mismatch/);
+  assert.throws(
+    () =>
+      prepare(
+        { ...timeline, duration: timeline.duration + 0.01 },
+        doc.title,
+        doc,
+      ),
+    /mismatch/,
+  );
+  for (const patch of [
+    { source: "file:///private" },
+    { reading: "" },
+    { kind: "cue" },
+  ]) {
+    const bad = { ...doc, claims: [{ ...doc.claims[0], ...patch }] };
+    assert.throws(() => prepare(timeline, doc.title, bad), /claim/);
+  }
+});
+
+test("blind pairs use the same recording grid and render on both layouts", async () => {
+  const { default: shows } = await import("./shows.json", {
+    with: { type: "json" },
+  });
+  const { review } = await import("./director.mjs");
+  for (const [id, data] of Object.entries({
+    stateside: timeline,
+    reminder: shows.reminder.timeline,
+  })) {
+    const { default: doc } = await import("./" + id + ".ir.json", {
+      with: { type: "json" },
+    });
+    const { grid, context, seed } = shows.pairs[id];
+    const { brief } = prepare(data, grid.title, doc);
+    assert.equal(seed, 7712);
+    assert.notDeepEqual(grid.cues, context.cues);
+    for (const score of [grid, context]) {
+      assert.equal(score.title, doc.title);
+      assert.equal(score.model, "qwen3-vl-4b");
+      assert.deepEqual(
+        score.cues.map((c) => c.beat),
+        brief.phrases.map((p) => p.beat),
+      );
+      assert.deepEqual(review({ timeline: data, score }), []);
+      for (const bars of [4, 8]) compile(data, score, bars);
+    }
+  }
+});
+
+test("paired requests differ only by the attributed readings on first attempt", async () => {
+  const { default: doc } = await import("./stateside.ir.json", {
+    with: { type: "json" },
+  });
+  const requests = [];
+  for (const context of [undefined, doc]) {
+    const candidate = prepare(timeline, doc.title, context);
+    await generate(
+      candidate,
+      "",
+      async (_, options) => {
+        const request = JSON.parse(options.body);
+        request.messages[1].content = JSON.parse(request.messages[1].content);
+        requests.push(request);
+        return Response.json({
+          choices: [{ message: { content: JSON.stringify(plan) } }],
+        });
+      },
+      7712,
+    );
+  }
+  const [normal, enriched] = requests;
+  assert.equal(normal.seed, 7712);
+  assert.equal(
+    enriched.messages[1].content.interpretations[0].author,
+    "Claire Davidson",
+  );
+  delete enriched.messages[1].content.interpretations;
+  assert.deepEqual(enriched, normal);
+});

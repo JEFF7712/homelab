@@ -143,6 +143,24 @@
       display: block;
       margin: 0.6em 0;
     }
+    #trial {
+      margin-top: 12px;
+      padding: 14px;
+      background: #151724;
+      border: 1px solid #37374c;
+      border-radius: 14px;
+    }
+    #trial p {
+      margin: 0 0 10px;
+    }
+    #trial button[aria-pressed="true"] {
+      background: #89ebd7;
+      color: #101120;
+    }
+    #trial button:disabled {
+      opacity: 0.45;
+      cursor: default;
+    }
   </style>
   <header>
     <a href="/">← Music Studio</a
@@ -155,7 +173,27 @@
     <select id="song" aria-label="Rehearsal track" disabled></select>
     <button id="view">View in 3D</button>
     <select id="version" aria-label="Choreography" disabled></select>
+    <button id="blind" hidden>Blind A/B</button>
   </div>
+  <section id="trial" hidden aria-label="Blind comparison">
+    <p>
+      Which show fits the song better? Switch at any point. Your choice stays in
+      this tab.
+    </p>
+    <div class="controls">
+      <button id="a">Show A</button>
+      <button id="b">Show B</button>
+      <select id="pick" aria-label="Preferred show" disabled>
+        <option value="">Try both shows</option>
+        <option value="A">Prefer A</option>
+        <option value="B">Prefer B</option>
+        <option value="tie">Tie</option>
+      </select>
+      <button id="reveal" disabled>Reveal</button>
+      <button id="cancel">Cancel</button>
+    </div>
+  </section>
+  <output id="result" hidden></output>
   <h1 id="title">Loading score…</h1>
   <p id="concept"></p>
   <p id="now"></p>

@@ -888,6 +888,27 @@ show vocal ribbons and the counter follows bass. Switch views while playing
 and check the clock advances. Check the original simulator at / as well.
 Revert the website change and generated ConfigMap together to roll back.
 
+### Blind comparison
+
+At [/score](https://music-studio.rupan.dev/score), choose Stateside or Reminder
+and pair matching audio. Save any pending edits first. Select **Blind A/B**
+before inspecting the named versions. Play a full song, then revisit transitions
+with **Show A** and **Show B**. The bars, view and playhead stay in place.
+Each trial randomizes which letter receives the track interpretations. The
+editor, cue labels, concept and version selector stay hidden until you leave.
+
+After trying both, pick A, B or a tie and select **Reveal**. The preferred
+score stays selected, or the last preview for a tie. Cancel restores the
+previous version. Record the result and any telling moments yourself before
+switching songs or restarting. No votes are transmitted or saved. The UI
+hides labels for casual listening. The scores remain inspectable in the browser.
+
+**Timeline AI** and **Context AI** use the same local model, title, phrase
+grid, generation settings and requested seed (7712). Context AI also receives
+short attributed readings from a local MusicIR file. The model may vary across
+runs and the director may request revisions. One pair per song cannot
+establish which method works better.
+
 ### Generate a show offline
 
 Use a [schema 2 timeline](song-timeline.md) with four stems. The generator
@@ -902,6 +923,26 @@ node director.mjs stateside.json 'Stateside · PinkPantheress' --brief
 node director.mjs stateside.json 'Stateside · PinkPantheress' \
   'Neon seen through rain on a night train. Let the first drop foreshadow the second.' > /tmp/show.json
 ```
+
+To inspect a contextual brief without inference, run
+
+```sh
+node director.mjs stateside.json 'Stateside · PinkPantheress' --brief stateside.ir.json
+```
+
+Replace `--brief` with an empty string or a direction to generate a score.
+Omit the final file for ordinary generation. The optional file must match
+the exact title and SHA-256 of the serialized timeline selected by `prepare`.
+This check catches changed analysis. The browser still checks audio by duration.
+The offline adapter sends only the kind, author and reading for each claim.
+It never fetches links. Keep links and review metadata in the source document.
+
+To regenerate both pairs with the inference forward running, use
+`node pairs.mjs > /tmp/studio-pairs.json` in the site directory. Check for a
+successful exit before replacing `shows.json` with the output. Run
+`node --test check_*.mjs` and regenerate with `python -m scripts.websites.studio`
+from the repository root. The site serves the finished scores without the
+research files or inference credentials.
 
 For a library track, forward `kubectl -n media port-forward svc/song-timeline
 18890:8890` and use `curl --fail --get --data-urlencode "path=$relative"
