@@ -8,6 +8,7 @@ import {
   directorBrief,
   axes,
   playgroundTimeline,
+  origins,
 } from "./score.js";
 import timeline from "./stateside.json" with { type: "json" };
 
@@ -252,4 +253,67 @@ test("axes are validated and strip motion needs a fixture", () => {
   for (const patch of [{ axis: "sideways" }, { target: "room", axis: "strip" }])
     assert.throws(() => withLayers([{ ...accent, ...patch }]), /layer/);
   for (const axis of axes) withLayers([{ ...accent, axis }], 8);
+  for (const patch of [
+    { origin: "bedroom" },
+    { width: 0.1 },
+    { width: 5 },
+    { offset: 1.5 },
+    { offset: -0.1 },
+  ])
+    assert.throws(() => withLayers([{ ...accent, ...patch }]), /layer/);
+  for (const origin of origins) withLayers([{ ...accent, origin }], 4);
+});
+
+const probe = {
+  target: "room",
+  signal: "other",
+  effect: "comet",
+  axis: "radial",
+  gain: 1,
+  color: 2,
+};
+test("radial motion starts at the chosen origin", () => {
+  // Beat 8.4 puts the comet head a tenth of a cycle out from the origin.
+  for (const [origin, near, far] of [
+    ["counter", "counter", "windows"],
+    ["windows", "windows", "counter"],
+  ]) {
+    const g = spatial({ motif: "drift", layers: [{ ...probe, origin }] })(4.2);
+    assert.ok(peak(g[near]) > 50, origin);
+    assert.ok(peak(g[far]) < 5, origin);
+  }
+});
+test("width broadens a profile and offset shifts it in time", () => {
+  const lit = (width) => {
+    const g = spatial({ motif: "drift", layers: [{ ...probe, width }] })(4.5);
+    return Object.values(g)
+      .flat()
+      .filter((v) => v > 20).length;
+  };
+  assert.ok(lit(2) > lit(1) * 1.3 && lit(1) > lit(0.5) * 1.3);
+  // A four-beat cycle lasts two seconds at 120 BPM.
+  const half = spatial({ motif: "drift", layers: [{ ...probe, offset: 0.5 }] });
+  const whole = spatial({ motif: "drift", layers: [probe] });
+  assert.deepEqual(half(10.3), whole(11.3));
+});
+test("pulse lights a whole target evenly and wave carries crests along it", () => {
+  const pulse = spatial({
+    motif: "drift",
+    layers: [{ ...probe, target: "dining", effect: "pulse", axis: "across" }],
+  })(4.1);
+  assert.ok(pulse.dining.every((v) => v === pulse.dining[0] && v > 100));
+  assert.ok(peak(pulse.counter) === 0);
+  const wave = spatial({
+    motif: "drift",
+    layers: [{ ...probe, target: "counter", effect: "wave", axis: "across" }],
+  })(4.1).counter;
+  const crests = wave.filter(
+    (v, i) =>
+      i &&
+      i < wave.length - 1 &&
+      v > 150 &&
+      v >= wave[i - 1] &&
+      v >= wave[i + 1],
+  );
+  assert.ok(crests.length >= 1 && peak(wave) > 150 && Math.min(...wave) < 20);
 });

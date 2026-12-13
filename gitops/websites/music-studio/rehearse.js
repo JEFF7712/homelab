@@ -473,6 +473,27 @@ const playground = playgroundTimeline();
 $("#effect-form").onsubmit = (event) => {
   event.preventDefault();
   const value = (k) => $("#pg-" + k).value;
+  const layer = {
+    target: value("target"),
+    signal: "other",
+    effect: value("effect"),
+    axis: value("axis"),
+    origin: value("origin"),
+    width: +value("width"),
+    offset: +value("offset"),
+    beats: +value("beats"),
+    reverse: $("#pg-reverse").checked,
+    color: 2,
+    gain: 1,
+  };
+  const layers = [layer];
+  if ($("#pg-answer").checked)
+    layers.push({
+      ...layer,
+      offset: (layer.offset + 0.5) % 1,
+      reverse: !layer.reverse,
+      color: 1,
+    });
   const plan = {
     title: "Spatial playground",
     palette: stateside.palette,
@@ -482,18 +503,7 @@ $("#effect-form").onsubmit = (event) => {
         name: value("target") + " " + value("effect") + " " + value("axis"),
         motif: value("motif"),
         level: 0.9,
-        layers: [
-          {
-            target: value("target"),
-            signal: "other",
-            effect: value("effect"),
-            axis: value("axis"),
-            beats: +value("beats"),
-            reverse: $("#pg-reverse").checked,
-            color: 2,
-            gain: 1,
-          },
-        ],
+        layers,
       },
     ],
   };
