@@ -288,6 +288,7 @@ def _study_citations(
         if not hit.get("page_number") and not hit.get("start"):
             continue
         matches = [(None, hit.get("excerpt", ""))]
+        entry = None
         if exclusions is not None and hit.get("file_id"):
             entry = next(
                 (f for f in course.get("files", []) if f["id"] == hit["file_id"]), None
@@ -323,7 +324,7 @@ def _study_citations(
         }
         for question, excerpt in matches:
             entity = None
-            if exclusions is not None and hit.get("file_id") and file_text:
+            if entry is not None and file_text:
                 if hit["file_id"] not in entities:
                     entities[hit["file_id"]] = questions(
                         hit["file_id"], page_texts(entry, file_text, transcripts)
