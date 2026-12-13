@@ -219,18 +219,33 @@ async function edit(action) {
   }
 }
 $("#apply").onclick = () => edit(() => custom(JSON.parse(editor.value)));
-$("#save").onclick = () =>
+$("#save").onclick = () => save(false);
+$("#bundle").onclick = () => save(true);
+function save(includeTimeline) {
   edit(() => {
     const plan = JSON.parse(editor.value);
     compile(track, plan);
+    const { version, duration, beats, stems, sections, drops } = track;
+    const data = includeTimeline
+      ? JSON.stringify(
+          {
+            timeline: { version, duration, beats, stems, sections, drops },
+            score: plan,
+            audioSha256: library.get(song.value).audioSha256,
+          },
+          null,
+          2,
+        )
+      : editor.value;
     const link = document.createElement("a");
     link.href = URL.createObjectURL(
-      new Blob([editor.value], { type: "application/json" }),
+      new Blob([data], { type: "application/json" }),
     );
-    link.download = "score.json";
+    link.download = includeTimeline ? "show.json" : "score.json";
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 1000);
   });
+}
 const song = $("#song"),
   version = $("#version");
 const library = new Map();
@@ -253,12 +268,12 @@ function rules(data, title) {
   return { title, palette: stateside.palette, cues };
 }
 
-function register(id, timeline, plan, label, alternatives = {}) {
+function register(id, timeline, plan, label, alternatives = {}, audioSha256) {
   const versions = new Map([[label, plan], ...Object.entries(alternatives)]);
   if (label !== "Section rules")
     versions.set("Section rules", rules(timeline, plan.title));
   for (const variant of versions.values()) compile(timeline, variant);
-  library.set(id, { timeline, versions });
+  library.set(id, { timeline, versions, audioSha256 });
   const option = new Option(plan.title, id);
   if (id === "import" && song.querySelector('[value="import"]'))
     song.remove(song.length - 1);
@@ -284,6 +299,8 @@ function audition(side) {
 function setBlind(active) {
   $("#trial").hidden = !active;
   song.disabled = active;
+  $("#compare-agent").hidden =
+    active || !library.get(song.value).versions.has("Codex");
   for (const selector of [
     "#version",
     "#blind",
@@ -294,19 +311,21 @@ function setBlind(active) {
   ])
     $(selector).hidden = active;
 }
-$("#blind").onclick = () => {
+$("#blind").onclick = () => compare(names.grid);
+$("#compare-agent").onclick = () => compare("Codex");
+function compare(challenger) {
   const [A, B] =
     Math.random() < 0.5
-      ? [names.grid, names.context]
-      : [names.context, names.grid];
-  trial = { A, B };
+      ? [challenger, names.context]
+      : [names.context, challenger];
+  trial = { A, B, challenger };
   $("#result").hidden = true;
   $("#pick").value = "";
   $("#pick").options[0].text = "Try both shows";
   $("#pick").disabled = $("#reveal").disabled = true;
   setBlind(true);
   audition("A");
-};
+}
 $("#a").onclick = () => audition("A");
 $("#b").onclick = () => audition("B");
 $("#pick").onchange = () => ($("#reveal").disabled = !$("#pick").value);
@@ -320,7 +339,9 @@ function finish(reveal) {
       "   /   B · " +
       trial.B +
       (choice === "tie" ? "   —   Tie" : "   —   You chose " + choice) +
-      ". Context AI also received music critics’ interpretations.";
+      (trial.challenger === "Codex"
+        ? ". Both used the same interpretations. Codex also designed an effect and revised the score from previews."
+        : ". Context AI also received music critics’ interpretations.");
     $("#result").hidden = false;
   }
   trial = null;
@@ -332,6 +353,7 @@ $("#reveal").onclick = () => finish(true);
 function select(id) {
   $("#result").hidden = true;
   $("#blind").hidden = !library.get(id).versions.has(names.grid);
+  $("#compare-agent").hidden = !library.get(id).versions.has("Codex");
   const { timeline, versions } = library.get(id);
   song.value = id;
   version.replaceChildren(
@@ -360,7 +382,14 @@ for (const id of ["open", "timeline"])
       if (id === "timeline")
         register("import", data, rules(data, file.name), "Section rules");
       else if (data.timeline && data.score)
-        register("import", data.timeline, data.score, "Imported show");
+        register(
+          "import",
+          data.timeline,
+          data.score,
+          "Imported show",
+          {},
+          data.audioSha256,
+        );
       else return custom(data);
       select("import");
     });
@@ -384,7 +413,11 @@ try {
     examples.reminder.timeline,
     examples.layered.reminder,
     "Layered AI",
-    { ...pair("reminder"), "Local AI": examples.reminder.score },
+    {
+      ...pair("reminder"),
+      Codex: examples.agent.reminder,
+      "Local AI": examples.reminder.score,
+    },
   );
   select("stateside");
   song.disabled = version.disabled = false;

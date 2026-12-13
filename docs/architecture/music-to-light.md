@@ -4,7 +4,7 @@ Create a show that feels written for a particular recording and room. A listener
 should recognize the chorus when its visual motif returns, feel the build before
 the drop and see the finale develop something introduced earlier.
 
-Reviewed 2026-12-13 for single-strip calibration and playback recovery.
+Reviewed 2026-12-13 for the first Codex-directed production.
 Update this page when a milestone changes. Record the date, evidence and remaining
 limitations. Keep operating procedures in the linked runbooks.
 
@@ -16,6 +16,7 @@ limitations. Keep operating procedures in the linked runbooks.
 | Shipped | [Shared Music Mode](../runbooks/shared-music-mode.md) | Home Assistant and LedFx drive real lights. Live audio matching aligns timeline cues. Reactive playback covers missing timelines. |
 | Shipped | [Music Studio](https://music-studio.rupan.dev/) | Room simulation and Music Assistant playback. Browsing the library does not generate a score for each track. |
 | Shipped in rehearsal | [AI score comparison](../runbooks/shared-music-mode.md#score-rehearsal) | [Try Stateside and Reminder](https://music-studio.rupan.dev/score). Switch between rules, local AI and layered AI at the same playhead. Edit JSON and preview in 3D with four or eight bars. The browser pairs local audio by duration. |
+| Shipped in rehearsal | [Codex production workflow](../runbooks/shared-music-mode.md#direct-a-show-with-codex) | A repository skill and local tools support inspection, rendering and targeted revision. Reminder has a 26-cue Codex score with an original echo effect. No hosted generation service is connected. |
 | In rehearsal | [Blind A/B](../runbooks/shared-music-mode.md#blind-comparison) | One pair per demo. [Generation](../../gitops/websites/music-studio/pairs.mjs) holds the phrase grid and requested seed fixed. Listener preference remains unknown. |
 | Shipped locally | [Imported shows](../runbooks/shared-music-mode.md#play-an-imported-show) | The player opens offline director bundles and checks a bound file in the browser. Verified with the Stateside FLAC and a one-byte change. Initial recording selection still requires confirmation by ear. |
 | Tested on loopback | [Local dining strip player](../runbooks/shared-music-mode.md#dining-strip-score-player) | Browser audio clock, bounded RGB packets, playback controls and idle checks. The physical strip was off during verification. Optical timing, direction and release still need commissioning. |
@@ -42,7 +43,10 @@ cannot be expressed.
    left-to-right orientation and test release on pause, stop, override and
    disconnect. Polling cannot guarantee exclusive ownership. Expand beyond
    dining only after checking for overlapping senders and measuring drift.
-2. **Listening test ready — gather preferences.** Compare both songs without
+2. **Listening tests ready — gather preferences.** Compare Codex and local
+   Context AI on Reminder. This compares complete production workflows.
+   Use the separate Timeline AI versus Context AI trial to isolate the effect
+   of the supplied interpretations. Compare both songs without
    inspecting the named versions first. Record choices and reasons separately.
    Repeat across seeds and unfamiliar recordings before deciding whether to
    automate source collection.
@@ -51,14 +55,37 @@ cannot be expressed.
    Next, select a track in Studio and carry a content digest from the analyzer
    through the cache and into score generation. Replacing audio at the same path must invalidate
    incompatible timings. Missing research must still produce a playable show.
-4. **Queued — revise from previews.** Give the director short synchronized
-   clips across transitions plus an overview of the whole song. Compare a
+4. **In progress — revise from previews.** The director can now inspect
+   rendered pixels over time, zoom into transitions and replace selected cue
+   fields. Next, add short synchronized room clips and repeat on more tracks. Compare a
    targeted revision with its original. Confirm unchanged cues outside the
    edit and check brightness, abrupt changes and repetitive flashing before
    output. A sampled brightness check alone cannot judge movement.
 5. **Later — scale what works.** Calibrate the rest of the room, compare
    against live LedFx and section rules, and consider cached RGB or FSEQ
    export if playback measurements justify it.
+
+## Frontier direction
+
+Keep analysis, rendering and playback local. Use a frontier agent for creative
+decisions and retain local generation as a baseline. The first agent is Codex
+operating the [production tools](../../gitops/websites/music-studio/production.mjs)
+directly through the [skill](../../skills/music-studio-director/SKILL.md).
+This path works without a new API consumer or an external audio upload.
+
+The first production, *Afterimage*, uses the same Reminder timeline and
+attributed readings as Context AI. The lead gesture on the bars leaves two
+trailing images. The bass inherits it as the vocal recedes. Reviewing the
+render showed that the first chorus reached the channel ceiling early.
+Revising the cue at beat 132 lowered its sampled mean channel value from 84
+to 61 on the four-bar layout. The second entrance averages 88 and the last
+drop averages 109. These values describe RGB samples, not listener preference.
+
+Next, test more songs and collect blind judgments. For a controlled model
+comparison hold the available effects, cue grid, revision budget and input
+constant. If unattended generation becomes useful, wrap the same operations
+in a provider-independent job interface with explicit cost and privacy limits.
+Keep model execution outside the playback path.
 
 ## Analyzer decision — all-in-one-infer
 

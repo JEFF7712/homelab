@@ -1400,5 +1400,678 @@
         ]
       }
     }
+  },
+  "agent": {
+    "reminder": {
+      "title": "Reminder · The Weeknd",
+      "concept": "Afterimage · A thin red signature crosses the bars, leaving two dimmer copies behind. Each time the bass returns, another part of the room learns the gesture. By the outro the room can finish it without the singer.",
+      "palette": ["#4142eb", "#ff1849", "#ffb64a"],
+      "cues": [
+        {
+          "beat": null,
+          "name": "Empty booth",
+          "motif": "drift",
+          "level": 0.39,
+          "layers": [
+            {
+              "target": "windows",
+              "signal": "other",
+              "effect": "ribbon",
+              "beats": 16,
+              "gain": 1,
+              "color": 1
+            }
+          ]
+        },
+        {
+          "beat": 0,
+          "name": "Mic opens",
+          "motif": "voice",
+          "level": 0.51,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.82,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 4,
+          "name": "Signature",
+          "motif": "voice",
+          "level": 0.68,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.95,
+              "reverse": false
+            },
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "comet",
+              "beats": 8,
+              "gain": 0.62,
+              "reverse": false
+            },
+            {
+              "target": "dining",
+              "signal": "vocals",
+              "effect": "echo",
+              "color": 1,
+              "gain": 0.65,
+              "beats": 16,
+              "reverse": true
+            }
+          ]
+        },
+        {
+          "beat": 32,
+          "name": "Double take",
+          "motif": "voice",
+          "level": 0.72,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 4,
+              "gain": 0.95,
+              "reverse": false
+            },
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "comet",
+              "beats": 4,
+              "gain": 0.8,
+              "reverse": false
+            },
+            {
+              "target": "counter",
+              "signal": "drums",
+              "effect": "echo",
+              "color": 1,
+              "gain": 0.65,
+              "beats": 8
+            }
+          ]
+        },
+        {
+          "beat": 52,
+          "name": "Held breath",
+          "motif": "drift",
+          "level": 0.49,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.78,
+              "reverse": true
+            }
+          ]
+        },
+        {
+          "beat": 68,
+          "name": "Gold under glass",
+          "motif": "tide",
+          "level": 0.65,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.95,
+              "reverse": false
+            },
+            {
+              "target": "dining",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 96,
+          "name": "Counteroffer",
+          "motif": "voice",
+          "level": 0.82,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 4,
+              "gain": 0.95,
+              "reverse": false
+            },
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "comet",
+              "beats": 4,
+              "gain": 0.8,
+              "reverse": false
+            },
+            {
+              "target": "counter",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "reverse": true
+            }
+          ]
+        },
+        {
+          "beat": 124,
+          "name": "Draw in",
+          "motif": "gather",
+          "level": 0.64,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.66,
+              "reverse": true
+            }
+          ]
+        },
+        {
+          "beat": 132,
+          "name": "First imprint",
+          "motif": "bloom",
+          "level": 0.57,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.95,
+              "reverse": false
+            },
+            {
+              "target": "dining",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "reverse": false
+            },
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "comet",
+              "beats": 8,
+              "gain": 0.8,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 164,
+          "name": "Side B",
+          "motif": "tide",
+          "level": 0.66,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.95,
+              "reverse": true
+            },
+            {
+              "target": "counter",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "reverse": true
+            },
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "comet",
+              "beats": 8,
+              "gain": 0.64,
+              "reverse": true
+            }
+          ]
+        },
+        {
+          "beat": 196,
+          "name": "Cut the low end",
+          "motif": "voice",
+          "level": 0.57,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.95,
+              "reverse": false
+            },
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "comet",
+              "beats": 8,
+              "gain": 0.52,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 224,
+          "name": "Close mic",
+          "motif": "voice",
+          "level": 0.54,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 16,
+              "gain": 1,
+              "reverse": false
+            },
+            {
+              "target": "windows",
+              "signal": "other",
+              "effect": "ribbon",
+              "beats": 16,
+              "gain": 1,
+              "color": 1
+            },
+            {
+              "target": "dining",
+              "signal": "vocals",
+              "effect": "ribbon",
+              "color": 1,
+              "gain": 0.56,
+              "beats": 16
+            }
+          ]
+        },
+        {
+          "beat": 252,
+          "name": "Under the breath",
+          "motif": "gather",
+          "level": 0.53,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.72,
+              "reverse": true
+            }
+          ]
+        },
+        {
+          "beat": 260,
+          "name": "Sign it twice",
+          "motif": "bloom",
+          "level": 0.74,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 4,
+              "gain": 0.95,
+              "reverse": false
+            },
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "comet",
+              "beats": 4,
+              "gain": 0.8,
+              "reverse": false
+            },
+            {
+              "target": "dining",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 284,
+          "name": "The room answers",
+          "motif": "tide",
+          "level": 0.61,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.95,
+              "reverse": false
+            },
+            {
+              "target": "counter",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 4,
+              "reverse": true
+            }
+          ]
+        },
+        {
+          "beat": 316,
+          "name": "Velvet rope",
+          "motif": "gather",
+          "level": 0.7,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.85,
+              "reverse": true
+            },
+            {
+              "target": "dining",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 324,
+          "name": "Second imprint",
+          "motif": "bloom",
+          "level": 0.79,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.95,
+              "reverse": false
+            },
+            {
+              "target": "dining",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "reverse": false
+            },
+            {
+              "target": "counter",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "reverse": true
+            },
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "comet",
+              "beats": 4,
+              "gain": 0.8,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 356,
+          "name": "Borrowed voice",
+          "motif": "tide",
+          "level": 0.85,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "bass",
+              "effect": "curtain",
+              "beats": 8,
+              "gain": 0.86,
+              "reverse": false
+            },
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "comet",
+              "beats": 8,
+              "gain": 0.8,
+              "reverse": false
+            },
+            {
+              "target": "counter",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 388,
+          "name": "Negative space",
+          "motif": "drift",
+          "level": 0.48,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.79,
+              "reverse": true
+            }
+          ]
+        },
+        {
+          "beat": 398,
+          "name": "Reprise",
+          "motif": "bloom",
+          "level": 0.8,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "bass",
+              "effect": "curtain",
+              "beats": 8,
+              "gain": 0.86,
+              "reverse": true
+            },
+            {
+              "target": "dining",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "reverse": false
+            },
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "comet",
+              "beats": 8,
+              "gain": 0.88,
+              "reverse": true
+            }
+          ]
+        },
+        {
+          "beat": 416,
+          "name": "Double exposure",
+          "motif": "tide",
+          "level": 0.84,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 4,
+              "gain": 0.95,
+              "reverse": false
+            },
+            {
+              "target": "counter",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 4,
+              "reverse": true
+            },
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "comet",
+              "beats": 4,
+              "gain": 0.8,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 448,
+          "name": "Clear the floor",
+          "motif": "voice",
+          "level": 0.55,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.88,
+              "reverse": false
+            },
+            {
+              "target": "counter",
+              "signal": "other",
+              "effect": "ribbon",
+              "beats": 16,
+              "gain": 1,
+              "color": 1
+            }
+          ]
+        },
+        {
+          "beat": 476,
+          "name": "Last intake",
+          "motif": "gather",
+          "level": 0.59,
+          "layers": [
+            {
+              "target": "windows",
+              "signal": "other",
+              "effect": "ribbon",
+              "beats": 16,
+              "gain": 1,
+              "color": 1
+            }
+          ]
+        },
+        {
+          "beat": 484,
+          "name": "No singer required",
+          "motif": "bloom",
+          "level": 1,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 1,
+              "color": 1
+            },
+            {
+              "target": "windows",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "reverse": false
+            },
+            {
+              "target": "dining",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "reverse": true
+            },
+            {
+              "target": "counter",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 516,
+          "name": "Ink on glass",
+          "motif": "tide",
+          "level": 0.78,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "bass",
+              "effect": "curtain",
+              "beats": 8,
+              "gain": 0.86,
+              "reverse": true
+            },
+            {
+              "target": "windows",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "reverse": true
+            },
+            {
+              "target": "counter",
+              "signal": "bass",
+              "effect": "echo",
+              "beats": 8,
+              "reverse": true
+            }
+          ]
+        },
+        {
+          "beat": 544,
+          "name": "Afterimage",
+          "motif": "drift",
+          "level": 0.36,
+          "layers": [
+            {
+              "target": "windows",
+              "signal": "other",
+              "effect": "ribbon",
+              "beats": 16,
+              "gain": 1,
+              "color": 1
+            }
+          ]
+        }
+      ]
+    }
   }
 }

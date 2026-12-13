@@ -860,7 +860,8 @@ slower devices. The schematic works without WebGL.
 A cue can include a `layers` array. The director chooses up to two accents.
 The editor accepts up to six. Each layer chooses a target (bars, windows,
 dining, counter or room), a stem (vocals, drums, bass or other) and an
-effect (ribbon, chase, split, comet or curtain). For example
+effect (ribbon, chase, split, comet, curtain or echo). Echo follows a moving
+line with two fading copies and offsets the vertical bars in time. For example
 
 ```json
 {
@@ -990,7 +991,43 @@ Unbound imports support loopback only. For a bound import, appending
 [local player](#dining-strip-score-player). The two bundled demos continue
 to use duration matching.
 
+### Direct a show with Codex
+
+Use the [music-studio-director skill](../../skills/music-studio-director/SKILL.md)
+to compose a score from an existing schema 2 timeline. The authoring commands
+run locally with Node 24. They do not submit a model request or send DDP.
+For example, inspect the second verse and render the published Reminder score
+from the repository root with
+
+```sh
+cd gitops/websites/music-studio
+work=$(mktemp -d)
+node production.mjs inspect reminder 104 110
+node -p 'JSON.stringify(require("./shows.json").agent.reminder)' > "$work/score.json"
+node production.mjs build reminder "$work/score.json" reminder.ir.json > "$work/show.json"
+node production.mjs check "$work/show.json"
+node production.mjs preview "$work/show.json" > "$work/overview.png"
+```
+
+The overview shows actual rendered RGB samples across the song. Rows follow
+fixture order. Preview accepts start and end times in seconds and optionally
+the bar count. The check samples 24 frames per cue for channel peak and mean,
+plus the visibility check from the local director. Inspect transitions and the
+3D room before making visual judgments. The skill includes the edit format.
+
+In [rehearsal](https://music-studio.rupan.dev/score), select Reminder and
+**Codex** to inspect *Afterimage*. Under **Edit choreography**, **Save show
+with timeline** downloads a player-compatible bundle with the current editor
+contents. An imported recording digest survives export. The download contains
+no audio. **Save score** still exports the editable score alone.
+
 ### Blind comparison
+
+For the first frontier trial select Reminder and **Blind A/B · Codex vs local**.
+This pairs Codex with local Context AI using the same timeline and readings.
+The Codex version has extra cues, a new effect and visual revision. Interpret
+votes as preferences between the two shows. This trial cannot isolate model
+quality. The existing **Blind A/B** button runs the separate context experiment.
 
 At [/score](https://music-studio.rupan.dev/score), choose Stateside or Reminder
 and pair matching audio. Save any pending edits first. Select **Blind A/B**
