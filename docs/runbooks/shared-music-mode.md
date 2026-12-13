@@ -883,11 +883,21 @@ timeline with four stems creates a rule-based starting score. Load the
 timeline before reopening a saved score. Save edits locally before leaving.
 Choose four 60-pixel bars (641 visible room pixels) or eight (881).
 Both views omit the unmatched controller address. Select View in 3D for
-the room model and camera presets. The room uses the same RGB values as
+the room model. The **Strips** camera opens above both opposing pairs.
+Windows face the couch bars and dining faces the L-shaped counter. Select
+Bars to check the bottom-to-top orientation. The overview looks down the bars,
+so they appear shorter. The room uses the same RGB values as
 the schematic, reordered to windows, dining, counter and eight bar slots.
 Four bars occupy the centre slots. The room adds gamma and light spill.
 The score controls the strips only. Try half or quarter resolution on
 slower devices. The schematic works without WebGL.
+
+The schematic, 3D room and director brief share the ordered paths in
+`stripPaths` in `score.js`. Coordinates are metres. X increases from the
+lounge toward the kitchen, Y is height and Z runs from windows toward the
+couch. Check the dining endpoints against Door3 when replacing the scan.
+Existing show effects retain their artistic phase offsets for playback.
+The positions describe the model and have not been surveyed on the hardware.
 
 A cue can include a `layers` array. The director chooses up to two accents.
 The editor accepts up to six. Each layer chooses a target (bars, windows,

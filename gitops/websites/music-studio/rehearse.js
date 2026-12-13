@@ -40,7 +40,7 @@ view.onclick = async () => {
     if (visible && !room) {
       view.textContent = "Loading room…";
       const { createRoom } = await import("/room.js");
-      room = await createRoom({ walking: false, initial: "Bars" });
+      room = await createRoom({ walking: false, initial: "Strips" });
     }
     paint(time());
   } catch (error) {
@@ -85,29 +85,50 @@ function paint(t) {
     room.illuminate(roomFrame(rgb, bars), 1);
     return;
   }
-  ctx.clearRect(0, 0, 1200, 420);
+  // Oblique room view. The two walls run across the screen, height lifts
+  // the vertical bars off the couch wall. Keep every LED in score order.
+  ctx.clearRect(0, 0, 1200, 600);
   ctx.textAlign = "center";
-  ctx.font = "20px system-ui";
+  ctx.font = "600 31px system-ui";
+  ctx.fillStyle = "#dee2f3";
+  const X = (x) => 855 + x * 154;
+  const Y = (y, z) => 395 + z * 63 - y * 70;
+  const rows = show.positions3d;
+  const center = (a, b = a) => (rows.at(a)[0][0] + rows.at(b).at(-1)[0]) / 2;
+  const pairs = [
+    ["Windows", center(0, 1), $("#bars").value + " couch bars", center(2, -3)],
+    ["Dining", center(-2), "Counter", center(-1)],
+  ];
+  ctx.setLineDash([7, 10]);
+  ctx.lineWidth = 2;
+  ctx.strokeStyle = "#41465b";
+  for (const [far, a, near, b] of pairs) {
+    ctx.fillText(far, X(a), 57);
+    ctx.fillText(near, X(b), 520);
+    ctx.beginPath();
+    ctx.moveTo(X(a), 145);
+    ctx.lineTo(X(b), 305);
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
   let p = 0;
-  show.fixtures.forEach(([name, count, offset, bar], i) => {
-    const x = bar ? 600 + offset * 588 : i < 2 ? 55 : 938;
-    const y = bar ? 360 : i % 2 ? 285 : 142;
-    ctx.fillStyle = "#b8b6cb";
-    ctx.fillText(name, bar ? x : x + 105, bar ? 64 : y - 38);
-    const step = bar ? 260 / (count - 1) : 210 / count;
-    for (let j = 0; j < count; j++) {
+  for (const points of show.positions3d) {
+    ctx.beginPath();
+    for (const [x, y, z] of points) ctx.lineTo(X(x), Y(y, z));
+    ctx.lineWidth = 18;
+    ctx.lineCap = "round";
+    ctx.strokeStyle = "#45495f";
+    ctx.stroke();
+    for (const [x, y, z] of points) {
       ctx.fillStyle = ctx.shadowColor =
         "rgb(" + rgb[p++] + "," + rgb[p++] + "," + rgb[p++] + ")";
-      ctx.shadowBlur = bar ? 16 : 6;
-      ctx.fillRect(
-        bar ? x - 10 : x + step * j,
-        bar ? y - j * step : y,
-        bar ? 20 : step + 0.3,
-        bar ? step - 0.8 : 12,
-      );
+      ctx.shadowBlur = 10;
+      ctx.beginPath();
+      ctx.arc(X(x), Y(y, z), 6.5, 0, Math.PI * 2);
+      ctx.fill();
     }
     ctx.shadowBlur = 0;
-  });
+  }
 }
 function stop() {
   position = Math.min(time(), show.duration);

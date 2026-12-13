@@ -1,3 +1,4 @@
+import { stripPaths } from "./score.js";
 import { surfaces, mapped, mirrorWindows, batch, cushion } from "/surfaces.js";
 import { optics } from "/optics.js";
 import { dress } from "/interior.js";
@@ -93,14 +94,12 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
   const wood = 0x946445,
     ink = 0x20212a,
     cream = 0xeee6df;
-  let door;
   for (let [k, [v, i]] of Object.entries(scan)) {
     let g = new T.BufferGeometry();
     g.setAttribute("position", new T.Float32BufferAttribute(v.flat(), 3));
     g.setIndex(i);
     g.computeVertexNormals();
     g.computeBoundingBox();
-    if (k === "Door3") door = g.boundingBox;
     let { x, y, z } = g.boundingBox.getCenter(new T.Vector3()),
       { x: w, y: h, z: d } = g.boundingBox.getSize(new T.Vector3());
     if (
@@ -226,6 +225,7 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
   const contacts = floorContacts(scene);
   batch(scene, ceiling);
   let views = {
+    Strips: [-1.65, 6.9, 0.32, -1.65, 1.6, -0.2],
     Windows: [-3.27, 1.28, 1.03, -3.27, 1.37, -2.2],
     Dining: [-0.24, 1.46, 0.94, -0.24, 1.33, -2.2],
     Lounge: [-0.55, 1.64, 0.41, -3.52, 1.19, -0.67],
@@ -233,10 +233,19 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
     Bars: [-3.69, 1.38, -1.26, -3.69, 1.43, 1.65],
     Plan: [-0.81, 9, 1.41, -0.81, 0, 1.35],
   };
+  const labels = document.createElement("div");
+  labels.className = "strip-labels";
+  main.append(labels);
+  // The initial preset also has to hide the ceiling for overhead views.
+  orbit.addEventListener("change", () => {
+    dirty = true;
+    ceiling.visible = cam.position.y < 2.51;
+  });
   for (let [name, v] of Object.entries(views)) {
     let b = document.createElement("button");
     $("nav").insertBefore(b, $("#walk"));
     b.textContent = name;
+    if (name === "Strips") b.dataset.overview = "";
     b.onclick = () => {
       walk?.leave();
       let old = $("nav .active");
@@ -248,10 +257,6 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
     };
     if (name === initial) b.click();
   }
-  orbit.addEventListener("change", () => {
-    dirty = true;
-    ceiling.visible = cam.position.y < 2.51;
-  });
   let strips = [];
   function strip(id, n, path) {
     let curve = new T.CurvePath();
@@ -264,34 +269,50 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
       );
     strips.push({ id, n, curve });
   }
-  // The two window rails are level despite the scan's different frame heights.
-  const windowRail = 2.23;
-  function wallStrip(id, pixels, left, right, height) {
-    strip(id, pixels, [
-      [left, height, -2.164],
-      [right, height, -2.164],
-    ]);
-  }
-  wallStrip("left", 51, -4.55, -3.71, windowRail);
-  wallStrip("right", 52, -2.87, -1.99, windowRail);
-  wallStrip("dining", 119, door.min.x, door.max.x, door.max.y + 0.05);
-  strip("counter", 179, [
-    [1.46, 1.091, 1.106],
-    [-0.49, 1.091, 1.106],
-    [-0.55, 1.091, 1.17],
-    [-0.55, 1.091, 2.07],
-  ]);
-  // Facing the couch (+Z), screen left is +X. Both halves of every
-  // daisy chain start at the bottom. The four-bar layout uses the centre slots.
+  // The room texture stores windows, dining, counter, then eight bar slots.
+  const paths = stripPaths(8);
   const rails = [];
-  for (let i = 0; i < 8; i++) {
-    const x = -3.69 + (3.5 - i) * 0.26;
-    const housing = box(x, 1.73, 1.65, 0.018, 1, 0.02, ink);
-    strip("bar" + i, 60, [
-      [x, 1.23 + 1 / 120, 1.63],
-      [x, 2.23 - 1 / 120, 1.63],
-    ]);
-    rails.push({ housing, strip: strips.at(-1) });
+  for (const { id, n, path } of [
+    ...paths.slice(0, 2),
+    ...paths.slice(-2),
+    ...paths.slice(2, -2),
+  ]) {
+    strip(id, n, path);
+    if (id.startsWith("bar")) {
+      const [[x, y, z], top] = path;
+      const housing = box(x, (y + top[1]) / 2, z + 0.02, 0.018, 1, 0.02, ink);
+      rails.push({ housing, strip: strips.at(-1) });
+    }
+  }
+  const markers = [
+    ["Windows", "left", "right"],
+    ["Dining", "dining"],
+    ["Couch bars", "bar3", "bar4"],
+    ["Counter", "counter"],
+  ].map(([title, ...ids]) => {
+    const el = document.createElement("span");
+    el.textContent = title;
+    el.style.cssText =
+      "position:absolute;pointer-events:none;z-index:2;background:#101120eb;border:1px solid #b6ddd985;border-radius:6px;padding:3px 7px;white-space:nowrap;color:#e7fffb;font:600 clamp(10px,1.4vw,14px) system-ui";
+    labels.append(el);
+    const point = new T.Vector3();
+    for (const id of ids)
+      point.add(strips.find((s) => s.id === id).curve.getPoint(0.5));
+    point.divideScalar(ids.length);
+    return { el, point };
+  });
+  function locate() {
+    labels.hidden = !$("nav .active")?.matches("[data-overview]");
+    if (labels.hidden) return;
+    cam.updateMatrixWorld();
+    for (const { el, point } of markers) {
+      const v = point.clone().project(cam);
+      el.hidden = Math.abs(v.z) > 1;
+      el.style.left = (1 + v.x) * 50 + "%";
+      el.style.top = (1 - v.y) * 50 + "%";
+      el.style.transform =
+        point.z < 0 ? "translate(-50%, 14px)" : "translate(-50%, -165%)";
+    }
   }
   // Area order matches music_director.areas. The sign is a switched neon glow.
   const fixtures = [];
@@ -380,6 +401,7 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
     reflection.visible = cinematic() && cam.position.y < 2.51;
     for (const strip of strips)
       strip.core.material.uniforms.ambient.value = 0.012 + sky.intensity * 0.23;
+    locate();
     render(exposure, Number($("#bloom")?.value ?? 56) / 100, cinematic());
   }
   return { illuminate, draw, setBars, rails };

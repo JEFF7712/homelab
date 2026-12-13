@@ -146,3 +146,42 @@ test("director brief carries the beat clock and selected room without private in
   assert.ok(!Object.hasOwn(brief, "stems"));
   compile(timeline, brief.example, 8);
 });
+
+test("score, director and room share opposing walls, the counter bend and upright bars", () => {
+  for (const bars of [4, 8]) {
+    const { positions3d, fixtures } = compile(timeline, stateside, bars);
+    const { room } = directorBrief(timeline, "Track", bars);
+    assert.deepEqual(
+      positions3d.map((p) => p.length),
+      fixtures.map((f) => f[1]),
+    );
+    for (const [i, { name, path }] of room.paths.entries()) {
+      assert.equal(name, fixtures[i][0]);
+      const pts = positions3d[i];
+      assert.deepEqual(pts[0], path[0]);
+      path
+        .at(-1)
+        .forEach((v, j) => assert.ok(Math.abs(v - pts.at(-1)[j]) < 1e-8));
+    }
+    const [left, right] = positions3d;
+    const [dining, counter] = positions3d.slice(-2);
+    const couch = positions3d.slice(2, -2);
+    assert.ok(left.at(-1)[0] < right[0][0] && right.at(-1)[0] < dining[0][0]);
+    for (const [i, bar] of couch.entries()) {
+      assert.ok(bar[0][0] > left[0][0] - 0.1 && bar[0][0] < right.at(-1)[0]);
+      assert.ok(bar[0][2] - left[0][2] > 3.7 && bar[0][2] - right[0][2] > 3.7);
+      assert.ok(bar[0][1] < bar.at(-1)[1]);
+      if (i) assert.ok(couch[i - 1][0][0] > bar[0][0]);
+    }
+    assert.ok(
+      counter.every(([x, , z]) => z - dining[0][2] > 3 && x > dining[0][0]),
+    );
+    assert.ok(counter.at(-1)[0] < dining.at(-1)[0]);
+    assert.ok(counter[0][0] - counter[100][0] > 1.5);
+    assert.ok(counter.at(-1)[2] - counter[130][2] > 0.7);
+  }
+  assert.deepEqual(
+    show.positions3d.slice(2, 6),
+    compile(timeline, stateside, 8).positions3d.slice(4, 8),
+  );
+});
