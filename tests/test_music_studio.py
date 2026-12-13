@@ -8,6 +8,7 @@ from pathlib import Path
 
 import yaml
 
+from scripts.verifier.websites import MAX_FILE_BYTES
 from scripts.websites.studio import ROOT, SITE, manifests, package
 
 
@@ -24,6 +25,7 @@ class MusicStudioTests(unittest.TestCase):
 
     def test_assets_match_source(self) -> None:
         for name, contents in manifests().items():
+            self.assertLessEqual(len(contents.encode()), MAX_FILE_BYTES, name)
             self.assertTrue((SITE / name).read_text() == contents, name)
 
     def test_frame_controls_are_bounded(self) -> None:

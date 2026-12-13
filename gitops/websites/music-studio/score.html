@@ -42,6 +42,9 @@
       color: #b9bacb;
       margin: 0.4em 0 1em;
     }
+    [hidden] {
+      display: none !important;
+    }
     canvas {
       width: 100%;
       display: block;
@@ -92,6 +95,30 @@
       height: 7px;
       accent-color: #89ebd7;
     }
+    main {
+      position: relative;
+      height: clamp(320px, 54vh, 640px);
+      overflow: hidden;
+      border-radius: 18px;
+    }
+    main canvas {
+      position: absolute;
+      inset: 0;
+    }
+    nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+      margin-bottom: 10px;
+    }
+    nav button {
+      padding: 5px 10px;
+    }
+    #layers {
+      color: #89ebd7;
+      margin: 0 0 12px;
+      font-size: 14px;
+    }
     #clock {
       font-variant-numeric: tabular-nums;
     }
@@ -126,6 +153,7 @@
   </header>
   <div class="controls" style="margin-top: 1em">
     <select id="song" aria-label="Rehearsal track" disabled></select>
+    <button id="view">View in 3D</button>
     <select id="version" aria-label="Choreography" disabled></select>
   </div>
   <h1 id="title">Loading score…</h1>
@@ -139,7 +167,19 @@
       Other<progress aria-label="Other instruments" value="0"></progress>
     </div>
   </div>
+  <div id="layers"></div>
+  <div id="room" hidden>
+    <nav aria-label="Camera">
+      <select id="scale" aria-label="Render scale">
+        <option value="auto">Auto resolution</option>
+        <option value="0.5">Half resolution</option>
+        <option value="0.25">Quarter resolution</option>
+      </select>
+    </nav>
+    <main></main>
+  </div>
   <canvas
+    id="map"
     width="1200"
     height="420"
     aria-label="Schematic of window rails, couch bars, dining and counter strips"
@@ -170,6 +210,11 @@
       Beat 0 is the first detected beat. Use null for the opening cue. Choose
       voice, tide, gather, bloom or drift and a level from 0 to 1. Apply to
       audition edits, then save a copy before leaving.
+    </p>
+    <p>
+      Each cue can also have up to six layers. Set target to bars, windows,
+      dining, counter or room. Pick a vocals, bass, drums or other signal and a
+      ribbon, chase, split, comet or curtain effect.
     </p>
     <textarea id="editor" spellcheck="false" aria-label="Score JSON"></textarea>
     <div class="controls">

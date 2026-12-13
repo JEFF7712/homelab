@@ -1,4 +1,7 @@
 // Schematic coordinates. Only visible pixels participate.
+export const targets = ["bars", "windows", "dining", "counter", "room"];
+export const sources = ["vocals", "bass", "drums", "other"];
+export const effects = ["ribbon", "chase", "split", "comet", "curtain"];
 function layout(bars) {
   requireValue(bars === 4 || bars === 8, "Choose four or eight bars");
   const fixtures = [
@@ -13,13 +16,22 @@ function layout(bars) {
     ["Dining", 119, 0.72, 0],
     ["Counter", 179, 1, 0],
   ];
-  const pixels = fixtures.flatMap(([, n, x, vertical]) =>
+  const pixels = fixtures.flatMap(([, n, x, vertical], fixture) =>
     Array.from({ length: n }, (_, i) => {
       const u = i / (n - 1);
       return {
         x: x + (vertical ? 0 : 0.23 * (u - 0.5)),
         y: vertical ? u : 0.5,
         vertical,
+        group: vertical
+          ? "bars"
+          : fixture < 2
+            ? "windows"
+            : fixture === bars + 2
+              ? "dining"
+              : "counter",
+        u,
+        tilt: vertical ? (x * 7) / (bars - 1) : 0,
       };
     }),
   );
@@ -52,6 +64,64 @@ const bell = (x) => Math.exp(-x * x);
 function requireValue(ok, message) {
   if (!ok) throw new Error(message);
 }
+function compileLayer(layer, cue) {
+  const {
+    target,
+    signal,
+    effect,
+    gain = 0.85,
+    beats = 4,
+    reverse = false,
+    color = signal === "vocals" ? 1 : 2,
+  } = layer ?? {};
+  requireValue(
+    targets.includes(target) &&
+      sources.includes(signal) &&
+      effects.includes(effect) &&
+      Number.isFinite(gain) &&
+      gain >= 0 &&
+      gain <= 1 &&
+      [1, 2, 4, 8, 16].includes(beats) &&
+      typeof reverse === "boolean" &&
+      [0, 1, 2].includes(color),
+    "Invalid layer in cue " + cue,
+  );
+  return {
+    target,
+    signal,
+    effect,
+    gain,
+    beats,
+    reverse,
+    color,
+    channel: sources.indexOf(signal),
+  };
+}
+
+// Local motion follows the fixture. Room motion traverses the entire installation.
+function shape({ effect, target, reverse }, pixel, cycle) {
+  const { u, x, tilt } = pixel;
+  const local = target === "room" ? (x + 1.12) / 2.24 : u;
+  const p = reverse ? 1 - local : local;
+  const angle = cycle * 2 * Math.PI;
+  switch (effect) {
+    case "ribbon":
+      return bell((p - 0.5 - 0.35 * Math.sin(angle + tilt * 4)) * 7);
+    case "chase":
+      return bell((p - 0.5 + 0.5 * Math.cos(angle)) * 9);
+    case "split":
+      return bell(
+        (Math.abs(2 * local - 1) - (reverse ? 1 - cycle : cycle) * 1.35) * 6,
+      );
+    case "comet": {
+      const d = cycle * 1.6 - 0.12 - p;
+      return d < 0 ? bell(18 * d) : Math.exp(-8 * d);
+    }
+    case "curtain":
+      return clamp(9 * (0.5 + 0.53 * Math.sin(angle + tilt * 5) - p));
+  }
+}
+
 export function compile(timeline, score, bars = 4) {
   const { fixtures, pixels } = layout(bars);
   const { duration, beats, stems } = timeline;
@@ -72,7 +142,7 @@ export function compile(timeline, score, bars = 4) {
     "Expected a v2 timeline with an increasing beat grid",
   );
   requireValue(stems?.fps === 10, "Expected 10 Hz stems");
-  const signals = ["vocals", "bass", "drums", "other"].map((k) => {
+  const signals = sources.map((k) => {
     const bytes = Uint8Array.from(atob(stems[k]), (c) => c.charCodeAt(0));
     requireValue(
       Math.abs(bytes.length - duration * 10) < 3,
@@ -115,7 +185,12 @@ export function compile(timeline, score, bars = 4) {
       "Check order, beat, motif and level of cue " + (i + 1),
     );
     previous = start;
-    return { ...cue, start };
+    const layers = cue.layers === undefined ? [] : cue.layers;
+    requireValue(
+      Array.isArray(layers) && layers.length <= 6,
+      "Expected up to six layers in cue " + (i + 1),
+    );
+    return { ...cue, start, layers: layers.map((l) => compileLayer(l, i + 1)) };
   });
   function frame(t) {
     requireValue(Number.isFinite(t), "Invalid song time");
@@ -129,11 +204,12 @@ export function compile(timeline, score, bars = 4) {
       ),
     );
     const beat = i + (t - beats[i]) / (beats[i + 1] - beats[i]);
-    const [voice, bass, drums, pad] = signals.map((a) => {
+    const levels = signals.map((a) => {
       const f = Math.min(a.length - 1, t * 10),
         j = Math.floor(f);
       return (a[j] + ((a[j + 1] ?? a[j]) - a[j]) * (f - j)) / 255;
     });
+    const [voice, bass, drums, pad] = levels;
     const rgb = new Uint8ClampedArray(pixels.length * 3);
     const fade = clamp(t * 2) * clamp((duration - t) / 2);
     function layer(n, weight) {
@@ -143,6 +219,11 @@ export function compile(timeline, score, bars = 4) {
         );
       const phase = beat - (s.beat ?? 0);
       const pulse = drums * Math.exp(-4 * (beat - Math.floor(beat)));
+      const overlays = s.layers.map((l) => ({
+        spec: l,
+        cycle: (((phase / l.beats) % 1) + 1) % 1,
+        strength: l.gain * Math.sqrt(levels[l.channel]),
+      }));
       for (let j = 0; j < pixels.length; j++) {
         const { x, y, vertical } = pixels[j],
           r = Math.hypot(x, 0.52 * (y - 0.5));
@@ -178,12 +259,25 @@ export function compile(timeline, score, bars = 4) {
             pink = voice * 0.38 * bell(x * 2);
             break;
         }
-        for (let k = 0; k < 3; k++)
-          rgb[j * 3 + k] +=
-            fade *
-            weight *
-            s.level *
-            (blue * colors[0][k] + pink * colors[1][k] + mint * colors[2][k]);
+        // Screen blends keep highlights bounded. Apply the crossfade after compositing.
+        const base = (k) =>
+          blue * colors[0][k] + pink * colors[1][k] + mint * colors[2][k];
+        let red = base(0),
+          green = base(1),
+          b = base(2);
+        for (const { spec, cycle, strength } of overlays) {
+          if (spec.target !== "room" && pixels[j].group !== spec.target)
+            continue;
+          const amount = strength * shape(spec, pixels[j], cycle);
+          const c = colors[spec.color];
+          red += Math.max(0, 1 - red / 255) * amount * c[0];
+          green += Math.max(0, 1 - green / 255) * amount * c[1];
+          b += Math.max(0, 1 - b / 255) * amount * c[2];
+        }
+        const gain = fade * weight * s.level;
+        rgb[j * 3] += gain * red;
+        rgb[j * 3 + 1] += gain * green;
+        rgb[j * 3 + 2] += gain * b;
       }
     }
     const mix = index
@@ -194,7 +288,23 @@ export function compile(timeline, score, bars = 4) {
       : 1;
     if (mix < 1) layer(index - 1, 1 - mix);
     layer(index, mix);
-    return { rgb, index, beat, levels: [voice, bass, drums, pad] };
+    return { rgb, index, beat, levels };
   }
   return { duration, scenes, frame, fixtures };
+}
+
+// The room uses window rails, dining, counter, then eight fixed bar slots.
+// The four installed bars occupy the centre slots. The score orders bars second.
+export function roomFrame(rgb, bars) {
+  requireValue(
+    (bars === 4 || bars === 8) && rgb.length === 3 * (401 + bars * 60),
+    "Invalid room frame",
+  );
+  const out = new Uint8Array(881 * 3);
+  const windowEnd = 103 * 3,
+    barEnd = windowEnd + bars * 60 * 3;
+  out.set(rgb.subarray(0, windowEnd));
+  out.set(rgb.subarray(barEnd), windowEnd);
+  out.set(rgb.subarray(windowEnd, barEnd), 3 * (401 + (bars === 4 ? 120 : 0)));
+  return out;
 }

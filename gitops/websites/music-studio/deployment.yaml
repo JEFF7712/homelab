@@ -11,7 +11,7 @@ spec:
   template:
     metadata:
       annotations:
-        studio.rupan.dev/assets: 1a80b6fdd388ad1bad401de97866ba39dfa73979c505d8c7c4ba8aa30a636c4a
+        studio.rupan.dev/assets: 7b66fd28f1d756bd14d598a2eff6f2136d4fc25c7bb886793efeafad451f6d97
       labels:
         app: music-studio-web
     spec:
@@ -60,6 +60,9 @@ spec:
           volumeMounts:
             - name: scratch
               mountPath: /tmp
+            - name: scores
+              mountPath: /scores
+              readOnly: true
             - name: vendor
               mountPath: /vendor
               readOnly: true
@@ -82,6 +85,9 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 32Mi
+        - name: scores
+          configMap:
+            name: studio-scores
         - name: vendor
           configMap:
             name: studio-vendor

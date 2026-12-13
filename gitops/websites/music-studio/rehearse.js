@@ -1,6 +1,6 @@
-import { compile, stateside } from "./score.js";
+import { compile, stateside, roomFrame } from "./score.js";
 const $ = (s) => document.querySelector(s);
-const ctx = $("canvas").getContext("2d");
+const ctx = $("#map").getContext("2d");
 const seek = $("#seek"),
   editor = $("#editor"),
   status = $("#status");
@@ -21,6 +21,32 @@ const time = () =>
 const stamp = (t) =>
   Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 
+let room,
+  visible = false;
+const view = $("#view");
+view.onclick = async () => {
+  if (!show) return;
+  view.disabled = true;
+  visible = !visible;
+  $("#room").hidden = !visible;
+  $("#map").hidden = visible;
+  try {
+    if (visible && !room) {
+      view.textContent = "Loading room…";
+      const { createRoom } = await import("/room.js");
+      room = await createRoom({ walking: false, initial: "Bars" });
+    }
+    paint(time());
+  } catch (error) {
+    visible = false;
+    $("#room").hidden = true;
+    $("#map").hidden = false;
+    status.textContent = "3D unavailable. " + error.message;
+  } finally {
+    view.textContent = visible ? "Show schematic" : "View in 3D";
+    view.disabled = false;
+  }
+};
 const meters = document.querySelectorAll("#levels progress");
 function paint(t) {
   const { rgb, index, levels } = show.frame(t);
@@ -38,9 +64,20 @@ function paint(t) {
       (index + 1) +
       " of " +
       show.scenes.length;
+    $("#layers").textContent = show.scenes[index].layers
+      .map((l) => l.target + " · " + l.signal + " " + l.effect)
+      .join("   /   ");
     [...$("#cues").children].forEach((b, i) =>
       b.classList.toggle("active", i === index),
     );
+  }
+  seek.value = t;
+  $("#clock").textContent = stamp(t) + " / " + stamp(show.duration);
+  if (room && visible) {
+    const bars = +$("#bars").value;
+    room.setBars(bars);
+    room.illuminate(roomFrame(rgb, bars), 1);
+    return;
   }
   ctx.clearRect(0, 0, 1200, 420);
   ctx.textAlign = "center";
@@ -65,8 +102,6 @@ function paint(t) {
     }
     ctx.shadowBlur = 0;
   });
-  seek.value = t;
-  $("#clock").textContent = stamp(t) + " / " + stamp(show.duration);
 }
 function stop() {
   position = Math.min(time(), show.duration);
@@ -126,6 +161,7 @@ function tick() {
     if (t >= show.duration || audio?.ended) stop();
     else paint(t);
   }
+  if (visible && room) room.draw(0, null, 4);
   requestAnimationFrame(tick);
 }
 $("#play").onclick = async () => {
@@ -217,9 +253,8 @@ function rules(data, title) {
   return { title, palette: stateside.palette, cues };
 }
 
-function register(id, timeline, plan, label, ai) {
-  const versions = new Map([[label, plan]]);
-  if (ai) versions.set("Local AI", ai);
+function register(id, timeline, plan, label, alternatives = {}) {
+  const versions = new Map([[label, plan], ...Object.entries(alternatives)]);
   if (label !== "Section rules")
     versions.set("Section rules", rules(timeline, plan.title));
   for (const variant of versions.values()) compile(timeline, variant);
@@ -268,12 +303,16 @@ try {
       (await fetch("/" + name + ".json")).json(),
     ),
   );
-  register("stateside", data, stateside, "Original", examples.stateside);
+  register("stateside", data, examples.layered.stateside, "Layered AI", {
+    Original: stateside,
+    "Local AI": examples.stateside,
+  });
   register(
     "reminder",
     examples.reminder.timeline,
-    examples.reminder.score,
-    "Local AI",
+    examples.layered.reminder,
+    "Layered AI",
+    { "Local AI": examples.reminder.score },
   );
   select("stateside");
   song.disabled = version.disabled = false;

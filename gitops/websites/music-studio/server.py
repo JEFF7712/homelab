@@ -16,12 +16,13 @@ from director import choreo, palette, rules, sections
 
 GENRES = ("House", "Ambient", "Hip-hop", "Rock", "Soul", "Pop")
 ASSETS = {
-    "/score": ("score.html", "text/html; charset=utf-8"),
-    "/score.js": ("score.js", "text/javascript"),
-    "/rehearse.js": ("rehearse.js", "text/javascript"),
-    "/stateside.json": ("/vendor/stateside.json", "application/json"),
-    "/shows.json": ("/vendor/shows.json", "application/json"),
+    "/score": ("/scores/score.html", "text/html; charset=utf-8"),
+    "/score.js": ("/scores/score.js", "text/javascript"),
+    "/rehearse.js": ("/scores/rehearse.js", "text/javascript"),
+    "/stateside.json": ("/scores/stateside.json", "application/json"),
+    "/shows.json": ("/scores/shows.json", "application/json"),
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/room.js": ("room.js", "text/javascript"),
     "/studio.js": ("studio.js", "text/javascript"),
     "/library.js": ("library.js", "text/javascript"),
     "/walk.js": ("walk.js", "text/javascript"),
