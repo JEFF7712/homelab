@@ -42,12 +42,8 @@ def manifests() -> dict[str, str]:
             "index.html",
             "studio.js",
             "room.js",
-            "score.html",
-            "score.js",
-            "rehearse.js",
-            "stateside.json",
-            "shows.json",
             "walk.js",
+            "library.js",
             "light.js",
             "stream.js",
             "engine.py",
@@ -55,14 +51,26 @@ def manifests() -> dict[str, str]:
             "director.zip",
         ),
     )
-    vendor = config_map("studio-vendor", ("three.js.gz", "THREE-LICENSE.txt"))
-    digest = hashlib.sha256((app + vendor).encode()).hexdigest()
+    vendor = config_map(
+        "studio-vendor",
+        ("three.js.gz", "THREE-LICENSE.txt"),
+    )
+    scores = config_map(
+        "studio-scores",
+        ("score.html", "score.js", "rehearse.js", "stateside.json", "shows.json"),
+    )
+    digest = hashlib.sha256((app + vendor + scores).encode()).hexdigest()
     deployment = re.sub(
         r"studio\.rupan\.dev/assets: .*",
         f"studio.rupan.dev/assets: {digest}",
         (SITE / "deployment.yaml").read_text(),
     )
-    return {"app.yaml": app, "vendor.yaml": vendor, "deployment.yaml": deployment}
+    return {
+        "app.yaml": app,
+        "vendor.yaml": vendor,
+        "scores.yaml": scores,
+        "deployment.yaml": deployment,
+    }
 
 
 if __name__ == "__main__":

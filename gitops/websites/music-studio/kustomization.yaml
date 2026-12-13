@@ -6,4 +6,5 @@ resources:
   - deployment.yaml
   - service.yaml
   - app.yaml
+  - scores.yaml
   - vendor.yaml

@@ -211,6 +211,79 @@
       font-size: 12px;
       color: #babac9;
     }
+    #library {
+      margin: 12px 0;
+      background: #20212a;
+      padding: 10px;
+      border: 1px solid #383943;
+      border-radius: 10px;
+    }
+    #library summary {
+      cursor: pointer;
+      color: #93efd1;
+      font-weight: 600;
+    }
+    #library form,
+    #library .actions,
+    #results div {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+    }
+    #library form {
+      margin-top: 9px;
+    }
+    #library input {
+      background: #101116;
+      color: inherit;
+      flex: 1;
+    }
+    #library button,
+    #library input,
+    #library select {
+      border: 1px solid #454553;
+      border-radius: 6px;
+      font: 12px system-ui;
+      padding: 7px;
+    }
+    #library select {
+      margin-top: 6px;
+      min-width: 0;
+    }
+    #found {
+      margin: 8px 0;
+      overflow-wrap: anywhere;
+    }
+    #results {
+      max-height: 236px;
+      overflow: auto;
+      overscroll-behavior: contain;
+    }
+    #results div {
+      margin-bottom: 5px;
+    }
+    #results button:first-child {
+      flex: 1;
+      text-align: left;
+      min-width: 0;
+      overflow-wrap: anywhere;
+    }
+    #results span {
+      display: block;
+      font-size: 11px;
+      color: #bdb9d6;
+      margin-top: 2px;
+    }
+    #results button:last-child:not(:first-child) {
+      font-size: 18px;
+      color: #93efd1;
+    }
+    #library .actions button {
+      flex: 1;
+    }
+    #remoteStatus {
+      color: #edcc94;
+    }
     #playlist,
     #genre {
       margin-top: 10px;
@@ -291,6 +364,41 @@
     <h1>Living room</h1>
     <a href="/score" style="color: #89ebd7">Rehearse a full song →</a>
     <div id="status" role="status">Connecting to LedFx…</div>
+    <details id="library">
+      <summary>Music Assistant</summary>
+      <form id="search">
+        <input
+          id="query"
+          type="search"
+          maxlength="120"
+          placeholder="Song, artist or playlist"
+          aria-label="Search Music Assistant"
+        />
+        <button>Search</button>
+      </form>
+      <div class="actions">
+        <select id="kind" aria-label="Browse by">
+          <option value="track">Tracks</option>
+          <option value="playlist">Playlists</option>
+          <option value="album">Albums</option>
+        </select>
+        <select id="provider" aria-label="Music source">
+          <option value="all">All sources</option>
+          <option value="library">Library</option>
+          <option value="filesystem_local">Local</option>
+          <option value="spotify">Spotify</option>
+          <option value="ytmusic">YouTube Music</option>
+        </select>
+      </div>
+      <p id="found" role="status"></p>
+      <div id="results"></div>
+      <div class="actions">
+        <button hidden id="back">Back</button
+        ><button hidden id="more">More</button
+        ><button hidden id="queueAll">Play shown</button>
+      </div>
+    </details>
+    <p id="remoteStatus" role="status"></p>
     <select id="playlist" aria-label="Playlist">
       <option>Demo · synthesized beats</option>
     </select>

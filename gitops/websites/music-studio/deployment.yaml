@@ -11,7 +11,7 @@ spec:
   template:
     metadata:
       annotations:
-        studio.rupan.dev/assets: 69c5153d5f70a6d414648620ea5e5cf07ccb677a147271b6ff3537d0072146b3
+        studio.rupan.dev/assets: 7b66fd28f1d756bd14d598a2eff6f2136d4fc25c7bb886793efeafad451f6d97
       labels:
         app: music-studio-web
     spec:
@@ -25,6 +25,11 @@ spec:
           image: registry.rupan.dev/upstream/ghcr.io/ledfx/ledfx@sha256:fda3622040f6fb207440575f232826f31ded4bc5900a3d650c3ce4f31235beeb  # yamllint disable-line rule:line-length
           command: ["/app/.venv/bin/python", "-B", "/studio/server.py"]
           env:
+            - name: STUDIO_LIBRARY_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: studio-library-music-studio
+                  key: key
             - name: HOME
               value: /tmp
             - name: OPENBLAS_NUM_THREADS
@@ -55,6 +60,9 @@ spec:
           volumeMounts:
             - name: scratch
               mountPath: /tmp
+            - name: scores
+              mountPath: /scores
+              readOnly: true
             - name: vendor
               mountPath: /vendor
               readOnly: true
@@ -77,6 +85,9 @@ spec:
           emptyDir:
             medium: Memory
             sizeLimit: 32Mi
+        - name: scores
+          configMap:
+            name: studio-scores
         - name: vendor
           configMap:
             name: studio-vendor

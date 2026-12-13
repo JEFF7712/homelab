@@ -37,6 +37,11 @@ spec:
             - --cache-dir
             - /data/.cache
           env:
+            - name: STUDIO_LIBRARY_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: studio-library-music-assistant
+                  key: key
             - name: TZ
               value: America/Chicago
             - name: LOG_LEVEL

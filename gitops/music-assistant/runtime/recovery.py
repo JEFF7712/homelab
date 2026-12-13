@@ -169,6 +169,9 @@ if __name__ == "__main__":
         GoLibrespotBackend,
     )
 
+    from studio_library import install
+
+    install(MusicAssistant)
     install_recovery(HomeAssistantPlayerProvider)
     install_skip_debounce(MusicAssistant)
     install_spotify_connect_pacing(GoLibrespotBackend)
