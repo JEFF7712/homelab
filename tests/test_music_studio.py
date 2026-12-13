@@ -110,7 +110,7 @@ class MusicStudioTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 server.preview(*args)
 
-    def test_roommates_and_no_egress(self) -> None:
+    def test_roommates_and_music_assistant_only(self) -> None:
         stack = json.loads(
             (ROOT / "tofu/cloudflare-access/applications.tf.json").read_text()
         )
@@ -129,5 +129,13 @@ class MusicStudioTests(unittest.TestCase):
         )
         policy = yaml.safe_load((SITE / "network-policy.yaml").read_text())["spec"]
         self.assertIn("Egress", policy["policyTypes"])
-        self.assertFalse(policy.get("egress"))
+        self.assertEqual(
+            policy["egress"],
+            [
+                {
+                    "to": [{"ipBlock": {"cidr": "10.0.30.15/32"}}],
+                    "ports": [{"protocol": "TCP", "port": 8095}],
+                }
+            ],
+        )
         self.assertEqual(policy["podSelector"], {})

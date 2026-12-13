@@ -13,3 +13,11 @@ spec:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: cloudflare
+  # Music Assistant uses host networking on homelab-05.
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 10.0.30.15/32
+      ports:
+        - protocol: TCP
+          port: 8095

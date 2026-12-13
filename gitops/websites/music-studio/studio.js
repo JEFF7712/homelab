@@ -1,3 +1,4 @@
+import { installLibrary, audioBlocks, decodeBlock } from "/library.js";
 import { installWalk } from "/walk.js";
 import { installLighting } from "/light.js";
 import * as T from "/three.js";
@@ -561,7 +562,7 @@ function connect() {
       ready = true;
       configure();
       lastSignal = performance.now();
-      ws.postMessage({ samples });
+      if (!remote) ws.postMessage({ samples });
       syncClock(true);
       return;
     }
@@ -579,7 +580,7 @@ setInterval(() => syncClock(), 1000);
 setInterval(() => {
   if (!running || loading) return;
   const t = time();
-  if (t >= duration) {
+  if (t >= duration && (!remote || remoteEnded)) {
     if (buffer && playlist.selectedIndex < files.length) {
       playlist.selectedIndex++;
       load();
@@ -605,7 +606,124 @@ setInterval(() => {
   }
 }, 35);
 
+let remote = null,
+  transfer = null,
+  remoteEnded = false;
+const activeNodes = new Set();
+const remoteStatus = $("#remoteStatus");
+installLibrary((items, now) => {
+  const first = files.length + 1;
+  for (const item of items) {
+    files.push(item);
+    playlist.add(
+      new Option([item.artist, item.name].filter(Boolean).join(" — ")),
+    );
+  }
+  if (now) {
+    playlist.selectedIndex = first;
+    load();
+  }
+});
+
+function cancelStream() {
+  transfer?.abort();
+  transfer = null;
+  for (const node of activeNodes) node.stop();
+  activeNodes.clear();
+}
+async function playRemote() {
+  cancelStream();
+  transfer = new AbortController();
+  const signal = transfer.signal;
+  const item = remote;
+  remoteEnded = false;
+  running = false;
+  loading = true;
+  play.textContent = "Pause";
+  remoteStatus.textContent = "Buffering " + item.name + "…";
+  const from = position;
+  let second = Math.floor(from),
+    begin = second,
+    available = second;
+  const initial = [];
+  let started = false;
+  function schedule({ audio, mono }, at) {
+    const node = ctx.createBufferSource();
+    node.buffer = audio;
+    node.connect(ctx.destination);
+    activeNodes.add(node);
+    node.onended = () => {
+      activeNodes.delete(node);
+      node.disconnect();
+    };
+    const offset = Math.max(0, from - at);
+    node.start(origin + at + offset, offset);
+    socket?.postMessage({ block: mono, second: at });
+  }
+  function launch() {
+    if (!initial.length || available <= from) throw new Error("Empty stream");
+    if (!begin && !pins.has(trackKey)) {
+      const intro = new Float32Array(initial.length * 30000);
+      initial.forEach((part, i) => intro.set(part.mono, i * 30000));
+      analyse(intro);
+    }
+    origin = ctx.currentTime + 0.35 - from;
+    socket?.postMessage({ samples: "stream" });
+    initial.forEach((part, i) => schedule(part, begin + i));
+    initial.length = 0;
+    started = running = true;
+    loading = false;
+    remoteStatus.textContent = "";
+    configure();
+    syncClock(true);
+  }
+  try {
+    await ctx.resume();
+    if (signal.aborted) return;
+    for await (const pcm of audioBlocks(item.id, begin, signal)) {
+      if (signal.aborted) return;
+      const block = decodeBlock(ctx, pcm);
+      available = second + block.audio.duration;
+      duration = Math.max(duration, available + 1);
+      seek.max = duration;
+      if (!started) {
+        initial.push(block);
+        if (initial.length >= 3) launch();
+      } else {
+        if (ctx.currentTime >= origin + second) {
+          origin = ctx.currentTime + 0.35 - second;
+          queue = [];
+          syncClock(true);
+        }
+        schedule(block, second);
+      }
+      second++;
+      // Bound memory and backpressure the provider when it is faster than playback.
+      while (started && available - time() > 12) {
+        await new Promise((resolve) => setTimeout(resolve, 200));
+        if (signal.aborted) return;
+      }
+    }
+    if (signal.aborted) return;
+    if (!started) launch();
+    duration = available;
+    seek.max = duration;
+    remoteEnded = true;
+  } catch {
+    if (signal.aborted) return;
+    pause();
+    loading = false;
+    remoteStatus.textContent =
+      "Track unavailable or interrupted. Retry Play or choose another source.";
+  }
+}
+
 function pause() {
+  if (remote) {
+    cancelStream();
+    loading = false;
+    remoteStatus.textContent = "";
+  }
   if (running) position = Math.min(duration, time());
   running = false;
   if (source) {
@@ -620,6 +738,7 @@ function start() {
   if (loading) return;
   if (!socket) connect();
   if (position >= duration) position = 0;
+  if (remote) return playRemote();
   origin = clock() - position;
   if (buffer) {
     ctx.resume();
@@ -634,7 +753,7 @@ function start() {
   syncClock(true);
 }
 function seekTo(t) {
-  const resume = running;
+  const resume = running || (remote && loading);
   pause();
   position = Math.min(duration, t);
   queue = [];
@@ -651,8 +770,13 @@ function seekTo(t) {
     syncClock(true, true);
   }
 }
-play.onclick = () => (running ? pause() : start());
-seek.oninput = () => seekTo(+seek.value);
+play.onclick = () => (running || (remote && loading) ? pause() : start());
+seek.oninput = () => {
+  if (!remote) seekTo(+seek.value);
+};
+seek.onchange = () => {
+  if (remote) seekTo(+seek.value);
+};
 
 async function load() {
   const token = ++revision;
@@ -666,6 +790,8 @@ async function load() {
   samples = null;
   loading = true;
   const file = files[playlist.selectedIndex - 1];
+  remoteStatus.textContent = "";
+  remote = file?.kind === "track" ? file : null;
   $("#section").hidden = !file;
   $("#cues").hidden = !!file;
   $("#guide").textContent = file
@@ -673,7 +799,14 @@ async function load() {
     : "64-beat demo · synthesized input";
   $("#section").value = "";
   try {
-    if (file) {
+    if (remote) {
+      ctx ??= new AudioContext();
+      buffer = remote;
+      art = "";
+      samples = "stream";
+      trackKey = remote.id;
+      duration = remote.duration || 1;
+    } else if (file) {
       tell("Decoding locally…");
       ctx ??= new AudioContext();
       await ctx.resume();
@@ -893,7 +1026,7 @@ function draw() {
     display();
     dirty = false;
   }
-  seek.value = Math.min(t, duration);
+  if (!remote || !seek.matches(":active")) seek.value = Math.min(t, duration);
   $("#time").textContent = stamp(t) + " / " + stamp(duration);
   $("#meter div").style.width = samplePower * 100 + "%";
   sky.intensity = 0.025 + $("#ambient").value * 0.038;

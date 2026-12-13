@@ -2,6 +2,9 @@
 
 import asyncio
 import json
+import hmac
+import os
+import time
 import re
 import sys
 import tempfile
@@ -16,10 +19,11 @@ ASSETS = {
     "/score": ("score.html", "text/html; charset=utf-8"),
     "/score.js": ("score.js", "text/javascript"),
     "/rehearse.js": ("rehearse.js", "text/javascript"),
-    "/stateside.json": ("stateside.json", "application/json"),
-    "/shows.json": ("shows.json", "application/json"),
+    "/stateside.json": ("/vendor/stateside.json", "application/json"),
+    "/shows.json": ("/vendor/shows.json", "application/json"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/studio.js": ("studio.js", "text/javascript"),
+    "/library.js": ("library.js", "text/javascript"),
     "/walk.js": ("walk.js", "text/javascript"),
     "/three.js": ("/vendor/three.js.gz", "text/javascript"),
     "/light.js": ("light.js", "text/javascript"),
@@ -118,14 +122,73 @@ def application():
 
     slots = asyncio.Semaphore(4)
 
-    async def stream(request):
+    key = os.environ.pop("STUDIO_LIBRARY_KEY", "").encode()
+    requests = asyncio.Semaphore(8)
+
+    def valid_origin(request):
         # Access protects the public route. Reject cross-site WebSocket handshakes.
         origin = request.headers.get("Origin")
         local = (
             request.host in ("127.0.0.1:8811", "localhost:8811")
             and origin == f"http://{request.host}"
         )
-        if not local and origin != "https://music-studio.rupan.dev":
+        return local or origin == "https://music-studio.rupan.dev"
+
+    async def library(request):
+        from aiohttp import ClientError, ClientSession, ClientTimeout
+
+        if not valid_origin(request):
+            raise web.HTTPForbidden()
+        if request.content_type != "application/json":
+            raise web.HTTPBadRequest()
+        if not key or requests.locked():
+            raise web.HTTPServiceUnavailable()
+        body = await request.read()
+        now = str(int(time.time()))
+        signature = hmac.digest(key, now.encode() + b"." + body, "sha256").hex()
+        headers = {
+            "X-Studio-Time": now,
+            "X-Studio-Signature": signature,
+            "Content-Type": "application/json",
+        }
+        timeout = ClientTimeout(total=None, sock_connect=5, sock_read=50)
+        reply = None
+        try:
+            async with (
+                requests,
+                ClientSession(timeout=timeout) as client,
+                client.post(
+                    "http://10.0.30.15:8095/studio-library",
+                    data=body,
+                    headers=headers,
+                    allow_redirects=False,
+                ) as upstream,
+            ):
+                if upstream.status != 200 or upstream.content_type not in (
+                    "application/json",
+                    "application/octet-stream",
+                ):
+                    raise web.HTTPBadGateway()
+                reply = web.StreamResponse(
+                    headers={
+                        "Cache-Control": "private, no-store",
+                        "X-Content-Type-Options": "nosniff",
+                    }
+                )
+                reply.content_type = upstream.content_type
+                await reply.prepare(request)
+                async for block in upstream.content.iter_chunked(65536):
+                    await reply.write(block)
+                return reply
+        except (TimeoutError, ClientError, ConnectionError):
+            if reply is not None and reply.prepared:
+                if request.transport:
+                    request.transport.close()
+                return reply
+            raise web.HTTPBadGateway() from None
+
+    async def stream(request):
+        if not valid_origin(request):
             raise web.HTTPForbidden()
         if slots.locked():
             raise web.HTTPServiceUnavailable()
@@ -218,10 +281,11 @@ def application():
         headers["Content-Type"] = mime
         return web.Response(body=(ROOT / path).read_bytes(), headers=headers)
 
-    app = web.Application()
+    app = web.Application(client_max_size=2048)
     for path in (*ASSETS, "/director"):
         app.router.add_get(path, get)
     app.router.add_get("/frames", stream)
+    app.router.add_post("/library", library)
     return app
 
 
