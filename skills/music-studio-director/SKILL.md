@@ -35,6 +35,9 @@ with timeline, extracted with `jq .timeline show.json > timeline.json`.
   cue uses `beat: null`. Use increasing indices for subsequent cues.
   Inspect stem activity before assigning a layer. An inactive stem produces
   no accent. A new effect belongs in the renderer with a deterministic test.
+- Choose a layer `axis` for spatial gestures. `across` and `depth` light
+  opposite walls together, `radial` and `around` move about the target's
+  centre and `strip` (fixture default) follows pixel order.
 - Build the editable bundle. The optional last argument verifies that the
   readings match this title and analysis. Readings stay outside the output.
 

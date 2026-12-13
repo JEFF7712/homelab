@@ -896,7 +896,9 @@ The schematic, 3D room and director brief share the ordered paths in
 `stripPaths` in `score.js`. Coordinates are metres. X increases from the
 lounge toward the kitchen, Y is height and Z runs from windows toward the
 couch. Check the dining endpoints against Door3 when replacing the scan.
-Existing show effects retain their artistic phase offsets for playback.
+Motifs and room-wide layers evaluate these physical positions, so a tide or
+room sweep lights the windows with the couch bars and the dining strip with
+the counter. Only strip-axis layers keep the artistic bar stagger.
 The positions describe the model and have not been surveyed on the hardware.
 
 A cue can include a `layers` array. The director chooses up to two accents.
@@ -918,11 +920,21 @@ line with two fading copies and offsets the vertical bars in time. For example
 }
 ```
 
-Motion follows local pixel order or the schematic horizontal axis for
-room-wide layers. Optional fields are `gain` (0–1, default 0.85), `beats`
-(1, 2, 4, 8 or 16, default 4), `reverse` (default false) and `color`
-(palette index 0–2, default 1 for vocals and 2 otherwise). Each layer
-uses screen blending before cue intensity and transitions are applied.
+Optional `axis` sets the path of motion. `strip` follows pixel order and is
+the default for fixture targets; room layers cannot use it. `across` runs
+from the lounge to the kitchen (the room default), `depth` from windows and
+dining toward bars and counter, `height` from floor to ceiling, `radial`
+outward from the target's centre and `around` rotates about it. Physical
+axes are normalised over the targeted pixels, so `{"target": "windows",
+"axis": "across"}` sweeps both rails as one span. Other optional fields are
+`gain` (0–1, default 0.85), `beats` (1, 2, 4, 8 or 16, default 4),
+`reverse` (default false) and `color` (palette index 0–2, default 1 for
+vocals and 2 otherwise). Each layer uses screen blending before cue
+intensity and transitions are applied.
+
+Open **Spatial playground** on /score to audition one motif and one layer
+on a steady 120 BPM clock with constant stems, independent of any song.
+Audition plays it in the schematic or the 3D room.
 
 No packets go to WLED. Run `node --test gitops/websites/music-studio/check_*.mjs`
 and regenerate the site assets after editing. To verify a rollout, open

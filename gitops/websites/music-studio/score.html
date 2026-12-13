@@ -296,7 +296,9 @@
     <p>
       Each cue can also have up to six layers. Set target to bars, windows,
       dining, counter or room. Pick a vocals, bass, drums or other signal and a
-      ribbon, chase, split, comet, curtain or echo effect.
+      ribbon, chase, split, comet, curtain or echo effect. An axis of strip
+      follows pixel order. Across, depth, height, radial and around move through
+      the room, so opposite fixtures light together.
     </p>
     <p>
       Give the director brief to your AI agent. Open its score JSON here to
@@ -320,6 +322,56 @@
       /></label>
     </div>
     <output id="error" role="alert"></output>
+  </details>
+  <details id="playground">
+    <summary>Spatial playground</summary>
+    <p>
+      Audition one motif and one layer on a steady 120 BPM clock with constant
+      stems. Across runs lounge to kitchen, depth runs from windows and dining
+      toward bars and counter, radial and around use the target's centre.
+    </p>
+    <form class="controls" id="effect-form">
+      <select id="pg-motif" aria-label="Motif">
+        <option>drift</option>
+        <option>voice</option>
+        <option>tide</option>
+        <option>gather</option>
+        <option>bloom</option>
+      </select>
+      <select id="pg-target" aria-label="Target">
+        <option>room</option>
+        <option>bars</option>
+        <option>windows</option>
+        <option>dining</option>
+        <option>counter</option>
+      </select>
+      <select id="pg-effect" aria-label="Effect">
+        <option>comet</option>
+        <option>chase</option>
+        <option>ribbon</option>
+        <option>split</option>
+        <option>curtain</option>
+        <option>echo</option>
+      </select>
+      <select id="pg-axis" aria-label="Axis">
+        <option>across</option>
+        <option>depth</option>
+        <option>height</option>
+        <option>radial</option>
+        <option>around</option>
+        <option>strip</option>
+      </select>
+      <select id="pg-beats" aria-label="Beats per cycle">
+        <option>1</option>
+        <option>2</option>
+        <option selected>4</option>
+        <option>8</option>
+        <option>16</option>
+      </select>
+      <label><input type="checkbox" id="pg-reverse" /> Reverse</label>
+      <button>Audition</button>
+    </form>
+    <output id="pg-error" role="alert"></output>
   </details>
   <script type="module" src="/rehearse.js"></script>
 </html>

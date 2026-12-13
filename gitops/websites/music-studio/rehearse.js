@@ -4,7 +4,13 @@ import {
   findTracks,
   trackTimeline,
 } from "./library.js";
-import { compile, stateside, roomFrame, directorBrief } from "./score.js";
+import {
+  compile,
+  stateside,
+  roomFrame,
+  directorBrief,
+  playgroundTimeline,
+} from "./score.js";
 const $ = (s) => document.querySelector(s);
 const ctx = $("#map").getContext("2d");
 const seek = $("#seek"),
@@ -462,6 +468,51 @@ function custom(plan) {
   versions.set("Edited", plan);
   version.value = "Edited";
 }
+// The playground keeps one synthetic clock so edits keep the playhead.
+const playground = playgroundTimeline();
+$("#effect-form").onsubmit = (event) => {
+  event.preventDefault();
+  const value = (k) => $("#pg-" + k).value;
+  const plan = {
+    title: "Spatial playground",
+    palette: stateside.palette,
+    cues: [
+      {
+        beat: null,
+        name: value("target") + " " + value("effect") + " " + value("axis"),
+        motif: value("motif"),
+        level: 0.9,
+        layers: [
+          {
+            target: value("target"),
+            signal: "other",
+            effect: value("effect"),
+            axis: value("axis"),
+            beats: +value("beats"),
+            reverse: $("#pg-reverse").checked,
+            color: 2,
+            gain: 1,
+          },
+        ],
+      },
+    ],
+  };
+  try {
+    compile(playground, plan);
+    $("#pg-error").textContent = "";
+  } catch (error) {
+    $("#pg-error").textContent = error.message;
+    return;
+  }
+  library.set("playground", {
+    timeline: playground,
+    versions: new Map([["Playground", plan]]),
+  });
+  if (!song.querySelector('[value="playground"]'))
+    song.add(new Option("Spatial playground", "playground"));
+  select("playground");
+  if (!playing) $("#play").click();
+};
 const progress = $("#progress"),
   tracks = $("#tracks"),
   more = $("#more"),

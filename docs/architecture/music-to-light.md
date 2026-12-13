@@ -25,9 +25,13 @@ The [director](../../gitops/websites/music-studio/director.mjs) condenses a
 timeline into musical landmarks for a local model. The
 [score renderer](../../gitops/websites/music-studio/score.js) uses the detailed
 signals to animate the selected motifs and fixture accents. Preserve this
-division so playback never waits for inference. Keep the existing effect library
-through the first comparisons. Revisit custom shaders when a specific design
-cannot be expressed.
+division so playback never waits for inference. Motifs and room-wide layers
+evaluate each pixel's position in metres, and a layer `axis` chooses strip,
+across, depth, height, radial or around motion. The rehearsal page has a
+spatial playground for auditioning that vocabulary without a song. Next,
+regenerate the bundled shows on the physical axes and add origin, width and
+speed controls once listening shows which gestures matter. Revisit custom
+shaders when a specific design cannot be expressed.
 
 ## Milestones and acceptance tests
 
