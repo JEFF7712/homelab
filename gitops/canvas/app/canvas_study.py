@@ -7,7 +7,7 @@ import re
 from typing import Any
 
 import canvas_data as data
-from canvas_resources import question_spans
+from canvas_resources import page_texts, question_at, question_spans, questions
 
 MAX_TOPICS = 3
 MAX_EXCERPT_CHARS = 280
@@ -198,21 +198,7 @@ def _stated_scope(
     # Retain an explicit exclusion even when a separate study guide lists many topics.
     important = [item for item in findings.values() if item["role"] != "topic"]
     topics = [item for item in findings.values() if item["role"] == "topic"]
-    return [*important, *topics][:MAX_SCOPE_STATEMENTS]
-
-
-def _convolution_problem(text: str) -> bool:
-    text = " ".join(text.split())
-    if re.search(r"\bconvol(?:ve|ution)\w*\b", text, re.IGNORECASE):
-        return True
-    return bool(
-        re.search(r"\bindependent\b", text, re.IGNORECASE)
-        and re.search(
-            r"\b(?:density|distribution|mass function|pdf|pmf)\b[^.?!]{0,65}(?:\bsum of\b|\b[A-Z]\s*\+\s*[A-Z]\b)",
-            text,
-            re.IGNORECASE,
-        )
-    )
+    return [*important, *topics]
 
 
 def _practice_matches(
@@ -234,13 +220,14 @@ def _practice_matches(
         else [(None, texts)]
     )
     terms = set(re.findall(r"\b\w{3,}\b", query.casefold())) - data._SEARCH_STOPWORDS
+    objects = data.math_objects(query)
     matches = []
     for number, versions in candidates:
         evidence = "\n".join(versions)
         if any(pattern.search(evidence) for pattern in exclusions):
             continue
-        if "convolution" in terms:
-            if not _convolution_problem(evidence):
+        if objects:
+            if not any(data.shows_math_object(o, evidence) for o in objects):
                 continue
         elif (
             split
@@ -296,10 +283,12 @@ def _study_citations(
                 hits.append({**hit, "match": "distribution of independent sum"})
     citations = []
     emitted = set()
+    entities: dict[int, list[dict[str, Any]]] = {}
     for hit in hits:
         if not hit.get("page_number") and not hit.get("start"):
             continue
         matches = [(None, hit.get("excerpt", ""))]
+        entry = None
         if exclusions is not None and hit.get("file_id"):
             entry = next(
                 (f for f in course.get("files", []) if f["id"] == hit["file_id"]), None
@@ -334,12 +323,32 @@ def _study_citations(
             if hit.get(key) is not None
         }
         for question, excerpt in matches:
+            entity = None
+            if entry is not None and file_text:
+                if hit["file_id"] not in entities:
+                    entities[hit["file_id"]] = questions(
+                        hit["file_id"], page_texts(entry, file_text, transcripts)
+                    )
+                entity = question_at(
+                    entities[hit["file_id"]], hit["page_number"], question
+                )
             if hit.get("file_id"):
-                identity = (hit["file_id"], hit["page_number"], question)
+                # A continuation page cites the question it belongs to, once.
+                identity = (
+                    (hit["file_id"], entity["question_id"])
+                    if entity
+                    else (hit["file_id"], hit["page_number"], question)
+                )
                 if identity in emitted:
                     continue
                 emitted.add(identity)
             row = {**citation, "excerpt": excerpt[:MAX_EXCERPT_CHARS]}
+            if entity:
+                question = entity["question_number"]
+                row["question_id"] = entity["question_id"]
+                row["question_pages"] = entity["pages"]
+                if entity["pages"][0] != hit["page_number"]:
+                    row["continues_from_page"] = entity["pages"][0]
             if question is not None:
                 row["question_number"] = question
             elif hit.get("excerpt"):
@@ -357,11 +366,14 @@ def exam_study_guide(
     *,
     exam: str | None = None,
     topics: list[str] | None = None,
+    topic_offset: int = 0,
     file_text: data.FileText | None = None,
     semantic: data.SemanticSearch | None = None,
     transcripts: data.Transcripts | None = None,
     captions: data.Captions | None = None,
 ) -> dict[str, Any]:
+    if type(topic_offset) is not int or topic_offset < 0:
+        raise data.CanvasLookupError("topic_offset must be a non-negative integer")
     schedule = data.exam_schedule(snapshot, now, str(course["id"]), file_text=file_text)
     upcoming = [
         row
@@ -414,13 +426,34 @@ def exam_study_guide(
     scope = _stated_scope(snapshot, course, selected, file_text)
     result["instructor_scope"] = {
         "status": "stated" if scope else "unknown",
-        "statements": scope,
+        "statements": scope[:MAX_SCOPE_STATEMENTS],
     }
-    queries = [(topic.strip(), "requested") for topic in topics or []]
-    if not queries:
-        queries = [
-            (row["text"], "instructor scope") for row in scope if row["role"] == "topic"
-        ][:MAX_TOPICS]
+    if len(scope) > MAX_SCOPE_STATEMENTS:
+        result["instructor_scope"]["omitted_statements"] = (
+            len(scope) - MAX_SCOPE_STATEMENTS
+        )
+    if topics:
+        queries = [(topic.strip(), "requested") for topic in topics]
+        total, start = len(queries), 0
+    else:
+        # Every stated topic is reachable: each call searches one page of them.
+        stated = list(
+            dict.fromkeys(
+                (row["text"], "instructor scope")
+                for row in scope
+                if row["role"] == "topic"
+            )
+        )
+        total, start = len(stated), topic_offset
+        queries = stated[start : start + MAX_TOPICS]
+    following = start + len(queries)
+    result["topic_coverage"] = {
+        "total_topics": total,
+        "topic_offset": start,
+        "topics_processed": len(queries),
+        "remaining_topics": max(total - following, 0),
+        "next_topic_offset": following if following < total else None,
+    }
     exclusions = []
     for statement in scope:
         if statement["role"] != "exclusion":

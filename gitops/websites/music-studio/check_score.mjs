@@ -6,6 +6,9 @@ import {
   roomFrame,
   effects,
   directorBrief,
+  axes,
+  playgroundTimeline,
+  origins,
 } from "./score.js";
 import timeline from "./stateside.json" with { type: "json" };
 
@@ -184,4 +187,133 @@ test("score, director and room share opposing walls, the counter bend and uprigh
     show.positions3d.slice(2, 6),
     compile(timeline, stateside, 8).positions3d.slice(4, 8),
   );
+});
+
+// Black background and vocal colours leave only the white accent and mint.
+function spatial(cue) {
+  const plan = {
+    title: "Spatial",
+    palette: ["#000000", "#000000", "#ffffff"],
+    cues: [{ beat: null, name: "Probe", level: 1, layers: [], ...cue }],
+  };
+  const show = compile(playgroundTimeline(), plan);
+  const groups = {
+    windows: [0, 103],
+    bars: [103, 343],
+    dining: [343, 462],
+    counter: [462, 641],
+  };
+  return (t) => {
+    const { rgb } = show.frame(t);
+    return Object.fromEntries(
+      Object.entries(groups).map(([name, [lo, hi]]) => [
+        name,
+        Array.from({ length: hi - lo }, (_, i) => rgb[(lo + i) * 3]),
+      ]),
+    );
+  };
+}
+const peak = (values) => Math.max(...values);
+test("room sweeps follow physical axes so opposite fixtures move together", () => {
+  const layer = {
+    target: "room",
+    signal: "other",
+    effect: "comet",
+    gain: 1,
+    color: 2,
+  };
+  // Beat 9 puts a four-beat comet a quarter of the way across the room.
+  const across = spatial({ motif: "drift", layers: [layer] });
+  let g = across(4.5);
+  assert.ok(peak(g.windows) > 50 && peak(g.bars) > 50);
+  assert.ok(peak(g.dining) < 5 && peak(g.counter) < 5);
+  g = across(5.2);
+  assert.ok(peak(g.dining) > 50 && peak(g.counter) > 50);
+  assert.ok(peak(g.windows) < 10 && peak(g.bars) < 10);
+  const depth = spatial({
+    motif: "drift",
+    layers: [{ ...layer, axis: "depth" }],
+  });
+  g = depth(4.2);
+  assert.ok(peak(g.windows) > 50);
+  assert.ok([...g.windows, ...g.dining].every((v) => v === g.windows[0]));
+  assert.ok(peak(g.bars) < 5 && peak(g.counter) < 5);
+});
+test("the tide motif lights windows with the bars and dining with the counter", () => {
+  const tide = spatial({ motif: "tide" });
+  // The wave sits at the lounge end on beat 12 and the kitchen end on beat 4.
+  let g = tide(6);
+  assert.ok(peak(g.windows) > 100 && peak(g.bars) > 100);
+  assert.ok(peak(g.dining) < 10 && peak(g.counter) < 10);
+  g = tide(2);
+  assert.ok(peak(g.dining) > 100 && peak(g.counter) > 100);
+  assert.ok(peak(g.windows) < 10 && peak(g.bars) < 10);
+});
+test("axes are validated and strip motion needs a fixture", () => {
+  for (const patch of [{ axis: "sideways" }, { target: "room", axis: "strip" }])
+    assert.throws(() => withLayers([{ ...accent, ...patch }]), /layer/);
+  for (const axis of axes) withLayers([{ ...accent, axis }], 8);
+  for (const patch of [
+    { origin: "bedroom" },
+    { width: 0.1 },
+    { width: 5 },
+    { offset: 1.5 },
+    { offset: -0.1 },
+  ])
+    assert.throws(() => withLayers([{ ...accent, ...patch }]), /layer/);
+  for (const origin of origins) withLayers([{ ...accent, origin }], 4);
+});
+
+const probe = {
+  target: "room",
+  signal: "other",
+  effect: "comet",
+  axis: "radial",
+  gain: 1,
+  color: 2,
+};
+test("radial motion starts at the chosen origin", () => {
+  // Beat 8.4 puts the comet head a tenth of a cycle out from the origin.
+  for (const [origin, near, far] of [
+    ["counter", "counter", "windows"],
+    ["windows", "windows", "counter"],
+  ]) {
+    const g = spatial({ motif: "drift", layers: [{ ...probe, origin }] })(4.2);
+    assert.ok(peak(g[near]) > 50, origin);
+    assert.ok(peak(g[far]) < 5, origin);
+  }
+});
+test("width broadens a profile and offset shifts it in time", () => {
+  const lit = (width) => {
+    const g = spatial({ motif: "drift", layers: [{ ...probe, width }] })(4.5);
+    return Object.values(g)
+      .flat()
+      .filter((v) => v > 20).length;
+  };
+  assert.ok(lit(2) > lit(1) * 1.3 && lit(1) > lit(0.5) * 1.3);
+  // A four-beat cycle lasts two seconds at 120 BPM.
+  const half = spatial({ motif: "drift", layers: [{ ...probe, offset: 0.5 }] });
+  const whole = spatial({ motif: "drift", layers: [probe] });
+  assert.deepEqual(half(10.3), whole(11.3));
+});
+test("pulse lights a whole target evenly and wave carries crests along it", () => {
+  const pulse = spatial({
+    motif: "drift",
+    layers: [{ ...probe, target: "dining", effect: "pulse", axis: "across" }],
+  })(4.1);
+  assert.ok(pulse.dining.every((v) => v === pulse.dining[0] && v > 100));
+  assert.ok(peak(pulse.counter) === 0);
+  const wave = spatial({
+    motif: "drift",
+    layers: [{ ...probe, target: "counter", effect: "wave", axis: "across" }],
+  })(4.1).counter;
+  const crests = wave.filter(
+    (v, i) =>
+      i &&
+      i < wave.length - 1 &&
+      v > 150 &&
+      v >= wave[i - 1] &&
+      v >= wave[i + 1],
+  );
+  assert.ok(crests.length >= 1 && peak(wave) > 150 && Math.min(...wave) < 20);
 });

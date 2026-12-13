@@ -35,6 +35,11 @@ with timeline, extracted with `jq .timeline show.json > timeline.json`.
   cue uses `beat: null`. Use increasing indices for subsequent cues.
   Inspect stem activity before assigning a layer. An inactive stem produces
   no accent. A new effect belongs in the renderer with a deterministic test.
+- Choose a layer `axis` for spatial gestures. `across` and `depth` light
+  opposite walls together, `radial` and `around` move about the `origin`
+  (`centre` or a fixture) and `strip` (fixture default) follows pixel order.
+  Shape gestures with `width` (0.25–4) and stagger answers with `offset`
+  (0–1 of a cycle). `wave` streams crests and `pulse` flashes a whole target.
 - Build the editable bundle. The optional last argument verifies that the
   readings match this title and analysis. Readings stay outside the output.
 
@@ -43,17 +48,27 @@ node production.mjs build reminder "$work/score.json" reminder.ir.json > "$work/
 node production.mjs check "$work/show.json"
 node production.mjs preview "$work/show.json" > "$work/overview.png"
 node production.mjs preview "$work/show.json" 185 212 8 > "$work/outro.png"
+node production.mjs clip "$work/show.json" 119 123 12 > "$work/drop.png"
 ```
 
 ## Review and deliver
 
-Inspect the PNGs. Time runs left to right, white ticks mark cues and the rows
-are the two windows, four or eight bars, dining and counter in fixture order.
-The 1024 columns sample the chosen interval. Zoom in on transitions before
-judging movement. Check peak and mean channel values for unintended flat
-passages and missed contrasts. These samples cannot establish physical
-brightness or flash safety. Open the show in [rehearsal](https://music-studio.rupan.dev/score)
-for spatial review when available.
+Run `check` first. `warnings` lists dim phrases, a low peak, more than three
+room-wide flashes a second and long phrases that barely move. `motion` gives
+the flagged times and cue numbers. Treat every warning as a revision target.
+
+Inspect the PNGs. In `preview`, time runs left to right, white ticks mark cues
+and the rows are the two windows, four or eight bars, dining and counter in
+fixture order. The 1024 columns sample the chosen interval. `clip` draws
+2–48 room plan frames, four per row: lounge left, kitchen right, windows and
+dining at the top, bars rising from the bottom left, counter bottom right. A
+white top edge marks the first frame of a cue and the bar under each frame
+shows its position. Clip every flagged passage, each drop and each spatial
+gesture to confirm that motion crosses the room as intended. Check peak and
+mean channel values for unintended flat passages and missed contrasts. These
+samples cannot establish physical brightness or certify flash safety. Open
+the show in [rehearsal](https://music-studio.rupan.dev/score) for a final
+spatial review when available.
 
 Use an edit array such as `[{"beat":132,"changes":{"level":0.57}}]` to
 revise named cue fields while keeping the timeline. Run

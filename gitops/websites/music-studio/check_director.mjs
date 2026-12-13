@@ -127,6 +127,33 @@ test("both bundled AI shows compile on both layouts and pass visibility review",
   }
 });
 
+test("Arrivals uses the physical room, passes review and keeps one climax", async () => {
+  const { default: examples } = await import("./shows.json", {
+    with: { type: "json" },
+  });
+  const { review } = await import("./director.mjs");
+  const show = { timeline, score: examples.spatial.stateside };
+  assert.deepEqual(review(show), []);
+  const layers = show.score.cues.flatMap((c) => c.layers);
+  for (const axis of ["depth", "radial", "around"])
+    assert.ok(
+      layers.some((l) => l.axis === axis),
+      axis,
+    );
+  // Each drop radiates from the windows.
+  for (const beat of [36, 216])
+    assert.ok(
+      show.score.cues
+        .find((c) => c.beat === beat)
+        .layers.some((l) => l.axis === "radial" && l.origin === "windows"),
+    );
+  assert.ok(layers.some((l) => l.offset === 0.5));
+  const levels = show.score.cues.map((c) => c.level);
+  assert.equal(levels.filter((v) => v === 1).length, 1);
+  assert.equal(show.score.cues[levels.indexOf(1)].beat, 216);
+  for (const bars of [4, 8]) compile(timeline, show.score, bars);
+});
+
 test("interpretations change only the brief and fail closed on a stale analysis", async () => {
   const { default: doc } = await import("./stateside.ir.json", {
     with: { type: "json" },

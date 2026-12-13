@@ -4,7 +4,13 @@ import {
   findTracks,
   trackTimeline,
 } from "./library.js";
-import { compile, stateside, roomFrame, directorBrief } from "./score.js";
+import {
+  compile,
+  stateside,
+  roomFrame,
+  directorBrief,
+  playgroundTimeline,
+} from "./score.js";
 const $ = (s) => document.querySelector(s);
 const ctx = $("#map").getContext("2d");
 const seek = $("#seek"),
@@ -89,8 +95,9 @@ function paint(t) {
   // the vertical bars off the couch wall. Keep every LED in score order.
   ctx.clearRect(0, 0, 1200, 600);
   ctx.textAlign = "center";
-  ctx.font = "600 31px system-ui";
-  ctx.fillStyle = "#dee2f3";
+  ctx.font = "500 22px ui-monospace, Menlo, Consolas, monospace";
+  ctx.letterSpacing = "5px";
+  ctx.fillStyle = "#8b8f9c";
   const X = (x) => 855 + x * 154;
   const Y = (y, z) => 395 + z * 63 - y * 70;
   const rows = show.positions3d;
@@ -99,12 +106,12 @@ function paint(t) {
     ["Windows", center(0, 1), $("#bars").value + " couch bars", center(2, -3)],
     ["Dining", center(-2), "Counter", center(-1)],
   ];
-  ctx.setLineDash([7, 10]);
+  ctx.setLineDash([2, 8]);
   ctx.lineWidth = 2;
-  ctx.strokeStyle = "#41465b";
+  ctx.strokeStyle = "#3a3d48";
   for (const [far, a, near, b] of pairs) {
-    ctx.fillText(far, X(a), 57);
-    ctx.fillText(near, X(b), 520);
+    ctx.fillText(far.toUpperCase(), X(a), 57);
+    ctx.fillText(near.toUpperCase(), X(b), 520);
     ctx.beginPath();
     ctx.moveTo(X(a), 145);
     ctx.lineTo(X(b), 305);
@@ -116,16 +123,14 @@ function paint(t) {
     ctx.beginPath();
     for (const [x, y, z] of points) ctx.lineTo(X(x), Y(y, z));
     ctx.lineWidth = 18;
-    ctx.lineCap = "round";
-    ctx.strokeStyle = "#45495f";
+    ctx.lineCap = "square";
+    ctx.strokeStyle = "#1b1d24";
     ctx.stroke();
     for (const [x, y, z] of points) {
       ctx.fillStyle = ctx.shadowColor =
         "rgb(" + rgb[p++] + "," + rgb[p++] + "," + rgb[p++] + ")";
       ctx.shadowBlur = 10;
-      ctx.beginPath();
-      ctx.arc(X(x), Y(y, z), 6.5, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillRect(X(x) - 5.5, Y(y, z) - 5.5, 11, 11);
     }
     ctx.shadowBlur = 0;
   }
@@ -462,6 +467,61 @@ function custom(plan) {
   versions.set("Edited", plan);
   version.value = "Edited";
 }
+// The playground keeps one synthetic clock so edits keep the playhead.
+const playground = playgroundTimeline();
+$("#effect-form").onsubmit = (event) => {
+  event.preventDefault();
+  const value = (k) => $("#pg-" + k).value;
+  const layer = {
+    target: value("target"),
+    signal: "other",
+    effect: value("effect"),
+    axis: value("axis"),
+    origin: value("origin"),
+    width: +value("width"),
+    offset: +value("offset"),
+    beats: +value("beats"),
+    reverse: $("#pg-reverse").checked,
+    color: 2,
+    gain: 1,
+  };
+  const layers = [layer];
+  if ($("#pg-answer").checked)
+    layers.push({
+      ...layer,
+      offset: (layer.offset + 0.5) % 1,
+      reverse: !layer.reverse,
+      color: 1,
+    });
+  const plan = {
+    title: "Spatial playground",
+    palette: stateside.palette,
+    cues: [
+      {
+        beat: null,
+        name: value("target") + " " + value("effect") + " " + value("axis"),
+        motif: value("motif"),
+        level: 0.9,
+        layers,
+      },
+    ],
+  };
+  try {
+    compile(playground, plan);
+    $("#pg-error").textContent = "";
+  } catch (error) {
+    $("#pg-error").textContent = error.message;
+    return;
+  }
+  library.set("playground", {
+    timeline: playground,
+    versions: new Map([["Playground", plan]]),
+  });
+  if (!song.querySelector('[value="playground"]'))
+    song.add(new Option("Spatial playground", "playground"));
+  select("playground");
+  if (!playing) $("#play").click();
+};
 const progress = $("#progress"),
   tracks = $("#tracks"),
   more = $("#more"),
@@ -606,7 +666,8 @@ try {
     const { grid, context } = examples.pairs[id];
     return { [names.grid]: grid, [names.context]: context };
   }
-  register("stateside", data, examples.layered.stateside, "Layered AI", {
+  register("stateside", data, examples.spatial.stateside, "Spatial AI", {
+    "Layered AI": examples.layered.stateside,
     ...pair("stateside"),
     Original: stateside,
     "Local AI": examples.stateside,

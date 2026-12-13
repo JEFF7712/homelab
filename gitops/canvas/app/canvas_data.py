@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA = 1
-VERSION = "0.9.0"
+VERSION = "0.10.1"
 # UW–Madison letter scale; individual syllabi may set their own cutoffs.
 DEFAULT_TARGETS = {"A": 93.0, "AB": 88.0, "B": 83.0, "BC": 78.0, "C": 70.0}
 DEFAULT_BASE_URL = "https://canvas.wisc.edu"
@@ -270,6 +270,10 @@ def course_markup(course: dict[str, Any]) -> list[tuple[str, str | None, str | N
         (f"announcement {a.get('title')}", a.get("message"), None)
         for a in course.get("announcements", [])
     ]
+    for tab in course.get("navigation", []):
+        markup = f'<a href="{html.escape(tab["url"])}">'
+        markup += f"{html.escape(tab.get('label') or '')}</a>"
+        sources.append((f"navigation {tab.get('label')}", markup, None))
     for module in course.get("modules", []):
         for item in module.get("items", []):
             if item.get("external_url"):
@@ -3093,6 +3097,85 @@ _CONCEPTS = {
         r"\b(?:data|evidence|probability)\b",
     ),
 }
+
+
+# Mathematical objects that share vocabulary with other objects. A query that
+# names one only matches text showing that object, so "sample variance" does
+# not match a question about Var(X) of one variable.
+_SUM_DENSITY = re.compile(
+    r"\b(?:density|distribution|mass function|pdf|pmf)\b[^.?!]{0,65}"
+    r"(?:\bsum of\b|\b[A-Z]\s*\+\s*[A-Z]\b)",
+    re.IGNORECASE,
+)
+_MATH_OBJECTS: dict[str, tuple[re.Pattern[str], Any]] = {
+    "sample mean": (
+        re.compile(r"\bsample (?:mean|average)s?\b|\bx[ -]?bar\b", re.IGNORECASE),
+        re.compile(
+            r"\bsample (?:mean|average)s?\b|\b[xy][ -]?bar\b|[XY]\u0304"
+            r"|\\(?:bar|overline)\s*\{?\s*[XY]"
+            r"|\\frac\s*\{\s*1\s*\}\s*\{\s*n\s*\}\s*\\sum|\(1/n\)\s*(?:\\sum|∑|Σ)",
+            re.IGNORECASE,
+        ),
+    ),
+    "sample variance": (
+        re.compile(r"\bsample variances?\b", re.IGNORECASE),
+        re.compile(
+            r"\bsample variances?\b|\bS\s*(?:\^\s*\{?\s*2|²)|\bS_n\s*\^\s*\{?2"
+            r"|\\frac\s*\{\s*1\s*\}\s*\{\s*n\s*-\s*1\s*\}|\b1\s*/\s*\(\s*n\s*-\s*1\s*\)",
+        ),
+    ),
+    "moment generating function": (
+        re.compile(r"\bmoment[- ]generating\b|\bm\.?g\.?f\.?s?\b", re.IGNORECASE),
+        re.compile(
+            r"\bmoment[- ]generating\b|\bm\.?g\.?f\b|\bM_\{?[XYZ]"
+            r"|\bE\s*[\[(]\s*e\s*\^\s*\{?\s*t",
+            re.IGNORECASE,
+        ),
+    ),
+    "covariance": (
+        re.compile(r"\bcovariances?\b", re.IGNORECASE),
+        re.compile(r"\bcovariances?\b|\bcov\s*[\[(]", re.IGNORECASE),
+    ),
+    "correlation": (
+        re.compile(r"\bcorrelat\w*", re.IGNORECASE),
+        re.compile(r"\bcorrelat\w*|\bcorr\s*[\[(]|\\rho\b|ρ\s*[\[(]", re.IGNORECASE),
+    ),
+    "exchangeability": (
+        re.compile(r"\bexchangeab\w*", re.IGNORECASE),
+        re.compile(r"\bexchangeab\w*", re.IGNORECASE),
+    ),
+    "indicator method": (
+        re.compile(r"\bindicators?\b", re.IGNORECASE),
+        re.compile(
+            r"\bindicators?\b|\b(?:I|1)_\s*\{?\s*[A-Z]|𝟙|\\mathbb\s*\{?\s*1",
+            re.IGNORECASE,
+        ),
+    ),
+    "convolution": (
+        re.compile(r"\bconvol(?:ve|ution)\w*", re.IGNORECASE),
+        lambda text: bool(
+            re.search(r"\bconvol(?:ve|ution)\w*", text, re.IGNORECASE)
+            or (
+                re.search(r"\bindependent\b", text, re.IGNORECASE)
+                and _SUM_DENSITY.search(text)
+            )
+        ),
+    ),
+}
+
+
+def math_objects(query: str) -> list[str]:
+    """Mathematical objects a query names explicitly, in registry order."""
+    return [name for name, (named, _) in _MATH_OBJECTS.items() if named.search(query)]
+
+
+def shows_math_object(name: str, text: str) -> bool:
+    """Whether text states or uses the object itself, not only shared words."""
+    evidence = _MATH_OBJECTS[name][1]
+    text = " ".join(text.split())
+    if callable(evidence):
+        return bool(evidence(text))
+    return bool(evidence.search(text))
 
 
 def concept_query(query: str) -> str | None:
