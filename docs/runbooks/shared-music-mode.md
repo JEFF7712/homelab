@@ -1068,13 +1068,23 @@ node -p 'JSON.stringify(require("./shows.json").agent.reminder)' > "$work/score.
 node production.mjs build reminder "$work/score.json" reminder.ir.json > "$work/show.json"
 node production.mjs check "$work/show.json"
 node production.mjs preview "$work/show.json" > "$work/overview.png"
+node production.mjs clip "$work/show.json" 119 123 12 > "$work/drop.png"
 ```
 
 The overview shows actual rendered RGB samples across the song. Rows follow
 fixture order. Preview accepts start and end times in seconds and optionally
-the bar count. The check samples 24 frames per cue for channel peak and mean,
-plus the visibility check from the local director. Inspect transitions and the
-3D room before making visual judgments. The skill includes the edit format.
+the bar count. Clip takes start, end, a frame count (2–48) and the bar count
+and draws a room plan per frame, so movement between facing fixtures is
+visible. The check samples 24 frames per cue for channel peak and mean and
+runs the local director's review. The review flags dim phrases, a low peak,
+more than three room-wide flashes a second (a room-mean swing of at least a
+tenth of full scale on each side of a peak, after the WCAG general flash
+idea) and phrases of at least 8 s whose pixels change by under one level per
+half second. `motion` reports the flagged times and cues. The local director
+feeds the same warnings back to the model before accepting a score. These are
+render heuristics, not a photosensitivity certification. Inspect transitions
+and the 3D room before making visual judgments. The skill includes the edit
+format.
 
 In [rehearsal](https://music-studio.rupan.dev/score), select Reminder and
 **Codex** to inspect *Afterimage*. Under **Edit choreography**, **Save show

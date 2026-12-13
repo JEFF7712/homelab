@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { interpretation } from "./musicir.mjs";
+import { motionIssues } from "./motion.mjs";
 import { compile, targets, sources, effects, axes, origins } from "./score.js";
 
 const model = "qwen3-vl-4b";
@@ -177,7 +178,7 @@ export function assemble({ timeline, brief }, response) {
   return { timeline, score };
 }
 
-// Probe inside each cue, away from crossfades. This is a visibility check,
+// Probe inside each cue, away from crossfades. This is a visibility and motion check,
 // not a perceptual brightness model or a reason to eliminate short blackouts.
 export function review({ timeline, score }) {
   const show = compile(timeline, score);
@@ -207,7 +208,7 @@ export function review({ timeline, score }) {
         peak +
         "/255. Increase contrast and make one climax brighter.",
     );
-  return issues;
+  return [...issues, ...motionIssues({ timeline, score })];
 }
 
 export async function generate(input, direction = "", request = fetch, seed) {
