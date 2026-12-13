@@ -4,7 +4,7 @@ Create a show that feels written for a particular recording and room. A listener
 should recognize the chorus when its visual motif returns, feel the build before
 the drop and see the finale develop something introduced earlier.
 
-Reviewed 2026-12-12 for the first blind comparison.
+Reviewed 2026-12-12 for the single-strip player.
 Update this page when a milestone changes. Record the date, evidence and remaining
 limitations. Keep operating procedures in the linked runbooks.
 
@@ -17,7 +17,7 @@ limitations. Keep operating procedures in the linked runbooks.
 | Shipped | [Music Studio](https://music-studio.rupan.dev/) | Room simulation and Music Assistant playback. Browsing the library does not generate a score for each track. |
 | Shipped in rehearsal | [AI score comparison](../runbooks/shared-music-mode.md#score-rehearsal) | [Try Stateside and Reminder](https://music-studio.rupan.dev/score). Switch between rules, local AI and layered AI at the same playhead. Edit JSON and preview in 3D with four or eight bars. The browser pairs local audio by duration. |
 | In rehearsal | [Blind A/B](../runbooks/shared-music-mode.md#blind-comparison) | One pair per demo. [Generation](../../gitops/websites/music-studio/pairs.mjs) holds the phrase grid and requested seed fixed. Listener preference remains unknown. |
-| Open | Physical playback of the AI score | A simulated room with 641 visible pixels does not establish controller order, orientation or output latency. No physical score player has passed commissioning. |
+| Tested on loopback | [Local dining strip player](../runbooks/shared-music-mode.md#dining-strip-score-player) | Browser audio clock, bounded RGB packets, playback controls and idle checks. The physical strip was off during verification. Optical timing, direction and release still need commissioning. |
 
 The [director](../../gitops/websites/music-studio/director.mjs) condenses a
 timeline into musical landmarks for a local model. The
@@ -29,14 +29,14 @@ cannot be expressed.
 
 ## Milestones and acceptance tests
 
-1. **Next — verify one strip.** Map logical pixels to controller addresses,
-   including reversals and unused addresses. Replay a known score against a
-   simulated receiver first. Then opt in one strip at limited brightness,
-   with a single owner during handoff from LedFx. Use the audio playhead to
-   select frames, skip stale frames and measure offset and drift at the start
-   and end. Test pause, seek, stop, manual override and disconnect. Verify
-   recovery of prior control without touching other rooms. Expand only after
-   logging measured timing and the mapping.
+1. **Next — commission the dining strip.** The [player](../../scripts/music_score/player.mjs)
+   maps 119 pixels in ascending order. The controller count and LedFx segment
+   were confirmed by read-only checks. [Loopback tests](../../scripts/music_score/check_player.mjs)
+   cover both pairs, timing jumps and ownership changes. Test the idle handoff
+   in person with the strip on. Measure first and last accent offsets, confirm
+   left-to-right orientation and test release on pause, stop, override and
+   disconnect. Polling cannot guarantee exclusive ownership. Expand beyond
+   dining only after checking for overlapping senders and measuring drift.
 2. **Listening test ready — gather preferences.** Compare both songs without
    inspecting the named versions first. Record choices and reasons separately.
    Repeat across seeds and unfamiliar recordings before deciding whether to

@@ -888,6 +888,57 @@ show vocal ribbons and the counter follows bass. Switch views while playing
 and check the clock advances. Check the original simulator at / as well.
 Revert the website change and generated ConfigMap together to roll back.
 
+### Dining strip score player
+
+The [local player](../../scripts/music_score/player.mjs) uses the four-bar
+room layout and extracts only the dining fixture. Studio in the cluster stays
+preview-only. From the repository root on Node 24, start with the simulation.
+
+```sh
+node --test scripts/music_score/check_player.mjs
+node scripts/music_score/player.mjs stateside context
+```
+
+Open the temporary loopback URL in the same machine's browser. Choose the
+matching audio and click **Start output**. Use `stateside` or `reminder` and
+`context` or `grid`. The audio stays in the tab. Duration must match within
+0.75 seconds, which can still admit a different edit. Confirm the terminal
+counts UDP frames, seek across a transition and pause. The counter should stop.
+Use **Start output** to resume and Ctrl+C to shut down the player.
+
+For physical commissioning use a LAN computer with direct access to the dining
+WLED HTTP API, UDP 4048 and the shared LedFx API. Leave Shared Music Mode off.
+Confirm the strip is on with an easily recognized steady look. Close any other
+player for the same controller. Start a new session explicitly with
+
+```sh
+node scripts/music_score/player.mjs stateside context --dining
+```
+
+The address comes from the DHCP reservation. Confirm the page says **Dining
+strip**. The first output check requires one forward segment covering pixels
+0 through 118, idle LedFx and WLED, no override, and a bounded realtime timeout.
+It refuses an off strip. It never changes presets, power or brightness settings.
+Each [DDP](https://kno.wled.ge/interfaces/ddp/) packet contains 119 RGB triples
+scaled to a quarter of the rendered channel values. The browser samples the
+audio playhead at a target of 25 fps. Time spent checking ownership can skip
+frames. The player discards stale samples and sends no catch-up bursts.
+
+Pause, hide the tab or click **Release** to stop sending. Release leaves
+audio playback alone. Expect the last frame to persist until WLED's realtime
+timeout (2.5 seconds at the observed setting). Wait for the prior look before
+rearming. If the controller or LedFx stops responding, output stops at the next
+check. The player polls about every 600 ms for another source, LedFx activation
+or state changes. This can miss brief overlaps or another sender at the same IP.
+Avoid competing sessions. If recovery fails, quit the player, inspect active
+senders and confirm WLED reports `live: false` before resuming normal control.
+
+For the first in-room trial, record the strip and audible transients together.
+Compare the direction against the schematic, then measure light onset relative
+to matching audio accents near the beginning and end. Record both offsets and
+their difference in the [plan](../architecture/music-to-light.md). Confirm
+manual override, pause and closing the player each relinquish the strip.
+
 ### Blind comparison
 
 At [/score](https://music-studio.rupan.dev/score), choose Stateside or Reminder

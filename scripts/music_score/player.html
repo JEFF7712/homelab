@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Dining strip rehearsal</title>
+  <style>
+    body {
+      font: 17px/1.5 system-ui;
+      background: #0a0b11;
+      color: #f7f4ff;
+      margin: 10vh auto;
+      padding: 0 5%;
+      max-width: 38rem;
+    }
+    small,
+    output {
+      color: #89ebd7;
+    }
+    h1 {
+      line-height: 1.2;
+      letter-spacing: -0.04em;
+    }
+    section {
+      background: #151724;
+      border: 1px solid #37374c;
+      padding: 1.2rem;
+      border-radius: 16px;
+    }
+    audio,
+    output {
+      display: block;
+      width: 100%;
+      margin: 1rem 0;
+    }
+    input {
+      max-width: 100%;
+    }
+    button,
+    input::file-selector-button {
+      font: inherit;
+      padding: 0.6rem 0.9rem;
+      border-radius: 10px;
+      border: 0;
+      margin-right: 0.5em;
+      color: #141422;
+      background: #89ebd7;
+    }
+    button:disabled {
+      opacity: 0.4;
+    }
+    #stop {
+      background: #ffc5bb;
+    }
+  </style>
+  <small>__MODE__</small>
+  <h1>__TITLE__</h1>
+  <section>
+    <label
+      >Choose the matching recording <input type="file" accept="audio/*"
+    /></label>
+    <audio controls></audio>
+    <button disabled id="arm">Start output</button
+    ><button id="stop">Release</button>
+    <output role="status">Audio stays in this tab.</output>
+  </section>
+  <p>
+    Start output follows the recording. Pausing releases the strip. Wait for
+    WLED to return to its prior look before starting again.
+  </p>
+  <script>
+    const audio = document.querySelector("audio"),
+      arm = document.querySelector("#arm"),
+      statusLine = document.querySelector("output");
+    const session = crypto.randomUUID();
+    let active = false,
+      valid = false,
+      epoch = 0;
+    async function request(action) {
+      const r = await fetch(location.href, {
+        method: "POST",
+        headers: {
+          "X-Session": session,
+          "X-Playhead": action,
+          "X-Position": String(audio.currentTime),
+          "X-Time": String(Date.now()),
+        },
+        signal: AbortSignal.timeout(1500),
+      });
+      if (!r.ok) throw Error(await r.text());
+    }
+    function release(message = "Released") {
+      epoch++;
+      if (active) request("stop").catch(() => {});
+      active = false;
+      arm.disabled = !valid;
+      statusLine.textContent = message;
+    }
+    document.querySelector("input").onchange = (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      valid = false;
+      release("Checking recording…");
+      URL.revokeObjectURL(audio.src);
+      audio.src = URL.createObjectURL(file);
+    };
+    audio.onloadedmetadata = () => {
+      valid = Math.abs(audio.duration - __SECONDS__) <= 0.75;
+      arm.disabled = !valid;
+      statusLine.textContent = valid
+        ? "Ready · check the recording version."
+        : "Duration mismatch";
+    };
+    audio.onerror = () => {
+      valid = false;
+      release("Unable to play recording");
+    };
+    audio.onpause = () => {
+      if (active) release();
+    };
+    document.querySelector("#stop").onclick = () => release();
+    window.onpagehide = () => release();
+    document.onvisibilitychange = () => {
+      if (document.hidden && active) release();
+    };
+    arm.onclick = async () => {
+      const attempt = ++epoch;
+      active = true;
+      arm.disabled = true;
+      statusLine.textContent = "Checking output…";
+      try {
+        await audio.play();
+        if (attempt !== epoch) return;
+        await request("arm");
+        if (attempt !== epoch) return;
+        statusLine.textContent = "Following audio · 25 fps target";
+        const tick = async () => {
+          if (attempt !== epoch) return;
+          const start = performance.now();
+          try {
+            if (!audio.seeking && !audio.paused) await request("frame");
+            setTimeout(tick, Math.max(0, 40 - (performance.now() - start)));
+          } catch (error) {
+            if (attempt === epoch) release(error.message);
+          }
+        };
+        tick();
+      } catch (error) {
+        if (attempt === epoch) release(error.message);
+      }
+    };
+  </script>
+</html>
