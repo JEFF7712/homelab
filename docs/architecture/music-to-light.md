@@ -4,7 +4,7 @@ Create a show that feels written for a particular recording and room. A listener
 should recognize the chorus when its visual motif returns, feel the build before
 the drop and see the finale develop something introduced earlier.
 
-Reviewed 2026-12-13 for Music Assistant library selection and director briefs.
+Reviewed 2026-12-13 for shared strip geometry and the Strips camera.
 Update this page when a milestone changes. Record the date, evidence and remaining
 limitations. Keep operating procedures in the linked runbooks.
 
@@ -55,7 +55,8 @@ cannot be expressed.
    [Score rehearsal](../runbooks/shared-music-mode.md#score-rehearsal) searches
    local Music Assistant tracks, requests their analysis, drafts section cues
    and exports a director brief. Speed Dial has a 14-cue Codex production
-   keyed to its timeline. The browser can audition a returned score against
+   keyed to its timeline. The director brief includes ordered 3D paths in metres for both opposing
+   pairs. The browser can audition a returned score against
    the selected recording. Agent invocation is still manual.
    Next, carry a content digest from the analyzer
    through the cache and into score generation. Replacing audio at the same path must invalidate

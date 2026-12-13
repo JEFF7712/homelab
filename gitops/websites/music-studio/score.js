@@ -1,21 +1,81 @@
-// Schematic coordinates. Only visible pixels participate.
 export const targets = ["bars", "windows", "dining", "counter", "room"];
 export const sources = ["vocals", "bass", "drums", "other"];
 export const effects = ["ribbon", "chase", "split", "comet", "curtain", "echo"];
-function layout(bars) {
+// Metres in the Studio scan frame. Paths follow visible LED order.
+// The dining span follows Door3. Couch pitch and mounting height are estimates.
+export function stripPaths(bars = 8) {
   requireValue(bars === 4 || bars === 8, "Choose four or eight bars");
-  const fixtures = [
-    ["Window L", 51, -1, 0],
-    ["Window R", 52, -0.75, 0],
-    ...Array.from({ length: bars }, (_, i) => [
-      "Bar " + (i + 1),
-      60,
-      (i - (bars - 1) / 2) / 7,
-      1,
-    ]),
-    ["Dining", 119, 0.72, 0],
-    ["Counter", 179, 1, 0],
+  const rail = (id, name, n, left, right, y) => ({
+    id,
+    name,
+    n,
+    path: [
+      [left, y, -2.164],
+      [right, y, -2.164],
+    ],
+  });
+  return [
+    rail("left", "Window L", 51, -4.55, -3.71, 2.23),
+    rail("right", "Window R", 52, -2.87, -1.99, 2.23),
+    ...Array.from({ length: bars }, (_, i) => {
+      // Left to right facing +Z. Four bars occupy the middle four slots.
+      const slot = i + (8 - bars) / 2;
+      const x = -3.69 + (3.5 - slot) * 0.26;
+      return {
+        id: "bar" + slot,
+        name: "Bar " + (i + 1),
+        n: 60,
+        path: [
+          [x, 1.23 + 1 / 120, 1.63],
+          [x, 2.23 - 1 / 120, 1.63],
+        ],
+      };
+    }),
+    rail("dining", "Dining", 119, -1.2458, 0.7964, 2.2862),
+    {
+      id: "counter",
+      name: "Counter",
+      n: 179,
+      path: [
+        [1.46, 1.091, 1.106],
+        [-0.49, 1.091, 1.106],
+        [-0.55, 1.091, 1.17],
+        [-0.55, 1.091, 2.07],
+      ],
+    },
   ];
+}
+
+// Match Three's CurvePath spacing, including the short bevel at the counter.
+function positions({ path, n }) {
+  const lengths = path
+    .slice(1)
+    .map((b, i) => Math.hypot(...b.map((v, j) => v - path[i][j])));
+  const total = lengths.reduce((a, b) => a + b, 0);
+  return Array.from({ length: n }, (_, i) => {
+    let d = (total * i) / (n - 1),
+      s = 0;
+    while (s < lengths.length - 1 && d > lengths[s]) d -= lengths[s++];
+    return path[s].map((v, j) => v + ((path[s + 1][j] - v) * d) / lengths[s]);
+  });
+}
+
+function layout(bars) {
+  const paths = stripPaths(bars);
+  // Existing scores use these artistic phase offsets, independent of metres.
+  const phases = [
+    -1,
+    -0.75,
+    ...Array.from({ length: bars }, (_, i) => (i - (bars - 1) / 2) / 7),
+    0.72,
+    1,
+  ];
+  const fixtures = paths.map(({ name, n, id }, i) => [
+    name,
+    n,
+    phases[i],
+    Number(id.startsWith("bar")),
+  ]);
   const pixels = fixtures.flatMap(([, n, x, vertical], fixture) =>
     Array.from({ length: n }, (_, i) => {
       const u = i / (n - 1);
@@ -36,7 +96,7 @@ function layout(bars) {
     }),
   );
 
-  return { fixtures, pixels };
+  return { fixtures, pixels, positions3d: paths.map(positions) };
 }
 
 // Beat zero is the first detected beat, 14.5 seconds into this recording.
@@ -133,7 +193,7 @@ function shape({ effect, target, reverse }, pixel, cycle) {
 }
 
 export function compile(timeline, score, bars = 4) {
-  const { fixtures, pixels } = layout(bars);
+  const { fixtures, pixels, positions3d } = layout(bars);
   const { duration, beats, stems } = timeline;
   requireValue(
     timeline.version === 2 &&
@@ -300,7 +360,7 @@ export function compile(timeline, score, bars = 4) {
     layer(index, mix);
     return { rgb, index, beat, levels };
   }
-  return { duration, scenes, frame, fixtures };
+  return { duration, scenes, frame, fixtures, positions3d };
 }
 
 // The room uses window rails, dining, counter, then eight fixed bar slots.
@@ -369,6 +429,10 @@ export function inspect(timeline, start, end, bars = 4) {
   }
   return {
     duration,
+    room: {
+      axes: "Metres [x,y,z]. +X runs from lounge toward kitchen, +Y up, +Z from windows toward couch bars and from dining toward counter. Paths follow pixel order. Bar pitch and height are approximate.",
+      paths: stripPaths(bars).map(({ name, path }) => ({ name, path })),
+    },
     fixtures: fixtures.map(([name, n]) => [name, n]),
     effects,
     targets,
