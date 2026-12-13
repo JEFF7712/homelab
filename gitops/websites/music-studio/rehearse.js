@@ -667,7 +667,8 @@ try {
     const { grid, context } = examples.pairs[id];
     return { [names.grid]: grid, [names.context]: context };
   }
-  register("stateside", data, examples.layered.stateside, "Layered AI", {
+  register("stateside", data, examples.spatial.stateside, "Spatial AI", {
+    "Layered AI": examples.layered.stateside,
     ...pair("stateside"),
     Original: stateside,
     "Local AI": examples.stateside,
