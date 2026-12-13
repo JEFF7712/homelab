@@ -802,7 +802,8 @@ has `external_ledfx: true` and a `strip_looks` entry, nas-01's
 policy. The isolated deployment uses the same image as shared LedFx. Each
 browser session has its own analysis and effect process, up to four at once.
 The pod has no physical devices, PulseAudio socket or HA credentials.
-Its only configured egress is TCP 8095 on homelab-05 (Music Assistant).
+Cilium allows TCP 8095 to cluster nodes for the host-networked Music Assistant.
+The proxy sends only to homelab-05 and signs requests with a dedicated key.
 Closing the tab ends the session. Idle streams expire after two minutes.
 
 ### Music Assistant in the 3D room

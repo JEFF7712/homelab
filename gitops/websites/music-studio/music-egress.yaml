@@ -1,0 +1,16 @@
+# Music Assistant is a hostNetwork workload. Cilium classifies traffic to
+# homelab-05 as a node identity, which a Kubernetes ipBlock cannot select.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: music-assistant-stream
+  namespace: music-studio
+spec:
+  endpointSelector:
+    matchLabels:
+      app: music-studio-web
+  egress:
+    - toEntities: [host, remote-node]
+      toPorts:
+        - ports:
+            - {port: "8095", protocol: TCP}
