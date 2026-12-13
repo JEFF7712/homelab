@@ -1,0 +1,152 @@
+# Music-to-light project plan
+
+Create a show that feels written for a particular recording and room. A listener
+should recognize the chorus when its visual motif returns, feel the build before
+the drop and see the finale develop something introduced earlier.
+
+Reviewed 2026-12-12 against `e9c564ed` ([#2784](https://git.rupan.dev/JEFF7712/homelab/pulls/2784)).
+Update this page when a milestone changes. Record the date, evidence and remaining
+limitations. Keep operating procedures in the linked runbooks.
+
+## Where we are
+
+| Status | Capability | Evidence and limits |
+| --- | --- | --- |
+| Shipped | [Song timelines](../runbooks/song-timeline.md) | GPU analysis provides beats, downbeats, sections, builds, drops, onset strength and four stem loudness curves. |
+| Shipped | [Shared Music Mode](../runbooks/shared-music-mode.md) | Home Assistant and LedFx drive real lights. Live audio matching aligns timeline cues. Reactive playback covers missing timelines. |
+| Shipped | [Music Studio](https://music-studio.rupan.dev/) | Room simulation and Music Assistant playback. Browsing the library does not generate a score for each track. |
+| Shipped in rehearsal | [AI score comparison](../runbooks/shared-music-mode.md#score-rehearsal) | [Try Stateside and Reminder](https://music-studio.rupan.dev/score). Switch between rules, local AI and layered AI at the same playhead. Edit JSON and preview in 3D with four or eight bars. The browser pairs local audio by duration. |
+| Open | Physical playback of the AI score | A simulated room with 641 visible pixels does not establish controller order, orientation or output latency. No physical score player has passed commissioning. |
+
+The [director](../../gitops/websites/music-studio/director.mjs) condenses a
+timeline into musical landmarks for a local model. The
+[score renderer](../../gitops/websites/music-studio/score.js) uses the detailed
+signals to animate the selected motifs and fixture accents. Preserve this
+division so playback never waits for inference. Keep the existing effect library
+through the first comparisons. Revisit custom shaders when a specific design
+cannot be expressed.
+
+## Milestones and acceptance tests
+
+1. **Next — verify one strip.** Map logical pixels to controller addresses,
+   including reversals and unused addresses. Replay a known score against a
+   simulated receiver first. Then opt in one strip at limited brightness,
+   with a single owner during handoff from LedFx. Use the audio playhead to
+   select frames, skip stale frames and measure offset and drift at the start
+   and end. Test pause, seek, stop, manual override and disconnect. Verify
+   recovery of prior control without touching other rooms. Expand only after
+   logging measured timing and the mapping.
+2. **Next creative experiment — test interpretation.** Build the two local
+   briefs below, generate matched variants and run a blind comparison. This
+   can proceed independently of hardware commissioning.
+3. **Queued — generate from the library.** Select a track, verify its exact
+   edition, retrieve or compute analysis, generate and save an editable score,
+   then reopen and seek it. Replacing audio at the same path must invalidate
+   incompatible timings. Missing research must still produce a playable show.
+4. **Queued — revise from previews.** Give the director short synchronized
+   clips across transitions plus an overview of the whole song. Compare a
+   targeted revision with its original. Confirm unchanged cues outside the
+   edit and check brightness, abrupt changes and repetitive flashing before
+   output. A sampled brightness check alone cannot judge movement.
+5. **Later — scale what works.** Calibrate the rest of the room, compare
+   against live LedFx and section rules, and consider cached RGB or FSEQ
+   export if playback measurements justify it.
+
+## Analyzer decision — all-in-one-infer
+
+Production [pins](../../services/song-timeline/requirements.in) `allin1==1.1.0`.
+The [OpenMIRLab inference fork](https://github.com/openmirlab/all-in-one-infer/tree/c83bc00800fe5e6edf568ace427fd35587d7d567)
+is a candidate. Its pure PyTorch attention removes the compiled NATTEN dependency.
+The eight Harmonix checkpoint hashes match our [weight manifest](../../services/song-timeline/fetch_weights.py).
+That makes dependency simplification plausible. Speed, memory and cue parity
+on our T600 remain unmeasured.
+
+- Pin the fork in an isolated worker with preloaded weights, network disabled
+  and separate output. Include both demos, sparse intros, tempo ambiguities
+  and alternate edits. Keep the production cache untouched.
+- Compare beat and downbeat counts and offsets, section labels and boundaries,
+  corrected tempo, drops and live sync. Retain Demucs byproducts and verify
+  all four loudness curves through the existing [analyzer](../../services/song-timeline/analyzer.py).
+  Render the same score and review any shifted accents.
+- Measure cold and warm time, peak GPU memory, memory growth and failures.
+  Compare one process per song with a reusable `AllInOneSession` over at
+  least 150 songs. The [current worker](../../services/song-timeline/server.py)
+  isolates songs after memory exhaustion around song 130.
+- Switch only with compatible timeline output, reviewed differences, stable
+  resource use and a demonstrated maintenance or performance gain. Keep the
+  old image available for rollback. Session reuse is a separate decision.
+
+## Proposed song representation (MusicIR)
+
+Keep a versioned local document alongside the existing timeline. Start with
+an adapter and two fixtures in this repository. The director owns palettes,
+effects, room geometry and cues. The song document should also make sense to
+an editor choosing where to cut video.
+
+| Resolution | What an agent can retrieve |
+| --- | --- |
+| Track | Edition identity, duration, overview, optional interpretations and evidence |
+| Section | Stable IDs within an analysis revision, time ranges, repetition groups and changes |
+| Phrase or bar | Build, release and changes in instrumental prominence |
+| Event | Timestamped beats, downbeats, onsets and drop candidates |
+| Signal | A requested window of dense onset or stem data, with time origin and sample rate |
+
+Use a content digest and analysis version for timing. The existing
+[job key](../../services/song-timeline/jobs.py) hashes a library path. Same
+path or duration can hide a different edit. Use MusicBrainz recording IDs and
+fingerprints as matching aids. A composition-level theme may transfer to a
+cover. A listener's response to a remix and its beat grid may not.
+
+Separate measurements, model predictions, reported human views and synthesized
+interpretations. Record scope, method or source URL, model/version where
+applicable, observation date, uncertainty, review status and reuse permissions
+per claim. Attach a section only when supported. Keep dense arrays outside
+the overview and test [JAMS](https://jams.readthedocs.io/en/stable/) interchange
+for timed annotations before defining a public format.
+
+## Human interpretation experiment
+
+Start with short, manually sourced briefs for **Stateside** and **Reminder**.
+For each, capture what the music expresses, what listeners report feeling,
+what the lyrics describe, and imagery or cultural associations. Leave gaps
+empty. Distinguish artist statements, criticism, individual listeners and the
+model's reading. Preserve disagreement and keep personal direction private
+and authoritative for that user's show.
+
+For example, a bright groove and a story of loss can coexist. The director
+could preserve fast movement while letting the same subdued motif linger
+through each chorus, opening up only at the end. The brief records the
+tension. The audio supplies every timestamp. This is a design example,
+not a claim about either demo.
+
+**First comparison.** Hold the recording, title visibility, timeline, model,
+prompt template, effects, layout and brightness limits fixed. Vary only the
+brief. Pair seeds where supported and repeat generations. Randomize anonymous
+A/B order, switch at the same playhead and include a full-song listen. Today's
+named selector is useful for debugging but reveals the variant. Record ties,
+preference, emotional fit, motif development, timing, distracting moments and
+generation cost. Verify the underlying beat grid stays identical. Use the
+demos to debug the test, then repeat on unfamiliar songs and alternate edits
+before claiming an improvement.
+
+**If the briefs help**, compare track tags alone with a sourced brief and
+measure the extra benefit of research. Try [Last.fm track tags](https://www.last.fm/api/show/track.getTopTags)
+first. Consider Genius annotations and a bounded read-only search for
+interviews, reviews and listener accounts when evidence is sparse. Treat
+retrieved text as untrusted data. Distinguish artist or album fallback from
+track evidence. Cache permitted summaries independently of generated shows,
+skip ambiguous matches and support offline use. Evaluate audio-language
+descriptions separately so their contribution is measurable.
+
+## When to expand beyond lighting
+
+Prove a second use by answering a question such as “Where does the opening
+motif return with stronger drums?” with time ranges and evidence, without
+loading the lighting engine. Then consider extracting a package and exposing
+read-only overview, range and evidence queries through MCP. Defer a public
+catalog, training datasets and hosted APIs until reuse and demand are clear.
+
+Keep contributions opt-in. An export would need an explicit allowlist of
+redistributable fields, source review and a correction process. Exclude
+unknown rights, raw audio, stems, lyrics, copied reviews, local paths and
+personal notes. An open schema can be useful even if every library stays private.

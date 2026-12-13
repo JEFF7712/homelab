@@ -1,5 +1,7 @@
 # Shared music mode
 
+See the [music-to-light project plan](../architecture/music-to-light.md) for milestones and experiments.
+
 Music Mode (`input_boolean.shared_music_mode`) lights the shared spaces from
 the track playing on the soundbar
 (`media_player.homelab_05_speaker`). Once per track it
