@@ -1,7 +1,9 @@
 """Offline contract for the Roommates-only simulator."""
 
+import gzip
 import importlib.util
 import json
+import struct
 import tempfile
 import unittest
 from pathlib import Path
@@ -90,6 +92,45 @@ class MusicStudioTests(unittest.TestCase):
             ],
             ["studio-model"],
         )
+
+    def test_blender_assets(self) -> None:
+        for name, required in {
+            "seating": {"fabric-pine", "fabric-fog", "fabric-linen"},
+            "textiles": {"fabric-rust", "fabric-knit"},
+            "joinery": {"wood-oak", "metal-chrome", "stone-quartz"},
+        }.items():
+            with self.subTest(collection=name):
+                blob = gzip.decompress((SITE / f"{name}.glb.gz").read_bytes())
+                magic, version, length, size, kind = struct.unpack_from(
+                    "<4sIII4s", blob
+                )
+                self.assertEqual(
+                    (magic, version, length, kind), (b"glTF", 2, len(blob), b"JSON")
+                )
+                model = json.loads(blob[20 : 20 + size])
+                self.assertTrue(required <= {m["name"] for m in model["materials"]})
+                self.assertEqual(len(model["buffers"]), 1)
+                self.assertNotIn("uri", model["buffers"][0])
+                self.assertNotIn("images", model)
+                for node in model["nodes"]:
+                    # The browser imports flat, independently selectable pieces.
+                    self.assertIn("mesh", node)
+                    self.assertNotIn("children", node)
+                    self.assertFalse(
+                        node["name"].startswith(("Wall", "Window", "Door", "Floor"))
+                    )
+                for mesh in model["meshes"]:
+                    self.assertEqual(len(mesh["primitives"]), 1)
+                    primitive = mesh["primitives"][0]
+                    if model["materials"][primitive["material"]]["name"].startswith(
+                        "fabric-"
+                    ):
+                        self.assertIn("COLOR_0", primitive["attributes"])
+        atlas = gzip.decompress((SITE / "visibility.rgba.gz").read_bytes())
+        self.assertEqual(len(atlas), 192 * 320 * 4)
+        for channel in range(4):
+            self.assertLess(min(atlas[channel::4]), 125)
+            self.assertEqual(max(atlas[channel::4]), 255)
 
     def test_preview(self) -> None:
         spec = importlib.util.spec_from_file_location("studio", SITE / "server.py")

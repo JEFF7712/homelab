@@ -105,35 +105,105 @@ function timber(floor) {
   grain(c, 15);
   return texture(c);
 }
+// A faded, woven field of repeating rosettes and interlocking vines.
 function rug() {
-  const c = canvas(1024);
-  c.fillStyle = "#b1a69a";
+  const c = canvas(2048);
+  c.scale(2, 2);
+  c.fillStyle = "#dfd8ca";
   c.fillRect(0, 0, 1024, 1024);
-  for (let i = 0; i < 8; i++) {
-    c.strokeStyle = ["#645962", "#e7d4bd", "#91848a", "#514f59"][i % 4];
-    c.lineWidth = i === 3 ? 20 : 4;
-    c.strokeRect(5 + i * 9, 5 + i * 9, 1014 - 18 * i, 1014 - 18 * i);
+  const ink = "#494655",
+    border = "#625b60",
+    paper = "#ebe3d3";
+  for (let i = 0; i < 9; i++) {
+    c.strokeStyle = [ink, paper, border, paper][i % 4];
+    c.lineWidth = i === 4 ? 29 : 5;
+    c.strokeRect(4 + i * 9, 4 + i * 9, 1016 - i * 18, 1016 - i * 18);
   }
-  for (let j = 0; j < 11; j++)
-    for (let i = 0; i < 11; i++) {
-      c.save();
-      c.translate(112 + i * 80, 112 + j * 80);
+  function flower(x, y, size, colour) {
+    c.save();
+    c.translate(x, y);
+    c.scale(size, size);
+    for (let j = 0; j < 8; j++) {
       c.rotate(Math.PI / 4);
-      for (let k = 0; k < 5; k++) {
-        const r = 28 - k * 5;
-        c.fillStyle = ["#766b68", "#d6c8b7", "#a69185", "#595963", "#e5d6c4"][
-          k
-        ];
-        if ((i + j) % 2) c.globalAlpha = 0.45;
-        c.fillRect(-r, -r, r * 2, r * 2);
+      c.fillStyle = colour;
+      c.beginPath();
+      c.moveTo(0, 1);
+      c.bezierCurveTo(-12, 10, -4, 13, 0, 21);
+      c.bezierCurveTo(4, 13, 12, 10, 0, 1);
+      c.fill();
+    }
+    c.fillStyle = paper;
+    c.beginPath();
+    c.arc(0, 0, 5, 0, 7);
+    c.fill();
+    c.restore();
+  }
+  for (let i = 0; i < 4; i++) {
+    for (let j = 0; j < 30; j++) flower(40 + j * 31.47, 40, 0.62, paper);
+    c.translate(1024, 0);
+    c.rotate(Math.PI / 2);
+  }
+  for (let i = 0; i < 10; i++)
+    for (let j = 0; j < 10; j++) {
+      const x = 123 + 86.4 * i,
+        y = 123 + 86.4 * j;
+      c.save();
+      c.translate(x, y);
+      c.strokeStyle = border;
+      c.lineWidth = 2.5;
+      for (let n = 0; n < 4; n++) {
+        c.beginPath();
+        c.moveTo(-43, 0);
+        c.bezierCurveTo(-25, -4, -31, -26, -16, -25);
+        c.quadraticCurveTo(-5, -24, 0, -43);
+        c.stroke();
+        flower(-29, -29, 0.43, border);
+        c.rotate(Math.PI / 2);
       }
+      flower(0, 0, 1.16, (i + j) % 2 ? ink : border);
       c.restore();
     }
-  for (let i = 0; i < 45000; i++) {
-    c.fillStyle = random() < 0.6 ? "#e8decd45" : "#71676f47";
-    c.fillRect(random() * 1024, random() * 1024, random() * 14, random() * 4);
+  for (let i = 0; i < 64000; i++) {
+    c.fillStyle = random() < 0.6 ? "#e8decd61" : "#71676f38";
+    c.fillRect(random() * 1024, random() * 1024, random() * 13, random() * 4);
   }
-  grain(c, 47, 35);
+  grain(c, 53, 44);
+  return texture(c);
+}
+
+function textile(knit) {
+  const c = canvas(512);
+  c.fillStyle = knit ? "#a39589" : "#d9d9d9";
+  c.fillRect(0, 0, 512, 512);
+  if (knit) {
+    c.lineCap = "round";
+    for (let x = 0; x < 512; x += 16)
+      for (let y = -8; y < 516; y += 8) {
+        for (const side of [-1, 1]) {
+          c.beginPath();
+          c.moveTo(x + 8, y + 7);
+          c.lineTo(x + 8 + side * 5, y);
+          c.strokeStyle = "#847a72";
+          c.lineWidth = 7;
+          c.stroke();
+          c.strokeStyle = side > 0 ? "#eae2de" : "#ccc3ba";
+          c.lineWidth = 5;
+          c.stroke();
+        }
+      }
+  } else {
+    for (let i = 0; i < 17000; i++) {
+      const x = random() * 512,
+        y = random() * 512;
+      c.fillStyle = random() > 0.5 ? "#58646919" : "#ffffff37";
+      c.save();
+      c.translate(x, y);
+      c.rotate(0.32 * Math.sin(y * 0.049) + 0.17 * Math.sin(x * 0.02454));
+      c.fillRect(0, 0, 1.5, 14 * random());
+      c.restore();
+    }
+  }
+  grain(c, 45, 11);
   return texture(c);
 }
 function stone() {
@@ -153,7 +223,9 @@ export function surfaces() {
     oak = timber(false),
     floor = timber(true),
     woven = rug(),
-    quartz = stone();
+    quartz = stone(),
+    velvet = textile(false),
+    knit = textile(true);
   const plaster = canvas();
   plaster.fillStyle = "#f8f6f2";
   plaster.fillRect(0, 0, 512, 512);
@@ -173,6 +245,8 @@ export function surfaces() {
       wood: [oak, 0.4, 1.25, 0.002],
       floor: [floor, 0.38, 2.65, 0.0018],
       fabric: [cloth, 0.91, 0.38, 0.0011],
+      knit: [knit, 0.98, 0.28, 0.003],
+      velvet: [velvet, 0.933, 0.435, 0.0015],
       rug: [woven, 0.97, 1, 0.002],
       wall: [paint, 0.83, 1.1, 0.0015],
       stone: [quartz, 0.29, 0.62, 0.001],
@@ -217,7 +291,7 @@ export function mapped(g, m) {
   return g;
 }
 
-export function mirrorWindows(scene, panes, enabled) {
+export function reflections(scene, panes) {
   const glass = new T.Reflector(T.mergeGeometries(panes), {
     textureWidth: 768,
     textureHeight: 512,
@@ -230,12 +304,39 @@ export function mirrorWindows(scene, panes, enabled) {
     "vec3(.004,.009,.021)+.24*base.rgb/(1.+.38*base.rgb)",
   );
   glass.material.uniforms.color.value.set(0x0b1020);
-  const render = glass.onBeforeRender;
-  glass.onBeforeRender = function (...args) {
-    if (enabled()) render.apply(this, args);
+  const tv = new T.Reflector(new T.PlaneGeometry(1.069, 0.58), {
+    textureWidth: 512,
+    textureHeight: 288,
+    multisample: 0,
+    clipBias: 0.001,
+  });
+  tv.rotation.y = Math.PI / 2;
+  tv.position.set(-5.152, 0.74, -0.88);
+  tv.material.fragmentShader = tv.material.fragmentShader.replace(
+    "blendOverlay( base.rgb, color )",
+    "vec3(.002,.003,.006)+.116*base.rgb/(1.+.43*base.rgb)",
+  );
+  // Each reflector sees the other surface's backing, never another render pass.
+  for (const [mirror, other] of [
+    [glass, tv],
+    [tv, glass],
+  ]) {
+    const render = mirror.onBeforeRender;
+    mirror.onBeforeRender = function (...args) {
+      const visible = other.visible;
+      other.visible = false;
+      try {
+        render.apply(this, args);
+      } finally {
+        other.visible = visible;
+      }
+    };
+    scene.add(mirror);
+  }
+  return (enabled, day) => {
+    glass.visible = enabled && !day;
+    tv.visible = enabled;
   };
-  scene.add(glass);
-  return glass;
 }
 
 // Consolidate static decor after collision bounds are captured. Keep light
@@ -262,7 +363,8 @@ export function batch(scene, ceiling) {
         ? mesh.geometry.toNonIndexed()
         : mesh.geometry;
       for (const a in g.attributes)
-        if (!["position", "normal", "uv"].includes(a)) g.deleteAttribute(a);
+        if (!["position", "normal", "uv", "color"].includes(a))
+          g.deleteAttribute(a);
       if (!g.attributes.uv)
         g.setAttribute(
           "uv",
@@ -279,45 +381,6 @@ export function batch(scene, ceiling) {
     scene.add(combined);
     for (const part of parts) part.dispose();
   }
-}
-
-// Soften the machine-straight edges of upholstered foam and add compression
-// wrinkles around the sewn perimeter. Work in local metres before UV mapping.
-export function cushion(w, h, d, r) {
-  const g = new T.RoundedBoxGeometry(w, h, d, 6, r);
-  const { position: p, normal: n } = g.attributes;
-  const phase = random() * 6;
-  for (let i = 0; i < p.count; i++) {
-    const x = p.getX(i),
-      y = p.getY(i),
-      z = p.getZ(i);
-    const u = (x / w) * 2,
-      v = (y / h) * 2,
-      t = (z / d) * 2;
-    const pressure = Math.max(
-      (1 - u * u) * (1 - v * v) * Math.abs(t),
-      (1 - u * u) * (1 - t * t) * Math.abs(v),
-    );
-    const distance = Math.min(w * 0.5 - Math.abs(x), h * 0.5 - Math.abs(y));
-    const folds =
-      0.0025 *
-      Math.sin(x * 92 + phase + Math.sin(y * 11)) *
-      Math.exp(-Math.abs(distance - 0.044) * 23);
-    const bulge = 0.014 * Math.max(0, pressure) + folds;
-    p.setXYZ(
-      i,
-      x + n.getX(i) * bulge,
-      y + n.getY(i) * bulge,
-      z + n.getZ(i) * bulge,
-    );
-    const normal = new T.Vector3(
-      n.getX(i) + u * 0.15,
-      n.getY(i) + v * 0.15,
-      n.getZ(i) + t * 0.15,
-    ).normalize();
-    n.setXYZ(i, normal.x, normal.y, normal.z);
-  }
-  return g;
 }
 
 // A distant, anonymous skyline. World-space coordinates keep the view aligned

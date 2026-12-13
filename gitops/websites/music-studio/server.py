@@ -16,6 +16,10 @@ from director import choreo, palette, rules, sections
 
 GENRES = ("House", "Ambient", "Hip-hop", "Rock", "Soul", "Pop")
 ASSETS = {
+    "/visibility.rgba": ("/visual/visibility.rgba.gz", "application/octet-stream"),
+    "/seating.glb": ("/seating/seating.glb.gz", "model/gltf-binary"),
+    "/textiles.glb": ("/furnishings/textiles.glb.gz", "model/gltf-binary"),
+    "/joinery.glb": ("/furnishings/joinery.glb.gz", "model/gltf-binary"),
     "/score": ("/scores/score.html", "text/html; charset=utf-8"),
     "/score.js": ("/scores/score.js", "text/javascript"),
     "/rehearse.js": ("/scores/rehearse.js", "text/javascript"),
@@ -281,7 +285,7 @@ def application():
             except (KeyError, ValueError):
                 raise web.HTTPBadRequest()
         path, mime = ASSETS[request.path]
-        if request.path == "/three.js":
+        if path.endswith(".gz"):
             headers["Content-Encoding"] = "gzip"
         headers["Content-Type"] = mime
         return web.Response(body=(ROOT / path).read_bytes(), headers=headers)

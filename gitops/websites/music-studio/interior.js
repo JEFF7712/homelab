@@ -77,82 +77,6 @@ export function dress({ box, add, disk, surface }) {
     const z = -2.223;
     box(x, 2.09, z, 0.006, 0.27, 0.006, trim);
   }
-  // Welts follow the rounded front of each seat and the tilted back cushion.
-  function couch(x, z, count, dir, green) {
-    const cord = surface(green ? 0x22514a : 0xa39f9c);
-    function seam(w, h) {
-      const pts = [];
-      for (let corner = 0; corner < 4; corner++) {
-        const a = corner * Math.PI * 0.5;
-        for (let i = 0; i <= 4; i++) {
-          const t = a + (i * Math.PI) / 8;
-          pts.push([
-            (corner === 0 || corner === 3 ? 1 : -1) * (w - 0.048) +
-              0.048 * Math.cos(t),
-            (corner < 2 ? 1 : -1) * (h - 0.048) + 0.048 * Math.sin(t),
-            0,
-          ]);
-        }
-      }
-      return tube(pts, 0.0031, cord, true);
-    }
-    for (let i = 0; i < count; i++) {
-      const cx = x + 0.7 * (i - (count - 1) / 2);
-      const seat = seam(0.323, 0.061);
-      seat.position.set(cx, 0.445, z - dir * 0.43);
-      const back = seam(0.313, 0.218);
-      back.position.set(cx, 0.728, z + dir * 0.142);
-      back.rotation.x = dir * 0.14;
-    }
-    for (const side of [-1, 1])
-      for (const f of [-1, 1])
-        bar(x + side * count * 0.31, 0.051, z + f * 0.34, 0.043, 0.092, walnut);
-  }
-  couch(-3.69, 1.16, 3, 1, true);
-  couch(-2.66, -1.8, 2, -1, false);
-  couch(-4.13, -1.81, 1, -1, false);
-  // Ribbed knitted throw draped across the arm of the chaise.
-  const cloth = surface(0xe59f7e, "fabric");
-  const g = new T.PlaneGeometry(0.5, 1, 36, 40);
-  const path = new T.CatmullRomCurve3(
-    [
-      [-1.85, 0.53, 0],
-      [-1.64, 0.61, 0],
-      [-1.605, 0.97, 0],
-      [-1.49, 1.008, 0],
-      [-1.376, 0.97, 0],
-      [-1.353, 0.67, 0],
-      [-1.35, 0.33, 0],
-    ].map((p) => new T.Vector3(...p)),
-  );
-  const p = g.attributes.position;
-  for (let i = 0; i < p.count; i++) {
-    const u = p.getX(i),
-      t = p.getY(i) + 0.5,
-      pt = path.getPointAt(t);
-    const ripple =
-      0.009 * Math.sin(67 * u + 2 * t) + 0.013 * Math.sin(29 * u - 2 * t);
-    p.setXYZ(
-      i,
-      pt.x + ripple * (2 * t - 1),
-      pt.y + ripple + 0.04 * u,
-      -0.41 + u + 0.035 * Math.cos(4 * t),
-    );
-  }
-  g.computeVertexNormals();
-  add(g, cloth);
-  for (let j = 0; j < 23; j++) {
-    const z = -0.66 + j * 0.022;
-    tube(
-      [
-        [-1.35, 0.33, z],
-        [-1.35 + random() * 0.02, 0.301, z],
-        [-1.33, 0.264 + random() * 0.015, z + 0.006],
-      ],
-      0.003,
-      cloth,
-    );
-  }
   // Sofa side table, magazines and glazed ceramics.
   disk(-2.17, 0.507, 1.38, 0.24, 0.032, black);
   for (let i = 0; i < 3; i++)
@@ -190,7 +114,7 @@ export function dress({ box, add, disk, surface }) {
   }
   cup(-2.89, 0.502, -0.42);
   disk(-2.89, 0.496, -0.42, 0.077, 0.011, walnut);
-  bar(-3.1, 0.053, -0.54, 0.261, 0.042, black);
+
   box(-3.02, 0.501, -0.78, 0.046, 0.018, 0.157, black, 0.007).rotation.y = 0.38;
   function plant(x, y, z, d) {
     add(
@@ -505,27 +429,6 @@ export function dress({ box, add, disk, surface }) {
   for (const x of [-0.18, 1.265]) {
     box(x, 0.721, 1.284, 0.085, 0.13, 0.014, porcelain);
     for (const y of [0.7, 0.74]) box(x, y, 1.275, 0.032, 0.013, 0.005, steel);
-  }
-  // Raised panel stiles and rails on the kitchen cupboard doors.
-  for (const [x, y, z, w, h] of [
-    [-0.08, 1.845, 3.529, 0.421, 0.748],
-    [1.3, 1.835, 3.54, 0.645, 0.762],
-    [1.305, 0.48, 3.201, 0.612, 0.846],
-    [-0.105, 0.48, 3.181, 0.395, 0.834],
-  ]) {
-    for (const side of [-1, 1]) {
-      box(x + side * (w / 2 - 0.02), y, z, 0.04, h, 0.024, walnut, 0.004);
-      box(
-        x,
-        y + side * (h / 2 - 0.021),
-        z,
-        w - 0.08,
-        0.042,
-        0.024,
-        walnut,
-        0.004,
-      );
-    }
   }
   // Wooden door panels and brass hardware toward the hall.
   for (const [x, z, dir] of [
