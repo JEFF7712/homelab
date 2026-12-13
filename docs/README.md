@@ -109,6 +109,8 @@ evidence from that time, not permanent health or capacity guarantees.
 
 ## Architecture and historical records
 
+- [Music-to-light project plan](architecture/music-to-light.md) tracks AI choreography, song analysis and physical playback.
+
 - [Persistent agent architecture](architecture/persistent-agent.md) and [task protocol](protocols/agent-tasks.md): controller implementation and deployment gates; not deployed.
 - [Agent workflow specification](agent-workflow-spec.md): historical implementation spec; current behavior belongs to the workflow guide.
 - `docs/research/`: dated investigations and acceptance evidence, including [pod-agent release history](research/2026-10-07-pod-agent-release-history.md).

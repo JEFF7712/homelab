@@ -1,5 +1,7 @@
 # Song timelines
 
+See the [music-to-light project plan](../architecture/music-to-light.md) for milestones and experiments.
+
 `services/song-timeline` analyses music library files with All-In-One
 (`allin1`) on a GPU worker Job (in practice homelab-05's T600) and serves a timeline per song: beats,
 downbeats, labelled sections (intro, verse, chorus, bridge, inst, outro,
