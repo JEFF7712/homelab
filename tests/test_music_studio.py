@@ -131,12 +131,17 @@ class MusicStudioTests(unittest.TestCase):
         )
         policy = yaml.safe_load((SITE / "network-policy.yaml").read_text())["spec"]
         self.assertIn("Egress", policy["policyTypes"])
+        self.assertFalse(policy.get("egress"))
+        access = yaml.safe_load((SITE / "music-egress.yaml").read_text())["spec"]
         self.assertEqual(
-            policy["egress"],
+            access["endpointSelector"], {"matchLabels": {"app": "music-studio-web"}}
+        )
+        self.assertEqual(
+            access["egress"],
             [
                 {
-                    "to": [{"ipBlock": {"cidr": "10.0.30.15/32"}}],
-                    "ports": [{"protocol": "TCP", "port": 8095}],
+                    "toEntities": ["host", "remote-node"],
+                    "toPorts": [{"ports": [{"port": "8095", "protocol": "TCP"}]}],
                 }
             ],
         )
