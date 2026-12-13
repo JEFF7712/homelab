@@ -840,7 +840,15 @@ Music Assistant streams use the vibe palette without embedded cover art.
 the browser. Choose Stateside (168.04 s) or Reminder (218.879 s).
 Switch between Layered AI, Local AI and Section rules to compare at the
 same position. Stateside also has the original authored score. Changing
-songs releases the recording. Play silently or pair matching local audio.
+songs releases the recording. Choose **Play with Music Assistant** to hear
+either demo at the current position. The browser searches the library by
+title, checks artist and length, then buffers one stereo recording in the tab
+(32–42 MB). Press Play if your browser blocks automatic playback. Switching
+versions or seeking reuses that recording. Silent preview cancels loading or
+releases audio. This mode leaves room players and LEDs alone.
+
+Local pairing and silent playback work without Music Assistant, including
+for imports. Imported titles are never sent for lookup.
 No recording or library path ships with the examples. The player checks duration within 0.75 s, which cannot distinguish
 edits of equal length. It samples the audio clock on each frame.
 
