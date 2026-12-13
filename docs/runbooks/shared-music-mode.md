@@ -904,8 +904,10 @@ The positions describe the model and have not been surveyed on the hardware.
 A cue can include a `layers` array. The director chooses up to two accents.
 The editor accepts up to six. Each layer chooses a target (bars, windows,
 dining, counter or room), a stem (vocals, drums, bass or other) and an
-effect (ribbon, chase, split, comet, curtain or echo). Echo follows a moving
-line with two fading copies and offsets the vertical bars in time. For example
+effect (ribbon, chase, split, comet, curtain, echo, wave or pulse). Echo follows a moving
+line with two fading copies and offsets the vertical bars in time. Wave
+sends two continuous crests along the axis each cycle. Pulse flashes the
+whole target at the start of each cycle and decays. For example
 
 ```json
 {
@@ -924,17 +926,22 @@ Optional `axis` sets the path of motion. `strip` follows pixel order and is
 the default for fixture targets; room layers cannot use it. `across` runs
 from the lounge to the kitchen (the room default), `depth` from windows and
 dining toward bars and counter, `height` from floor to ceiling, `radial`
-outward from the target's centre and `around` rotates about it. Physical
-axes are normalised over the targeted pixels, so `{"target": "windows",
-"axis": "across"}` sweeps both rails as one span. Other optional fields are
-`gain` (0–1, default 0.85), `beats` (1, 2, 4, 8 or 16, default 4),
-`reverse` (default false) and `color` (palette index 0–2, default 1 for
-vocals and 2 otherwise). Each layer uses screen blending before cue
-intensity and transitions are applied.
+outward from the origin and `around` rotates about it. `origin` is `centre`
+(the target's own centre, default) or a fixture group, so a room radial from
+`counter` spreads out of the kitchen. Physical axes are normalised over the
+targeted pixels, so `{"target": "windows", "axis": "across"}` sweeps both
+rails as one span. `width` (0.25–4, default 1) scales the profile and `offset`
+(0–1 of a cycle, default 0) shifts its timing; two otherwise identical layers
+at offsets 0 and 0.5 answer each other. Other optional fields are `gain`
+(0–1, default 0.85), `beats` (1, 2, 4, 8 or 16, default 4), `reverse`
+(default false) and `color` (palette index 0–2, default 1 for vocals and 2
+otherwise). Each layer uses screen blending before cue intensity and
+transitions are applied.
 
 Open **Spatial playground** on /score to audition one motif and one layer
 on a steady 120 BPM clock with constant stems, independent of any song.
-Audition plays it in the schematic or the 3D room.
+It exposes every layer field. **Answer** adds a reversed copy half a cycle
+later in the vocal colour. Audition plays it in the schematic or the 3D room.
 
 No packets go to WLED. Run `node --test gitops/websites/music-studio/check_*.mjs`
 and regenerate the site assets after editing. To verify a rollout, open
