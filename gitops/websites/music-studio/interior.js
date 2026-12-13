@@ -79,7 +79,7 @@ export function dress({ box, add, disk, surface }) {
   }
   // Welts follow the rounded front of each seat and the tilted back cushion.
   function couch(x, z, count, dir, green) {
-    const cord = surface(green ? 0x3f665f : 0xa39f9c);
+    const cord = surface(green ? 0x22514a : 0xa39f9c);
     function seam(w, h) {
       const pts = [];
       for (let corner = 0; corner < 4; corner++) {
@@ -112,7 +112,7 @@ export function dress({ box, add, disk, surface }) {
   couch(-2.66, -1.8, 2, -1, false);
   couch(-4.13, -1.81, 1, -1, false);
   // Ribbed knitted throw draped across the arm of the chaise.
-  const cloth = surface(0xc79881, "fabric");
+  const cloth = surface(0xe59f7e, "fabric");
   const g = new T.PlaneGeometry(0.5, 1, 36, 40);
   const path = new T.CatmullRomCurve3(
     [
@@ -220,7 +220,7 @@ export function dress({ box, add, disk, surface }) {
   plant(-1.21, 1.899, -1.88, 0.79);
   plant(-1.23, 1.011, -1.82, 0.67);
   plant(-2.17, 0.628, 1.375, 0.56);
-  plant(1.23, 1.144, 1.68, 0.64);
+  plant(1.23, 1.144, 1.34, 0.64);
   for (const y of [0.12, 1.46])
     for (let i = 0; i < 9; i++) {
       const h = 0.2 + 0.11 * random();
@@ -235,14 +235,107 @@ export function dress({ box, add, disk, surface }) {
         0.003,
       );
     }
-  // TV stand with inset doors, legs and soundbar.
-  for (const z of [-1.14, -0.607]) {
-    box(-4.912, 0.267, z, 0.028, 0.445, 0.504, walnut, 0.006);
-    box(-4.889, 0.416, z, 0.023, 0.017, 0.144, black, 0.004);
-  }
-  box(-5.017, 0.561, -0.875, 0.092, 0.059, 0.92, black, 0.015);
+  // The low TV console and taller record cabinet share the west wall.
+  const ebony = surface(0x302b2d, "wood");
+  for (const y of [0.116, 0.278, 0.369])
+    box(-4.932, y, -0.88, 0.039, 0.019, 1.06, black);
   for (const z of [-1.27, -0.5])
-    box(-5.118, 0.546, z, 0.212, 0.032, 0.03, black, 0.006);
+    box(-5.135, 0.403, z, 0.215, 0.036, 0.034, black);
+  box(-5.136, 1.13, 0.012, 0.478, 0.027, 0.688, walnut, 0.007);
+  for (const y of [0.17, 0.48, 0.78, 1.09])
+    box(-4.891, y, 0.012, 0.082, 0.021, 0.637, walnut);
+  for (const z of [-0.303, 0.327])
+    box(-4.894, 0.63, z, 0.065, 0.951, 0.022, black);
+  for (let i = 0; i < 13; i++) {
+    const h = 0.235 + random() * 0.052;
+    box(
+      -4.877,
+      0.492 + h / 2,
+      0.278 - i * 0.017,
+      0.058,
+      h,
+      0.014,
+      [0xa74231, 0x8c804a, 0x183452, 0xa98561][i % 4],
+    );
+  }
+  for (const z of [-0.117, 0.122]) {
+    bar(-4.87, 0.325, z, 0.109, 0.043, black, Math.PI / 2);
+    bar(-4.845, 0.325, z, 0.041, 0.008, steel, Math.PI / 2);
+  }
+  books(-4.9, 0.802, 0.063, 4);
+  const leather = surface(0xb17951);
+  box(-5.14, 1.21, 0.01, 0.32, 0.134, 0.472, leather, 0.016);
+  box(-5.29, 1.444, 0.01, 0.033, 0.344, 0.472, leather, 0.012).rotation.z =
+    0.13;
+  disk(-5.143, 1.281, 0.042, 0.132, 0.012, black);
+  disk(-5.143, 1.289, 0.042, 0.042, 0.008, 0x91372b);
+  box(-5.13, 1.307, -0.173, 0.198, 0.014, 0.017, steel, 0.004).rotation.y =
+    -0.23;
+  for (const z of [-0.153, 0.173])
+    box(-4.976, 1.235, z, 0.017, 0.045, 0.029, brass, 0.004);
+  plant(-5.066, 1.15, 0.287, 0.56);
+  plant(-4.364, 0.71, -2.182, 0.38);
+  plant(-3.89, 0.71, -2.182, 0.47);
+  // Sideboard drawers face the dining table. Inset X braces and brass pulls.
+  box(-1.135, 0.9, -0.674, 0.478, 0.038, 1.65, ebony, 0.006);
+  for (let j = 0; j < 3; j++) {
+    const z = -1.2 + j * 0.526;
+    for (const [y, h] of [
+      [0.765, 0.185],
+      [0.354, 0.588],
+    ]) {
+      box(-0.91, y, z, 0.035, h, 0.514, ebony, 0.005);
+      ball(-0.871, y + 0.32 * h, z, 0.021, 0.016, 0.016, brass);
+    }
+    for (const sign of [-1, 1]) {
+      box(-0.881, 0.357, z, 0.018, 0.698, 0.035, ebony, 0.004).rotation.x =
+        sign * 0.725;
+    }
+  }
+  plant(-1.133, 0.92, 0.047, 0.65);
+  for (let i = 0; i < 21; i++) {
+    const t = i * 0.038;
+    ball(
+      -1.13 + 0.053 * Math.cos(i * 2),
+      0.941 - t,
+      0.161 + 0.027 * Math.sin(i),
+      0.039,
+      0.053,
+      0.012,
+      0x45643b,
+    ).rotation.z = i;
+  }
+  // Ceiling fan, wooden blades, glass shades and pull chains.
+  disk(-3.52, 2.424, -0.253, 0.039, 0.173, steel);
+  disk(-3.52, 2.326, -0.253, 0.137, 0.112, black);
+  for (let i = 0; i < 5; i++) {
+    const a = i * Math.PI * 0.4;
+    box(
+      -3.52 + 0.379 * Math.cos(a),
+      2.317,
+      -0.253 - 0.379 * Math.sin(a),
+      0.548,
+      0.018,
+      0.119,
+      ebony,
+      0.008,
+    ).rotation.set(0.133, a, 0, "YXZ");
+  }
+  for (let i = 0; i < 4; i++) {
+    const a = i * Math.PI * 0.5;
+    add(
+      new T.CylinderGeometry(0.035, 0.072, 0.127, 24),
+      porcelain,
+      -3.52 + 0.107 * Math.sin(a),
+      2.215,
+      -0.253 + 0.107 * Math.cos(a),
+    ).rotation.set(-0.62, a, 0, "YXZ");
+  }
+  for (const x of [-3.48, -3.56]) bar(x, 2.123, -0.25, 0.002, 0.325, brass);
+  // Balcony guard rail, through-wall air conditioner and its grille.
+  box(1.748, 0.721, -1.461, 0.2, 0.61, 0.92, trim, 0.021);
+  for (let i = 0; i < 12; i++)
+    box(1.641, 0.618 + i * 0.029, -1.461, 0.021, 0.019, 0.824, steel);
   // Record sleeves and vinyl on the side wall, like the photos.
   for (const [z, y] of [
     [0.17, 2.035],
@@ -339,7 +432,7 @@ export function dress({ box, add, disk, surface }) {
       const x = -0.34 + i * 0.2 + (j % 2) * 0.1;
       box(x, 1.011 + j * 0.11, 3.931, 0.197, 0.107, 0.014, trim, 0.004);
     }
-  box(0.544, 1.657, 3.536, 0.77, 0.429, 0.474, steel, 0.018);
+  box(0.544, 1.657, 3.536, 0.77, 0.429, 0.474, porcelain, 0.018);
   box(0.614, 1.658, 3.289, 0.54, 0.335, 0.02, dark, 0.012);
   box(0.284, 1.656, 3.277, 0.025, 0.327, 0.031, steel, 0.008);
   box(0.547, 0.46, 3.212, 0.732, 0.56, 0.029, dark, 0.024);
@@ -349,24 +442,66 @@ export function dress({ box, add, disk, surface }) {
       Math.PI / 2;
   for (const y of [0.674, 1.548]) {
     const h = y > 1 ? 0.5 : 1.224;
-    box(2.031, y, 3.083, 0.696, h, 0.06, surface(0xc1c6c5, "metal"), 0.02);
+    box(2.031, y, 3.083, 0.696, h, 0.06, porcelain, 0.02);
     box(1.775, y > 1 ? 1.484 : 1.076, 3.031, 0.029, 0.325, 0.061, steel, 0.01);
   }
-  box(0.391, 1.145, 1.776, 0.666, 0.01, 0.468, steel, 0.023);
-  box(0.391, 1.154, 1.776, 0.61, 0.008, 0.41, dark, 0.018);
+  // Double basin below the raised ledge. Faucet faces the kitchen aisle.
+  box(0.533, 0.942, 1.847, 0.897, 0.017, 0.474, steel, 0.012);
+  for (const x of [0.323, 0.743]) {
+    box(
+      x,
+      0.954,
+      1.847,
+      0.394,
+      0.017,
+      0.421,
+      surface(0x585755, "metal"),
+      0.008,
+    );
+    disk(x, 0.966, 1.847, 0.039, 0.009, steel);
+  }
   tube(
     [
-      [0.38, 1.15, 2.073],
-      [0.38, 1.41, 2.073],
-      [0.38, 1.51, 1.976],
-      [0.38, 1.5, 1.858],
-      [0.38, 1.415, 1.83],
+      [0.533, 0.956, 1.594],
+      [0.533, 1.202, 1.594],
+      [0.533, 1.264, 1.684],
+      [0.533, 1.255, 1.815],
+      [0.533, 1.178, 1.838],
     ],
     0.016,
     steel,
   );
-  box(0.577, 1.203, 2.038, 0.064, 0.119, 0.063, steel, 0.012);
-
+  for (const x of [0.399, 0.667]) disk(x, 0.979, 1.597, 0.027, 0.08, steel);
+  for (const [x, y, z] of [
+    [0.31, 0.964, 3.416],
+    [0.749, 0.964, 3.416],
+    [0.31, 0.964, 3.734],
+    [0.749, 0.964, 3.734],
+  ])
+    disk(x, y, z, 0.119, 0.014, black);
+  for (const [x, c] of [
+    [0.386, 0xb42132],
+    [0.661, 0x858651],
+  ]) {
+    box(x, 0.601, 3.126, 0.205, 0.418, 0.021, surface(c, "fabric"), 0.009);
+    for (const y of [0.423, 0.439])
+      box(x, y, 3.113, 0.205, 0.005, 0.004, porcelain);
+  }
+  for (let i = 0; i < 35; i++)
+    box(
+      3.586 + 0.03 * Math.cos(i * 1.7),
+      1.128,
+      2.94 + i * 0.03,
+      0.052,
+      2.217,
+      0.04,
+      surface(0xb95a39, "fabric"),
+      0.015,
+    );
+  for (let i = 0; i < 5; i++)
+    box(2.587, 0.08 + i * 0.244, 4.592, 0.34, 0.024, 0.738, black);
+  for (const z of [4.24, 4.94])
+    for (const x of [2.432, 2.742]) bar(x, 0.55, z, 0.014, 1.085, black);
   for (const x of [-0.18, 1.265]) {
     box(x, 0.721, 1.284, 0.085, 0.13, 0.014, porcelain);
     for (const y of [0.7, 0.74]) box(x, y, 1.275, 0.032, 0.013, 0.005, steel);

@@ -1,5 +1,12 @@
 import { stripPaths } from "./score.js";
-import { surfaces, mapped, mirrorWindows, batch, cushion } from "/surfaces.js";
+import {
+  daylight,
+  surfaces,
+  mapped,
+  mirrorWindows,
+  batch,
+  cushion,
+} from "/surfaces.js";
 import { optics } from "/optics.js";
 import { dress } from "/interior.js";
 
@@ -54,12 +61,13 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
   ) {
     if (quality) quality.value = "fast";
   }
-  const surface = surfaces(),
+  const day = daylight(scene),
+    surface = surfaces(),
     panes = [];
   function mat(c) {
     if (c.isMaterial) return c;
-    if ([0x294456, 0x91919d, 0xc4b5ad, 0xcb592b].includes(c))
-      return surface(c === 0x294456 ? 0x467e70 : c, "fabric");
+    if ([0x294456, 0xb2b3bd, 0xede2ca, 0xcb592b].includes(c))
+      return surface(c === 0x294456 ? 0x28635c : c, "fabric");
     if (c === wood || c === 0xb58761)
       return surface(c === wood ? 0xd3ad88 : 0xe2bd98, "wood");
     if (c === cream) return surface(c, "wall");
@@ -104,16 +112,15 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
       { x: w, y: h, z: d } = g.boundingBox.getSize(new T.Vector3());
     if (
       /^(Wall|Floor|Storage|Refrigerator|Oven|Stove|Door[01245])/.test(k) &&
-      k != "Storage4"
+      !["Storage4", "Storage2", "Storage9"].includes(k)
     )
       add(
         g,
         k.startsWith("Wall")
           ? cream
           : k == "Floor0"
-            ? surface(0xf6e8df, "floor")
-            : k.startsWith("Door") ||
-                (k.startsWith("Storage") && k != "Storage9")
+            ? surface(0xe7d3bb, "floor")
+            : k.startsWith("Door") || k.startsWith("Storage")
               ? wood
               : 0xdad5ce,
       );
@@ -125,7 +132,7 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
       let side = d > w,
         L = side ? d : w;
       function frame(u, j, l, t, c, a = 0.09) {
-        box(
+        return box(
           x + (side ? 0 : u),
           j,
           z + (side ? u : 0),
@@ -135,18 +142,43 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
           c,
         );
       }
-      frame(0, y, L, h, 0x101732, 0.025);
+      frame(0, y, L, h, day.glass, 0.025).castShadow = false;
       if (!side) panes.push(new T.PlaneGeometry(L, h).translate(x, y, 0));
       for (let s of [-1, 1]) {
         frame((s * L) / 2, y, 0.04, h, wood);
         frame(0, y + (s * h) / 2, L + 0.08, 0.045, cream, 0.16);
       }
       if (k == "Door3") frame(0, y, 0.045, h, wood);
-      else frame(0, y, L, 0.04, wood);
-      for (let n = 0; n < 5; n++)
+      else {
+        frame(0, y, L, 0.04, cream);
+        frame(0, y + h / 4, 0.014, h / 2, cream, 0.05);
+        frame(0, y + h / 4, L, 0.014, cream, 0.05);
+      }
+      for (let n = 0; n < (k === "Door3" ? 1 : 3); n++)
         frame(0, y + h / 2 - 0.04 * n, L, 0.028, cream, 0.12);
     }
   }
+  // Black divider cabinet and the turntable unit participate in Walk collisions.
+  const ebony = surface(0x312c2b, "wood");
+  box(-1.135, 0.46, -0.674, 0.44, 0.856, 1.61, ebony, 0.012);
+  box(-5.14, 0.607, 0.012, 0.44, 1.025, 0.652, ebony, 0.015);
+  box(-5.15, 0.195, -0.88, 0.426, 0.38, 1.1, ebony, 0.012);
+  // Separate the breakfast ledge from the lower sink worktop.
+  box(0.566, 0.535, 1.389, 1.87, 1.07, 0.184, cream);
+  box(-0.421, 0.535, 1.684, 0.139, 1.07, 0.76, cream);
+  box(0.838, 0.445, 1.812, 2.365, 0.89, 0.657, wood);
+  box(0.58, 1.115, 1.32, 2.24, 0.055, 0.43, surface(0xfff9ef, "stone"), 0.02);
+  box(
+    -0.353,
+    1.115,
+    1.807,
+    0.374,
+    0.055,
+    0.552,
+    surface(0xfff9ef, "stone"),
+    0.019,
+  );
+  box(0.876, 0.91, 1.871, 2.09, 0.047, 0.673, surface(0xe3d5c1, "stone"), 0.01);
   const reflection = mirrorWindows(scene, panes, () => cinematic());
   const ceiling = box(-0.8, 2.54, 1.3, 9.5, 0.06, 7.8, cream);
   box(-3.38, 0.009, -0.28, 2.87, 0.018, 2.43, surface(0xd8d4dc, "rug"));
@@ -163,16 +195,16 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
       box(x + s * (n * 0.35 + 0.06), 0.42, z, 0.15, 0.51, 0.9, c, 0.06);
   }
   couch(-3.69, 1.16, 3, 1, 0x294456);
-  couch(-2.66, -1.8, 2, -1, 0x91919d);
-  box(-1.84, 0.28, -0.69, 0.89, 0.45, 1.52, 0x91919d, 0.08);
-  box(-1.49, 0.66, -0.71, 0.2, 0.59, 1.81, 0x91919d, 0.08);
+  couch(-2.66, -1.8, 2, -1, 0xb2b3bd);
+  box(-1.84, 0.28, -0.69, 0.89, 0.45, 1.52, 0xb2b3bd, 0.08);
+  box(-1.49, 0.66, -0.71, 0.2, 0.59, 1.81, 0xb2b3bd, 0.08);
   for (let x of [-3, -2.42])
     box(x, 0.72, -1.78, 0.42, 0.4, 0.18, 0xcb592b, 0.07).rotation.z = x + 2.8;
-  couch(-4.13, -1.81, 1, -1, 0xc4b5ad);
-  disk(-3.1, 0.46, -0.54, 0.49, 0.06, surface(0x645653, "wood"));
+  couch(-4.13, -1.81, 1, -1, 0xede2ca);
+  disk(-3.1, 0.46, -0.54, 0.49, 0.06, surface(0x302924, "wood"));
   disk(-3.1, 0.23, -0.54, 0.09, 0.46, ink);
-  box(-5.22, 0.79, -0.88, 0.1, 0.63, 1.12, ink);
-  box(-5.16, 0.79, -0.88, 0.012, 0.58, 1.07, surface(0x0b101a, "screen"));
+  box(-5.22, 0.74, -0.88, 0.1, 0.63, 1.12, ink);
+  box(-5.16, 0.74, -0.88, 0.012, 0.58, 1.07, surface(0x0b101a, "screen"));
   for (let n = 0; n < 5; n++)
     box(-1.21, 0.09 + n * 0.445, -1.87, 0.73, 0.055, 0.68, ink);
   for (let x of [-1.54, -0.88])
@@ -184,18 +216,24 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
       x = 0.71 + 0.74 * Math.sin(a),
       z = -1.14 + 0.74 * Math.cos(a);
     disk(x, 0.44, z, 0.23, 0.07, wood);
-    disk(x, 0.22, z, 0.06, 0.44, wood);
-    box(
-      x + 0.2 * Math.sin(a),
-      0.7,
-      z + 0.2 * Math.cos(a),
-      0.42,
-      0.51,
-      0.05,
-      wood,
-    ).rotation.y = a;
+    function chair(u, v, y, w, h, d) {
+      return (box(
+        x + u * Math.cos(a) + v * Math.sin(a),
+        y,
+        z + v * Math.cos(a) - u * Math.sin(a),
+        w,
+        h,
+        d,
+        wood,
+        0.009,
+      ).rotation.y = a);
+    }
+    for (const u of [-0.14, 0.14])
+      for (const v of [-0.125, 0.125]) chair(u, v, 0.211, 0.038, 0.42, 0.038);
+    for (let j = -3; j <= 3; j++)
+      chair(j * 0.059, 0.18, 0.732, 0.024, 0.59, 0.025);
+    chair(0, 0.18, 1.034, 0.46, 0.068, 0.043);
   }
-  box(0.58, 1.115, 1.64, 2.24, 0.055, 1.05, surface(0xf7f6ee, "stone"), 0.025);
   disk(-5, 0.02, -1.88, 0.16, 0.04, ink);
   disk(-5, 0.8, -1.88, 0.018, 1.6, ink);
   let shade = disk(-5, 1.61, -1.88, 0.164, 0.25, cream);
@@ -335,7 +373,13 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
     );
   }
   disk(0.71, 2.28, -1.14, 0.012, 0.46, ink);
-  const bowl = disk(0.71, 2.035, -1.14, 0.225, 0.11, cream);
+  const bowl = add(
+    new T.CylinderGeometry(0.236, 0.062, 0.146, 48),
+    cream,
+    0.71,
+    2.035,
+    -1.14,
+  );
   for (const x of [0.6, 0.82])
     fixture("table", 1, light(x, 2.02, -1.14, 0xffffff, 0, 3), bowl, 1.2);
   fixture(
@@ -395,10 +439,12 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
   function draw(dt, areas, ambient) {
     if (!walking && !dirty) return;
     dirty = false;
-    sky.intensity = 0.03 + ambient * 0.033;
+    const daylightLevel = Number($("#daylight")?.value ?? 0) / 100;
+    day.update(daylightLevel);
+    sky.intensity = 0.03 + ambient * 0.033 + daylightLevel * 1.55;
     walk?.tick(dt);
     roomLights(walking ? 1 - Math.exp(-dt / 0.55) : 1, areas);
-    reflection.visible = cinematic() && cam.position.y < 2.51;
+    reflection.visible = !daylightLevel && cinematic() && cam.position.y < 2.51;
     for (const strip of strips)
       strip.core.material.uniforms.ambient.value = 0.012 + sky.intensity * 0.23;
     locate();

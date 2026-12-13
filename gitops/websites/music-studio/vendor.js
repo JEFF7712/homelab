@@ -42,6 +42,7 @@ export {
   MeshLambertMaterial,
   PerspectiveCamera,
   PointLight,
+  DirectionalLight,
   Scene,
   SphereGeometry,
   Vector3,
