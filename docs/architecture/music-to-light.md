@@ -4,7 +4,7 @@ Create a show that feels written for a particular recording and room. A listener
 should recognize the chorus when its visual motif returns, feel the build before
 the drop and see the finale develop something introduced earlier.
 
-Reviewed 2026-12-12 against `e9c564ed` ([#2784](https://git.rupan.dev/JEFF7712/homelab/pulls/2784)).
+Reviewed 2026-12-12 for the first blind comparison.
 Update this page when a milestone changes. Record the date, evidence and remaining
 limitations. Keep operating procedures in the linked runbooks.
 
@@ -16,6 +16,7 @@ limitations. Keep operating procedures in the linked runbooks.
 | Shipped | [Shared Music Mode](../runbooks/shared-music-mode.md) | Home Assistant and LedFx drive real lights. Live audio matching aligns timeline cues. Reactive playback covers missing timelines. |
 | Shipped | [Music Studio](https://music-studio.rupan.dev/) | Room simulation and Music Assistant playback. Browsing the library does not generate a score for each track. |
 | Shipped in rehearsal | [AI score comparison](../runbooks/shared-music-mode.md#score-rehearsal) | [Try Stateside and Reminder](https://music-studio.rupan.dev/score). Switch between rules, local AI and layered AI at the same playhead. Edit JSON and preview in 3D with four or eight bars. The browser pairs local audio by duration. |
+| In rehearsal | [Blind A/B](../runbooks/shared-music-mode.md#blind-comparison) | One pair per demo. [Generation](../../gitops/websites/music-studio/pairs.mjs) holds the phrase grid and requested seed fixed. Listener preference remains unknown. |
 | Open | Physical playback of the AI score | A simulated room with 641 visible pixels does not establish controller order, orientation or output latency. No physical score player has passed commissioning. |
 
 The [director](../../gitops/websites/music-studio/director.mjs) condenses a
@@ -36,9 +37,10 @@ cannot be expressed.
    and end. Test pause, seek, stop, manual override and disconnect. Verify
    recovery of prior control without touching other rooms. Expand only after
    logging measured timing and the mapping.
-2. **Next creative experiment — test interpretation.** Build the two local
-   briefs below, generate matched variants and run a blind comparison. This
-   can proceed independently of hardware commissioning.
+2. **Listening test ready — gather preferences.** Compare both songs without
+   inspecting the named versions first. Record choices and reasons separately.
+   Repeat across seeds and unfamiliar recordings before deciding whether to
+   automate source collection.
 3. **Queued — generate from the library.** Select a track, verify its exact
    edition, retrieve or compute analysis, generate and save an editable score,
    then reopen and seek it. Replacing audio at the same path must invalidate
@@ -76,10 +78,14 @@ on our T600 remain unmeasured.
   resource use and a demonstrated maintenance or performance gain. Keep the
   old image available for rollback. Session reuse is a separate decision.
 
-## Proposed song representation (MusicIR)
+## Song representation (MusicIR)
 
-Keep a versioned local document alongside the existing timeline. Start with
-an adapter and two fixtures in this repository. The director owns palettes,
+The [first adapter](../../gitops/websites/music-studio/musicir.mjs) validates
+track-level readings for [Stateside](../../gitops/websites/music-studio/stateside.ir.json)
+and [Reminder](../../gitops/websites/music-studio/reminder.ir.json). These local
+documents bind to the director's timeline digest. Exact audio identity, range
+queries and the rest of the proposed representation below remain open.
+The director owns palettes,
 effects, room geometry and cues. The song document should also make sense to
 an editor choosing where to cut video.
 
@@ -106,8 +112,9 @@ for timed annotations before defining a public format.
 
 ## Human interpretation experiment
 
-Start with short, manually sourced briefs for **Stateside** and **Reminder**.
-For each, capture what the music expresses, what listeners report feeling,
+The first briefs summarize named critical readings. They contain no artist
+statements or listener survey data. As evidence permits, capture what the
+music expresses, what listeners report feeling,
 what the lyrics describe, and imagery or cultural associations. Leave gaps
 empty. Distinguish artist statements, criticism, individual listeners and the
 model's reading. Preserve disagreement and keep personal direction private
@@ -122,8 +129,8 @@ not a claim about either demo.
 **First comparison.** Hold the recording, title visibility, timeline, model,
 prompt template, effects, layout and brightness limits fixed. Vary only the
 brief. Pair seeds where supported and repeat generations. Randomize anonymous
-A/B order, switch at the same playhead and include a full-song listen. Today's
-named selector is useful for debugging but reveals the variant. Record ties,
+A/B order, switch at the same playhead and include a full-song listen. The
+named selector is for debugging. Use Blind A/B for listening. Record ties,
 preference, emotional fit, motif development, timing, distracting moments and
 generation cost. Verify the underlying beat grid stays identical. Use the
 demos to debug the test, then repeat on unfamiliar songs and alternate edits

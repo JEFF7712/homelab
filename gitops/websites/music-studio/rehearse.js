@@ -138,7 +138,7 @@ function install(data, plan, compare = false) {
   seek.max = show.duration;
   $("#title").textContent = plan.title;
   $("#concept").textContent = plan.concept || "";
-  $("#concept").hidden = !plan.concept;
+  $("#concept").hidden = !!trial || !plan.concept;
   editor.value = JSON.stringify(plan, null, 2);
   $("#cues").replaceChildren(
     ...show.scenes.map((s) => {
@@ -264,7 +264,74 @@ function register(id, timeline, plan, label, alternatives = {}) {
     song.remove(song.length - 1);
   song.add(option);
 }
+// Both variants share a timeline. Keep the audio element and playhead alive.
+let trial;
+const names = { grid: "Timeline AI", context: "Context AI" };
+function audition(side) {
+  const { versions } = library.get(song.value);
+  install(track, versions.get(trial[side]), true);
+  for (const label of ["A", "B"])
+    $("#" + label.toLowerCase()).setAttribute(
+      "aria-pressed",
+      String(label === side),
+    );
+  if (side === "B") {
+    $("#pick").disabled = false;
+    $("#pick").options[0].text = "Choose a preference";
+  }
+  trial.current = side;
+}
+function setBlind(active) {
+  $("#trial").hidden = !active;
+  song.disabled = active;
+  for (const selector of [
+    "#version",
+    "#blind",
+    "#now",
+    "#layers",
+    "#cues",
+    "details",
+  ])
+    $(selector).hidden = active;
+}
+$("#blind").onclick = () => {
+  const [A, B] =
+    Math.random() < 0.5
+      ? [names.grid, names.context]
+      : [names.context, names.grid];
+  trial = { A, B };
+  $("#result").hidden = true;
+  $("#pick").value = "";
+  $("#pick").options[0].text = "Try both shows";
+  $("#pick").disabled = $("#reveal").disabled = true;
+  setBlind(true);
+  audition("A");
+};
+$("#a").onclick = () => audition("A");
+$("#b").onclick = () => audition("B");
+$("#pick").onchange = () => ($("#reveal").disabled = !$("#pick").value);
+function finish(reveal) {
+  if (reveal) {
+    const choice = $("#pick").value;
+    version.value = trial[choice] ?? trial[trial.current];
+    $("#result").textContent =
+      "A · " +
+      trial.A +
+      "   /   B · " +
+      trial.B +
+      (choice === "tie" ? "   —   Tie" : "   —   You chose " + choice) +
+      ". Context AI also received music critics’ interpretations.";
+    $("#result").hidden = false;
+  }
+  trial = null;
+  setBlind(false);
+  version.onchange();
+}
+$("#cancel").onclick = () => finish(false);
+$("#reveal").onclick = () => finish(true);
 function select(id) {
+  $("#result").hidden = true;
+  $("#blind").hidden = !library.get(id).versions.has(names.grid);
   const { timeline, versions } = library.get(id);
   song.value = id;
   version.replaceChildren(
@@ -303,7 +370,12 @@ try {
       (await fetch("/" + name + ".json")).json(),
     ),
   );
+  function pair(id) {
+    const { grid, context } = examples.pairs[id];
+    return { [names.grid]: grid, [names.context]: context };
+  }
   register("stateside", data, examples.layered.stateside, "Layered AI", {
+    ...pair("stateside"),
     Original: stateside,
     "Local AI": examples.stateside,
   });
@@ -312,7 +384,7 @@ try {
     examples.reminder.timeline,
     examples.layered.reminder,
     "Layered AI",
-    { "Local AI": examples.reminder.score },
+    { ...pair("reminder"), "Local AI": examples.reminder.score },
   );
   select("stateside");
   song.disabled = version.disabled = false;

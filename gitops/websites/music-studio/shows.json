@@ -706,5 +706,699 @@
         }
       ]
     }
+  },
+  "pairs": {
+    "stateside": {
+      "seed": 7712,
+      "grid": {
+        "title": "Stateside · PinkPantheress",
+        "concept": "A neon-drenched urban dreamscape where vocals drift like fog, bass pulses like city traffic, and drums echo through glassy window bars.",
+        "model": "qwen3-vl-4b",
+        "palette": ["#5959ff", "#ff6b9c", "#ff00ff"],
+        "cues": [
+          {
+            "name": "hush",
+            "beat": null,
+            "motif": "drift",
+            "level": 0.32,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "ribbon"
+              }
+            ]
+          },
+          {
+            "name": "soft",
+            "beat": 0,
+            "motif": "voice",
+            "level": 0.44,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "chase"
+              },
+              {
+                "target": "windows",
+                "signal": "drums",
+                "effect": "split"
+              }
+            ]
+          },
+          {
+            "name": "steady",
+            "beat": 32,
+            "motif": "bloom",
+            "level": 0.56,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "comet"
+              },
+              {
+                "target": "dining",
+                "signal": "bass",
+                "effect": "curtain"
+              }
+            ]
+          },
+          {
+            "name": "rising",
+            "beat": 36,
+            "motif": "tide",
+            "level": 0.7,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "ribbon"
+              },
+              {
+                "target": "windows",
+                "signal": "drums",
+                "effect": "split"
+              }
+            ]
+          },
+          {
+            "name": "strong",
+            "beat": 68,
+            "motif": "gather",
+            "level": 0.84,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "chase"
+              },
+              {
+                "target": "counter",
+                "signal": "bass",
+                "effect": "comet"
+              }
+            ]
+          },
+          {
+            "name": "peak",
+            "beat": 100,
+            "motif": "bloom",
+            "level": 1,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "comet"
+              },
+              {
+                "target": "room",
+                "signal": "bass",
+                "effect": "curtain"
+              }
+            ]
+          },
+          {
+            "name": "strong",
+            "beat": 128,
+            "motif": "tide",
+            "level": 0.84,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "ribbon"
+              },
+              {
+                "target": "windows",
+                "signal": "drums",
+                "effect": "split"
+              }
+            ]
+          },
+          {
+            "name": "soft",
+            "beat": 164,
+            "motif": "voice",
+            "level": 0.44,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "chase"
+              },
+              {
+                "target": "dining",
+                "signal": "bass",
+                "effect": "curtain"
+              }
+            ]
+          },
+          {
+            "name": "hush",
+            "beat": 212,
+            "motif": "drift",
+            "level": 0.32,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "ribbon"
+              }
+            ]
+          },
+          {
+            "name": "rising",
+            "beat": 216,
+            "motif": "tide",
+            "level": 0.7,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "ribbon"
+              },
+              {
+                "target": "windows",
+                "signal": "drums",
+                "effect": "split"
+              }
+            ]
+          },
+          {
+            "name": "steady",
+            "beat": 248,
+            "motif": "bloom",
+            "level": 0.56,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "comet"
+              },
+              {
+                "target": "counter",
+                "signal": "bass",
+                "effect": "curtain"
+              }
+            ]
+          },
+          {
+            "name": "soft",
+            "beat": 280,
+            "motif": "voice",
+            "level": 0.44,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "chase"
+              },
+              {
+                "target": "windows",
+                "signal": "drums",
+                "effect": "split"
+              }
+            ]
+          }
+        ]
+      },
+      "context": {
+        "title": "Stateside · PinkPantheress",
+        "concept": "A solitary figure in a vast, hushed room, her voice a fragile glow against a shifting, silent landscape of glass and steel.",
+        "model": "qwen3-vl-4b",
+        "palette": ["#9393ff", "#ff6b9d", "#00d4ff"],
+        "cues": [
+          {
+            "name": "hush",
+            "beat": null,
+            "motif": "drift",
+            "level": 0.32,
+            "layers": []
+          },
+          {
+            "name": "soft",
+            "beat": 0,
+            "motif": "voice",
+            "level": 0.44,
+            "layers": []
+          },
+          {
+            "name": "steady",
+            "beat": 32,
+            "motif": "gather",
+            "level": 0.56,
+            "layers": []
+          },
+          {
+            "name": "rising",
+            "beat": 36,
+            "motif": "tide",
+            "level": 0.7,
+            "layers": []
+          },
+          {
+            "name": "strong",
+            "beat": 68,
+            "motif": "voice",
+            "level": 0.84,
+            "layers": []
+          },
+          {
+            "name": "peak",
+            "beat": 100,
+            "motif": "bloom",
+            "level": 1,
+            "layers": []
+          },
+          {
+            "name": "strong",
+            "beat": 128,
+            "motif": "tide",
+            "level": 0.84,
+            "layers": []
+          },
+          {
+            "name": "soft",
+            "beat": 164,
+            "motif": "drift",
+            "level": 0.44,
+            "layers": []
+          },
+          {
+            "name": "rising",
+            "beat": 212,
+            "motif": "gather",
+            "level": 0.7,
+            "layers": []
+          },
+          {
+            "name": "strong",
+            "beat": 216,
+            "motif": "bloom",
+            "level": 0.84,
+            "layers": []
+          },
+          {
+            "name": "steady",
+            "beat": 248,
+            "motif": "voice",
+            "level": 0.56,
+            "layers": []
+          },
+          {
+            "name": "soft",
+            "beat": 280,
+            "motif": "drift",
+            "level": 0.44,
+            "layers": []
+          }
+        ]
+      }
+    },
+    "reminder": {
+      "seed": 7712,
+      "grid": {
+        "title": "Reminder · The Weeknd",
+        "concept": "A moody, cinematic drift through a dimly lit dining room as a vocal ghost lingers between window bars, punctuated by bass tides and drum pulses that swell into a single, radiant climax.",
+        "model": "qwen3-vl-4b",
+        "palette": ["#9393ff", "#ff00ff", "#ff8800"],
+        "cues": [
+          {
+            "name": "hush",
+            "beat": null,
+            "motif": "drift",
+            "level": 0.32,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "drums",
+                "effect": "ribbon"
+              },
+              {
+                "target": "windows",
+                "signal": "vocals",
+                "effect": "chase"
+              }
+            ]
+          },
+          {
+            "name": "soft",
+            "beat": 4,
+            "motif": "voice",
+            "level": 0.44,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "comet"
+              },
+              {
+                "target": "counter",
+                "signal": "bass",
+                "effect": "split"
+              }
+            ]
+          },
+          {
+            "name": "steady",
+            "beat": 68,
+            "motif": "tide",
+            "level": 0.56,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "curtain"
+              },
+              {
+                "target": "windows",
+                "signal": "drums",
+                "effect": "split"
+              }
+            ]
+          },
+          {
+            "name": "rising",
+            "beat": 132,
+            "motif": "bloom",
+            "level": 0.7,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "ribbon"
+              },
+              {
+                "target": "dining",
+                "signal": "bass",
+                "effect": "curtain"
+              }
+            ]
+          },
+          {
+            "name": "strong",
+            "beat": 196,
+            "motif": "voice",
+            "level": 0.84,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "chase"
+              },
+              {
+                "target": "counter",
+                "signal": "bass",
+                "effect": "split"
+              }
+            ]
+          },
+          {
+            "name": "peak",
+            "beat": 252,
+            "motif": "bloom",
+            "level": 1,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "comet"
+              },
+              {
+                "target": "windows",
+                "signal": "drums",
+                "effect": "ribbon"
+              }
+            ]
+          },
+          {
+            "name": "gather",
+            "beat": 260,
+            "motif": "gather",
+            "level": 0.84,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "curtain"
+              },
+              {
+                "target": "dining",
+                "signal": "bass",
+                "effect": "split"
+              }
+            ]
+          },
+          {
+            "name": "rising",
+            "beat": 324,
+            "motif": "bloom",
+            "level": 0.7,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "ribbon"
+              },
+              {
+                "target": "counter",
+                "signal": "bass",
+                "effect": "curtain"
+              }
+            ]
+          },
+          {
+            "name": "soft",
+            "beat": 398,
+            "motif": "voice",
+            "level": 0.44,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "chase"
+              },
+              {
+                "target": "windows",
+                "signal": "drums",
+                "effect": "split"
+              }
+            ]
+          },
+          {
+            "name": "hush",
+            "beat": 476,
+            "motif": "drift",
+            "level": 0.32,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "ribbon"
+              },
+              {
+                "target": "dining",
+                "signal": "bass",
+                "effect": "curtain"
+              }
+            ]
+          },
+          {
+            "name": "fade",
+            "beat": 484,
+            "motif": "tide",
+            "level": 0.44,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "chase"
+              },
+              {
+                "target": "counter",
+                "signal": "bass",
+                "effect": "split"
+              }
+            ]
+          }
+        ]
+      },
+      "context": {
+        "title": "Reminder · The Weeknd",
+        "concept": "A spectral, intimate performance where the singer’s voice floats like a ghostly glow amid a pulsing, bass-driven room—windows ripple like tide, bars breathe with vocal warmth, and the floor swells with rhythmic waves.",
+        "model": "qwen3-vl-4b",
+        "palette": ["#9393ff", "#ff99ff", "#ff00ff"],
+        "cues": [
+          {
+            "name": "hush",
+            "beat": null,
+            "motif": "drift",
+            "level": 0.32,
+            "layers": []
+          },
+          {
+            "name": "soft",
+            "beat": 4,
+            "motif": "voice",
+            "level": 0.44,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "ribbon"
+              }
+            ]
+          },
+          {
+            "name": "steady",
+            "beat": 68,
+            "motif": "tide",
+            "level": 0.56,
+            "layers": [
+              {
+                "target": "windows",
+                "signal": "drums",
+                "effect": "chase"
+              },
+              {
+                "target": "dining",
+                "signal": "bass",
+                "effect": "split"
+              }
+            ]
+          },
+          {
+            "name": "rising",
+            "beat": 132,
+            "motif": "voice",
+            "level": 0.7,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "comet"
+              },
+              {
+                "target": "windows",
+                "signal": "drums",
+                "effect": "ribbon"
+              }
+            ]
+          },
+          {
+            "name": "strong",
+            "beat": 196,
+            "motif": "tide",
+            "level": 0.84,
+            "layers": [
+              {
+                "target": "dining",
+                "signal": "bass",
+                "effect": "curtain"
+              },
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "split"
+              }
+            ]
+          },
+          {
+            "name": "peak",
+            "beat": 252,
+            "motif": "bloom",
+            "level": 1,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "comet"
+              },
+              {
+                "target": "windows",
+                "signal": "drums",
+                "effect": "curtain"
+              }
+            ]
+          },
+          {
+            "name": "gather",
+            "beat": 260,
+            "motif": "gather",
+            "level": 0.84,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "ribbon"
+              },
+              {
+                "target": "dining",
+                "signal": "bass",
+                "effect": "curtain"
+              }
+            ]
+          },
+          {
+            "name": "rising",
+            "beat": 324,
+            "motif": "voice",
+            "level": 0.7,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "comet"
+              },
+              {
+                "target": "windows",
+                "signal": "drums",
+                "effect": "ribbon"
+              }
+            ]
+          },
+          {
+            "name": "steady",
+            "beat": 398,
+            "motif": "tide",
+            "level": 0.56,
+            "layers": [
+              {
+                "target": "dining",
+                "signal": "bass",
+                "effect": "split"
+              },
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "chase"
+              }
+            ]
+          },
+          {
+            "name": "soft",
+            "beat": 476,
+            "motif": "voice",
+            "level": 0.44,
+            "layers": [
+              {
+                "target": "bars",
+                "signal": "vocals",
+                "effect": "ribbon"
+              }
+            ]
+          },
+          {
+            "name": "hush",
+            "beat": 484,
+            "motif": "drift",
+            "level": 0.32,
+            "layers": []
+          }
+        ]
+      }
+    }
   }
 }

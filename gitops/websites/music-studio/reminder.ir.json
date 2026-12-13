@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "title": "Reminder · The Weeknd",
+  "timelineSha256": "23fdccd5d2ff453bc15a69c4a97296f7be489620e15aa58b196143749d8a69d4",
+  "scope": "track",
+  "method": "editorial paraphrase of criticism",
+  "reviewed": "2026-12-12",
+  "claims": [
+    {
+      "kind": "atmosphere",
+      "author": "The Independent",
+      "source": "https://www.independent.co.uk/arts-entertainment/films/reviews/the-weeknd-new-album-star-boy-review-first-impressions-tracklist-kendrick-lamar-daft-punk-future-a7438751.html",
+      "reading": "An uncanny, almost bodiless opening gives way to an easy, insistent groove and an understated voice."
+    },
+    {
+      "kind": "narrative",
+      "author": "The Independent",
+      "source": "https://www.independent.co.uk/arts-entertainment/films/reviews/the-weeknd-new-album-star-boy-review-first-impressions-tracklist-kendrick-lamar-daft-punk-future-a7438751.html",
+      "reading": "He savours the irony of being embraced by the mainstream while keeping his old unruly persona."
+    },
+    {
+      "kind": "expressed",
+      "author": "Josh Herring",
+      "source": "https://joshherring.substack.com/p/retrospect-starboy-by-the-weeknd",
+      "reading": "His rap delivery turns fame into a show of swagger."
+    }
+  ]
+}
