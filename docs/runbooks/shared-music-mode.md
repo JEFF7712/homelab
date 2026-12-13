@@ -863,7 +863,10 @@ replaces the timeline and releases audio.
 
 The two bundled demos are Stateside (168.04 s) and Reminder (218.879 s).
 Switch between Layered AI, Local AI and Section rules to compare at the
-same position. Stateside also has the original authored score. Changing
+same position. Stateside opens on **Spatial AI**, *Arrivals*, an agent
+production built on the physical axes: light flies from the windows toward
+the couch bars, both drops radiate from the windows and the outro carries it
+back out. It also has the original authored score. Changing
 songs releases the recording. Choose **Play with Music Assistant** to hear
 either demo at the current position. The browser searches the library by
 title, checks artist and length, then buffers one stereo recording in the tab
