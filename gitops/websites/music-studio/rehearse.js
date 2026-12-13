@@ -95,8 +95,9 @@ function paint(t) {
   // the vertical bars off the couch wall. Keep every LED in score order.
   ctx.clearRect(0, 0, 1200, 600);
   ctx.textAlign = "center";
-  ctx.font = "600 31px system-ui";
-  ctx.fillStyle = "#dee2f3";
+  ctx.font = "500 22px ui-monospace, Menlo, Consolas, monospace";
+  ctx.letterSpacing = "5px";
+  ctx.fillStyle = "#8b8f9c";
   const X = (x) => 855 + x * 154;
   const Y = (y, z) => 395 + z * 63 - y * 70;
   const rows = show.positions3d;
@@ -105,12 +106,12 @@ function paint(t) {
     ["Windows", center(0, 1), $("#bars").value + " couch bars", center(2, -3)],
     ["Dining", center(-2), "Counter", center(-1)],
   ];
-  ctx.setLineDash([7, 10]);
+  ctx.setLineDash([2, 8]);
   ctx.lineWidth = 2;
-  ctx.strokeStyle = "#41465b";
+  ctx.strokeStyle = "#3a3d48";
   for (const [far, a, near, b] of pairs) {
-    ctx.fillText(far, X(a), 57);
-    ctx.fillText(near, X(b), 520);
+    ctx.fillText(far.toUpperCase(), X(a), 57);
+    ctx.fillText(near.toUpperCase(), X(b), 520);
     ctx.beginPath();
     ctx.moveTo(X(a), 145);
     ctx.lineTo(X(b), 305);
@@ -122,16 +123,14 @@ function paint(t) {
     ctx.beginPath();
     for (const [x, y, z] of points) ctx.lineTo(X(x), Y(y, z));
     ctx.lineWidth = 18;
-    ctx.lineCap = "round";
-    ctx.strokeStyle = "#45495f";
+    ctx.lineCap = "square";
+    ctx.strokeStyle = "#1b1d24";
     ctx.stroke();
     for (const [x, y, z] of points) {
       ctx.fillStyle = ctx.shadowColor =
         "rgb(" + rgb[p++] + "," + rgb[p++] + "," + rgb[p++] + ")";
       ctx.shadowBlur = 10;
-      ctx.beginPath();
-      ctx.arc(X(x), Y(y, z), 6.5, 0, Math.PI * 2);
-      ctx.fill();
+      ctx.fillRect(X(x) - 5.5, Y(y, z) - 5.5, 11, 11);
     }
     ctx.shadowBlur = 0;
   }
