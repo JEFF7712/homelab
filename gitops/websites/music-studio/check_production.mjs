@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
-import { inspect, validate, revise, preview } from "./production.mjs";
-import { compile } from "./score.js";
+import { inspect, validate, revise, preview, clip } from "./production.mjs";
+import { motion, motionIssues } from "./motion.mjs";
+import { compile, playgroundTimeline } from "./score.js";
 import { review } from "./director.mjs";
 import shows from "./shows.json" with { type: "json" };
 
@@ -90,4 +91,86 @@ test("echo moves with the stem and leaves other fixture groups untouched", () =>
   assert.ok(!changed(1).some(Boolean));
   assert.ok(changed(66).some(Boolean));
   assert.notDeepEqual(changed(66), changed(66.5));
+});
+
+// One cue on the playground clock, optionally with a faster beat grid.
+function probe(cue, step = 0.5) {
+  const clock = playgroundTimeline(32);
+  clock.beats = Array.from({ length: 32 / step }, (_, i) => i * step);
+  return {
+    timeline: clock,
+    score: {
+      title: "Probe",
+      palette: ["#3040ff", "#ff4080", "#40ffd0"],
+      cues: [{ beat: null, name: "Probe", level: 1, ...cue }],
+    },
+  };
+}
+const pulse = { target: "room", signal: "drums", effect: "pulse", gain: 1 };
+test("flag more than three room-wide flashes a second and pass slower pulses", () => {
+  const fast = probe(
+    { motif: "drift", layers: [{ ...pulse, beats: 1 }] },
+    0.25,
+  );
+  const { flashes } = motion(fast);
+  assert.equal(flashes.length, 1);
+  assert.ok(flashes[0].start < 2 && flashes[0].end > 28);
+  assert.match(motionIssues(fast).join(" "), /flashes per second/);
+  for (const [beats, step] of [
+    [1, 0.5],
+    [2, 0.25],
+  ])
+    assert.deepEqual(
+      motion(probe({ motif: "drift", layers: [{ ...pulse, beats }] }, step))
+        .flashes,
+      [],
+    );
+});
+test("flag a long phrase that barely moves until a travelling layer joins it", () => {
+  const frozen = probe({ motif: "voice" });
+  assert.deepEqual(
+    motion(frozen).still.map((s) => s.cue),
+    [1],
+  );
+  assert.match(review(frozen).join(" "), /barely move/);
+  const moving = probe({
+    motif: "voice",
+    layers: [
+      { target: "room", signal: "other", effect: "comet", axis: "depth" },
+    ],
+  });
+  assert.deepEqual(motion(moving).still, []);
+});
+test("clip frames show the room plan at the rendered values and mark cue starts", () => {
+  const png = clip(bundle, 186, 190, 8);
+  const width = png.readUInt32BE(16),
+    height = png.readUInt32BE(20);
+  assert.deepEqual([width, height], [1200, 480]);
+  const raw = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
+  const red = (x, y) => raw[y * (1 + 3 * width) + 1 + 3 * x];
+  // Brightest LED red in each tile, skipping the cue edge and time bar.
+  const show = compile(timeline, score);
+  for (let f = 0; f < 8; f++) {
+    const ox = (f % 4) * 300,
+      oy = Math.floor(f / 4) * 240;
+    let high = 0;
+    for (let y = 3; y < 226; y++)
+      for (let x = 0; x < 300; x++) high = Math.max(high, red(ox + x, oy + y));
+    const { rgb } = show.frame(186 + (4 * f) / 7);
+    let expected = 30;
+    for (let j = 0; j < rgb.length; j += 3)
+      expected = Math.max(expected, rgb[j]);
+    assert.equal(high, expected, "frame " + f);
+  }
+  const edge = (f) => red((f % 4) * 300 + 150, Math.floor(f / 4) * 240);
+  const cue = show.scenes.findIndex((s) => s.start > 186 && s.start < 190);
+  assert.ok(cue > 0);
+  const first = Math.ceil(((show.scenes[cue].start - 186) / 4) * 7);
+  assert.equal(edge(first), 255);
+  // The first frame is always marked; frames inside a cue are not.
+  assert.equal(edge(0), 255);
+  assert.ok(first > 1);
+  assert.equal(edge(first - 1), 14);
+  assert.throws(() => clip(bundle, 186, 190, 1), /frames/);
+  assert.throws(() => clip(bundle, 186, 190, 49), /frames/);
 });

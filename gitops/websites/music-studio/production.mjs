@@ -6,6 +6,7 @@ import { compile, inspect, range } from "./score.js";
 export { inspect };
 import { review } from "./director.mjs";
 import { interpretation } from "./musicir.mjs";
+import { motion } from "./motion.mjs";
 
 async function json(path) {
   return JSON.parse(await readFile(path, "utf8"));
@@ -88,6 +89,75 @@ export function preview(bundle, start, end, bars = 4) {
     const x = Math.floor((width * (s.start - a)) / (b - a));
     for (let y = 0; y < 10; y++) line(x, y, 255, 255, 255);
   }
+  return png(width, height, raw);
+}
+
+// Room plan frames, read left to right then down. Lounge is left, kitchen
+// right, windows and dining at the top, bars and counter at the bottom.
+// Bars rise upward from their base. The bar under each frame shows its
+// position in the interval; a white top edge marks the first frame of a cue.
+export function clip(bundle, start, end, frames = 12, bars = 4) {
+  const show = compile(bundle.timeline, bundle.score, Number(bars));
+  const [a, b] = range(show.duration, start, end);
+  frames = Number(frames);
+  if (!Number.isInteger(frames) || frames < 2 || frames > 48)
+    throw Error("Choose 2 to 48 frames");
+  const fw = 300,
+    fh = 240,
+    columns = 4,
+    rows = Math.ceil(frames / columns);
+  const width = fw * columns,
+    height = fh * rows,
+    stride = 1 + 3 * width;
+  const raw = Buffer.alloc(height * stride);
+  const put = (x, y, r, g, bl) => {
+    if (x < 0 || y < 0 || x >= width || y >= height) return;
+    const k = y * stride + 1 + 3 * x;
+    raw[k] = Math.max(raw[k], r);
+    raw[k + 1] = Math.max(raw[k + 1], g);
+    raw[k + 2] = Math.max(raw[k + 2], bl);
+  };
+  // Only the upright bars rise; rails and the counter keep their plan position.
+  const points = show.positions3d.flatMap((path, i) =>
+    path.map(([x, y, z]) => [
+      10 + ((x + 4.75) / 6.35) * (fw - 20),
+      14 +
+        ((z + 2.3) / 4.5) * (fh - 44) -
+        (show.fixtures[i][2] ? (y - path[0][1]) * 60 : 0),
+    ]),
+  );
+  let scene = -1;
+  for (let f = 0; f < frames; f++) {
+    const t = a + ((b - a) * f) / (frames - 1);
+    const { rgb, index } = show.frame(Math.min(t, show.duration));
+    const ox = (f % columns) * fw,
+      oy = Math.floor(f / columns) * fh;
+    for (let y = 0; y < fh; y++)
+      for (let x = 0; x < fw; x++) put(ox + x, oy + y, 14, 15, 22);
+    for (const [j, p] of points.entries()) {
+      const [px, py] = p.map(Math.round);
+      // Dim pixels stay visible as outlines of the fixture.
+      const c = [0, 1, 2].map((k) => Math.max(rgb[j * 3 + k], 30));
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) put(ox + px + dx, oy + py + dy, ...c);
+    }
+    const filled = Math.round(((t - a) / (b - a)) * (fw - 20));
+    for (let x = 0; x < fw - 20; x++)
+      for (let y = fh - 14; y < fh - 8; y++)
+        put(
+          ox + 10 + x,
+          oy + y,
+          ...(x <= filled ? [150, 150, 170] : [45, 45, 55]),
+        );
+    if (index !== scene)
+      for (let x = 0; x < fw; x++)
+        for (let y = 0; y < 3; y++) put(ox + x, oy + y, 255, 255, 255);
+    scene = index;
+  }
+  return png(width, height, raw);
+}
+
+function png(width, height, raw) {
   return Buffer.concat([
     Buffer.from("89504e470d0a1a0a", "hex"),
     chunk(
@@ -113,11 +183,13 @@ async function main([action, file, ...args]) {
   }
   if (action === "revise") return revise(await json(file), await json(args[0]));
   if (action === "preview") return preview(await json(file), ...args);
+  if (action === "clip") return clip(await json(file), ...args);
   if (action === "check") {
     const bundle = validate(await json(file));
     const show = compile(bundle.timeline, bundle.score);
     return {
       warnings: review(bundle),
+      motion: motion(bundle),
       cues: show.scenes.map(({ name, beat, start }, i) => {
         const end = show.scenes[i + 1]?.start ?? show.duration;
         let count = 0,
@@ -141,7 +213,7 @@ async function main([action, file, ...args]) {
       }),
     };
   }
-  throw Error("Choose inspect, build, check, preview or revise");
+  throw Error("Choose inspect, build, check, preview, clip or revise");
 }
 if (
   process.argv[1] &&
