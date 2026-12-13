@@ -1,8 +1,13 @@
+import { surfaces, mapped, mirrorWindows, batch, cushion } from "/surfaces.js";
+import { optics } from "/optics.js";
+import { dress } from "/interior.js";
+
 import { installWalk } from "/walk.js";
-import { installLighting } from "/light.js";
+import { installLighting, floorContacts } from "/light.js";
 import * as T from "/three.js";
 const { OrbitControls, RoundedBoxGeometry } = T;
-export async function createRoom({ walking = true, initial = "Windows" } = {}) {
+export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
+  let dirty = true;
   const scan = await fetch("/room.json").then((r) => r.json());
   const $ = (s) => document.querySelector(s),
     main = $("main"),
@@ -11,8 +16,13 @@ export async function createRoom({ walking = true, initial = "Windows" } = {}) {
     r = new T.WebGLRenderer({ antialias: true, preserveDrawingBuffer: false });
   main.append(r.domElement);
   r.setClearColor(0x12141e);
-  let dirty = true;
   let orbit = new OrbitControls(cam, r.domElement);
+  const quality = $("#quality");
+  const cinematic = () =>
+    quality
+      ? quality.value === "cinema"
+      : !matchMedia("(pointer:coarse)").matches &&
+        r.extensions.has("EXT_color_buffer_float");
   function resize() {
     dirty = true;
     let w = main.clientWidth,
@@ -21,7 +31,10 @@ export async function createRoom({ walking = true, initial = "Windows" } = {}) {
     const scale = $("#scale")?.value ?? "auto";
     r.setPixelRatio(
       scale === "auto"
-        ? Math.min(devicePixelRatio, Math.sqrt(2600000 / (w * h)))
+        ? Math.min(
+            devicePixelRatio,
+            Math.sqrt((cinematic() ? 2300000 : 960000) / (w * h)),
+          )
         : scale === "native"
           ? devicePixelRatio
           : +scale,
@@ -33,9 +46,28 @@ export async function createRoom({ walking = true, initial = "Windows" } = {}) {
   }
   new ResizeObserver(resize).observe(main);
   if ($("#scale")) $("#scale").onchange = resize;
-  let mat = (c) => new T.MeshLambertMaterial({ color: c, side: T.DoubleSide });
+  if (quality) quality.onchange = resize;
+  if (
+    matchMedia("(pointer:coarse)").matches ||
+    !r.extensions.has("EXT_color_buffer_float")
+  ) {
+    if (quality) quality.value = "fast";
+  }
+  const surface = surfaces(),
+    panes = [];
+  function mat(c) {
+    if (c.isMaterial) return c;
+    if ([0x294456, 0x91919d, 0xc4b5ad, 0xcb592b].includes(c))
+      return surface(c === 0x294456 ? 0x467e70 : c, "fabric");
+    if (c === wood || c === 0xb58761)
+      return surface(c === wood ? 0xd3ad88 : 0xe2bd98, "wood");
+    if (c === cream) return surface(c, "wall");
+    if (c === ink) return surface(0x363139, "metal");
+    return surface(c);
+  }
   function add(g, c, x = 0, y = 0, z = 0) {
-    let m = new T.Mesh(g, c.isMaterial ? c : mat(c));
+    const material = mat(c);
+    let m = new T.Mesh(mapped(g, material), material);
     m.position.set(x, y, z);
     m.receiveShadow = true;
     m.castShadow = true;
@@ -44,7 +76,11 @@ export async function createRoom({ walking = true, initial = "Windows" } = {}) {
   }
   function box(x, y, z, w, h, d, c, b = 0) {
     return add(
-      b ? new RoundedBoxGeometry(w, h, d, 2, b) : new T.BoxGeometry(w, h, d),
+      b && mat(c).userData.surface === "fabric"
+        ? cushion(w, h, d, b)
+        : b
+          ? new RoundedBoxGeometry(w, h, d, 2, b)
+          : new T.BoxGeometry(w, h, d),
       c,
       x,
       y,
@@ -76,7 +112,7 @@ export async function createRoom({ walking = true, initial = "Windows" } = {}) {
         k.startsWith("Wall")
           ? cream
           : k == "Floor0"
-            ? wood
+            ? surface(0xf6e8df, "floor")
             : k.startsWith("Door") ||
                 (k.startsWith("Storage") && k != "Storage9")
               ? wood
@@ -101,6 +137,7 @@ export async function createRoom({ walking = true, initial = "Windows" } = {}) {
         );
       }
       frame(0, y, L, h, 0x101732, 0.025);
+      if (!side) panes.push(new T.PlaneGeometry(L, h).translate(x, y, 0));
       for (let s of [-1, 1]) {
         frame((s * L) / 2, y, 0.04, h, wood);
         frame(0, y + (s * h) / 2, L + 0.08, 0.045, cream, 0.16);
@@ -111,10 +148,9 @@ export async function createRoom({ walking = true, initial = "Windows" } = {}) {
         frame(0, y + h / 2 - 0.04 * n, L, 0.028, cream, 0.12);
     }
   }
+  const reflection = mirrorWindows(scene, panes, () => cinematic());
   const ceiling = box(-0.8, 2.54, 1.3, 9.5, 0.06, 7.8, cream);
-  box(-3.38, 0.009, -0.28, 2.87, 0.018, 2.43, 0x878293);
-  for (let i = 0; i < 20; i++)
-    box(-3.38, 0.02, -1.45 + 0.12 * i, 2.8, 0.002, 0.013, 0xaaa7ae);
+  box(-3.38, 0.009, -0.28, 2.87, 0.018, 2.43, surface(0xd8d4dc, "rug"));
   function couch(x, z, n, dir, c) {
     box(x, 0.23, z, n * 0.7 + 0.2, 0.32, 0.88, c, 0.07);
     box(x, 0.6, z + dir * 0.36, n * 0.7 + 0.2, 0.66, 0.2, c, 0.08);
@@ -134,10 +170,10 @@ export async function createRoom({ walking = true, initial = "Windows" } = {}) {
   for (let x of [-3, -2.42])
     box(x, 0.72, -1.78, 0.42, 0.4, 0.18, 0xcb592b, 0.07).rotation.z = x + 2.8;
   couch(-4.13, -1.81, 1, -1, 0xc4b5ad);
-  disk(-3.1, 0.46, -0.54, 0.49, 0.06, ink);
+  disk(-3.1, 0.46, -0.54, 0.49, 0.06, surface(0x645653, "wood"));
   disk(-3.1, 0.23, -0.54, 0.09, 0.46, ink);
   box(-5.22, 0.79, -0.88, 0.1, 0.63, 1.12, ink);
-  box(-5.16, 0.79, -0.88, 0.012, 0.58, 1.07, 0x0b101a);
+  box(-5.16, 0.79, -0.88, 0.012, 0.58, 1.07, surface(0x0b101a, "screen"));
   for (let n = 0; n < 5; n++)
     box(-1.21, 0.09 + n * 0.445, -1.87, 0.73, 0.055, 0.68, ink);
   for (let x of [-1.54, -0.88])
@@ -160,7 +196,7 @@ export async function createRoom({ walking = true, initial = "Windows" } = {}) {
       wood,
     ).rotation.y = a;
   }
-  box(0.58, 1.115, 1.64, 2.24, 0.055, 1.05, cream, 0.025);
+  box(0.58, 1.115, 1.64, 2.24, 0.055, 1.05, surface(0xf7f6ee, "stone"), 0.025);
   disk(-5, 0.02, -1.88, 0.16, 0.04, ink);
   disk(-5, 0.8, -1.88, 0.018, 1.6, ink);
   let shade = disk(-5, 1.61, -1.88, 0.164, 0.25, cream);
@@ -176,7 +212,8 @@ export async function createRoom({ walking = true, initial = "Windows" } = {}) {
   r.shadowMap.enabled = true;
   r.shadowMap.type = T.PCFShadowMap;
   lamp.castShadow = true;
-  lamp.shadow.mapSize.set(512, 512);
+  lamp.shadow.mapSize.set(768, 768);
+  lamp.shadow.radius = 3;
   lamp.shadow.bias = -0.004;
   lamp.shadow.normalBias = 0.022;
   shade.castShadow = false;
@@ -185,6 +222,9 @@ export async function createRoom({ walking = true, initial = "Windows" } = {}) {
   const walk = walking
     ? installWalk(scene, cam, orbit, ceiling, r.domElement)
     : null;
+  dress({ scene, box, add, disk, surface });
+  const contacts = floorContacts(scene);
+  batch(scene, ceiling);
   let views = {
     Windows: [-3.27, 1.28, 1.03, -3.27, 1.37, -2.2],
     Dining: [-0.24, 1.46, 0.94, -0.24, 1.33, -2.2],
@@ -257,7 +297,10 @@ export async function createRoom({ walking = true, initial = "Windows" } = {}) {
   const fixtures = [];
   function fixture(id, area, bulb, mesh, intensity) {
     fixtures.push({ id, area, bulb, mesh, intensity });
-    if (mesh) mesh.castShadow = false;
+    if (mesh) {
+      mesh.castShadow = false;
+      mesh.material = mesh.material.clone();
+    }
   }
   fixture("lamp", 2, lamp, shade, 1.15);
   for (const x of [0.05, 1.25]) {
@@ -313,25 +356,31 @@ export async function createRoom({ walking = true, initial = "Windows" } = {}) {
     }
   }
 
-  const update = installLighting(scene, strips);
-  function illuminate(rgb, exposure) {
+  const update = installLighting(scene, strips, contacts);
+  const render = optics(r, scene, cam);
+  let exposure = 1;
+  function illuminate(rgb, level) {
     dirty = true;
-    update(rgb, exposure);
+    exposure = level;
+    update(rgb);
   }
-
   function setBars(count) {
     rails.forEach(({ housing, strip }, i) => {
       const visible = count === 8 || (i >= 2 && i < 6);
-      housing.visible = strip.core.visible = strip.glow.visible = visible;
+      if (housing.visible !== visible) dirty = true;
+      housing.visible = strip.core.visible = visible;
     });
   }
   function draw(dt, areas, ambient) {
     if (!walking && !dirty) return;
     dirty = false;
-    sky.intensity = 0.025 + ambient * 0.038;
+    sky.intensity = 0.03 + ambient * 0.033;
     walk?.tick(dt);
     roomLights(walking ? 1 - Math.exp(-dt / 0.55) : 1, areas);
-    r.render(scene, cam);
+    reflection.visible = cinematic() && cam.position.y < 2.51;
+    for (const strip of strips)
+      strip.core.material.uniforms.ambient.value = 0.012 + sky.intensity * 0.23;
+    render(exposure, Number($("#bloom")?.value ?? 56) / 100, cinematic());
   }
   return { illuminate, draw, setBars, rails };
 }

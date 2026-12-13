@@ -2,10 +2,9 @@
 // inverse-square irradiance against axial position and distance from that
 // axis, then apply the receiving surface's cosine in world space.
 import * as T from "/three.js";
-const WIDTH = 160,
-  ROWS = 24;
-const gamma = Float32Array.from({ length: 256 }, (_, i) => (i / 255) ** 2.8);
-
+import { emitted } from "/diffusion.js";
+const WIDTH = 128,
+  ROWS = 20;
 function segment(start, end, offset, count, shared) {
   const axis = end.clone().sub(start),
     length = axis.length();
@@ -47,47 +46,64 @@ function illuminate(seg, rgb, data, base) {
   }
 }
 
-function emitters(scene, points) {
-  const count = points.length;
-  const core = new T.InstancedMesh(
-    new T.BoxGeometry(0.009, 0.009, 0.009),
-    new T.MeshBasicMaterial(),
-    count,
+// Addressable LEDs illuminate a continuous opal cover. Convolve in linear
+// light along the actual cable, including the corner under the counter.
+function diffuser(scene, strip) {
+  const { curve, n } = strip;
+  const data = new Uint8Array(n * 4);
+  const pixels = new T.DataTexture(
+    data,
+    n,
+    1,
+    T.RGBAFormat,
+    T.UnsignedByteType,
   );
-  const glow = new T.InstancedMesh(
-    new T.PlaneGeometry(0.19, 0.19),
-    new T.ShaderMaterial({
-      transparent: true,
-      depthWrite: false,
-      blending: T.AdditiveBlending,
-      vertexShader: `varying vec2 vUv; varying vec3 tint;
-  void main(){
-    tint=instanceColor;vUv=uv*2.-1.;
-    vec4 center=modelViewMatrix*instanceMatrix*vec4(0.,0.,0.,1.);
-    center.xy+=position.xy;
-    gl_Position=projectionMatrix*center;
-  }`,
-      fragmentShader: `varying vec2 vUv; varying vec3 tint;
-  void main(){
-    float d=dot(vUv,vUv);
-    float alpha=exp(-d*105.)*1.5+exp(-d*7.)*.065;
-    gl_FragColor=vec4(sqrt(tint),alpha);
-  }`,
-    }),
-    count,
+  pixels.magFilter = pixels.minFilter = T.LinearFilter;
+  const material = new T.ShaderMaterial({
+    uniforms: {
+      pixels: { value: pixels },
+      count: { value: n },
+      ambient: { value: 0.1 },
+    },
+    vertexShader: `
+      varying float along; varying vec3 N,V;
+      void main(){
+        along=uv.x;
+        vec4 p=modelViewMatrix*vec4(position,1.);
+        N=normalMatrix*normal;V=-p.xyz;
+        gl_Position=projectionMatrix*p;
+      }`,
+    fragmentShader: `
+      uniform sampler2D pixels;
+      uniform float count,ambient;
+      varying float along; varying vec3 N,V;
+      vec3 sampleLED(float x){
+        vec3 s=texture2D(pixels,vec2((x+.5)/count,.5)).rgb;
+        return s*s;
+      }
+      void main(){
+        float x=along*(count-1.);
+        vec3 energy=sampleLED(x);
+        float cosine=max(0.,dot(normalize(N),normalize(V)));
+        vec3 milky=vec3(.86,.89,.95)*ambient*(.38+.62*cosine);
+        vec3 radiance=energy*(31.+40.*sqrt(cosine));
+        gl_FragColor=vec4(milky+radiance,1.);
+      }`,
+  });
+  const core = new T.Mesh(
+    new T.TubeGeometry(
+      curve,
+      strip.id === "counter" ? 160 : 2,
+      0.0095,
+      12,
+      false,
+    ),
+    material,
   );
-  for (let i = 0; i < count; i++) {
-    const matrix = new T.Matrix4().setPosition(points[i]);
-    core.setMatrixAt(i, matrix);
-    glow.setMatrixAt(i, matrix);
-    core.setColorAt(i, new T.Color(0));
-    glow.setColorAt(i, new T.Color(0));
-  }
-  scene.add(core, glow);
-  return { core, glow };
+  scene.add(core);
+  return { core, data, pixels };
 }
-
-export function installLighting(scene, strips) {
+export function installLighting(scene, strips, contacts) {
   const segments = [];
   let barWeights;
   let total = 0;
@@ -97,7 +113,7 @@ export function installLighting(scene, strips) {
     const points = Array.from({ length: strip.n }, (_, i) =>
       strip.curve.getPoint(i / (strip.n - 1)),
     );
-    Object.assign(strip, emitters(scene, points));
+    Object.assign(strip, diffuser(scene, strip));
     // Keep the bend's LEDs in physical order. Split the table at the corner.
     const bend =
       strip.id === "counter" ? points.findIndex((p) => p.z > 1.13) : -1;
@@ -140,36 +156,60 @@ export function installLighting(scene, strips) {
   const sample = segments
     .map(
       ({ start, axis, length }, i) =>
-        `spill+=rail(world,normalW,${vec(start)},${vec(axis)},${length.toFixed(5)},${i}.0);`,
+        `spill+=rail(world,normalW,roughnessFactor,highlights,${vec(start)},${vec(axis)},${length.toFixed(5)},${i}.0);`,
     )
     .join("\n");
   const shaderCode = `
    varying vec3 world;
-   uniform sampler2D emission;
-   vec3 rail(vec3 p,vec3 n,vec3 a,vec3 axis,float len,float row){
+   uniform sampler2D emission,contacts;
+   vec3 rail(vec3 p,vec3 n,float rough,inout vec3 highlights,vec3 a,vec3 axis,float len,float row){
      float x=clamp(dot(p-a,axis),0.,len);
      vec3 delta=a+x*axis-p;
      float d=max(.018,length(delta));
      float v=clamp(log(d/.018)/log(320.),0.,1.);
      vec2 uv=vec2((x/len*${WIDTH - 1}.+.5)/${WIDTH}.,(row*${ROWS}.+.5+${ROWS - 1}.*v)/${ROWS * segments.length}.);
      vec3 flux=texture2D(emission,uv).rgb*5.1;
-     float incidence=max(0.,dot(n,delta)/d);
+     float incidence=clamp(dot(n,delta)/d,0.,1.);
      // Backscatter from trim and diffuse interreflection.
      float bounce=.065+.14*smoothstep(.12,1.8,d);
      float visibility=1.;
      if(row<3. && p.z>1.4) visibility*=1.-.9*smoothstep(.6,1.3,p.z-1.4);
      if(row>=3. && row<5.) {
         // Counter lip shields the ceiling and cabinet backs.
-        visibility*=1.-.91*smoothstep(1.09,1.18,p.y);
+        float softness=.045+.34*d;
+        visibility*=1.-.91*smoothstep(1.13-softness,1.13+softness,p.y);
         if(row==3.) visibility*=1.-.92*smoothstep(1.28,1.48,p.z);
         else visibility*=1.-.92*smoothstep(-.35,-.18,p.x);
      }
-     return flux*flux*(incidence*.72+bounce)*visibility*(1.-smoothstep(3.,5.7,d));
+     // Attenuate the light behind the sofa backs and kitchen island.
+     if(row>=5.){
+        float seat=smoothstep(1.98,2.6,-p.x)*(1.-smoothstep(4.7,5.,-p.x));
+        float shadow=smoothstep(.14,.78,p.z)*(1.-smoothstep(.36,1.,p.y));
+        visibility*=1.-.93*seat*shadow;
+     }
+     vec3 light=flux*flux*visibility*(1.-smoothstep(3.,5.7,d));
+     if(rough<.65){
+       // Approximate the reflected solid angle of a finite luminous cylinder.
+     vec3 ray=reflect(normalize(p-cameraPosition),n);
+     float k=dot(ray,axis);
+     vec3 perp=ray-k*axis;
+     float reach=max(0.,dot(delta,perp)/max(.002,dot(perp,perp)));
+     vec3 q=p+reach*ray;
+     float u=clamp(dot(q-a,axis),0.,len);
+     float miss=length(q-a-axis*u);
+     float width=.012+reach*rough*rough*.44;
+     float spec=pow(max(0.,1.-rough),3.)*max(0.,incidence)*.35/(1.+miss*miss/(width*width));
+
+       highlights+=spec*light*2.2;
+     }
+     float indirect=bounce*(.6+.68*smoothstep(.16,.85,d));
+     return light*(incidence*(.34+.32*smoothstep(.12,.66,d))+indirect);
    }
  `;
   scene.traverse((m) => {
-    if (!m.material?.isMeshLambertMaterial) return;
+    if (!m.material?.isMeshStandardMaterial) return;
     m.material.onBeforeCompile = (shader) => {
+      shader.uniforms.contacts = { value: contacts };
       shader.uniforms.emission = { value: map };
       shader.vertexShader =
         "varying vec3 world;\n" +
@@ -183,37 +223,46 @@ export function installLighting(scene, strips) {
           "#include <opaque_fragment>",
           `
        vec3 normalW=inverseTransformDirection(normal,viewMatrix);
-       vec3 spill=vec3(0.);
+       if(any(isnan(normalW))) normalW=vec3(0.,1.,0.);
+       if(any(isnan(outgoingLight))||any(isinf(outgoingLight)))outgoingLight=diffuseColor.rgb*.13;
+       vec3 spill=vec3(0.),highlights=vec3(0.);
        ${sample}
        float contact=min(min(abs(world.z+2.28),abs(world.x+5.38)),min(abs(world.y),abs(world.y-2.51)));
        float ao=.78+.22*smoothstep(.0,.17,contact);
-       outgoingLight=ao*(outgoingLight+diffuseColor.rgb*spill);
-       outgoingLight=outgoingLight/(1.+.55*outgoingLight);
+       if(world.y<.045)ao*=texture2D(contacts,(world.xz+vec2(5.6,2.55))*.1).r;
+       if(abs(world.y-.49)<.0015 && length(world.xz-vec2(-3.1,-.54))<.49){
+         ao*=.42+.58*smoothstep(.03,.14,length(world.xz-vec2(-2.89,-.42)));
+         ao*=.44+.56*smoothstep(-.025,.053,max(abs(world.x+3.22)-.106,abs(world.z+.55)-.08));
+       }
+       float facing=clamp(dot(normalW,normalize(cameraPosition-world)),0.,1.);
+       vec3 sheen=vec3(.0);
+       if(roughnessFactor>.88) {
+         // Wall bounce tints the upper cushions, with less fill deep in the seats.
+         float a=1.-smoothstep(.38,.60,abs(world.z-1.16));
+         float b=1.-smoothstep(.42,.7,abs(world.z+1.8));
+         float back=max(a,b)*smoothstep(1.3,2.,-world.x);
+         ao*=1.-back*.36*(1.-smoothstep(.42,.78,world.y));
+         sheen+=spill*(.029+.058*back*smoothstep(.51,.92,world.y));
+       }
+       if(roughnessFactor>.88) sheen+=.14*pow(1.-facing,3.)*(outgoingLight+spill);
+       outgoingLight=ao*(outgoingLight+diffuseColor.rgb*spill+sheen+highlights);
        #include <opaque_fragment>
      `,
         );
     };
   });
   const rgb = new Float32Array(total * 3),
-    color = new T.Color();
-  return function update(frame, exposure) {
-    let current = 0;
-    for (let i = 0; i < rgb.length; i++) {
-      rgb[i] = gamma[frame[i]];
-      if (i < 309) current += (rgb[i] * 55) / 3;
-    }
-    // The 12 V strips stay below their limits even at full white.
-    const gain = Math.min(1, 4000 / Math.max(1, current));
-    for (let i = 0; i < rgb.length; i++)
-      rgb[i] *= exposure * (i < 309 ? gain : 1);
+    linear = new Float32Array(total * 3);
+  return function update(frame) {
+    emitted(frame, linear, rgb, strips);
     for (const strip of strips) {
-      const { n, offset, core, glow } = strip;
-      for (let j = 0; j < n; j++) {
-        color.fromArray(rgb, 3 * (offset + j));
-        glow.setColorAt(j, color);
-        core.setColorAt(j, color.multiplyScalar(35));
+      for (let j = 0; j < strip.n; j++) {
+        for (let k = 0; k < 3; k++)
+          strip.data[j * 4 + k] = Math.round(
+            255 * Math.sqrt(rgb[3 * (strip.offset + j) + k]),
+          );
       }
-      core.instanceColor.needsUpdate = glow.instanceColor.needsUpdate = true;
+      strip.pixels.needsUpdate = true;
     }
     segments.forEach((seg, i) => {
       const base = i * WIDTH * ROWS * 4;
@@ -222,4 +271,47 @@ export function installLighting(scene, strips) {
     });
     map.needsUpdate = true;
   };
+}
+
+// Bake contact attenuation into a floor-plane map from the static geometry.
+// Low furniture gives a tight shadow, lifted surfaces a wider penumbra.
+export function floorContacts(scene) {
+  const size = 1024,
+    scale = size / 10;
+  const canvas = document.createElement("canvas");
+  canvas.width = canvas.height = size;
+  const c = canvas.getContext("2d");
+  c.fillStyle = "white";
+  c.fillRect(0, 0, size, size);
+  scene.updateMatrixWorld(true);
+  for (const m of scene.children) {
+    if (!m.isMesh || !m.material.isMeshStandardMaterial) continue;
+    const g = m.geometry;
+    if (!g.boundingBox) g.computeBoundingBox();
+    const { min, max } = g.boundingBox.clone().applyMatrix4(m.matrixWorld);
+    if (max.y < 0.035 || min.y > 0.84 || min.y < -0.3) continue;
+    const w = (max.x - min.x) * scale,
+      h = (max.z - min.z) * scale;
+    if (w > size * 0.96 || h > size * 0.96) continue;
+    const x = (min.x + 5.6) * scale,
+      z = (min.z + 2.55) * scale;
+    for (const [spread, strength] of [
+      [0.028, 0.61],
+      [0.14, 0.38],
+    ]) {
+      c.filter =
+        "blur(" +
+        Math.max(1, (spread + Math.max(0, min.y) * 0.48) * scale) +
+        "px)";
+      c.fillStyle = "rgba(0,0,0," + strength / (1 + min.y * 4) + ")";
+      if (g.type === "CylinderGeometry") {
+        c.beginPath();
+        c.ellipse(x + w / 2, z + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
+        c.fill();
+      } else c.fillRect(x, z, w, h);
+    }
+  }
+  const texture = new T.CanvasTexture(canvas);
+  texture.flipY = false;
+  return texture;
 }

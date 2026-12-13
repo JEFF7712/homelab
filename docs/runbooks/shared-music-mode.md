@@ -971,14 +971,25 @@ The 60 Hz analysis stream drives one render per tick, while the physical
 LedFx devices request 62 Hz. Random sparks, frame timing and transitions
 can differ. Pins are local to the tab.
 
-The renderer uses WLED colour gamma 2.8, an approximate 4 A window limiter,
-and a distance table that sums each LED's light in linear RGB. Wall and
-ceiling spill, fixture locations and brightness are estimates. The sign
-control previews its glow. Exposure and render scale affect only the view.
-The room model uses the scan for the door width and equal window rail heights.
+Studio opens in Lounge. Cinema adds multisample antialiasing, window
+reflections and a higher automatic resolution budget. Performance is the
+default for coarse pointers. Both use contact shading and bloom, with HDR
+when the browser supports floating-point colour targets. Exposure, bloom,
+render scale and quality affect only the view. Score rehearsal shares the
+same renderer and opens on Bars.
+
+The renderer applies WLED colour gamma 2.8 and an approximate 4 A window
+limiter. A five-tap filter models frosted covers in linear RGB, stopping at
+each physical rail end. The same light drives the cover and surrounding
+surfaces. Pixel test and the raw RGB rows still show controller addresses.
+Run `node --test gitops/websites/music-studio/check_diffusion.mjs` to check
+light spread, end caps and power limiting. Surface textures are generated
+locally. The scan supplies room geometry. Decorative detail, diffuser width,
+light falloff, brightness and fixture placement are estimates.
 
 After editing Studio assets or the director’s pure modules, run
 `python -m scripts.websites.studio` and `python -m unittest tests.test_music_studio`.
+The studio-visual ConfigMap carries the material, interior, diffusion and optics modules.
 The deterministic zip carries the pure modules into the website ConfigMap.
 After a LedFx upgrade, also exercise all effects, segment order and copy
 interpolation from gitops/websites/music-studio in the pinned LedFx image.
