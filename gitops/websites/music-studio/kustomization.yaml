@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - network-policy.yaml
+  - music-egress.yaml
   - deployment.yaml
   - service.yaml
   - app.yaml
