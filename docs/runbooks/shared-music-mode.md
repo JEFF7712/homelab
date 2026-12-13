@@ -840,7 +840,7 @@ Music Assistant streams use the vibe palette without embedded cover art.
 ### Score rehearsal
 
 [Rehearse a full song](https://music-studio.rupan.dev/score) runs locally in
-the browser. Open **Choose from Music Assistant**, search a local track and
+the browser. Open the **Music Assistant** panel (or press `/`), search a local track and
 select it to load a section draft. New analyses enter the song-timeline queue.
 Studio checks every 15 seconds. Cancel stops waiting and leaves the shared
 analysis job intact. Selecting another library result replaces the current

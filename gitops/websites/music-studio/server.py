@@ -26,6 +26,8 @@ ASSETS = {
     "/stateside.json": ("/scores/stateside.json", "application/json"),
     "/shows.json": ("/scores/shows.json", "application/json"),
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/ui.css": ("/visual/ui.css", "text/css; charset=utf-8"),
+    "/ui.js": ("/visual/ui.js", "text/javascript"),
     "/room.js": ("room.js", "text/javascript"),
     "/studio.js": ("studio.js", "text/javascript"),
     "/diffusion.js": ("/visual/diffusion.js", "text/javascript"),
