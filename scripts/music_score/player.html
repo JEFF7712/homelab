@@ -48,8 +48,43 @@
     button:disabled {
       opacity: 0.4;
     }
+    #timing {
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      margin-bottom: 1rem;
+      font-size: 14px;
+    }
+    #advance {
+      width: 5em;
+      padding: 0.5rem;
+      border-radius: 7px;
+      background: #0a0b11;
+      color: #f7f4ff;
+      border: 1px solid #50506c;
+      font: inherit;
+    }
     #stop {
       background: #ffc5bb;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: 34px;
+      image-rendering: pixelated;
+      background: #05070d;
+      border-radius: 5px;
+    }
+    aside {
+      font-size: 14px;
+      color: #b9bacb;
+      font-variant-numeric: tabular-nums;
+    }
+    #stats {
+      margin: 0.55rem 0 1.2rem;
+    }
+    [hidden] {
+      display: none;
     }
   </style>
   <small>__MODE__</small>
@@ -58,7 +93,23 @@
     <label
       >Choose the matching recording <input type="file" accept="audio/*"
     /></label>
+    <div id="instructions" hidden>
+      Listen for three tones at 2, 8 and 14 seconds. Look for amber at the left,
+      centre and right as the teal marker travels across.
+    </div>
     <audio controls></audio>
+    <canvas width="119" height="1" aria-label="Outgoing strip preview"></canvas>
+    <aside id="stats">119 pixels · awaiting output</aside>
+    <label id="timing"
+      ><input
+        type="number"
+        id="advance"
+        min="-500"
+        max="500"
+        value="0"
+        required
+      />Light advance (ms) · positive if lights lag</label
+    >
     <button disabled id="arm">Start output</button
     ><button id="stop">Release</button>
     <output role="status">Audio stays in this tab.</output>
@@ -71,43 +122,121 @@
     const audio = document.querySelector("audio"),
       arm = document.querySelector("#arm"),
       statusLine = document.querySelector("output");
+    const advance = document.querySelector("#advance");
     const session = crypto.randomUUID();
+    const calibrating = __CALIBRATE__;
+    const canvas = document.querySelector("canvas");
+    const ctx = canvas.getContext("2d");
+    const image = ctx.createImageData(canvas.width, 1);
+    const stats = document.querySelector("#stats");
+    let frames, skipped, previous, largestGap;
+    function preview(encoded) {
+      const rgb = atob(encoded);
+      for (let i = 0; i < canvas.width; i++) {
+        // Expand the quarter-scale payload only for the screen preview.
+        for (let c = 0; c < 3; c++)
+          image.data[i * 4 + c] = rgb.charCodeAt(3 * i + c) * 4;
+        image.data[i * 4 + 3] = 255;
+      }
+      ctx.putImageData(image, 0, 0);
+    }
+    function report() {
+      stats.textContent =
+        frames +
+        " sent · " +
+        skipped +
+        " late · " +
+        Math.round(largestGap) +
+        " ms longest reply gap";
+    }
     let active = false,
       valid = false,
       epoch = 0;
     async function request(action) {
+      const current = epoch;
       const r = await fetch(location.href, {
         method: "POST",
         headers: {
           "X-Session": session,
           "X-Playhead": action,
+          "X-Advance": advance.value,
           "X-Position": String(audio.currentTime),
           "X-Time": String(Date.now()),
         },
         signal: AbortSignal.timeout(1500),
       });
-      if (!r.ok) throw Error(await r.text());
+      const result = await r.text();
+      if (!r.ok) throw Error(result);
+      if (current !== epoch || action !== "frame") return;
+      if (result === "Sent") {
+        const now = performance.now();
+        if (previous !== undefined)
+          largestGap = Math.max(largestGap, now - previous);
+        previous = now;
+        frames++;
+        preview(r.headers.get("X-RGB"));
+      }
+      if (result === "Skipped") skipped++;
+      report();
+      return result;
     }
     function release(message = "Released") {
       epoch++;
+      ctx.clearRect(0, 0, canvas.width, 1);
       if (active) request("stop").catch(() => {});
+      advance.disabled = false;
       active = false;
       arm.disabled = !valid;
       statusLine.textContent = message;
     }
-    document.querySelector("input").onchange = (e) => {
+    const digest = __DIGEST__;
+    let selection = 0;
+    document.querySelector("input[type=file]").onchange = async (e) => {
       const file = e.target.files[0];
       if (!file) return;
       valid = false;
       release("Checking recording…");
-      URL.revokeObjectURL(audio.src);
+      const current = ++selection;
+      const old = audio.src;
+      audio.removeAttribute("src");
+      audio.load();
+      URL.revokeObjectURL(old);
+      if (digest) {
+        if (file.size > 256 * 1024 * 1024) {
+          statusLine.textContent = "File exceeds 256 MiB";
+          return;
+        }
+        try {
+          const hash = await crypto.subtle.digest(
+            "SHA-256",
+            await file.arrayBuffer(),
+          );
+          if (current !== selection) return;
+          const hex = Array.from(new Uint8Array(hash), (v) =>
+            v.toString(16).padStart(2, "0"),
+          ).join("");
+          if (hex !== digest) {
+            statusLine.textContent =
+              "Recording mismatch · choose the exact file used to bind this show.";
+            return;
+          }
+        } catch {
+          if (current === selection)
+            statusLine.textContent = "Could not verify this recording.";
+          return;
+        }
+      }
       audio.src = URL.createObjectURL(file);
     };
     audio.onloadedmetadata = () => {
       valid = Math.abs(audio.duration - __SECONDS__) <= 0.75;
       arm.disabled = !valid;
       statusLine.textContent = valid
-        ? "Ready · check the recording version."
+        ? calibrating
+          ? "Ready · 16 second sweep"
+          : digest
+            ? "Ready · exact file match"
+            : "Ready · check the recording version."
         : "Duration mismatch";
     };
     audio.onerror = () => {
@@ -117,13 +246,23 @@
     audio.onpause = () => {
       if (active) release();
     };
+    if (calibrating) {
+      document.querySelector("label").hidden = true;
+      document.querySelector("#instructions").hidden = false;
+      audio.src = location.pathname + "/tone.wav";
+    }
     document.querySelector("#stop").onclick = () => release();
     window.onpagehide = () => release();
     document.onvisibilitychange = () => {
       if (document.hidden && active) release();
     };
     arm.onclick = async () => {
+      if (!advance.reportValidity()) return;
+      advance.disabled = true;
       const attempt = ++epoch;
+      frames = skipped = largestGap = 0;
+      previous = undefined;
+      report();
       active = true;
       arm.disabled = true;
       statusLine.textContent = "Checking output…";
@@ -137,8 +276,17 @@
           if (attempt !== epoch) return;
           const start = performance.now();
           try {
-            if (!audio.seeking && !audio.paused) await request("frame");
-            setTimeout(tick, Math.max(0, 40 - (performance.now() - start)));
+            // Ownership checks consume the previous sample. Immediately read
+            // a fresh clock instead of losing a second frame interval.
+            const checked =
+              !audio.seeking &&
+              !audio.paused &&
+              (await request("frame")) === "Checked";
+            if (attempt === epoch)
+              setTimeout(
+                tick,
+                checked ? 0 : Math.max(0, 40 - (performance.now() - start)),
+              );
           } catch (error) {
             if (attempt === epoch) release(error.message);
           }

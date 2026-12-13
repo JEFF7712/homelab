@@ -4,7 +4,7 @@ Create a show that feels written for a particular recording and room. A listener
 should recognize the chorus when its visual motif returns, feel the build before
 the drop and see the finale develop something introduced earlier.
 
-Reviewed 2026-12-12 for the single-strip player.
+Reviewed 2026-12-13 for single-strip calibration and playback recovery.
 Update this page when a milestone changes. Record the date, evidence and remaining
 limitations. Keep operating procedures in the linked runbooks.
 
@@ -17,6 +17,7 @@ limitations. Keep operating procedures in the linked runbooks.
 | Shipped | [Music Studio](https://music-studio.rupan.dev/) | Room simulation and Music Assistant playback. Browsing the library does not generate a score for each track. |
 | Shipped in rehearsal | [AI score comparison](../runbooks/shared-music-mode.md#score-rehearsal) | [Try Stateside and Reminder](https://music-studio.rupan.dev/score). Switch between rules, local AI and layered AI at the same playhead. Edit JSON and preview in 3D with four or eight bars. The browser pairs local audio by duration. |
 | In rehearsal | [Blind A/B](../runbooks/shared-music-mode.md#blind-comparison) | One pair per demo. [Generation](../../gitops/websites/music-studio/pairs.mjs) holds the phrase grid and requested seed fixed. Listener preference remains unknown. |
+| Shipped locally | [Imported shows](../runbooks/shared-music-mode.md#play-an-imported-show) | The player opens offline director bundles and checks a bound file in the browser. Verified with the Stateside FLAC and a one-byte change. Initial recording selection still requires confirmation by ear. |
 | Tested on loopback | [Local dining strip player](../runbooks/shared-music-mode.md#dining-strip-score-player) | Browser audio clock, bounded RGB packets, playback controls and idle checks. The physical strip was off during verification. Optical timing, direction and release still need commissioning. |
 
 The [director](../../gitops/websites/music-studio/director.mjs) condenses a
@@ -32,7 +33,11 @@ cannot be expressed.
 1. **Next — commission the dining strip.** The [player](../../scripts/music_score/player.mjs)
    maps 119 pixels in ascending order. The controller count and LedFx segment
    were confirmed by read-only checks. [Loopback tests](../../scripts/music_score/check_player.mjs)
-   cover both pairs, timing jumps and ownership changes. Test the idle handoff
+   cover both pairs, timing jumps and ownership changes. A local 16-second
+   calibration sweep now pairs three tones with known LED positions. A browser
+   trial with one injected 240 ms delay skipped that sample and completed all
+   three markers. Injecting a 1.15 s delay released output. These tests measure
+   software behaviour only. Test the idle handoff
    in person with the strip on. Measure first and last accent offsets, confirm
    left-to-right orientation and test release on pause, stop, override and
    disconnect. Polling cannot guarantee exclusive ownership. Expand beyond
@@ -41,9 +46,10 @@ cannot be expressed.
    inspecting the named versions first. Record choices and reasons separately.
    Repeat across seeds and unfamiliar recordings before deciding whether to
    automate source collection.
-3. **Queued — generate from the library.** Select a track, verify its exact
-   edition, retrieve or compute analysis, generate and save an editable score,
-   then reopen and seek it. Replacing audio at the same path must invalidate
+3. **In progress — generate from the library.** The offline director can
+   save and reopen a show with a recording digest added at binding time.
+   Next, select a track in Studio and carry a content digest from the analyzer
+   through the cache and into score generation. Replacing audio at the same path must invalidate
    incompatible timings. Missing research must still produce a playable show.
 4. **Queued — revise from previews.** Give the director short synchronized
    clips across transitions plus an overview of the whole song. Compare a
@@ -83,7 +89,7 @@ on our T600 remain unmeasured.
 The [first adapter](../../gitops/websites/music-studio/musicir.mjs) validates
 track-level readings for [Stateside](../../gitops/websites/music-studio/stateside.ir.json)
 and [Reminder](../../gitops/websites/music-studio/reminder.ir.json). These local
-documents bind to the director's timeline digest. Exact audio identity, range
+documents bind to the director's timeline digest. Analyzer-side audio identity, range
 queries and the rest of the proposed representation below remain open.
 The director owns palettes,
 effects, room geometry and cues. The song document should also make sense to

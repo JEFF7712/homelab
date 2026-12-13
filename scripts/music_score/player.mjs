@@ -2,9 +2,11 @@
 import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { readFile, writeFile, stat } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
+import * as calibration from "./calibration.mjs";
 import { compile } from "../../gitops/websites/music-studio/score.js";
 import shows from "../../gitops/websites/music-studio/shows.json" with { type: "json" };
 import stateside from "../../gitops/websites/music-studio/stateside.json" with { type: "json" };
@@ -14,6 +16,27 @@ const pixels = 119,
   loopback = "127.0.0.1";
 const read = async (path) => readFile(new URL(path, import.meta.url), "utf8");
 
+function packet(rgb) {
+  // DDP v1 PUSH, sequence disabled, RGB24, display 1, offset zero.
+  const out = Buffer.alloc(10 + bytes);
+  out.set([0x41, 0, 0x0b, 1]);
+  out.writeUInt16BE(bytes, 8);
+  for (let i = 0; i < bytes; i++) out[10 + i] = Math.round(rgb[i] * 0.25);
+  return out;
+}
+
+export function calibrationShow() {
+  return {
+    title: "Dining strip calibration",
+    duration: calibration.duration,
+    packet(t) {
+      if (!Number.isFinite(t) || t < 0 || t >= calibration.duration)
+        throw Error("Invalid playhead");
+      return packet(calibration.sweep(t, pixels));
+    },
+  };
+}
+
 export function diningShow(id, version) {
   if (
     !["stateside", "reminder"].includes(id) ||
@@ -21,11 +44,19 @@ export function diningShow(id, version) {
   )
     throw Error("Choose stateside or reminder and grid or context");
   const score = shows.pairs[id][version];
-  const show = compile(
-    id === "stateside" ? stateside : shows.reminder.timeline,
+  return fromBundle({
+    timeline: id === "stateside" ? stateside : shows.reminder.timeline,
     score,
-    4,
-  );
+  });
+}
+
+export function fromBundle({ timeline, score, audioSha256 }) {
+  if (
+    audioSha256 !== undefined &&
+    (typeof audioSha256 !== "string" || !/^[a-f0-9]{64}$/.test(audioSha256))
+  )
+    throw Error("Invalid audio SHA-256");
+  const show = compile(timeline, score, 4);
   const index = show.fixtures.findIndex(([name]) => name === "Dining");
   if (show.fixtures[index]?.[1] !== pixels)
     throw Error("Dining layout changed");
@@ -33,18 +64,13 @@ export function diningShow(id, version) {
     3 * show.fixtures.slice(0, index).reduce((n, f) => n + f[1], 0);
   return {
     title: score.title,
+    audioSha256,
     duration: show.duration,
     packet(t) {
       if (!Number.isFinite(t) || t < 0 || t >= show.duration)
         throw Error("Invalid playhead");
       const { rgb } = show.frame(t);
-      // DDP v1 PUSH, sequence disabled, RGB24, display 1, offset zero.
-      const out = Buffer.alloc(10 + bytes);
-      out.set([0x41, 0, 0x0b, 1]);
-      out.writeUInt16BE(bytes, 8);
-      for (let i = 0; i < bytes; i++)
-        out[10 + i] = Math.round(rgb[offset + i] * 0.25);
-      return out;
+      return packet(rgb.subarray(offset, offset + bytes));
     },
   };
 }
@@ -134,7 +160,16 @@ export function transport(show, check, send, now = () => performance.now()) {
     owner = undefined;
     serial++;
   }
-  async function command(action, t) {
+  async function command(action, t, age = 0, advance = 0) {
+    if (
+      !Number.isFinite(age) ||
+      age < -150 ||
+      age >= 1000 ||
+      (action === "arm" && age > 150)
+    ) {
+      stop();
+      throw Error("Stale sample");
+    }
     if (action === "stop") {
       stop();
       return "Released";
@@ -153,6 +188,8 @@ export function transport(show, check, send, now = () => performance.now()) {
       stop();
       throw Error("Output idle. Arm again.");
     }
+    // A single delayed request must never refresh the idle deadline.
+    if (age > 150) return "Skipped";
     if (now() - checked >= 600) {
       const attempt = serial;
       try {
@@ -168,8 +205,25 @@ export function transport(show, check, send, now = () => performance.now()) {
       checked = now();
       return "Checked";
     }
-    if (t === position || now() - last < 32) return "Waiting";
-    send(show.packet(t));
+    if (t === position || (position !== -1 && now() - last < 32))
+      return "Waiting";
+    if (
+      !Number.isInteger(advance) ||
+      Math.abs(advance) > 500 ||
+      !Number.isFinite(t) ||
+      t < 0
+    ) {
+      stop();
+      throw Error("Invalid clock or advance");
+    }
+    // Padding at both ends prevents an early first cue or an out-of-range
+    // sample while the audio finishes. Always check idleness on the raw clock.
+    const sample = t + advance / 1000;
+    send(
+      sample < 0 || sample >= show.duration
+        ? packet(new Uint8Array(bytes))
+        : show.packet(sample),
+    );
     last = now();
     position = t;
     return "Sent";
@@ -177,11 +231,58 @@ export function transport(show, check, send, now = () => performance.now()) {
   return { command, stop };
 }
 
+async function loadBundle(file) {
+  if (!file) throw Error("Supply a director show JSON file");
+  const meta = await stat(file);
+  if (!meta.isFile() || meta.size > 2000000)
+    throw Error("Expected a show file up to 2 MB");
+  const bundle = JSON.parse(await readFile(file, "utf8"));
+  if (!bundle?.timeline || !bundle.score)
+    throw Error("Expected both timeline and score");
+  return bundle;
+}
+
+// Preserve the chosen recording across replays. This cannot independently
+// establish which file was used to compute a legacy timeline.
+export async function bind(file, audio, destination) {
+  const bundle = await loadBundle(file);
+  fromBundle(bundle);
+  const meta = await stat(audio);
+  if (!meta.isFile() || meta.size === 0 || meta.size > 256 * 1024 * 1024)
+    throw Error("Expected audio up to 256 MiB");
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(audio)) hash.update(chunk);
+  const digest = hash.digest("hex");
+  if (bundle.audioSha256 !== undefined && bundle.audioSha256 !== digest)
+    throw Error("Recording mismatch");
+  const json = JSON.stringify({ ...bundle, audioSha256: digest });
+  if (Buffer.byteLength(json) + 1 > 2000000)
+    throw Error("Bound show exceeds 2 MB");
+  await writeFile(destination, json + "\n", { flag: "wx", mode: 0o600 });
+}
+
 async function run() {
-  const [id, version, mode, ...extra] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const id = args.shift();
+  if (id === "bind") {
+    if (args.length !== 3)
+      throw Error("Usage: bind show.json recording.flac new-show.json");
+    return bind(...args);
+  }
+  const calibrating = id === "calibrate";
+  const version = calibrating ? undefined : args.shift();
+  const [mode, ...extra] = args;
   if (extra.length || !["--dining", undefined].includes(mode))
     throw Error("Unknown option");
-  const show = diningShow(id, version);
+  const show = calibrating
+    ? calibrationShow()
+    : id === "show"
+      ? fromBundle(await loadBundle(version))
+      : diningShow(id, version);
+  if (mode && id === "show" && !show.audioSha256)
+    throw Error(
+      "Bind the imported show to the original audio before using --dining",
+    );
   let address = loopback,
     port;
   const udp = createSocket("udp4");
@@ -207,12 +308,16 @@ async function run() {
   }
   udp.connect(port, address);
   await once(udp, "connect");
+  let lastPacket;
   const player = transport(
     show,
     mode
       ? (prev) => guard(address, udp.address().address, prev)
       : async () => "loopback",
-    (packet) => udp.send(packet),
+    (packet) => {
+      udp.send(packet);
+      lastPacket = packet;
+    },
   );
   const html = await read("./player.html");
   const token = randomUUID();
@@ -223,24 +328,42 @@ async function run() {
     res.setHeader("Cache-Control", "no-store");
     res.setHeader(
       "Content-Security-Policy",
-      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; connect-src 'self'; frame-ancestors 'none'",
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob: 'self'; connect-src 'self'; frame-ancestors 'none'",
     );
     const reply = (status, text) => {
       res.writeHead(status);
       res.end(text);
     };
-    if ("http://" + req.headers.host !== origin || req.url !== "/" + token)
+    if ("http://" + req.headers.host !== origin)
       return reply(404, "Unknown player");
+    if (
+      calibrating &&
+      req.method === "GET" &&
+      req.url === "/" + token + "/tone.wav"
+    ) {
+      res.setHeader("Content-Type", "audio/wav");
+      const wav = calibration.recording();
+      res.setHeader("Content-Length", wav.length);
+      return reply(200, wav);
+    }
+    if (req.url !== "/" + token) return reply(404, "Unknown player");
     if (req.method === "GET") {
       res.setHeader("Content-Type", "text/html; charset=utf-8");
       return reply(
         200,
         html
-          .replace("__TITLE__", show.title)
+          .replace("__DIGEST__", JSON.stringify(show.audioSha256 ?? null))
+          .replace("__CALIBRATE__", String(calibrating))
           .replace("__SECONDS__", String(show.duration))
           .replace(
             "__MODE__",
             mode ? "Dining strip · 119 LEDs" : "Simulation · loopback only",
+          )
+          .replace("__TITLE__", () =>
+            show.title
+              .replaceAll("&", "&amp;")
+              .replaceAll("<", "&lt;")
+              .replaceAll(">", "&gt;"),
           ),
       );
     }
@@ -263,12 +386,15 @@ async function run() {
     busy = true;
     try {
       const stamp = Number(req.headers["x-time"]);
-      if (!Number.isFinite(stamp) || Math.abs(Date.now() - stamp) > 150)
-        throw Error("Stale sample");
-      reply(
-        200,
-        await player.command(action, Number(req.headers["x-position"])),
+      const result = await player.command(
+        action,
+        Number(req.headers["x-position"]),
+        Date.now() - stamp,
+        Number(req.headers["x-advance"] ?? 0),
       );
+      if (result === "Sent")
+        res.setHeader("X-RGB", lastPacket.subarray(10).toString("base64"));
+      reply(200, result);
     } catch (e) {
       player.stop();
       reply(409, e.message);
