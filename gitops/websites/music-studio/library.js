@@ -175,3 +175,55 @@ export function decodeBlock(ctx, pcm) {
   }
   return { audio, mono };
 }
+
+// Rehearsal keeps one short recording seekable across score changes.
+// Wrap the bridge's stereo s16le samples without another lossy encode.
+function wavHeader(size) {
+  const bytes = new Uint8Array(44);
+  const view = new DataView(bytes.buffer);
+  const tag = (offset, text) =>
+    bytes.set(new TextEncoder().encode(text), offset);
+  tag(0, "RIFF");
+  view.setUint32(4, size + 36, true);
+  tag(8, "WAVEfmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, 2, true);
+  view.setUint32(24, 48000, true);
+  view.setUint32(28, 192000, true);
+  view.setUint16(32, 4, true);
+  view.setUint16(34, 16, true);
+  tag(36, "data");
+  view.setUint32(40, size, true);
+  return bytes;
+}
+
+export async function rehearsalAudio(name, artist, duration, signal) {
+  if (!(duration > 0 && duration <= 300))
+    throw new Error("Unsupported rehearsal duration");
+  const response = await request(
+    { action: "browse", q: name, kind: "track", source: "library", offset: 0 },
+    signal,
+  );
+  const { items } = await response.json();
+  // Catalog durations can be truncated to whole seconds.
+  const match = items.find(
+    (item) =>
+      item.kind === "track" &&
+      item.name === name &&
+      item.artist === artist &&
+      Math.abs(item.duration - duration) < 1,
+  );
+  if (!match) throw new Error("No matching recording in Music Assistant");
+  const blocks = [];
+  let size = 0;
+  for await (const pcm of audioBlocks(match.id, 0, signal)) {
+    size += pcm.byteLength;
+    if (size > (duration + 0.75) * 192000)
+      throw new Error("Recording is too long");
+    blocks.push(new Blob([pcm])); // audioBlocks reuses its backing buffer.
+  }
+  if (size < (duration - 0.75) * 192000)
+    throw new Error("Recording ended early");
+  return new Blob([wavHeader(size), ...blocks], { type: "audio/wav" });
+}

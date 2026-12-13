@@ -4,7 +4,7 @@ Create a show that feels written for a particular recording and room. A listener
 should recognize the chorus when its visual motif returns, feel the build before
 the drop and see the finale develop something introduced earlier.
 
-Reviewed 2026-12-13 for the first Codex-directed production.
+Reviewed 2026-12-13 for the first Codex-directed production and Music Assistant rehearsal.
 Update this page when a milestone changes. Record the date, evidence and remaining
 limitations. Keep operating procedures in the linked runbooks.
 
@@ -15,7 +15,7 @@ limitations. Keep operating procedures in the linked runbooks.
 | Shipped | [Song timelines](../runbooks/song-timeline.md) | GPU analysis provides beats, downbeats, sections, builds, drops, onset strength and four stem loudness curves. |
 | Shipped | [Shared Music Mode](../runbooks/shared-music-mode.md) | Home Assistant and LedFx drive real lights. Live audio matching aligns timeline cues. Reactive playback covers missing timelines. |
 | Shipped | [Music Studio](https://music-studio.rupan.dev/) | Room simulation and Music Assistant playback. Browsing the library does not generate a score for each track. |
-| Shipped in rehearsal | [AI score comparison](../runbooks/shared-music-mode.md#score-rehearsal) | [Try Stateside and Reminder](https://music-studio.rupan.dev/score). Switch between rules, local AI and layered AI at the same playhead. Edit JSON and preview in 3D with four or eight bars. The browser pairs local audio by duration. |
+| Shipped in rehearsal | [AI score comparison](../runbooks/shared-music-mode.md#score-rehearsal) | [Try Stateside and Reminder](https://music-studio.rupan.dev/score). Switch between rules, local AI and layered AI at the same playhead. Edit JSON and preview in 3D with four or eight bars. Play either demo with Music Assistant or pair a local file. Both use the browser audio clock. |
 | Shipped in rehearsal | [Codex production workflow](../runbooks/shared-music-mode.md#direct-a-show-with-codex) | A repository skill and local tools support inspection, rendering and targeted revision. Reminder has a 26-cue Codex score with an original echo effect. No hosted generation service is connected. |
 | In rehearsal | [Blind A/B](../runbooks/shared-music-mode.md#blind-comparison) | One pair per demo. [Generation](../../gitops/websites/music-studio/pairs.mjs) holds the phrase grid and requested seed fixed. Listener preference remains unknown. |
 | Shipped locally | [Imported shows](../runbooks/shared-music-mode.md#play-an-imported-show) | The player opens offline director bundles and checks a bound file in the browser. Verified with the Stateside FLAC and a one-byte change. Initial recording selection still requires confirmation by ear. |

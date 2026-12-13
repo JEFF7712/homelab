@@ -1,3 +1,4 @@
+import { rehearsalAudio } from "./library.js";
 import { compile, stateside, roomFrame } from "./score.js";
 const $ = (s) => document.querySelector(s);
 const ctx = $("#map").getContext("2d");
@@ -116,9 +117,22 @@ function jump(t) {
   if (audio) audio.currentTime = t;
   paint(t);
 }
-let pairing = 0;
+const recordings = new Map([
+  ["stateside", ["Stateside", "PinkPantheress"]],
+  ["reminder", ["Reminder", "The Weeknd"]],
+]);
+const listen = $("#listen");
+let pairing = 0,
+  loading;
+function ready() {
+  loading = null;
+  $("#play").disabled = listen.disabled = false;
+  listen.hidden = !recordings.has(song.value);
+}
 function silent() {
   pairing++;
+  loading?.abort();
+  ready();
   stop();
   if (audio) URL.revokeObjectURL(audio.src);
   audio = null;
@@ -171,11 +185,15 @@ $("#play").onclick = async () => {
   origin = performance.now() - position * 1000;
   playing = true;
   $("#play").textContent = "Pause";
+  const request = pairing;
   try {
     await audio?.play();
   } catch (error) {
+    if (request !== pairing || !playing) return;
     stop();
     status.textContent = error.message;
+    if (error.name === "NotAllowedError")
+      status.textContent = "Audio ready · Press Play.";
   }
 };
 seek.oninput = () => jump(+seek.value);
@@ -185,10 +203,36 @@ $("#audio").onchange = (e) => {
   if (!file) return;
   silent();
   e.target.value = "";
+  pair(file, file.name + " · Local audio", false);
+};
+listen.onclick = async () => {
+  const recording = recordings.get(song.value);
+  if (!recording || !show) return;
+  silent();
+  const request = pairing;
+  loading = new AbortController();
+  $("#play").disabled = listen.disabled = true;
+  status.textContent = "Loading " + recording[0] + " from Music Assistant…";
+  try {
+    const file = await rehearsalAudio(
+      ...recording,
+      show.duration,
+      loading.signal,
+    );
+    if (request === pairing)
+      pair(file, recording.join(" · ") + " · Music Assistant", true);
+  } catch (error) {
+    if (request !== pairing) return;
+    ready();
+    status.textContent = error.message + ". Retry or pair local audio.";
+  }
+};
+function pair(file, label, autoplay) {
   const request = pairing;
   const player = new Audio(URL.createObjectURL(file));
   player.onloadedmetadata = () => {
     if (request !== pairing) return URL.revokeObjectURL(player.src);
+    ready();
     if (
       !Number.isFinite(player.duration) ||
       Math.abs(player.duration - show.duration) > 0.75
@@ -203,13 +247,19 @@ $("#audio").onchange = (e) => {
     stop();
     audio = player;
     player.currentTime = position;
-    status.textContent = file.name + " · Local audio";
+    status.textContent = label;
+    if (autoplay) {
+      listen.hidden = true;
+      $("#play").click();
+    }
   };
   player.onerror = () => {
     URL.revokeObjectURL(player.src);
-    if (request === pairing) status.textContent = "Cannot decode recording.";
+    if (request !== pairing) return;
+    silent();
+    status.textContent = "Cannot decode recording.";
   };
-};
+}
 async function edit(action) {
   try {
     await action();
@@ -356,6 +406,7 @@ function select(id) {
   $("#compare-agent").hidden = !library.get(id).versions.has("Codex");
   const { timeline, versions } = library.get(id);
   song.value = id;
+  listen.hidden = !recordings.has(id);
   version.replaceChildren(
     ...[...versions.keys()].map((label) => new Option(label, label)),
   );
