@@ -1,7 +1,7 @@
 // Schematic coordinates. Only visible pixels participate.
 export const targets = ["bars", "windows", "dining", "counter", "room"];
 export const sources = ["vocals", "bass", "drums", "other"];
-export const effects = ["ribbon", "chase", "split", "comet", "curtain"];
+export const effects = ["ribbon", "chase", "split", "comet", "curtain", "echo"];
 function layout(bars) {
   requireValue(bars === 4 || bars === 8, "Choose four or eight bars");
   const fixtures = [
@@ -105,6 +105,16 @@ function shape({ effect, target, reverse }, pixel, cycle) {
   const p = reverse ? 1 - local : local;
   const angle = cycle * 2 * Math.PI;
   switch (effect) {
+    case "echo": {
+      // A narrow lead and two softer images follow the same path.
+      // Offset each bar in time, preserving continuity at the loop boundary.
+      const path = (delay) => 0.5 - 0.45 * Math.cos(angle - tilt * 3 - delay);
+      return Math.max(
+        bell(12 * (p - path(0))),
+        0.52 * bell(16 * (p - path(0.8))),
+        0.24 * bell(20 * (p - path(1.6))),
+      );
+    }
     case "ribbon":
       return bell((p - 0.5 - 0.35 * Math.sin(angle + tilt * 4)) * 7);
     case "chase":
