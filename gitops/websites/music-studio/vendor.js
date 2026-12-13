@@ -52,3 +52,4 @@ export { OrbitControls } from "three/addons/controls/OrbitControls.js";
 export { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
 export { Reflector } from "three/addons/objects/Reflector.js";
 export { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";
+export { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";

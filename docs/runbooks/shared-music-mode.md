@@ -1201,12 +1201,12 @@ window reflections. Sun angle and intensity are fixed estimates from the
 daylight photos, independent of local time and LED output. The photos
 are reference material only and are never served to browsers.
 
-Studio opens in Lounge. Cinema adds multisample antialiasing, window
+Studio opens in Lounge. Cinema adds multisample antialiasing, TV and window
 reflections and a higher automatic resolution budget. Performance is the
 default for coarse pointers. Both use contact shading and bloom, with HDR
 when the browser supports floating-point colour targets. Exposure, bloom,
 render scale and quality affect only the view. Score rehearsal shares the
-same renderer and opens on Bars.
+same renderer and opens on Strips.
 
 The renderer applies WLED colour gamma 2.8 and an approximate 4 A window
 limiter. A five-tap filter models frosted covers in linear RGB, stopping at
@@ -1216,6 +1216,38 @@ Run `node --test gitops/websites/music-studio/check_diffusion.mjs` to check
 light spread, end caps and power limiting. Surface textures are generated
 locally. The scan supplies room geometry. Decorative detail, diffuser width,
 light falloff, brightness and fixture placement are estimates.
+
+### Rebuilding the Blender furniture
+
+The browser loads three compressed GLBs. Seating and textiles contain
+vertex occlusion. Joinery includes the dining set and kitchen cabinetry.
+The Blender script traces against the furniture to estimate LED visibility
+and ambient shading on the floor and three living room walls. Each channel
+in the 192 × 320 texture stores a visibility fraction for a bank of lights
+(windows and dining, bars, counter) or ambient light. The four-bar layout
+shares the eight-bar visibility estimate. The browser applies animated
+per-pixel light separately. This is a static shadow approximation.
+
+Edit `gitops/websites/music-studio/model.py` to change the geometry. Rebuild
+when furniture or strip positions change. Use Blender 5.2.1 with glTF
+support and Node 24. Keep the working directory private and outside Git.
+Place the existing RoomPlan `room.json` in that directory. Rebuilding
+writes a new `Living_Room.blend` there, so save hand edits separately.
+The exported GLBs exclude the reference scan, camera and channel curves.
+
+```sh
+work="$HOME/music-studio"
+site=gitops/websites/music-studio
+node --input-type=module -e "import {stripPaths} from './$site/score.js'; console.log(JSON.stringify(stripPaths()))" >"$work/paths.json"
+blender -b --factory-startup --python-exit-code 1 --python "$site/model.py" -- "$work"
+python -m scripts.websites.studio
+python -m unittest tests.test_music_studio
+```
+
+Inspect Lounge, Sofa and Bars in Cinema with daylight at zero and again
+at full intensity. Verify the blanket clears the chaise, the sofa touches
+the floor, and the TV and window reflections follow the active camera.
+Use Performance to disable both reflection passes.
 
 After editing Studio assets or the director’s pure modules, run
 `python -m scripts.websites.studio` and `python -m unittest tests.test_music_studio`.

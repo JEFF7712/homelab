@@ -103,7 +103,18 @@ function diffuser(scene, strip) {
   scene.add(core);
   return { core, data, pixels };
 }
-export function installLighting(scene, strips, contacts) {
+export function installLighting(scene, strips, contacts, bytes) {
+  if (bytes.byteLength !== 192 * 320 * 4)
+    throw new Error("Incorrect room lighting map size");
+  const visibilityMap = new T.DataTexture(
+    new Uint8Array(bytes),
+    192,
+    320,
+    T.RGBAFormat,
+    T.UnsignedByteType,
+  );
+  visibilityMap.magFilter = visibilityMap.minFilter = T.LinearFilter;
+  visibilityMap.needsUpdate = true;
   const segments = [];
   let barWeights;
   let total = 0;
@@ -156,12 +167,30 @@ export function installLighting(scene, strips, contacts) {
   const sample = segments
     .map(
       ({ start, axis, length }, i) =>
-        `spill+=rail(world,normalW,roughnessFactor,highlights,${vec(start)},${vec(axis)},${length.toFixed(5)},${i}.0);`,
+        `spill+=mix(.16,1.,mask.${i < 3 ? "r" : i < 5 ? "b" : "g"})*rail(world,normalW,roughnessFactor,highlights,${vec(start)},${vec(axis)},${length.toFixed(5)},${i}.0);`,
     )
     .join("\n");
   const shaderCode = `
    varying vec3 world;
-   uniform sampler2D emission,contacts;
+   uniform sampler2D emission,contacts,visibilityMap;
+   // See receiver_map in model.py. Fade to the live estimate on curved
+   // edges and outside the measured footprint. Avoid adjacent atlas rows.
+   vec4 receiver(vec3 p){
+      vec2 uv=(p.xz+vec2(5.38,2.28))/vec2(7.5,4.1);
+      float h=p.y/2.51;
+      float distanceToPlane=abs(p.y-.011);
+      float y=clamp(uv.y*128.,.5,127.5);
+      if(distanceToPlane>.034){
+        float offset=128.;
+        distanceToPlane=abs(1.68-p.z);
+        if(abs(p.z+2.28)<distanceToPlane){distanceToPlane=abs(p.z+2.28);offset=192.;}
+        if(abs(p.x+5.38)<distanceToPlane){distanceToPlane=abs(p.x+5.38);offset=256.;uv.x=uv.y;}
+        uv.y=h;
+        y=offset+clamp(h*64.,.5,63.5);
+      }
+      if(distanceToPlane>.057 || any(lessThan(uv,vec2(0.))) || any(greaterThan(uv,vec2(1.))))return vec4(1.);
+      return mix(texture2D(visibilityMap,vec2(uv.x,y/320.)),vec4(1.),smoothstep(.02,.057,distanceToPlane));
+   }
    vec3 rail(vec3 p,vec3 n,float rough,inout vec3 highlights,vec3 a,vec3 axis,float len,float row){
      float x=clamp(dot(p-a,axis),0.,len);
      vec3 delta=a+x*axis-p;
@@ -209,6 +238,7 @@ export function installLighting(scene, strips, contacts) {
   scene.traverse((m) => {
     if (!m.material?.isMeshStandardMaterial) return;
     m.material.onBeforeCompile = (shader) => {
+      shader.uniforms.visibilityMap = { value: visibilityMap };
       shader.uniforms.contacts = { value: contacts };
       shader.uniforms.emission = { value: map };
       shader.vertexShader =
@@ -226,9 +256,13 @@ export function installLighting(scene, strips, contacts) {
        if(any(isnan(normalW))) normalW=vec3(0.,1.,0.);
        if(any(isnan(outgoingLight))||any(isinf(outgoingLight)))outgoingLight=diffuseColor.rgb*.13;
        vec3 spill=vec3(0.),highlights=vec3(0.);
+       vec4 mask=receiver(world);
        ${sample}
        float contact=min(min(abs(world.z+2.28),abs(world.x+5.38)),min(abs(world.y),abs(world.y-2.51)));
-       float ao=.78+.22*smoothstep(.0,.17,contact);
+       float ao=(.78+.22*smoothstep(.0,.17,contact))*mix(.32,1.,mask.a);
+       vec3 gap=min(abs(world-vec3(-5.38,0.,-2.28)),abs(world-vec3(1.82,2.51,1.68)));
+       float corner=min(min(max(gap.x,gap.z),max(gap.x,gap.y)),max(gap.y,gap.z));
+       ao*=.62+.38*smoothstep(0.,.38,corner);
        if(world.y<.045)ao*=texture2D(contacts,(world.xz+vec2(5.6,2.55))*.1).r;
        if(abs(world.y-.49)<.0015 && length(world.xz-vec2(-3.1,-.54))<.49){
          ao*=.42+.58*smoothstep(.03,.14,length(world.xz-vec2(-2.89,-.42)));

@@ -10,3 +10,5 @@ resources:
   - scores.yaml
   - vendor.yaml
   - visual.yaml
+  - seating.yaml
+  - furnishings.yaml

@@ -1,12 +1,5 @@
 import { stripPaths } from "./score.js";
-import {
-  daylight,
-  surfaces,
-  mapped,
-  mirrorWindows,
-  batch,
-  cushion,
-} from "/surfaces.js";
+import { daylight, surfaces, mapped, reflections, batch } from "/surfaces.js";
 import { optics } from "/optics.js";
 import { dress } from "/interior.js";
 
@@ -16,7 +9,14 @@ import * as T from "/three.js";
 const { OrbitControls, RoundedBoxGeometry } = T;
 export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
   let dirty = true;
-  const scan = await fetch("/room.json").then((r) => r.json());
+  const loader = new T.GLTFLoader();
+  const [scan, visibility, ...collections] = await Promise.all([
+    fetch("/room.json").then((r) => r.json()),
+    fetch("/visibility.rgba").then((r) => r.arrayBuffer()),
+    ...["seating", "textiles", "joinery"].map((name) =>
+      loader.loadAsync("/" + name + ".glb"),
+    ),
+  ]);
   const $ = (s) => document.querySelector(s),
     main = $("main"),
     scene = new T.Scene(),
@@ -66,8 +66,6 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
     panes = [];
   function mat(c) {
     if (c.isMaterial) return c;
-    if ([0x294456, 0xb2b3bd, 0xede2ca, 0xcb592b].includes(c))
-      return surface(c === 0x294456 ? 0x28635c : c, "fabric");
     if (c === wood || c === 0xb58761)
       return surface(c === wood ? 0xd3ad88 : 0xe2bd98, "wood");
     if (c === cream) return surface(c, "wall");
@@ -85,11 +83,7 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
   }
   function box(x, y, z, w, h, d, c, b = 0) {
     return add(
-      b && mat(c).userData.surface === "fabric"
-        ? cushion(w, h, d, b)
-        : b
-          ? new RoundedBoxGeometry(w, h, d, 2, b)
-          : new T.BoxGeometry(w, h, d),
+      b ? new RoundedBoxGeometry(w, h, d, 2, b) : new T.BoxGeometry(w, h, d),
       c,
       x,
       y,
@@ -158,15 +152,10 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
         frame(0, y + h / 2 - 0.04 * n, L, 0.028, cream, 0.12);
     }
   }
-  // Black divider cabinet and the turntable unit participate in Walk collisions.
-  const ebony = surface(0x312c2b, "wood");
-  box(-1.135, 0.46, -0.674, 0.44, 0.856, 1.61, ebony, 0.012);
-  box(-5.14, 0.607, 0.012, 0.44, 1.025, 0.652, ebony, 0.015);
-  box(-5.15, 0.195, -0.88, 0.426, 0.38, 1.1, ebony, 0.012);
   // Separate the breakfast ledge from the lower sink worktop.
   box(0.566, 0.535, 1.389, 1.87, 1.07, 0.184, cream);
   box(-0.421, 0.535, 1.684, 0.139, 1.07, 0.76, cream);
-  box(0.838, 0.445, 1.812, 2.365, 0.89, 0.657, wood);
+
   box(0.58, 1.115, 1.32, 2.24, 0.055, 0.43, surface(0xfff9ef, "stone"), 0.02);
   box(
     -0.353,
@@ -178,62 +167,39 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
     surface(0xfff9ef, "stone"),
     0.019,
   );
-  box(0.876, 0.91, 1.871, 2.09, 0.047, 0.673, surface(0xe3d5c1, "stone"), 0.01);
-  const reflection = mirrorWindows(scene, panes, () => cinematic());
+
+  const reflection = reflections(scene, panes);
   const ceiling = box(-0.8, 2.54, 1.3, 9.5, 0.06, 7.8, cream);
   box(-3.38, 0.009, -0.28, 2.87, 0.018, 2.43, surface(0xd8d4dc, "rug"));
-  function couch(x, z, n, dir, c) {
-    box(x, 0.23, z, n * 0.7 + 0.2, 0.32, 0.88, c, 0.07);
-    box(x, 0.6, z + dir * 0.36, n * 0.7 + 0.2, 0.66, 0.2, c, 0.08);
-    for (let i = 0; i < n; i++) {
-      let u = x + 0.7 * (i - (n - 1) / 2);
-      box(u, 0.445, z - dir * 0.08, 0.69, 0.16, 0.71, c, 0.065);
-      box(u, 0.715, z + dir * 0.235, 0.69, 0.49, 0.2, c, 0.08).rotation.x =
-        0.14 * dir;
+  // Blender exports linked meshes. Keep individual bounds until Walk and
+  // contact shading are ready. Project the textures in metres after scaling.
+  for (const collection of collections) {
+    for (const mesh of [...collection.scene.children]) {
+      const source = mesh.material;
+      const kind =
+        source.name === "fabric-knit"
+          ? "knit"
+          : source.name === "fabric-pine"
+            ? "velvet"
+            : source.name.split("-")[0];
+      const material = surface(source.color.getHex(), kind);
+      material.vertexColors = !!mesh.geometry.attributes.color;
+      const g = mesh.geometry.clone();
+      g.scale(...mesh.scale.toArray());
+      g.computeVertexNormals();
+      mesh.scale.set(1, 1, 1);
+      mesh.geometry = mapped(g, material);
+      mesh.material = material;
+      mesh.castShadow = mesh.receiveShadow = true;
+      scene.add(mesh);
     }
-    for (let s of [-1, 1])
-      box(x + s * (n * 0.35 + 0.06), 0.42, z, 0.15, 0.51, 0.9, c, 0.06);
   }
-  couch(-3.69, 1.16, 3, 1, 0x294456);
-  couch(-2.66, -1.8, 2, -1, 0xb2b3bd);
-  box(-1.84, 0.28, -0.69, 0.89, 0.45, 1.52, 0xb2b3bd, 0.08);
-  box(-1.49, 0.66, -0.71, 0.2, 0.59, 1.81, 0xb2b3bd, 0.08);
-  for (let x of [-3, -2.42])
-    box(x, 0.72, -1.78, 0.42, 0.4, 0.18, 0xcb592b, 0.07).rotation.z = x + 2.8;
-  couch(-4.13, -1.81, 1, -1, 0xede2ca);
-  disk(-3.1, 0.46, -0.54, 0.49, 0.06, surface(0x302924, "wood"));
-  disk(-3.1, 0.23, -0.54, 0.09, 0.46, ink);
   box(-5.22, 0.74, -0.88, 0.1, 0.63, 1.12, ink);
   box(-5.16, 0.74, -0.88, 0.012, 0.58, 1.07, surface(0x0b101a, "screen"));
   for (let n = 0; n < 5; n++)
     box(-1.21, 0.09 + n * 0.445, -1.87, 0.73, 0.055, 0.68, ink);
   for (let x of [-1.54, -0.88])
     for (let z of [-2.16, -1.58]) box(x, 0.93, z, 0.038, 1.85, 0.038, ink);
-  disk(0.71, 0.8, -1.14, 0.69, 0.065, wood);
-  disk(0.71, 0.39, -1.14, 0.13, 0.78, wood);
-  for (let i = 0; i < 4; i++) {
-    let a = (i * Math.PI) / 2,
-      x = 0.71 + 0.74 * Math.sin(a),
-      z = -1.14 + 0.74 * Math.cos(a);
-    disk(x, 0.44, z, 0.23, 0.07, wood);
-    function chair(u, v, y, w, h, d) {
-      return (box(
-        x + u * Math.cos(a) + v * Math.sin(a),
-        y,
-        z + v * Math.cos(a) - u * Math.sin(a),
-        w,
-        h,
-        d,
-        wood,
-        0.009,
-      ).rotation.y = a);
-    }
-    for (const u of [-0.14, 0.14])
-      for (const v of [-0.125, 0.125]) chair(u, v, 0.211, 0.038, 0.42, 0.038);
-    for (let j = -3; j <= 3; j++)
-      chair(j * 0.059, 0.18, 0.732, 0.024, 0.59, 0.025);
-    chair(0, 0.18, 1.034, 0.46, 0.068, 0.043);
-  }
   disk(-5, 0.02, -1.88, 0.16, 0.04, ink);
   disk(-5, 0.8, -1.88, 0.018, 1.6, ink);
   let shade = disk(-5, 1.61, -1.88, 0.164, 0.25, cream);
@@ -269,6 +235,7 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
     Lounge: [-0.55, 1.64, 0.41, -3.52, 1.19, -0.67],
     Kitchen: [0.35, 1.48, -0.62, 0.68, 1.22, 1.8],
     Bars: [-3.69, 1.38, -1.26, -3.69, 1.43, 1.65],
+    Sofa: [-4.33, 1.055, 1.074, -2.86, 1.214, -1.96],
     Plan: [-0.81, 9, 1.41, -0.81, 0, 1.35],
   };
   const labels = document.createElement("div");
@@ -318,7 +285,32 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
     strip(id, n, path);
     if (id.startsWith("bar")) {
       const [[x, y, z], top] = path;
-      const housing = box(x, (y + top[1]) / 2, z + 0.02, 0.018, 1, 0.02, ink);
+      // A shallow extruded channel behind the opal lens. End caps stop
+      // just outside the first and last LED centres.
+      const aluminium = surface(0x9ba0a4, "metal");
+      const housing = box(
+        x,
+        (y + top[1]) / 2,
+        z + 0.019,
+        0.023,
+        1,
+        0.022,
+        aluminium,
+        0.002,
+      );
+      for (const dir of [-1, 1]) {
+        const cap = box(
+          0,
+          dir * 0.499,
+          -0.008,
+          0.023,
+          0.004,
+          0.035,
+          aluminium,
+          0.0015,
+        );
+        housing.add(cap);
+      }
       rails.push({ housing, strip: strips.at(-1) });
     }
   }
@@ -421,7 +413,7 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
     }
   }
 
-  const update = installLighting(scene, strips, contacts);
+  const update = installLighting(scene, strips, contacts, visibility);
   const render = optics(r, scene, cam);
   let exposure = 1;
   function illuminate(rgb, level) {
@@ -444,7 +436,7 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
     sky.intensity = 0.03 + ambient * 0.033 + daylightLevel * 1.55;
     walk?.tick(dt);
     roomLights(walking ? 1 - Math.exp(-dt / 0.55) : 1, areas);
-    reflection.visible = !daylightLevel && cinematic() && cam.position.y < 2.51;
+    reflection(cinematic() && cam.position.y < 2.51, daylightLevel);
     for (const strip of strips)
       strip.core.material.uniforms.ambient.value = 0.012 + sky.intensity * 0.23;
     locate();
