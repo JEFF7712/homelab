@@ -2,7 +2,8 @@
 import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
-import { compile, effects, sources, targets } from "./score.js";
+import { compile, inspect, range } from "./score.js";
+export { inspect };
 import { review } from "./director.mjs";
 import { interpretation } from "./musicir.mjs";
 
@@ -15,63 +16,6 @@ async function timelineFor(path) {
       .timeline;
   const { version, duration, beats, stems, sections, drops } = await json(path);
   return { version, duration, beats, stems, sections, drops };
-}
-
-function range(duration, start = 0, end = duration) {
-  start = Number(start);
-  end = Number(end);
-  if (
-    !Number.isFinite(start) ||
-    !Number.isFinite(end) ||
-    start < 0 ||
-    end > duration ||
-    end <= start
-  )
-    throw Error("Choose a nonempty interval inside the recording");
-  return [start, end];
-}
-
-export function inspect(timeline, start, end) {
-  const { duration, beats, sections, drops, stems } = timeline;
-  const { fixtures } = compile(timeline, {
-    title: "Analysis",
-    palette: Array(3).fill("#000000"),
-    cues: [{ beat: null, name: "Opening", motif: "drift", level: 0 }],
-  });
-  if (!Array.isArray(sections) || !Array.isArray(drops))
-    throw Error("Expected sections and drops from a v2 timeline");
-  const [a, b] = range(duration, start, end);
-  const signals = sources.map((k) => Buffer.from(stems[k], "base64"));
-  const rows = [];
-  // Every eight detected beats, including any unmetered lead-in.
-  const anchors = beats
-    .map((time, beat) => ({ time, beat }))
-    .filter((x) => x.beat % 8 === 0 && x.time < duration);
-  if (anchors[0]?.time !== 0) anchors.unshift({ time: 0, beat: null });
-  for (const [i, { time, beat }] of anchors.entries()) {
-    const stop = anchors[i + 1]?.time ?? duration;
-    if (time >= b || stop <= a) continue;
-    const levels = signals.map((bytes) => {
-      const part = bytes.subarray(Math.floor(time * 10), Math.ceil(stop * 10));
-      return Math.round(
-        part.reduce((x, y) => x + y, 0) / Math.max(1, part.length) / 2.55,
-      );
-    });
-    rows.push([beat, time, ...levels]);
-  }
-  return {
-    duration,
-    fixtures: fixtures.map(([name, n]) => [name, n]),
-    effects,
-    targets,
-    sections: sections.filter((s) => s.end > a && s.start < b),
-    drops: drops.filter((d) => d.time >= a && d.build_start < b),
-    columns: ["beat", "seconds", ...sources],
-    eightBeatMeans: rows,
-    ...(start !== undefined
-      ? { beats: beats.flatMap((t, i) => (t >= a && t < b ? [[i, t]] : [])) }
-      : {}),
-  };
 }
 
 export function validate(bundle) {

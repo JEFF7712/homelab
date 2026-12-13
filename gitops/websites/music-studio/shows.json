@@ -1401,6 +1401,334 @@
       }
     }
   },
+  "libraryScores": {
+    "ed7064f92f29ce7f884bec013017c1808595b8dc1c169ab8260600f186801ae3": {
+      "title": "Open Line",
+      "concept": "A coral double ring climbs the bars. Blue replies spread across the windows, then the whole room answers before the drums disappear.",
+      "palette": ["#6231bd", "#ff645c", "#39bfff"],
+      "cues": [
+        {
+          "beat": null,
+          "name": "Open line",
+          "motif": "drift",
+          "level": 0.28,
+          "layers": [
+            {
+              "target": "windows",
+              "signal": "other",
+              "effect": "ribbon",
+              "beats": 16,
+              "gain": 0.44,
+              "color": 1,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 0,
+          "name": "Two rings",
+          "motif": "tide",
+          "level": 0.54,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.72,
+              "color": 1,
+              "reverse": false
+            },
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "split",
+              "beats": 4,
+              "gain": 0.48,
+              "color": 2,
+              "reverse": true
+            }
+          ]
+        },
+        {
+          "beat": 32,
+          "name": "Pick up",
+          "motif": "tide",
+          "level": 0.64,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.72,
+              "color": 1,
+              "reverse": false
+            },
+            {
+              "target": "dining",
+              "signal": "bass",
+              "effect": "comet",
+              "beats": 8,
+              "gain": 0.6,
+              "color": 2,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 56,
+          "name": "Close voice",
+          "motif": "voice",
+          "level": 0.43,
+          "layers": [
+            {
+              "target": "counter",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.6,
+              "color": 1,
+              "reverse": true
+            }
+          ]
+        },
+        {
+          "beat": 88,
+          "name": "Cross talk",
+          "motif": "voice",
+          "level": 0.52,
+          "layers": [
+            {
+              "target": "counter",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 4,
+              "gain": 0.66,
+              "color": 1,
+              "reverse": true
+            },
+            {
+              "target": "dining",
+              "signal": "bass",
+              "effect": "comet",
+              "beats": 8,
+              "gain": 0.6,
+              "color": 2,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 112,
+          "name": "Hold the line",
+          "motif": "gather",
+          "level": 0.6,
+          "layers": [
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "split",
+              "beats": 4,
+              "gain": 0.48,
+              "color": 2,
+              "reverse": true
+            }
+          ]
+        },
+        {
+          "beat": 120,
+          "name": "Answer",
+          "motif": "bloom",
+          "level": 0.73,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.72,
+              "color": 1,
+              "reverse": false
+            },
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "split",
+              "beats": 4,
+              "gain": 0.48,
+              "color": 2,
+              "reverse": true
+            }
+          ]
+        },
+        {
+          "beat": 152,
+          "name": "Across the table",
+          "motif": "tide",
+          "level": 0.59,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.72,
+              "color": 1,
+              "reverse": false
+            },
+            {
+              "target": "dining",
+              "signal": "bass",
+              "effect": "comet",
+              "beats": 8,
+              "gain": 0.6,
+              "color": 2,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 184,
+          "name": "Call waiting",
+          "motif": "drift",
+          "level": 0.37,
+          "layers": [
+            {
+              "target": "windows",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.58,
+              "color": 1,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 208,
+          "name": "Switch sides",
+          "motif": "voice",
+          "level": 0.54,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.7,
+              "color": 1,
+              "reverse": true
+            },
+            {
+              "target": "dining",
+              "signal": "bass",
+              "effect": "comet",
+              "beats": 8,
+              "gain": 0.6,
+              "color": 2,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 240,
+          "name": "Dial back",
+          "motif": "gather",
+          "level": 0.68,
+          "layers": [
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "split",
+              "beats": 4,
+              "gain": 0.48,
+              "color": 2,
+              "reverse": true
+            },
+            {
+              "target": "counter",
+              "signal": "bass",
+              "effect": "comet",
+              "beats": 4,
+              "gain": 0.6,
+              "color": 2,
+              "reverse": true
+            }
+          ]
+        },
+        {
+          "beat": 264,
+          "name": "All lines open",
+          "motif": "bloom",
+          "level": 0.94,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.72,
+              "color": 1,
+              "reverse": false
+            },
+            {
+              "target": "windows",
+              "signal": "drums",
+              "effect": "split",
+              "beats": 4,
+              "gain": 0.48,
+              "color": 2,
+              "reverse": true
+            },
+            {
+              "target": "room",
+              "signal": "bass",
+              "effect": "curtain",
+              "beats": 16,
+              "gain": 0.54,
+              "color": 2,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 288,
+          "name": "Last ring",
+          "motif": "tide",
+          "level": 0.56,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.72,
+              "color": 1,
+              "reverse": false
+            }
+          ]
+        },
+        {
+          "beat": 296,
+          "name": "Line goes quiet",
+          "motif": "drift",
+          "level": 0.48,
+          "layers": [
+            {
+              "target": "windows",
+              "signal": "other",
+              "effect": "ribbon",
+              "beats": 16,
+              "gain": 0.94,
+              "color": 1,
+              "reverse": true
+            }
+          ]
+        }
+      ]
+    }
+  },
   "agent": {
     "reminder": {
       "title": "Reminder · The Weeknd",

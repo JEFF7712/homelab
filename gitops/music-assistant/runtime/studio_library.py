@@ -35,11 +35,7 @@ class Catalog:
             if not source or source.domain not in SOURCES:
                 return None
         duration = int(getattr(item, "duration", 0) or 0)
-        key = hashlib.sha256(f"{kind}\0{provider}\0{item.item_id}".encode()).hexdigest()
-        self.items[key] = kind, provider, str(item.item_id), duration
-        self.items.move_to_end(key)
-        if len(self.items) > 32768:
-            self.items.popitem(last=False)
+        key = self.remember(kind, provider, str(item.item_id), duration)
         artists = ", ".join(a.name for a in getattr(item, "artists", []) or [])
         return dict(
             id=key,
@@ -49,6 +45,14 @@ class Catalog:
             artist=artists or getattr(item, "owner", "") or "",
             source="library" if provider == "library" else source.domain,
         )
+
+    def remember(self, kind: str, provider: str, item_id: str, duration: int) -> str:
+        key = hashlib.sha256(f"{kind}\0{provider}\0{item_id}".encode()).hexdigest()
+        self.items[key] = kind, provider, str(item_id), duration
+        self.items.move_to_end(key)
+        if len(self.items) > 32768:
+            self.items.popitem(last=False)
+        return key
 
     async def browse(self, data: dict) -> dict:
         from music_assistant_models.enums import MediaType
@@ -116,6 +120,50 @@ class Catalog:
             "items": [d for row in rows[:PAGE] if (d := self.describe(row))],
             "more": len(rows) > PAGE,
         }
+
+    async def timeline(self, key: str) -> dict:
+        """Resolve a catalog track to the same local file for analysis and audio."""
+        from aiohttp import ClientSession
+
+        kind, provider, item_id, duration = self.items[key]
+        if kind != "track" or provider != "library":
+            raise ValueError
+        track = await self.mass.music.tracks.get_library_item(item_id)
+        for mapping in sorted(
+            track.provider_mappings, key=lambda m: (m.provider_instance, m.item_id)
+        ):
+            if not mapping.available or mapping.provider_domain != "filesystem_local":
+                continue
+            source = self.mass.get_provider(mapping.provider_instance)
+            if not source or source.domain != "filesystem_local":
+                continue
+            async with (
+                ClientSession() as client,
+                client.get(
+                    "http://song-timeline.media.svc.cluster.local:8890/timeline",
+                    params={"path": mapping.item_id},
+                    allow_redirects=False,
+                ) as response,
+            ):
+                if response.status == 202:
+                    return {"status": "queued"}
+                if response.status in (400, 404):
+                    continue
+                if response.status != 200:
+                    raise RuntimeError("Timeline unavailable")
+                data = await response.json()
+            if data["path"] != mapping.item_id:
+                raise ValueError
+            # Never forward library paths, provider identifiers or raw audio.
+            fields = ("version", "duration", "beats", "sections", "drops", "stems")
+            return {
+                "status": "ready",
+                "timeline": {name: data[name] for name in fields},
+                "audio": self.remember(
+                    kind, mapping.provider_instance, mapping.item_id, duration
+                ),
+            }
+        return {"status": "missing"}
 
     async def audio(self, key: str, at: int) -> Any:
         from music_assistant_models.enums import ContentType, MediaType
@@ -194,6 +242,7 @@ def authorized(key: bytes, timestamp: str, signature: str, body: bytes) -> bool:
 
 def install(mass_type: Any) -> None:
     import json
+
     from aiohttp import web
 
     key = os.environ.pop("STUDIO_LIBRARY_KEY", "").encode()
@@ -222,13 +271,16 @@ def install(mass_type: Any) -> None:
             headers = {"Cache-Control": "private, no-store"}
             try:
                 data = json.loads(body)
-                if data["action"] == "browse":
+                if data["action"] in ("browse", "timeline"):
                     if lookups.locked():
                         raise web.HTTPServiceUnavailable()
                     async with lookups, asyncio.timeout(35):
-                        return web.json_response(
-                            await catalog.browse(data), headers=headers
+                        result = (
+                            await catalog.timeline(data["id"])
+                            if data["action"] == "timeline"
+                            else await catalog.browse(data)
                         )
+                        return web.json_response(result, headers=headers)
                 if data["action"] != "audio":
                     raise ValueError
                 if streams.locked():

@@ -71,3 +71,62 @@ class StudioLibraryTests(unittest.IsolatedAsyncioTestCase):
                 await catalog.browse({"id": "arbitrary"})
             with self.assertRaises(ValueError):
                 await catalog.browse({"q": "https://invalid.example/"})
+
+    async def test_analysis_is_bound_to_local_audio_and_filters_private_data(
+        self,
+    ) -> None:
+        from unittest.mock import AsyncMock, MagicMock
+
+        path = "Artist/private & local.flac"
+        mapping = SimpleNamespace(
+            provider_instance="disk",
+            provider_domain="filesystem_local",
+            item_id=path,
+            available=True,
+        )
+        track = SimpleNamespace(provider_mappings=[mapping])
+        mass = SimpleNamespace(
+            music=SimpleNamespace(
+                tracks=SimpleNamespace(get_library_item=AsyncMock(return_value=track))
+            ),
+            get_provider=lambda name: SimpleNamespace(domain="filesystem_local"),
+        )
+        catalog = library.Catalog(mass)
+        key = catalog.remember("track", "library", "27", 180)
+        client = MagicMock()
+        session = client.return_value.__aenter__.return_value
+        session.get = MagicMock()
+        response = session.get.return_value.__aenter__.return_value
+        with patch.dict(
+            sys.modules, {"aiohttp": SimpleNamespace(ClientSession=client)}
+        ):
+            with self.assertRaises(KeyError):
+                await catalog.timeline(path)
+            response.status = 202
+            self.assertEqual(await catalog.timeline(key), {"status": "queued"})
+            self.assertEqual(session.get.call_args.kwargs["params"], {"path": path})
+            response.status = 200
+            data = {
+                "version": 2,
+                "path": path,
+                "duration": 180,
+                "beats": [1, 2],
+                "sections": [],
+                "drops": [],
+                "stems": {},
+                "envelope": "private",
+            }
+            response.json = AsyncMock(return_value=data)
+            result = await catalog.timeline(key)
+            self.assertEqual(result["timeline"]["beats"], [1, 2])
+            self.assertNotIn("private", str(result))
+            self.assertEqual(
+                catalog.items[result["audio"]], ("track", "disk", path, 180)
+            )
+            with self.assertRaises(ValueError):
+                await catalog.timeline(result["audio"])
+            data["path"] = "wrong.flac"
+            with self.assertRaises(ValueError):
+                await catalog.timeline(key)
+            mapping.available = False
+            self.assertEqual(await catalog.timeline(key), {"status": "missing"})
