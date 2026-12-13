@@ -1281,6 +1281,35 @@ at full intensity. Verify the blanket clears the chaise, the sofa touches
 the floor, and the TV and window reflections follow the active camera.
 Use Performance to disable both reflection passes.
 
+### Baking reflected LED light
+
+The browser integrates direct light per LED. For diffuse reflections it
+combines each visible strip's mean linear RGB after power limiting and
+diffusion with a transport grid. Each bar has its own contribution. This
+preserves fast colour changes, but a moving dot within one strip only
+changes the position of direct light. A half-metre grid covers the lounge
+and dining area, fading out towards the back of the kitchen.
+
+Rebake after changing the furnished model or LED paths. Use the private,
+fully assembled `Studio.blend` with updated furniture, hidden reference
+collection, active walls and ceiling, and channel curves. The furniture
+export above creates a separate project with a reference shell only.
+Use the same `site` and `work` variables and regenerate `paths.json` above.
+The Blender script traces 16,000 rays per strip, recording two diffuse
+bounces, surface colours and incoming directions. It uses material base
+colours and excludes the animated direct path. Only the compressed grid
+belongs in Git.
+
+```sh
+blender -b "$work/Studio.blend" --python-exit-code 1 --python "$site/bounce.py" -- "$work/paths.json"
+node --test "$site/check_bounce.mjs"
+python -m scripts.websites.studio
+```
+
+Compare at fixed exposure, room light and camera. Test a blackout, a single
+bar, then the full layout. Switching layouts must clear hidden bars' light.
+The Cycles still is a visual reference. It does not measure real LED output.
+
 After editing Studio assets or the director’s pure modules, run
 `python -m scripts.websites.studio` and `python -m unittest tests.test_music_studio`.
 The studio-visual ConfigMap carries the material, interior, diffusion and optics modules.

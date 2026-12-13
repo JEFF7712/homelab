@@ -88,14 +88,18 @@ export function optics(renderer, scene, camera) {
     // white only at the very centre of hot emitters.
     float p=max(max(c.r,c.g),c.b);
     vec3 mapped=c*(1.15+.19*p)/(1.+1.02*p+.2*p*p);
-    return mix(mapped,vec3(1.),.65*smoothstep(2.,28.,p));
+    // Desaturate near the shoulder without tinting black or clipping a
+    // single hot colour channel before the others reach the display.
+    float peak=max(mapped.r,max(mapped.g,mapped.b));
+    mapped=mix(mapped,vec3(peak),.24*smoothstep(.16,2.3,p));
+    return mix(mapped,vec3(1.),.48*smoothstep(2.,16.,p));
  }
  void main(){
    vec3 c=texture2D(image,v).rgb;
    vec3 bloom=.22*texture2D(lens[0],v).rgb+.29*texture2D(lens[1],v).rgb
     +.28*texture2D(lens[2],v).rgb+.25*texture2D(lens[3],v).rgb+.2*texture2D(lens[4],v).rgb;
    float vignette=1.-.32*dot(v-.5,v-.5);
-   c=film(exposure*vignette*(min(c,vec3(48.))*obscurance()+bloom*strength));
+   c=film(exposure*vignette*(min(c,vec3(48.))*obscurance()+bloom*strength*.145));
    gl_FragColor=vec4(c,1.);
    #include <colorspace_fragment>
    gl_FragColor.rgb+=(fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711,.005837))))-.5)/255.;

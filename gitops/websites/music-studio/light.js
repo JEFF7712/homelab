@@ -1,6 +1,7 @@
 // A line of point emitters is rotationally symmetric about its axis. Tabulate
 // inverse-square irradiance against axial position and distance from that
 // axis, then apply the receiving surface's cosine in world space.
+import { mixer, width, height, depth } from "/bounce.js";
 import * as T from "/three.js";
 import { emitted } from "/diffusion.js";
 const WIDTH = 128,
@@ -86,7 +87,7 @@ function diffuser(scene, strip) {
         vec3 energy=sampleLED(x);
         float cosine=max(0.,dot(normalize(N),normalize(V)));
         vec3 milky=vec3(.86,.89,.95)*ambient*(.38+.62*cosine);
-        vec3 radiance=energy*(31.+40.*sqrt(cosine));
+        vec3 radiance=energy*(9.+11.*sqrt(cosine));
         gl_FragColor=vec4(milky+radiance,1.);
       }`,
   });
@@ -103,7 +104,24 @@ function diffuser(scene, strip) {
   scene.add(core);
   return { core, data, pixels };
 }
-export function installLighting(scene, strips, contacts, bytes) {
+export function installLighting(
+  scene,
+  strips,
+  contacts,
+  bytes,
+  transport,
+  ceilingFill,
+) {
+  const probes = mixer(transport, strips);
+  const field = new T.DataTexture(
+    probes.pixels,
+    width,
+    height * depth * 4,
+    T.RGBAFormat,
+    T.UnsignedByteType,
+  );
+  field.minFilter = field.magFilter = T.LinearFilter;
+
   if (bytes.byteLength !== 192 * 320 * 4)
     throw new Error("Incorrect room lighting map size");
   const visibilityMap = new T.DataTexture(
@@ -172,7 +190,22 @@ export function installLighting(scene, strips, contacts, bytes) {
     .join("\n");
   const shaderCode = `
    varying vec3 world;
-   uniform sampler2D emission,contacts,visibilityMap;
+   uniform sampler2D emission,contacts,visibilityMap,field;
+   uniform vec3 ceilingFill;
+   vec3 plane(vec2 uv,float layer,float t){
+     uv.y+=layer*.25;
+     return mix(texture2D(field,uv).rgb,texture2D(field,uv+vec2(0.,.025)).rgb,t);
+   }
+   vec3 indirectLight(vec3 p,vec3 n){
+     vec3 q=2.*(p-vec3(-5.38,0.,-2.28))-.5+n*.44;
+     vec3 cell=clamp(q,vec3(0.),vec3(14.,4.,8.9999));
+     vec2 uv=(cell.xy+vec2(.5,.5+floor(cell.z)*5.))/vec2(15.,200.);
+     float t=fract(cell.z);
+     vec3 energy=plane(uv,0.,t)*(255./180.);
+     vec3 direction=n.x*(2.*plane(uv,1.,t)-1.)+n.y*(2.*plane(uv,2.,t)-1.)+n.z*(2.*plane(uv,3.,t)-1.);
+     float fade=1.-smoothstep(.3,3.,length(q-cell));
+     return energy*energy*max(vec3(.08),1.+1.68*direction)*.19*fade;
+   }
    // See receiver_map in model.py. Fade to the live estimate on curved
    // edges and outside the measured footprint. Avoid adjacent atlas rows.
    vec4 receiver(vec3 p){
@@ -199,8 +232,7 @@ export function installLighting(scene, strips, contacts, bytes) {
      vec2 uv=vec2((x/len*${WIDTH - 1}.+.5)/${WIDTH}.,(row*${ROWS}.+.5+${ROWS - 1}.*v)/${ROWS * segments.length}.);
      vec3 flux=texture2D(emission,uv).rgb*5.1;
      float incidence=clamp(dot(n,delta)/d,0.,1.);
-     // Backscatter from trim and diffuse interreflection.
-     float bounce=.065+.14*smoothstep(.12,1.8,d);
+
      float visibility=1.;
      if(row<3. && p.z>1.4) visibility*=1.-.9*smoothstep(.6,1.3,p.z-1.4);
      if(row>=3. && row<5.) {
@@ -229,15 +261,16 @@ export function installLighting(scene, strips, contacts, bytes) {
      float width=.012+reach*rough*rough*.44;
      float spec=pow(max(0.,1.-rough),3.)*max(0.,incidence)*.35/(1.+miss*miss/(width*width));
 
-       highlights+=spec*light*2.2;
+       highlights+=spec*light*.45;
      }
-     float indirect=bounce*(.6+.68*smoothstep(.16,.85,d));
-     return light*(incidence*(.34+.32*smoothstep(.12,.66,d))+indirect);
+     return light*incidence*(.034+.044*smoothstep(.12,.66,d));
    }
  `;
   scene.traverse((m) => {
     if (!m.material?.isMeshStandardMaterial) return;
     m.material.onBeforeCompile = (shader) => {
+      shader.uniforms.field = { value: field };
+      shader.uniforms.ceilingFill = { value: ceilingFill };
       shader.uniforms.visibilityMap = { value: visibilityMap };
       shader.uniforms.contacts = { value: contacts };
       shader.uniforms.emission = { value: map };
@@ -255,7 +288,11 @@ export function installLighting(scene, strips, contacts, bytes) {
        vec3 normalW=inverseTransformDirection(normal,viewMatrix);
        if(any(isnan(normalW))) normalW=vec3(0.,1.,0.);
        if(any(isnan(outgoingLight))||any(isinf(outgoingLight)))outgoingLight=diffuseColor.rgb*.13;
-       vec3 spill=vec3(0.),highlights=vec3(0.);
+       vec3 spill=indirectLight(world,normalW),highlights=vec3(0.);
+       // Broad diffuse return from the patch of ceiling above the floor lamp.
+       vec3 toCeiling=vec3(-4.5,2.5,-1.45)-world;
+       float falloff=1./(1.+dot(toCeiling,toCeiling)*.22);
+       spill+=ceilingFill*.053*falloff*max(0.,dot(normalW,toCeiling)/max(.55,length(toCeiling)));
        vec4 mask=receiver(world);
        ${sample}
        float contact=min(min(abs(world.z+2.28),abs(world.x+5.38)),min(abs(world.y),abs(world.y-2.51)));
@@ -263,7 +300,7 @@ export function installLighting(scene, strips, contacts, bytes) {
        vec3 gap=min(abs(world-vec3(-5.38,0.,-2.28)),abs(world-vec3(1.82,2.51,1.68)));
        float corner=min(min(max(gap.x,gap.z),max(gap.x,gap.y)),max(gap.y,gap.z));
        ao*=.62+.38*smoothstep(0.,.38,corner);
-       if(world.y<.045)ao*=texture2D(contacts,(world.xz+vec2(5.6,2.55))*.1).r;
+       if(world.y<.045)ao*=mix(.24,1.,texture2D(contacts,(world.xz+vec2(5.6,2.55))*.1).r);
        if(abs(world.y-.49)<.0015 && length(world.xz-vec2(-3.1,-.54))<.49){
          ao*=.42+.58*smoothstep(.03,.14,length(world.xz-vec2(-2.89,-.42)));
          ao*=.44+.56*smoothstep(-.025,.053,max(abs(world.x+3.22)-.106,abs(world.z+.55)-.08));
@@ -271,14 +308,10 @@ export function installLighting(scene, strips, contacts, bytes) {
        float facing=clamp(dot(normalW,normalize(cameraPosition-world)),0.,1.);
        vec3 sheen=vec3(.0);
        if(roughnessFactor>.88) {
-         // Wall bounce tints the upper cushions, with less fill deep in the seats.
-         float a=1.-smoothstep(.38,.60,abs(world.z-1.16));
-         float b=1.-smoothstep(.42,.7,abs(world.z+1.8));
-         float back=max(a,b)*smoothstep(1.3,2.,-world.x);
-         ao*=1.-back*.36*(1.-smoothstep(.42,.78,world.y));
-         sheen+=spill*(.029+.058*back*smoothstep(.51,.92,world.y));
+         // A small, broad cloth lobe catches light along grazing fibres.
+         float grazing=pow(1.-facing,3.);
+         sheen=(.026+.12*grazing)*spill+.16*grazing*outgoingLight;
        }
-       if(roughnessFactor>.88) sheen+=.14*pow(1.-facing,3.)*(outgoingLight+spill);
        outgoingLight=ao*(outgoingLight+diffuseColor.rgb*spill+sheen+highlights);
        #include <opaque_fragment>
      `,
@@ -289,6 +322,8 @@ export function installLighting(scene, strips, contacts, bytes) {
     linear = new Float32Array(total * 3);
   return function update(frame) {
     emitted(frame, linear, rgb, strips);
+    probes.update(rgb);
+    field.needsUpdate = true;
     for (const strip of strips) {
       for (let j = 0; j < strip.n; j++) {
         for (let k = 0; k < 3; k++)
