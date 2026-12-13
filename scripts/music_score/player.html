@@ -189,12 +189,43 @@
       arm.disabled = !valid;
       statusLine.textContent = message;
     }
-    document.querySelector("input").onchange = (e) => {
+    const digest = __DIGEST__;
+    let selection = 0;
+    document.querySelector("input[type=file]").onchange = async (e) => {
       const file = e.target.files[0];
       if (!file) return;
       valid = false;
       release("Checking recording…");
-      URL.revokeObjectURL(audio.src);
+      const current = ++selection;
+      const old = audio.src;
+      audio.removeAttribute("src");
+      audio.load();
+      URL.revokeObjectURL(old);
+      if (digest) {
+        if (file.size > 256 * 1024 * 1024) {
+          statusLine.textContent = "File exceeds 256 MiB";
+          return;
+        }
+        try {
+          const hash = await crypto.subtle.digest(
+            "SHA-256",
+            await file.arrayBuffer(),
+          );
+          if (current !== selection) return;
+          const hex = Array.from(new Uint8Array(hash), (v) =>
+            v.toString(16).padStart(2, "0"),
+          ).join("");
+          if (hex !== digest) {
+            statusLine.textContent =
+              "Recording mismatch · choose the exact file used to bind this show.";
+            return;
+          }
+        } catch {
+          if (current === selection)
+            statusLine.textContent = "Could not verify this recording.";
+          return;
+        }
+      }
       audio.src = URL.createObjectURL(file);
     };
     audio.onloadedmetadata = () => {
@@ -203,7 +234,9 @@
       statusLine.textContent = valid
         ? calibrating
           ? "Ready · 16 second sweep"
-          : "Ready · check the recording version."
+          : digest
+            ? "Ready · exact file match"
+            : "Ready · check the recording version."
         : "Duration mismatch";
     };
     audio.onerror = () => {

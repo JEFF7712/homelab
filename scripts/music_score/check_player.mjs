@@ -4,6 +4,8 @@ import { once } from "node:events";
 import { createSocket } from "node:dgram";
 import {
   calibrationShow,
+  bind,
+  fromBundle,
   checkOwner,
   diningShow,
   transport,
@@ -291,4 +293,48 @@ test("signed advance moves the light sample only and pads both ends", async () =
   ]);
   now += 40;
   await assert.rejects(p.command("frame", 1, 0, 501), /advance/);
+});
+
+test("bind an imported director bundle once without copying file names or overwriting an existing file", async (t) => {
+  const { mkdtemp, writeFile, readFile, rm } = await import("node:fs/promises");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const dir = await mkdtemp(join(tmpdir(), "dining-bind-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const src = join(dir, "show.json"),
+    audio = join(dir, "private.wav"),
+    dest = join(dir, "bound.json");
+  const bundle = { timeline: stateside, score: shows.pairs.stateside.context };
+  await writeFile(src, JSON.stringify(bundle));
+  await writeFile(audio, "abc");
+  await bind(src, audio, dest);
+  const data = JSON.parse(await readFile(dest, "utf8"));
+  assert.deepEqual(data, {
+    ...bundle,
+    audioSha256:
+      "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad",
+  });
+  assert.deepEqual(
+    fromBundle(data).packet(32.01),
+    diningShow("stateside", "context").packet(32.01),
+  );
+  await assert.rejects(bind(src, audio, dest), { code: "EEXIST" });
+  await writeFile(audio, "abd");
+  await assert.rejects(bind(dest, audio, join(dir, "other.json")), /mismatch/);
+  assert.throws(() => fromBundle({ ...bundle, audioSha256: "bad" }), /SHA-256/);
+  assert.throws(
+    () => fromBundle({ ...bundle, score: { ...bundle.score, cues: [] } }),
+    /cue/,
+  );
+  const { execFileSync } = await import("node:child_process");
+  const { fileURLToPath } = await import("node:url");
+  const entry = fileURLToPath(new URL("./player.mjs", import.meta.url));
+  assert.throws(
+    () =>
+      execFileSync(process.execPath, [entry, "show", src, "--dining"], {
+        stdio: "pipe",
+        timeout: 2000,
+      }),
+    /Bind the imported show/,
+  );
 });

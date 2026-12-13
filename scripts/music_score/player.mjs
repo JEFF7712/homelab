@@ -2,8 +2,9 @@
 import { createSocket } from "node:dgram";
 import { createServer } from "node:http";
 import { once } from "node:events";
-import { randomUUID } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { createHash, randomUUID } from "node:crypto";
+import { createReadStream } from "node:fs";
+import { readFile, writeFile, stat } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import * as calibration from "./calibration.mjs";
 import { compile } from "../../gitops/websites/music-studio/score.js";
@@ -43,11 +44,19 @@ export function diningShow(id, version) {
   )
     throw Error("Choose stateside or reminder and grid or context");
   const score = shows.pairs[id][version];
-  const show = compile(
-    id === "stateside" ? stateside : shows.reminder.timeline,
+  return fromBundle({
+    timeline: id === "stateside" ? stateside : shows.reminder.timeline,
     score,
-    4,
-  );
+  });
+}
+
+export function fromBundle({ timeline, score, audioSha256 }) {
+  if (
+    audioSha256 !== undefined &&
+    (typeof audioSha256 !== "string" || !/^[a-f0-9]{64}$/.test(audioSha256))
+  )
+    throw Error("Invalid audio SHA-256");
+  const show = compile(timeline, score, 4);
   const index = show.fixtures.findIndex(([name]) => name === "Dining");
   if (show.fixtures[index]?.[1] !== pixels)
     throw Error("Dining layout changed");
@@ -55,6 +64,7 @@ export function diningShow(id, version) {
     3 * show.fixtures.slice(0, index).reduce((n, f) => n + f[1], 0);
   return {
     title: score.title,
+    audioSha256,
     duration: show.duration,
     packet(t) {
       if (!Number.isFinite(t) || t < 0 || t >= show.duration)
@@ -221,15 +231,58 @@ export function transport(show, check, send, now = () => performance.now()) {
   return { command, stop };
 }
 
+async function loadBundle(file) {
+  if (!file) throw Error("Supply a director show JSON file");
+  const meta = await stat(file);
+  if (!meta.isFile() || meta.size > 2000000)
+    throw Error("Expected a show file up to 2 MB");
+  const bundle = JSON.parse(await readFile(file, "utf8"));
+  if (!bundle?.timeline || !bundle.score)
+    throw Error("Expected both timeline and score");
+  return bundle;
+}
+
+// Preserve the chosen recording across replays. This cannot independently
+// establish which file was used to compute a legacy timeline.
+export async function bind(file, audio, destination) {
+  const bundle = await loadBundle(file);
+  fromBundle(bundle);
+  const meta = await stat(audio);
+  if (!meta.isFile() || meta.size === 0 || meta.size > 256 * 1024 * 1024)
+    throw Error("Expected audio up to 256 MiB");
+  const hash = createHash("sha256");
+  for await (const chunk of createReadStream(audio)) hash.update(chunk);
+  const digest = hash.digest("hex");
+  if (bundle.audioSha256 !== undefined && bundle.audioSha256 !== digest)
+    throw Error("Recording mismatch");
+  const json = JSON.stringify({ ...bundle, audioSha256: digest });
+  if (Buffer.byteLength(json) + 1 > 2000000)
+    throw Error("Bound show exceeds 2 MB");
+  await writeFile(destination, json + "\n", { flag: "wx", mode: 0o600 });
+}
+
 async function run() {
   const args = process.argv.slice(2);
   const id = args.shift();
+  if (id === "bind") {
+    if (args.length !== 3)
+      throw Error("Usage: bind show.json recording.flac new-show.json");
+    return bind(...args);
+  }
   const calibrating = id === "calibrate";
   const version = calibrating ? undefined : args.shift();
   const [mode, ...extra] = args;
   if (extra.length || !["--dining", undefined].includes(mode))
     throw Error("Unknown option");
-  const show = calibrating ? calibrationShow() : diningShow(id, version);
+  const show = calibrating
+    ? calibrationShow()
+    : id === "show"
+      ? fromBundle(await loadBundle(version))
+      : diningShow(id, version);
+  if (mode && id === "show" && !show.audioSha256)
+    throw Error(
+      "Bind the imported show to the original audio before using --dining",
+    );
   let address = loopback,
     port;
   const udp = createSocket("udp4");
@@ -299,12 +352,18 @@ async function run() {
       return reply(
         200,
         html
-          .replace("__TITLE__", show.title)
+          .replace("__DIGEST__", JSON.stringify(show.audioSha256 ?? null))
           .replace("__CALIBRATE__", String(calibrating))
           .replace("__SECONDS__", String(show.duration))
           .replace(
             "__MODE__",
             mode ? "Dining strip · 119 LEDs" : "Simulation · loopback only",
+          )
+          .replace("__TITLE__", () =>
+            show.title
+              .replaceAll("&", "&amp;")
+              .replaceAll("<", "&lt;")
+              .replaceAll(">", "&gt;"),
           ),
       );
     }

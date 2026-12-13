@@ -957,6 +957,39 @@ and enter the measured value in the new tab before starting. Advance accepts
 whole milliseconds from -500 to 500. It shifts only the light sampling time,
 pads out-of-range samples with black and resets to zero on page load.
 
+### Play an imported show
+
+Use the [offline director](#generate-a-show-offline) to produce a JSON bundle
+with both `timeline` and `score`. From the repository root, try it on loopback
+first. A score-only export lacks the beat grid and stem data.
+
+```sh
+node scripts/music_score/player.mjs show /tmp/show.json
+```
+
+Verify the recording version and cue timing. To remember that exact file,
+stop the process and run these commands with the original recording and a new
+destination path.
+
+```sh
+node scripts/music_score/player.mjs bind /tmp/show.json /path/to/recording.flac /tmp/paired.json
+node scripts/music_score/player.mjs show /tmp/paired.json
+```
+
+Binding adds a SHA-256 digest to a private copy of the bundle. It preserves
+the input JSON fields and adds no recording path or audio. Existing output
+files and attempts to rebind a different recording are rejected. Keep the
+bundle private. The browser checks the selected file locally before enabling
+output. Even editing tags changes the digest. Supported limits are 2 MB for
+the bundle and 256 MiB for the bound recording.
+
+The digest proves that subsequent selections match the file chosen during
+binding. It cannot establish which audio produced a previously cached timeline.
+Unbound imports support loopback only. For a bound import, appending
+`--dining` to the last command uses the same commissioning checks as the
+[local player](#dining-strip-score-player). The two bundled demos continue
+to use duration matching.
+
 ### Blind comparison
 
 At [/score](https://music-studio.rupan.dev/score), choose Stateside or Reminder

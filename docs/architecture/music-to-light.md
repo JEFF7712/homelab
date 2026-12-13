@@ -17,6 +17,7 @@ limitations. Keep operating procedures in the linked runbooks.
 | Shipped | [Music Studio](https://music-studio.rupan.dev/) | Room simulation and Music Assistant playback. Browsing the library does not generate a score for each track. |
 | Shipped in rehearsal | [AI score comparison](../runbooks/shared-music-mode.md#score-rehearsal) | [Try Stateside and Reminder](https://music-studio.rupan.dev/score). Switch between rules, local AI and layered AI at the same playhead. Edit JSON and preview in 3D with four or eight bars. The browser pairs local audio by duration. |
 | In rehearsal | [Blind A/B](../runbooks/shared-music-mode.md#blind-comparison) | One pair per demo. [Generation](../../gitops/websites/music-studio/pairs.mjs) holds the phrase grid and requested seed fixed. Listener preference remains unknown. |
+| Shipped locally | [Imported shows](../runbooks/shared-music-mode.md#play-an-imported-show) | The player opens offline director bundles and checks a bound file in the browser. Verified with the Stateside FLAC and a one-byte change. Initial recording selection still requires confirmation by ear. |
 | Tested on loopback | [Local dining strip player](../runbooks/shared-music-mode.md#dining-strip-score-player) | Browser audio clock, bounded RGB packets, playback controls and idle checks. The physical strip was off during verification. Optical timing, direction and release still need commissioning. |
 
 The [director](../../gitops/websites/music-studio/director.mjs) condenses a
@@ -45,9 +46,10 @@ cannot be expressed.
    inspecting the named versions first. Record choices and reasons separately.
    Repeat across seeds and unfamiliar recordings before deciding whether to
    automate source collection.
-3. **Queued — generate from the library.** Select a track, verify its exact
-   edition, retrieve or compute analysis, generate and save an editable score,
-   then reopen and seek it. Replacing audio at the same path must invalidate
+3. **In progress — generate from the library.** The offline director can
+   save and reopen a show with a recording digest added at binding time.
+   Next, select a track in Studio and carry a content digest from the analyzer
+   through the cache and into score generation. Replacing audio at the same path must invalidate
    incompatible timings. Missing research must still produce a playable show.
 4. **Queued — revise from previews.** Give the director short synchronized
    clips across transitions plus an overview of the whole song. Compare a
@@ -87,7 +89,7 @@ on our T600 remain unmeasured.
 The [first adapter](../../gitops/websites/music-studio/musicir.mjs) validates
 track-level readings for [Stateside](../../gitops/websites/music-studio/stateside.ir.json)
 and [Reminder](../../gitops/websites/music-studio/reminder.ir.json). These local
-documents bind to the director's timeline digest. Exact audio identity, range
+documents bind to the director's timeline digest. Analyzer-side audio identity, range
 queries and the rest of the proposed representation below remain open.
 The director owns palettes,
 effects, room geometry and cues. The song document should also make sense to
