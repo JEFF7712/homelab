@@ -1381,15 +1381,28 @@ class Director:
             if wanted and normalize(playlist.name) not in wanted:
                 continue
             songs = membership.setdefault(playlist.name, [])
-            for track in await mass.music.get_playlist_tracks(
-                playlist.item_id, playlist.provider
-            ):
+            try:
+                playlist_tracks = await mass.music.get_playlist_tracks(
+                    playlist.item_id, playlist.provider
+                )
+            except Exception as error:  # noqa: BLE001 - one playlist must not end the run
+                _LOGGER.warning(
+                    "Could not read playlist %s: %s",
+                    playlist.name,
+                    type(error).__name__,
+                )
+                continue
+            for track in playlist_tracks:
                 queued = _playlist_track(track)
                 key = track_key(queued.artist, queued.title, queued.album)
                 songs.append(PlaylistSong(key, queued.art_url))
                 tracks.setdefault(key, queued)
         # The colour review panel lists songs by playlist.
-        await self.playlists.async_replace(membership, partial=bool(wanted))
+        kept = await self.playlists.async_replace(membership, partial=bool(wanted))
+        if kept:
+            _LOGGER.warning(
+                "%d playlists came back empty; kept their stored songs", len(kept)
+            )
         chosen = list(membership)
         todo = []
         for key, queued in tracks.items():
@@ -1432,7 +1445,13 @@ class Director:
             # Keep the progress if Home Assistant restarts mid-run.
             await self.tracks.async_save()
         self._notify(notify, f"Prepared {done} songs from {len(chosen)} playlists.")
-        await self._queue_timelines(list(tracks))
+        # Kept playlists' songs too, so a flaky night still queues them.
+        stored = {
+            song.key
+            for name in chosen
+            for song in self.playlists.playlists.get(name, ())
+        }
+        await self._queue_timelines(list(tracks.keys() | stored))
 
     async def _queue_timelines(self, keys: list[str]) -> None:
         """Hand the library songs among keys to the timeline service's

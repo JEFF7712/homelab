@@ -4690,15 +4690,28 @@ data:
                 if wanted and normalize(playlist.name) not in wanted:
                     continue
                 songs = membership.setdefault(playlist.name, [])
-                for track in await mass.music.get_playlist_tracks(
-                    playlist.item_id, playlist.provider
-                ):
+                try:
+                    playlist_tracks = await mass.music.get_playlist_tracks(
+                        playlist.item_id, playlist.provider
+                    )
+                except Exception as error:  # noqa: BLE001 - one playlist must not end the run
+                    _LOGGER.warning(
+                        "Could not read playlist %s: %s",
+                        playlist.name,
+                        type(error).__name__,
+                    )
+                    continue
+                for track in playlist_tracks:
                     queued = _playlist_track(track)
                     key = track_key(queued.artist, queued.title, queued.album)
                     songs.append(PlaylistSong(key, queued.art_url))
                     tracks.setdefault(key, queued)
             # The colour review panel lists songs by playlist.
-            await self.playlists.async_replace(membership, partial=bool(wanted))
+            kept = await self.playlists.async_replace(membership, partial=bool(wanted))
+            if kept:
+                _LOGGER.warning(
+                    "%d playlists came back empty; kept their stored songs", len(kept)
+                )
             chosen = list(membership)
             todo = []
             for key, queued in tracks.items():
@@ -4741,7 +4754,13 @@ data:
                 # Keep the progress if Home Assistant restarts mid-run.
                 await self.tracks.async_save()
             self._notify(notify, f"Prepared {done} songs from {len(chosen)} playlists.")
-            await self._queue_timelines(list(tracks))
+            # Kept playlists' songs too, so a flaky night still queues them.
+            stored = {
+                song.key
+                for name in chosen
+                for song in self.playlists.playlists.get(name, ())
+            }
+            await self._queue_timelines(list(tracks.keys() | stored))
 
         async def _queue_timelines(self, keys: list[str]) -> None:
             """Hand the library songs among keys to the timeline service's
@@ -8286,9 +8305,21 @@ data:
 
         async def async_replace(
             self, playlists: dict[str, list[PlaylistSong]], partial: bool
-        ) -> None:
+        ) -> list[str]:
             """Store a run's playlists: all of them (dropping deleted ones), or
-            with partial, only the named ones."""
+            with partial, only the named ones. A playlist that came back empty
+            keeps its stored songs: Music Assistant answers with empty playlists
+            while its Spotify provider is still starting (every playlist emptied
+            on 2026-12-13). Returns the names kept that way."""
+            kept = [
+                name
+                for name, songs in playlists.items()
+                if not songs and self.playlists.get(name)
+            ]
+            playlists = {
+                name: self.playlists[name] if name in kept else songs
+                for name, songs in playlists.items()
+            }
             self.playlists = {**self.playlists, **playlists} if partial else playlists
             await self._storage.async_save(
                 {
@@ -8296,6 +8327,7 @@ data:
                     for name, songs in self.playlists.items()
                 }
             )
+            return kept
   www.jarvis.app.js: |
     (function () {
       'use strict';

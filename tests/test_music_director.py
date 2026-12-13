@@ -1215,6 +1215,21 @@ class TestPlaylistStore(unittest.TestCase):
         asyncio.run(restored.async_load())
         self.assertEqual(restored.playlists, {"Pee": [song]})
 
+    def test_playlists_that_come_back_empty_keep_their_songs(self) -> None:
+        store = trackcache.PlaylistStore(FakeStorage())
+        song = trackcache.PlaylistSong("A\nB\nC", None)
+        other = trackcache.PlaylistSong("D\nE\nF", None)
+        asyncio.run(store.async_replace({"Pee": [song], "Bam": [other]}, partial=False))
+        # Music Assistant still starting: every playlist empty.
+        kept = asyncio.run(
+            store.async_replace({"Pee": [], "Bam": [], "New": []}, partial=False)
+        )
+        self.assertEqual(sorted(kept), ["Bam", "Pee"])
+        self.assertEqual(store.playlists, {"Pee": [song], "Bam": [other], "New": []})
+        # A deleted playlist (not listed at all) still goes.
+        asyncio.run(store.async_replace({"Pee": [other]}, partial=False))
+        self.assertEqual(store.playlists, {"Pee": [other]})
+
     def test_malformed_songs_are_dropped(self) -> None:
         store = trackcache.PlaylistStore(
             FakeStorage({"P": [["A\nB\nC", None], ["bad", None], "x"], 5: []})
