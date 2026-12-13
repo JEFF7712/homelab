@@ -11,6 +11,7 @@ const plan = {
   cues: input.brief.phrases.map((p) => ({
     id: p.id,
     name: "Wave",
+    layers: [],
     level: "steady",
     motif: "tide",
   })),
@@ -33,6 +34,8 @@ test("reject omitted, reordered, unsafe and invalid model values", () => {
   for (const patch of [
     { id: 2 },
     { level: 101 },
+    { layers: [null, null, null] },
+    { layers: [{ target: "attic", signal: "vocals", effect: "chase" }] },
     { motif: "run_code" },
     { name: "" },
   ]) {
@@ -112,6 +115,8 @@ test("both bundled AI shows compile on both layouts and pass visibility review",
   for (const show of [
     { timeline, score: examples.stateside },
     examples.reminder,
+    { timeline, score: examples.layered.stateside },
+    { timeline: examples.reminder.timeline, score: examples.layered.reminder },
   ]) {
     assert.deepEqual(review(show), []);
     assert.equal(show.score.model, "qwen3-vl-4b");

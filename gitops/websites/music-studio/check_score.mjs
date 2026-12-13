@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compile, stateside } from "./score.js";
+import { compile, stateside, roomFrame, effects } from "./score.js";
 import timeline from "./stateside.json" with { type: "json" };
 
 const show = compile(timeline, stateside);
@@ -57,4 +57,72 @@ test("reject malformed scores and grids before playback", () => {
       ),
     /duration/,
   );
+});
+
+const accent = { target: "bars", signal: "vocals", effect: "ribbon" };
+function withLayers(layers, bars = 4, data = timeline) {
+  const cue = { ...stateside.cues[0], motif: "drift", layers };
+  return compile(data, { ...stateside, cues: [cue] }, bars);
+}
+test("the room centers four bars and preserves every fixture in both layouts", () => {
+  for (const bars of [4, 8]) {
+    const rgb = Uint8Array.from(
+      { length: 3 * (401 + bars * 60) },
+      (_, i) => i % 251,
+    );
+    const room = roomFrame(rgb, bars);
+    const offset = 3 * (401 + (bars === 4 ? 120 : 0));
+    const end = offset + 3 * bars * 60;
+    assert.equal(room.length, 881 * 3);
+    assert.deepEqual(room.slice(0, 309), rgb.slice(0, 309));
+    assert.deepEqual(room.slice(309, 1203), rgb.slice(309 + 180 * bars));
+    assert.deepEqual(room.slice(offset, end), rgb.slice(309, 309 + 180 * bars));
+    assert.ok(!room.slice(1203, offset).some(Boolean));
+    assert.ok(!room.slice(end).some(Boolean));
+  }
+  assert.throws(() => roomFrame(new Uint8Array(1), 4));
+});
+test("layers only change the assigned fixture and follow the selected stem", () => {
+  const data = structuredClone(timeline);
+  data.stems.vocals = Buffer.alloc(1680, 255).toString("base64");
+  const t = 18.6;
+  for (const bars of [4, 8]) {
+    const base = withLayers([], bars, data).frame(t).rgb;
+    const start = 103 + bars * 60;
+    for (const [target, lo, hi] of [
+      ["windows", 0, 103],
+      ["bars", 103, start],
+      ["dining", start, start + 119],
+      ["counter", start + 119, start + 298],
+    ]) {
+      for (const effect of effects) {
+        const layer = { ...accent, target, effect };
+        const rendered = withLayers([layer], bars, data);
+        const result = rendered.frame(t).rgb;
+        assert.deepEqual(result.slice(0, lo * 3), base.slice(0, lo * 3));
+        assert.deepEqual(result.slice(hi * 3), base.slice(hi * 3));
+        assert.notDeepEqual(result, base, target + " " + effect);
+        rendered.frame(83);
+        assert.deepEqual(rendered.frame(t).rgb, result);
+      }
+    }
+  }
+  data.stems.vocals = Buffer.alloc(1680).toString("base64");
+  assert.deepEqual(
+    withLayers([accent], 4, data).frame(t).rgb,
+    withLayers([], 4, data).frame(t).rgb,
+  );
+});
+test("invalid layers fail at compile time", () => {
+  for (const patch of [
+    { target: "bedroom" },
+    { effect: "unknown" },
+    { gain: 1.5 },
+    { color: 3 },
+    { beats: 0 },
+    { reverse: 1 },
+    { signal: "unknown" },
+  ])
+    assert.throws(() => withLayers([{ ...accent, ...patch }]), /layer/);
+  assert.throws(() => withLayers(Array(7).fill(accent)), /six/);
 });

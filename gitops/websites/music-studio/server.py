@@ -19,6 +19,7 @@ ASSETS = {
     "/stateside.json": ("stateside.json", "application/json"),
     "/shows.json": ("shows.json", "application/json"),
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/room.js": ("room.js", "text/javascript"),
     "/studio.js": ("studio.js", "text/javascript"),
     "/walk.js": ("walk.js", "text/javascript"),
     "/three.js": ("/vendor/three.js.gz", "text/javascript"),

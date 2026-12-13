@@ -808,7 +808,7 @@ Closing the tab ends the session. Idle streams expire after two minutes.
 
 [Rehearse a full song](https://music-studio.rupan.dev/score) runs locally in
 the browser. Choose Stateside (168.04 s) or Reminder (218.879 s).
-Switch between Local AI and Section rules while playing to compare at the
+Switch between Layered AI, Local AI and Section rules to compare at the
 same position. Stateside also has the original authored score. Changing
 songs releases the recording. Play silently or pair matching local audio.
 No recording or library path ships with the examples. The player checks duration within 0.75 s, which cannot distinguish
@@ -820,10 +820,42 @@ indices into the measured beat grid, with null at song start. Opening a v2
 timeline with four stems creates a rule-based starting score. Load the
 timeline before reopening a saved score. Save edits locally before leaving.
 Choose four 60-pixel bars (641 visible room pixels) or eight (881).
-The schematic omits the unmatched controller address. No packets go
-to WLED. Run `node --test gitops/websites/music-studio/check_score.mjs`
+Both views omit the unmatched controller address. Select View in 3D for
+the room model and camera presets. The room uses the same RGB values as
+the schematic, reordered to windows, dining, counter and eight bar slots.
+Four bars occupy the centre slots. The room adds gamma and light spill.
+The score controls the strips only. Try half or quarter resolution on
+slower devices. The schematic works without WebGL.
+
+A cue can include a `layers` array. The director chooses up to two accents.
+The editor accepts up to six. Each layer chooses a target (bars, windows,
+dining, counter or room), a stem (vocals, drums, bass or other) and an
+effect (ribbon, chase, split, comet or curtain). For example
+
+```json
+{
+  "name": "Vocal answer",
+  "beat": 68,
+  "motif": "drift",
+  "level": 0.65,
+  "layers": [
+    {"target": "bars", "signal": "vocals", "effect": "ribbon"},
+    {"target": "windows", "signal": "drums", "effect": "comet", "beats": 2, "reverse": true}
+  ]
+}
+```
+
+Motion follows local pixel order or the schematic horizontal axis for
+room-wide layers. Optional fields are `gain` (0–1, default 0.85), `beats`
+(1, 2, 4, 8 or 16, default 4), `reverse` (default false) and `color`
+(palette index 0–2, default 1 for vocals and 2 otherwise). Each layer
+uses screen blending before cue intensity and transitions are applied.
+
+No packets go to WLED. Run `node --test gitops/websites/music-studio/check_*.mjs`
 and regenerate the site assets after editing. To verify a rollout, open
-/score and jump to Hold, then play through Full bloom at 119.52 s.
+/score and select the tenth Stateside cue in Layered AI. Confirm the bars
+show vocal ribbons and the counter follows bass. Switch views while playing
+and check the clock advances. Check the original simulator at / as well.
 Revert the website change and generated ConfigMap together to roll back.
 
 ### Generate a show offline
