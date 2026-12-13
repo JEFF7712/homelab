@@ -4,7 +4,7 @@ Create a show that feels written for a particular recording and room. A listener
 should recognize the chorus when its visual motif returns, feel the build before
 the drop and see the finale develop something introduced earlier.
 
-Reviewed 2026-12-13 for the first Codex-directed production and Music Assistant rehearsal.
+Reviewed 2026-12-13 for Music Assistant library selection and director briefs.
 Update this page when a milestone changes. Record the date, evidence and remaining
 limitations. Keep operating procedures in the linked runbooks.
 
@@ -52,7 +52,12 @@ cannot be expressed.
    automate source collection.
 3. **In progress — generate from the library.** The offline director can
    save and reopen a show with a recording digest added at binding time.
-   Next, select a track in Studio and carry a content digest from the analyzer
+   [Score rehearsal](../runbooks/shared-music-mode.md#score-rehearsal) searches
+   local Music Assistant tracks, requests their analysis, drafts section cues
+   and exports a director brief. Speed Dial has a 14-cue Codex production
+   keyed to its timeline. The browser can audition a returned score against
+   the selected recording. Agent invocation is still manual.
+   Next, carry a content digest from the analyzer
    through the cache and into score generation. Replacing audio at the same path must invalidate
    incompatible timings. Missing research must still produce a playable show.
 4. **In progress — revise from previews.** The director can now inspect

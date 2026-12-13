@@ -1,6 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { compile, stateside, roomFrame, effects } from "./score.js";
+import {
+  compile,
+  stateside,
+  roomFrame,
+  effects,
+  directorBrief,
+} from "./score.js";
 import timeline from "./stateside.json" with { type: "json" };
 
 const show = compile(timeline, stateside);
@@ -125,4 +131,18 @@ test("invalid layers fail at compile time", () => {
   ])
     assert.throws(() => withLayers([{ ...accent, ...patch }]), /layer/);
   assert.throws(() => withLayers(Array(7).fill(accent)), /six/);
+});
+
+test("director brief carries the beat clock and selected room without private inputs", () => {
+  const brief = directorBrief(
+    { ...timeline, path: "private", envelope: "private", audio: "private" },
+    "Song",
+    8,
+  );
+  assert.deepEqual(brief.beatSeconds, timeline.beats);
+  assert.equal(brief.fixtures.length, 12);
+  assert.ok(brief.eightBeatMeans.length > 4);
+  assert.ok(!JSON.stringify(brief).includes("private"));
+  assert.ok(!Object.hasOwn(brief, "stems"));
+  compile(timeline, brief.example, 8);
 });

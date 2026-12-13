@@ -215,9 +215,34 @@ export async function rehearsalAudio(name, artist, duration, signal) {
       Math.abs(item.duration - duration) < 1,
   );
   if (!match) throw new Error("No matching recording in Music Assistant");
+  return recordingAudio(match.id, duration, signal);
+}
+
+export async function findTracks(q, offset, signal) {
+  return (
+    await request(
+      {
+        action: "browse",
+        q,
+        kind: "track",
+        source: "filesystem_local",
+        offset,
+      },
+      signal,
+    )
+  ).json();
+}
+
+export async function trackTimeline(id, signal) {
+  return (await request({ action: "timeline", id }, signal)).json();
+}
+
+export async function recordingAudio(id, duration, signal) {
+  if (!(duration > 0 && duration <= 300))
+    throw new Error("Music Assistant rehearsal supports up to five minutes");
   const blocks = [];
   let size = 0;
-  for await (const pcm of audioBlocks(match.id, 0, signal)) {
+  for await (const pcm of audioBlocks(id, 0, signal)) {
     size += pcm.byteLength;
     if (size > (duration + 0.75) * 192000)
       throw new Error("Recording is too long");

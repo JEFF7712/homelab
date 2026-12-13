@@ -1,5 +1,10 @@
-import { rehearsalAudio } from "./library.js";
-import { compile, stateside, roomFrame } from "./score.js";
+import {
+  rehearsalAudio,
+  recordingAudio,
+  findTracks,
+  trackTimeline,
+} from "./library.js";
+import { compile, stateside, roomFrame, directorBrief } from "./score.js";
 const $ = (s) => document.querySelector(s);
 const ctx = $("#map").getContext("2d");
 const seek = $("#seek"),
@@ -214,11 +219,14 @@ listen.onclick = async () => {
   $("#play").disabled = listen.disabled = true;
   status.textContent = "Loading " + recording[0] + " from Music Assistant…";
   try {
-    const file = await rehearsalAudio(
-      ...recording,
-      show.duration,
-      loading.signal,
-    );
+    const file =
+      song.value === "library"
+        ? await recordingAudio(
+            library.get("library").audioId,
+            show.duration,
+            loading.signal,
+          )
+        : await rehearsalAudio(...recording, show.duration, loading.signal);
     if (request === pairing)
       pair(file, recording.join(" · ") + " · Music Assistant", true);
   } catch (error) {
@@ -287,18 +295,30 @@ function save(includeTimeline) {
           2,
         )
       : editor.value;
-    const link = document.createElement("a");
-    link.href = URL.createObjectURL(
-      new Blob([data], { type: "application/json" }),
-    );
-    link.download = includeTimeline ? "show.json" : "score.json";
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+    download(data, includeTimeline ? "show.json" : "score.json");
   });
+}
+$("#brief").onclick = () =>
+  edit(() => {
+    const title = song.selectedOptions[0].text;
+    download(
+      JSON.stringify(directorBrief(track, title, +$("#bars").value)),
+      "director-brief.json",
+    );
+  });
+function download(data, name) {
+  const link = document.createElement("a");
+  link.href = URL.createObjectURL(
+    new Blob([data], { type: "application/json" }),
+  );
+  link.download = name;
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
 }
 const song = $("#song"),
   version = $("#version");
 const library = new Map();
+let libraryScores = {};
 function rules(data, title) {
   const cues = [{ name: "Opening", beat: null, motif: "drift", level: 0.4 }];
   for (const s of data.sections) {
@@ -325,8 +345,7 @@ function register(id, timeline, plan, label, alternatives = {}, audioSha256) {
   for (const variant of versions.values()) compile(timeline, variant);
   library.set(id, { timeline, versions, audioSha256 });
   const option = new Option(plan.title, id);
-  if (id === "import" && song.querySelector('[value="import"]'))
-    song.remove(song.length - 1);
+  song.querySelector('[value="' + id + '"]')?.remove();
   song.add(option);
 }
 // Both variants share a timeline. Keep the audio element and playhead alive.
@@ -357,13 +376,15 @@ function setBlind(active) {
     "#now",
     "#layers",
     "#cues",
-    "details",
+    "#edit",
+    "#catalog",
   ])
     $(selector).hidden = active;
 }
 $("#blind").onclick = () => compare(names.grid);
 $("#compare-agent").onclick = () => compare("Codex");
 function compare(challenger) {
+  cancelLookup();
   const [A, B] =
     Math.random() < 0.5
       ? [challenger, names.context]
@@ -401,6 +422,7 @@ function finish(reveal) {
 $("#cancel").onclick = () => finish(false);
 $("#reveal").onclick = () => finish(true);
 function select(id) {
+  cancelLookup();
   $("#result").hidden = true;
   $("#blind").hidden = !library.get(id).versions.has(names.grid);
   $("#compare-agent").hidden = !library.get(id).versions.has("Codex");
@@ -418,6 +440,114 @@ function custom(plan) {
   if (!versions.has("Edited")) version.add(new Option("Edited", "Edited"));
   versions.set("Edited", plan);
   version.value = "Edited";
+}
+const progress = $("#progress"),
+  tracks = $("#tracks"),
+  more = $("#more"),
+  abort = $("#abort");
+let lookup, timer, query;
+function cancelLookup() {
+  lookup?.abort();
+  clearTimeout(timer);
+  lookup = null;
+  abort.hidden = true;
+  progress.textContent = "";
+}
+abort.onclick = cancelLookup;
+async function browse(offset) {
+  cancelLookup();
+  if (!offset) {
+    tracks.replaceChildren();
+    query = $("#query").value.trim();
+    if (!query) return;
+  }
+  lookup = new AbortController();
+  const { signal } = lookup;
+  more.hidden = true;
+  progress.textContent = "Searching…";
+  try {
+    const data = await findTracks(query, offset, signal);
+    if (signal.aborted) return;
+    for (const item of data.items) {
+      const b = document.createElement("button");
+      b.textContent = [item.name, item.artist, stamp(item.duration)].join(
+        " · ",
+      );
+      b.onclick = () => prepareTrack(item);
+      tracks.append(b);
+    }
+    more.hidden = !data.more;
+    more.onclick = () => browse(offset + 50);
+    progress.textContent = tracks.childElementCount
+      ? "Select a track"
+      : "No local matches";
+  } catch {
+    if (!signal.aborted) progress.textContent = "Search failed. Try again.";
+  }
+}
+$("#search").onsubmit = (e) => {
+  e.preventDefault();
+  browse(0);
+};
+async function prepareTrack(item) {
+  cancelLookup();
+  lookup = new AbortController();
+  const { signal } = lookup;
+  abort.hidden = false;
+  progress.textContent = "Checking analysis…";
+  const title = [item.name, item.artist].filter(Boolean).join(" · ");
+  const deadline = Date.now() + 10 * 60 * 1000;
+  async function check() {
+    try {
+      const result = await trackTimeline(item.id, signal);
+      if (signal.aborted) return;
+      if (result.status === "queued") {
+        if (Date.now() >= deadline)
+          throw Error("Analysis is still pending. Check again later.");
+        progress.textContent = "Waiting for analysis of " + title + "…";
+        timer = setTimeout(check, 15000);
+        return;
+      }
+      if (result.status !== "ready")
+        throw Error("Local recording unavailable.");
+      const data = result.timeline;
+      const { version, duration, beats, stems, sections, drops } = data;
+      const bytes = new TextEncoder().encode(
+        JSON.stringify({ version, duration, beats, stems, sections, drops }),
+      );
+      const hash = await crypto.subtle.digest("SHA-256", bytes);
+      if (signal.aborted) return;
+      const id = Array.from(new Uint8Array(hash), (x) =>
+        x.toString(16).padStart(2, "0"),
+      ).join("");
+      const authored = libraryScores[id];
+      register(
+        "library",
+        data,
+        rules(data, title),
+        "Section rules",
+        authored ? { "Codex production": authored } : {},
+      );
+
+      library.get("library").audioId = result.audio;
+      recordings.set("library", [item.name, item.artist]);
+      select("library");
+      if (authored) {
+        $("#version").value = "Codex production";
+        $("#version").onchange();
+      }
+      $("#catalog").open = false;
+      status.textContent =
+        (authored ? "Codex production ready" : "Section draft ready") +
+        " · Play with Music Assistant or save a director brief under Edit choreography.";
+    } catch (error) {
+      if (signal.aborted) return;
+      cancelLookup();
+      progress.textContent =
+        error.message + " Try another track or search again.";
+    }
+  }
+  await check();
 }
 song.onchange = () => select(song.value);
 version.onchange = () =>
@@ -450,6 +580,7 @@ try {
       (await fetch("/" + name + ".json")).json(),
     ),
   );
+  libraryScores = examples.libraryScores ?? {};
   function pair(id) {
     const { grid, context } = examples.pairs[id];
     return { [names.grid]: grid, [names.context]: context };

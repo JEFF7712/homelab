@@ -822,7 +822,10 @@ Studio signs POST requests to the Music Assistant runtime extension at
 `/studio-library` with a dedicated shared key. The two namespace copies are
 SOPS-encrypted in `gitops/secrets/studio-library-*.sops.yaml`. Rotate them
 together and restart both deployments after Flux applies the secrets.
-The extension accepts catalog lookups and audio for previously returned IDs.
+The extension accepts catalog lookups, timeline requests and audio for
+previously returned IDs. A timeline lookup resolves a local provider mapping
+inside Music Assistant and calls song-timeline on the cluster. The browser
+gets an opaque audio reference to that mapping and selected timeline fields.
 It never accepts arbitrary media URLs, controls a player or edits a playlist.
 Search again if cached IDs expire or Music Assistant restarts. When upgrading
 Music Assistant, verify the startup hook, provider lookup, playlist traversal
@@ -837,7 +840,28 @@ Music Assistant streams use the vibe palette without embedded cover art.
 ### Score rehearsal
 
 [Rehearse a full song](https://music-studio.rupan.dev/score) runs locally in
-the browser. Choose Stateside (168.04 s) or Reminder (218.879 s).
+the browser. Open **Choose from Music Assistant**, search a local track and
+select it to load a section draft. New analyses enter the song-timeline queue.
+Studio checks every 15 seconds. Cancel stops waiting and leaves the shared
+analysis job intact. Selecting another library result replaces the current
+library slot. Save edits first. Music Assistant audio buffers up to five
+minutes. Use local pairing for longer songs.
+
+Try **Speed Dial** by Pi’erre Bourne (2:30). Its analyzed version opens
+**Open Line**. Compare **Codex production** and **Section rules** while playing.
+The lookup key is the SHA-256 of the serialized v2 timeline fields in director
+order. Changed analysis falls back to section rules. A file replaced at the
+same path can still have stale analysis. Check timing by ear.
+
+Under **Edit choreography**, choose **Save director brief**. Give that JSON
+to a frontier agent and bring the returned score JSON back with **Open score
+or AI show** on the same song. The brief includes title, layout, beat times,
+eight-beat stem summaries, sections, drops and a score example. Audio,
+library paths and playback IDs stay out. No model receives data automatically.
+A score alone keeps the selected recording paired. Opening a full show
+replaces the timeline and releases audio.
+
+The two bundled demos are Stateside (168.04 s) and Reminder (218.879 s).
 Switch between Layered AI, Local AI and Section rules to compare at the
 same position. Stateside also has the original authored score. Changing
 songs releases the recording. Choose **Play with Music Assistant** to hear

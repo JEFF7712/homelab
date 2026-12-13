@@ -143,6 +143,26 @@
       display: block;
       margin: 0.6em 0;
     }
+    #tracks {
+      max-height: 15em;
+      overflow: auto;
+      display: grid;
+      gap: 5px;
+    }
+    #tracks button {
+      text-align: left;
+      overflow-wrap: anywhere;
+    }
+    #query {
+      font: inherit;
+      min-width: 0;
+      flex: 1;
+      background: #101019;
+      color: inherit;
+      border: 1px solid #37374c;
+      border-radius: 10px;
+      padding: 9px;
+    }
     #trial {
       margin-top: 12px;
       padding: 14px;
@@ -176,6 +196,28 @@
     <button id="blind" hidden>Blind A/B</button>
     <button id="compare-agent" hidden>Blind A/B · Codex vs local</button>
   </div>
+  <details id="catalog">
+    <summary>Choose from Music Assistant</summary>
+    <p>
+      Search local tracks. Select a recording for a section-based draft.
+      First-time analysis may take a few minutes. Browser audio supports up to
+      five minutes.
+    </p>
+    <form class="controls" id="search">
+      <input
+        id="query"
+        aria-label="Artist or track"
+        placeholder="Artist or track"
+        required
+        maxlength="120"
+      />
+      <button>Search</button>
+    </form>
+    <output role="status" id="progress"></output>
+    <div id="tracks"></div>
+    <button id="more" hidden>More results</button>
+    <button id="abort" hidden>Cancel analysis wait</button>
+  </details>
   <section id="trial" hidden aria-label="Blind comparison">
     <p>
       Which show fits the song better? Switch at any point. Your choice stays in
@@ -244,7 +286,7 @@
     tab.</output
   >
   <div id="cues"></div>
-  <details>
+  <details id="edit">
     <summary>Edit choreography</summary>
     <p>
       Beat 0 is the first detected beat. Use null for the opening cue. Choose
@@ -256,6 +298,11 @@
       dining, counter or room. Pick a vocals, bass, drums or other signal and a
       ribbon, chase, split, comet, curtain or echo effect.
     </p>
+    <p>
+      Give the director brief to your AI agent. Open its score JSON here to
+      audition it against the current recording.
+    </p>
+    <button id="brief">Save director brief</button>
     <textarea id="editor" spellcheck="false" aria-label="Score JSON"></textarea>
     <div class="controls">
       <button id="apply">Apply edits</button
