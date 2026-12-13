@@ -1,5 +1,23 @@
 export {
   BoxGeometry,
+  CanvasTexture,
+  RepeatWrapping,
+  SRGBColorSpace,
+  MeshStandardMaterial,
+  WebGLRenderTarget,
+  OrthographicCamera,
+  DepthTexture,
+  Vector2,
+  Group,
+  TubeGeometry,
+  CatmullRomCurve3,
+  TorusGeometry,
+  LinearMipmapLinearFilter,
+  UnsignedIntType,
+  Plane,
+  Matrix3,
+  FrontSide,
+  BackSide,
   AdditiveBlending,
   DataTexture,
   HalfFloatType,
@@ -31,3 +49,5 @@ export {
 } from "three";
 export { OrbitControls } from "three/addons/controls/OrbitControls.js";
 export { RoundedBoxGeometry } from "three/addons/geometries/RoundedBoxGeometry.js";
+export { Reflector } from "three/addons/objects/Reflector.js";
+export { mergeGeometries } from "three/addons/utils/BufferGeometryUtils.js";

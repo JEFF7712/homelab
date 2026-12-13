@@ -9,3 +9,4 @@ resources:
   - app.yaml
   - scores.yaml
   - vendor.yaml
+  - visual.yaml

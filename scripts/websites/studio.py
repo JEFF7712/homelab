@@ -59,7 +59,10 @@ def manifests() -> dict[str, str]:
         "studio-scores",
         ("score.html", "score.js", "rehearse.js", "stateside.json", "shows.json"),
     )
-    digest = hashlib.sha256((app + vendor + scores).encode()).hexdigest()
+    visual = config_map(
+        "studio-visual", ("optics.js", "surfaces.js", "interior.js", "diffusion.js")
+    )
+    digest = hashlib.sha256((app + vendor + scores + visual).encode()).hexdigest()
     deployment = re.sub(
         r"studio\.rupan\.dev/assets: .*",
         f"studio.rupan.dev/assets: {digest}",
@@ -69,6 +72,7 @@ def manifests() -> dict[str, str]:
         "app.yaml": app,
         "vendor.yaml": vendor,
         "scores.yaml": scores,
+        "visual.yaml": visual,
         "deployment.yaml": deployment,
     }
 
