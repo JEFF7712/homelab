@@ -319,3 +319,65 @@ export function cushion(w, h, d, r) {
   }
   return g;
 }
+
+// A distant, anonymous skyline. World-space coordinates keep the view aligned
+// across mullions and neighbouring windows as the camera moves.
+export function daylight(scene) {
+  const sun = new T.DirectionalLight(0xffe5b9, 0);
+  sun.target.position.set(-1, 0, 0.8);
+  sun.position.set(-7, 3.4, 0.26);
+  sun.castShadow = true;
+  Object.assign(sun.shadow.camera, {
+    left: -6,
+    right: 6,
+    bottom: -6,
+    top: 6,
+    near: 0.1,
+    far: 20,
+  });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.mapSize.set(1536, 1536);
+  sun.shadow.bias = -0.00025;
+  sun.shadow.normalBias = 0.012;
+  sun.shadow.radius = 3;
+  scene.add(sun, sun.target);
+  const level = { value: 0 };
+  const glass = new T.ShaderMaterial({
+    side: T.DoubleSide,
+    uniforms: { level },
+    vertexShader: `
+    varying vec3 point;
+    void main(){
+      point=(modelMatrix*vec4(position,1.)).xyz;
+      gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);
+    }`,
+    fragmentShader: `
+    varying vec3 point;
+    uniform float level;
+    float hash(float n){return fract(sin(n*17.13)*1791.47);}
+    void main(){
+      vec3 ray=normalize(point-cameraPosition);
+      float bearing=atan(ray.x,-ray.z);
+      vec3 exterior=mix(vec3(2.9,3.,3.1),vec3(.54,1.4,2.7),smoothstep(-.1,.48,ray.y));
+      for(int i=0;i<3;i++){
+        float id=bearing*(14.-3.*float(i))+float(i)*52.;
+        float roof=.066*hash(floor(id))-.064*float(i)-.038;
+        float windows=step(.36,fract(id*5.))*step(.49,fract(ray.y*68.));
+        vec3 building=mix(vec3(.75,.82,.89),vec3(.34,.31,.26),float(i)*.45);
+        exterior=mix(exterior,building*(.9+.19*hash(floor(id))-.28*windows),1.-smoothstep(roof-.003,roof+.003,ray.y));
+      }
+      if(point.z < -2.28 && point.x > -1.26){
+        vec3 rail = point + ray * ((-2.61-point.z)/min(-.001,ray.z));
+        if(abs(rail.y-1.065)<.02 || (rail.y<1.065 && abs(fract(rail.x*7.)-.5)<.06)) exterior=vec3(.045);
+      }
+      gl_FragColor=vec4(vec3(.004,.009,.021)+level*exterior,1.);
+    }`,
+  });
+  return {
+    glass,
+    update(value) {
+      level.value = value;
+      sun.intensity = value * 6.5;
+    },
+  };
+}
