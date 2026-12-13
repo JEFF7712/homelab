@@ -1185,6 +1185,12 @@ The 60 Hz analysis stream drives one render per tick, while the physical
 LedFx devices request 62 Hz. Random sparks, frame timing and transitions
 can differ. Pins are local to the tab.
 
+In Room, Daylight fades in an illustrative skyline, ambient skylight and
+sunlight through the scanned openings. At zero, Cinema shows nighttime
+window reflections. Sun angle and intensity are fixed estimates from the
+daylight photos, independent of local time and LED output. The photos
+are reference material only and are never served to browsers.
+
 Studio opens in Lounge. Cinema adds multisample antialiasing, window
 reflections and a higher automatic resolution budget. Performance is the
 default for coarse pointers. Both use contact shading and bloom, with HDR
