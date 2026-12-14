@@ -7,6 +7,27 @@ import { readdir, readFile } from "node:fs/promises";
 import { timelineId } from "./room-show.mjs";
 import stateside from "./stateside.json" with { type: "json" };
 
+test("compiling never evaluates code, as the studio page forbids it", async () => {
+  // The page validates programs on its main thread under a CSP without eval;
+  // only the worker may run the compiled module.
+  const real = globalThis.Function;
+  globalThis.Function = function () {
+    throw new EvalError("call to Function() blocked by CSP");
+  };
+  try {
+    compileShow(
+      `clip(0, END, drift(cyclic("#ff0000", "#0000ff")) * fbm(p, 3) + WHITE * sum(2 + 1, (k) => k) + orbit(cyclic("#ff0000", "#00ff00")));`,
+      song(),
+    );
+    for (const file of await readdir(new URL("shows/", import.meta.url)))
+      if (file === "stateside.fx")
+        compileShow(await readFile(new URL("shows/" + file, import.meta.url), "utf8"), stateside);
+  } finally {
+    globalThis.Function = real;
+  }
+  assert.match(errorOf(`const oct = 3;\nclip(0, 4, WHITE * fbm(p, oct));`), /fbm's octaves must be a literal whole number/);
+});
+
 test("a published program brings the events and signals it uses", () => {
   const timeline = playgroundTimeline(8);
   const level = Buffer.from(new Uint8Array(320).fill(255)).toString("base64");

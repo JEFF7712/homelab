@@ -1060,10 +1060,32 @@ Compiler.prototype.frameValue = function (node, scope, kind, arg) {
   return { type: NUM, js: this.slot(kind, arg), constant: false };
 };
 
+// The value of a literal arithmetic expression, or undefined. Evaluated on
+// the parse tree: the studio page compiles under a policy without eval.
+function literalNumber(node) {
+  switch (node.type) {
+    case "num":
+      return node.value;
+    case "id":
+      return node.name === "PI" ? Math.PI : node.name === "TAU" ? 2 * Math.PI : undefined;
+    case "un": {
+      const a = literalNumber(node.arg);
+      return a === undefined ? undefined : node.op === "-" ? -a : node.op === "+" ? a : undefined;
+    }
+    case "bin": {
+      const a = literalNumber(node.left),
+        b = literalNumber(node.right);
+      if (a === undefined || b === undefined) return undefined;
+      return { "+": a + b, "-": a - b, "*": a * b, "/": a / b, "%": a % b, "**": a ** b }[node.op];
+    }
+  }
+  return undefined;
+}
+
 Compiler.prototype.constInt = function (node, scope, lo, hi, what) {
-  const r = this.expr(node, scope);
-  if (r.type !== NUM || !r.constant) this.error(node, `${what} must be a constant whole number`);
-  const value = Function(`"use strict";return ${r.js}`)();
+  this.number(node, scope, what);
+  const value = literalNumber(node);
+  if (value === undefined) this.error(node, `${what} must be a literal whole number`);
   if (!Number.isInteger(value) || value < lo || value > hi)
     this.error(node, `${what} must be a whole number from ${lo} to ${hi}`);
   return value;
@@ -1103,7 +1125,8 @@ function reduceBuiltin(fn) {
     this.arity(node, args, 2, 2, name);
     // A constant count is checked now; any other is clamped to 0..64.
     const n = this.number(args[0], scope, `${name}'s count`);
-    const count = n.constant
+    const count =
+      literalNumber(args[0]) !== undefined
       ? this.constInt(args[0], scope, 1, 64, `${name}'s count`)
       : `Math.min(64,Math.max(0,Math.floor(${n.js})))`;
     const lambda = args[1];
