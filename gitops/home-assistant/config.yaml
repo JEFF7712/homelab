@@ -5788,6 +5788,10 @@ data:
     Pure functions over the JSON bodies of the local library lookup, ReccoBeats,
     MusicBrainz and Deezer, so the precedence rules can be tested without the
     network.
+
+    The track cache's version covers this file. Editing it on 2026-12-13 also
+    dropped the songs cached while the library lookup timed out (no genres, BPM
+    or library path from it); the nightly playlist run looks them up again.
     """
 
     from __future__ import annotations
