@@ -1101,7 +1101,11 @@ function reduceBuiltin(fn) {
   return function (node, args, scope) {
     const name = node.callee.name;
     this.arity(node, args, 2, 2, name);
-    const count = this.constInt(args[0], scope, 1, 64, `${name}'s count`);
+    // A constant count is checked now; any other is clamped to 0..64.
+    const n = this.number(args[0], scope, `${name}'s count`);
+    const count = n.constant
+      ? this.constInt(args[0], scope, 1, 64, `${name}'s count`)
+      : `Math.min(64,Math.max(0,Math.floor(${n.js})))`;
     const lambda = args[1];
     if (lambda.type !== "arrow" || lambda.params.length !== 1 || lambda.params[0].default)
       this.error(lambda, `${name} needs a function of one index, like (k) => ...`);
@@ -1109,7 +1113,8 @@ function reduceBuiltin(fn) {
     const param = lambda.params[0].name;
     const js = `a_${param}_${this.counter++}`;
     this.declare(inner, lambda, param, { type: NUM, js, constant: false });
-    const { js: body, ret } = this.body(lambda.body, inner, name);
+    let { js: body, ret } = this.body(lambda.body, inner, name);
+    body = body.replace(/\u0001([^\u0001]*)\u0001/g, "$1");
     if (ret === GRAD) this.error(lambda, `${name} combines numbers or colours`);
     if (fn !== "$sum" && ret !== NUM) this.error(lambda, `${name} compares numbers`);
     return { type: ret, js: `${fn}${ret === VEC ? "V" : ""}(${count},(${js})=>{${body}})`, constant: false };

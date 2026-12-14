@@ -1,3 +1,5 @@
+// timeline: 58b44af2cb3e72037dbfde922530b63b181bf23968abaaf65aad1b6472f89d6c
+// concept: A night flight: runway lights toward the couch, a rose haze for the voice and neon pulses that grow each chorus.
 title("Arrivals II · Stateside");
 // A night flight. Runway lights run toward the couch on every beat, the
 // voice is a rose haze that hangs on the bars, and each chorus pulses the

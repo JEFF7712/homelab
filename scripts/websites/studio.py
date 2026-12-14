@@ -53,6 +53,27 @@ def room_outputs() -> dict[str, Any]:
     return layout
 
 
+def programs() -> bytes:
+    """Published effect-language shows, keyed by the timeline each names in
+    its header (node production.mjs publish writes them)."""
+    out: dict[str, dict[str, str]] = {}
+    for path in sorted((SITE / "shows").glob("*.fx")):
+        text = path.read_text()
+        timeline = re.search(r"^// timeline: ([0-9a-f]{64})$", text, re.M)
+        if timeline is None:
+            raise ValueError(f"{path.name} has no '// timeline: <id>' header")
+        if timeline[1] in out:
+            raise ValueError(f"{path.name} repeats the show for {timeline[1]}")
+        title = re.search(r'^title\("([^"\\]*)"\);', text, re.M)
+        concept = re.search(r"^// concept: (.+)$", text, re.M)
+        out[timeline[1]] = {
+            "title": title[1] if title else path.stem,
+            **({"concept": concept[1]} if concept else {}),
+            "program": text,
+        }
+    return json.dumps(out, separators=(",", ":"), ensure_ascii=False).encode()
+
+
 def room_shows() -> bytes:
     """The shows the room player reads: library scores and the timeline its
     order test takes fixture counts from, compact to fit one ConfigMap."""
@@ -100,9 +121,9 @@ def manifests() -> dict[str, str]:
             "score.js",
             "rehearse.js",
             "stateside.json",
-            "stateside.fx",
             "shows.json",
         ),
+        {"programs.json": programs()},
     )
     # The effect-language engine; its own map keeps each under the size limit.
     fx = config_map(
@@ -149,6 +170,7 @@ def manifests() -> dict[str, str]:
         {
             "room-outputs.json": (json.dumps(layout, indent=2) + "\n").encode(),
             "shows.json": room_shows(),
+            "programs.json": programs(),
         },
     )
     room_digest = hashlib.sha256(room.encode()).hexdigest()

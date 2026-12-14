@@ -422,11 +422,13 @@ export function serve({ layout, shows, room, spawn }) {
 
 async function main() {
   const dir = new URL(".", import.meta.url);
-  const [layout, shows] = await Promise.all(
-    ["room-outputs.json", "shows.json"].map(async (name) =>
+  const [layout, shows, programs] = await Promise.all(
+    ["room-outputs.json", "shows.json", "programs.json"].map(async (name) =>
       JSON.parse(await readFile(new URL(name, dir), "utf8")),
     ),
   );
+  // Published programs replace cue scores for the same recording.
+  shows.libraryScores = { ...shows.libraryScores, ...programs };
   const socket = createSocket("udp4");
   const source = process.env.HOST_IP ?? "";
   const room = player(layout, {

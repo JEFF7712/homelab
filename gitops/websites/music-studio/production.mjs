@@ -1,9 +1,12 @@
 // Offline tools for an agent or a human author. No model or device connection.
-import { readFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { compile, inspect, range } from "./score.js";
 import { compileShow, playable } from "./fx-show.js";
+import { reference } from "./fx-lang.js";
+import { LIBRARY } from "./fx-lib.js";
+import { timelineId } from "./room-show.mjs";
 export { inspect };
 import { review } from "./director.mjs";
 import { interpretation } from "./musicir.mjs";
@@ -48,6 +51,56 @@ export function validate(bundle) {
       compileShow(bundle.score.program, bundle.timeline, { bars });
     else compile(bundle.timeline, bundle.score, bars);
   return bundle;
+}
+
+// Library effects: signature, documentation and source, optionally
+// filtered by words in the name or documentation.
+export function library(query = "") {
+  const { program } = compileShow("clip(0, 1, WHITE);", demoTimeline());
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  return program.docs
+    .filter((d) => d.unit === "library")
+    .map(({ name, signature, doc }) => ({ name, signature, doc, source: definition(name) }))
+    .filter((d) => words.every((w) => (d.signature + " " + d.doc).toLowerCase().includes(w)));
+}
+function definition(name) {
+  const start = LIBRARY.indexOf("\nconst " + name + " = ");
+  if (start < 0) return undefined;
+  const rest = LIBRARY.slice(start + 1);
+  const end = rest.search(/\n(\/\/\/|const )/);
+  return (end < 0 ? rest : rest.slice(0, end)).trim();
+}
+const demoTimeline = () => ({
+  version: 2,
+  duration: 8,
+  beats: [0, 0.5, 1, 1.5],
+  stems: { fps: 10 },
+  sections: [],
+  drops: [],
+});
+
+// Render one effect expression over a passage as a room clip. defs are
+// program text (functions, palettes) placed before it.
+export function attempt(timeline, expression, from, to, { on = "room", defs = "", frames = 12, bars = 8 } = {}) {
+  const program = `${defs}\ntitle("Try");\nclip(${from}, ${to},\n${expression},\n{ on: ${JSON.stringify(on)} });\n`;
+  const bundle = { timeline, score: { program } };
+  const show = playable(timeline, bundle.score, Number(bars));
+  const { start, end } = show.scenes[0];
+  return clip(bundle, start, Math.min(end, show.duration), frames, bars);
+}
+
+// Install a program bundle as the library show for its recording: a .fx
+// file in shows/ whose header names the timeline. Studio and the room
+// player pick it up after python -m scripts.websites.studio.
+export async function publish(bundle, slug, concept) {
+  if (typeof bundle.score?.program !== "string") throw Error("Publish takes a program bundle from build");
+  if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) throw Error("Name the show file with lowercase words joined by '-'");
+  validate(bundle);
+  const body = bundle.score.program.replace(/^\/\/ (timeline|concept): .*\n/gm, "");
+  const header = [`// timeline: ${timelineId(bundle.timeline)}`, ...(concept ? [`// concept: ${concept.replace(/\s+/g, " ")}`] : [])];
+  const path = new URL(`shows/${slug}.fx`, import.meta.url);
+  await writeFile(path, header.join("\n") + "\n" + body);
+  return { path: path.pathname, timeline: timelineId(bundle.timeline) };
 }
 
 // Match by musical position. Never accept edits to the shared analysis or clock.
@@ -199,8 +252,44 @@ function png(width, height, raw) {
   ]);
 }
 
+// Pull "--name value" options out of an argument list.
+function option(args, name) {
+  const at = args.indexOf("--" + name);
+  return at >= 0 ? args.splice(at, 2)[1] : undefined;
+}
+
 async function main([action, file, ...args]) {
-  if (action === "inspect") return inspect(await timelineFor(file), ...args);
+  if (action === "ref") return reference();
+  if (action === "lib") {
+    if (file === "show") return library().find((d) => d.name === args[0]) ?? Error("No library effect " + args[0]);
+    return library([file, ...args].filter(Boolean).join(" ")).map(({ source, ...d }) => d);
+  }
+  if (action === "id") return timelineId(await timelineFor(file));
+  if (action === "try") {
+    const events = option(args, "events"),
+      defs = option(args, "defs"),
+      on = option(args, "on"),
+      frames = option(args, "frames");
+    const [expression, from, to] = args;
+    return attempt(await timelineFor(file, events), expression, from, to, {
+      on: on?.includes(",") ? on.split(",") : (on ?? "room"),
+      defs: defs ? await readFile(defs, "utf8") : "",
+      frames: frames ? Number(frames) : 12,
+    });
+  }
+  if (action === "publish") return publish(await json(file), args[0], option(args, "concept"));
+  if (action === "inspect") {
+    const events = option(args, "events");
+    const timeline = await timelineFor(file, events);
+    return {
+      ...inspect(timeline, ...args),
+      language: {
+        groups: ["room", "windows", "bars", "dining", "counter", "window-left", "window-right", "bar1…bar8"],
+        events: ["beat", "bar", "section", "drop", "build", ...Object.keys(timeline.events ?? {})],
+        signals: ["vocals", "bass", "drums", "other", "all", ...Object.keys(timeline.signals ?? {}).filter((k) => k !== "fps")],
+      },
+    };
+  }
   if (action === "build") {
     const flag = args.indexOf("--events");
     const events = flag >= 0 ? args.splice(flag, 2)[1] : undefined;
@@ -242,13 +331,14 @@ async function main([action, file, ...args]) {
       }),
     };
   }
-  throw Error("Choose inspect, build, check, preview, clip or revise");
+  throw Error("Choose ref, lib, inspect, id, try, build, check, preview, clip, publish or revise");
 }
 if (
   process.argv[1] &&
   import.meta.url === pathToFileURL(process.argv[1]).href
 ) {
   const result = await main(process.argv.slice(2));
+  if (result instanceof Error) throw result;
   process.stdout.write(
     Buffer.isBuffer(result) ? result : JSON.stringify(result, null, 2) + "\n",
   );

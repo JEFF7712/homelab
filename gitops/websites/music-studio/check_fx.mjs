@@ -3,6 +3,21 @@ import { test } from "node:test";
 import { FxError, reference } from "./fx-lang.js";
 import { compileShow, createShow, LIMITS } from "./fx-show.js";
 import { playgroundTimeline } from "./score.js";
+import { readdir, readFile } from "node:fs/promises";
+import { timelineId } from "./room-show.mjs";
+import stateside from "./stateside.json" with { type: "json" };
+
+test("published programs name their recording and compile against it", async () => {
+  const known = { [timelineId(stateside)]: stateside };
+  const files = (await readdir(new URL("shows/", import.meta.url))).filter((f) => f.endsWith(".fx"));
+  assert.ok(files.includes("stateside.fx"));
+  for (const file of files) {
+    const text = await readFile(new URL("shows/" + file, import.meta.url), "utf8");
+    const id = text.match(/^\/\/ timeline: ([0-9a-f]{64})$/m)?.[1];
+    assert.ok(id, file + " names its timeline");
+    if (known[id]) compileShow(text, known[id]);
+  }
+});
 
 // 120 BPM for 32 s with two sections and a drop, plus imported events.
 function song() {

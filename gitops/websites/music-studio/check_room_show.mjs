@@ -252,7 +252,8 @@ test("the player starts when launched through ConfigMap-style symlinks", async (
   const outputs = structuredClone(layout);
   for (const c of outputs.controllers) c.address = "127.0.0.1";
   await writeFile(join(data, "room-outputs.json"), JSON.stringify(outputs));
-  for (const name of [...files, "room-outputs.json"])
+  await writeFile(join(data, "programs.json"), "{}");
+  for (const name of [...files, "room-outputs.json", "programs.json"])
     await symlink(join("..data", name), join(dir, name));
   const child = spawn(process.execPath, [join(dir, "room-show.mjs")], {
     env: { ...process.env, PORT: "0" },

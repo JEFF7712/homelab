@@ -776,28 +776,24 @@ for (const tab of tools.querySelectorAll("[role=tab]"))
       panel.hidden = panel.dataset.tab !== tab.dataset.tab;
   };
 try {
-  const [data, examples, program] = await Promise.all([
+  const [data, examples, programs] = await Promise.all([
     ...["stateside", "shows"].map(async (name) =>
       (await fetch("/" + name + ".json")).json(),
     ),
-    fetch("/stateside.fx").then((r) => r.text()),
+    fetch("/programs.json").then((r) => r.json()),
   ]);
-  libraryScores = examples.libraryScores ?? {};
+  // Published programs replace cue scores for the same recording.
+  libraryScores = { ...examples.libraryScores, ...programs };
   function pair(id) {
     const { grid, context } = examples.pairs[id];
     return { [names.grid]: grid, [names.context]: context };
   }
   // Arrivals is the library score for this exact analysis, so the room
   // player finds the same show when Stateside plays.
-  const spatial = libraryScores[await timelineKey(data)];
-  // The default is the effect-language production of the same analysis.
-  const production = {
-    title: "Arrivals II · Stateside",
-    concept:
-      "A night flight: runway lights toward the couch, a rose haze for the voice and neon pulses that grow each chorus.",
-    program,
-  };
-  register("stateside", data, production, "Effect language", {
+  const key = await timelineKey(data);
+  const spatial = examples.libraryScores[key];
+  // The default is the published effect-language production.
+  register("stateside", data, programs[key] ?? spatial, "Effect language", {
     "Spatial AI": spatial,
     "Layered AI": examples.layered.stateside,
     ...pair("stateside"),

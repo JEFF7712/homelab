@@ -56,7 +56,7 @@ shows; the syntax serves agents. Earlier scores need not keep working.
   allow-lists, there are no loops, assignment or globals, and errors give the
   line, column and a suggested fix.
 - **Library** ([fx-lib.js](../../gitops/websites/music-studio/fx-lib.js)):
-  22 effects written in the same language. An agent reads any definition and
+  32 effects written in the same language. An agent reads any definition and
   copies it under a new name to change it. Shows define their own motifs the
   same way and develop them on each return.
 - **Baked frames** ([fx-show.js](../../gitops/websites/music-studio/fx-show.js)):
@@ -83,12 +83,18 @@ Remaining steps, in order:
    shared buffer at many times real time; `/show` answers at once and `/play`
    is refused until frames run three seconds past the playhead, inside Home
    Assistant's three refusals. *Arrivals II* (`stateside.fx`) is Stateside's
-   default studio version; the room library still plays *Arrivals*.
-   `production.mjs build` accepts `.fx` programs and `--events` files, and
-   `check`, `preview` and `clip` bake them.
-3. Grow the library with a rendered thumbnail per effect.
-4. Agent tools (`lib`, `try`, `check`, `render`, `clip`, `revise`) and the
-   director skill rewritten for the language; then a new show for a corpus song.
+   default studio version and the room's show for that analysis.
+3. **Done:** 32 library effects, ripples tuned to cross the room. Instead of
+   static thumbnails, `production.mjs try` renders any expression over a
+   passage as room-plan frames.
+4. **Done:** agent tools — `ref`, `lib [words]`, `lib show NAME`, `inspect
+   --events`, `try`, `build` (`.fx` and `--events`), `check` (with the
+   limiter's report), `preview`, `clip` and `publish`, which writes
+   `shows/<slug>.fx` with a `// timeline:` header. `scripts.websites.studio`
+   collects those into `programs.json`, which replaces cue scores for the
+   same recording in Studio and the room player. The
+   [director skill](../../skills/music-studio-director/SKILL.md) is rewritten
+   for the language. Next: a new show for a corpus song with its events file.
 5. Load the MusicIR event files into Studio timelines.
 
 The nightly local model only arranges library effects and sets parameters;
