@@ -1,0 +1,15 @@
+[
+  {"slot": "dance build and drop", "artist": "Rihanna, Calvin Harris", "title": "We Found Love", "album": "Talk That Talk", "isrc": "USUM71115507", "duration": 216, "path": "Calvin Harris/04 - We Found Love (feat. Rihanna).flac"},
+  {"slot": "trap, 808s, beat switch", "artist": "Travis Scott", "title": "STARGAZING", "album": "ASTROWORLD", "isrc": "USSM11806658", "duration": 271, "path": "Travis Scott/01 - STARGAZING.flac"},
+  {"slot": "returns that develop", "artist": "Kanye West, Dwele", "title": "Flashing Lights", "album": "Graduation", "isrc": "USUM70749095", "duration": 238, "path": "Ye/09 - Flashing Lights.flac"},
+  {"slot": "slow R&B", "artist": "Daniel Caesar, Kali Uchis", "title": "Get You", "album": "Freudian", "isrc": "TCACR1690004", "duration": 278, "path": "Daniel Caesar/Get You (2016)/Daniel Caesar - Get You - 01 - Get You.flac"},
+  {"slot": "live band", "artist": "Childish Gambino", "title": "Redbone", "album": "\"Awaken, My Love!\"", "isrc": "USYAH1600107", "duration": 327, "path": "Childish Gambino/Redbone (2016)/Childish Gambino - Redbone - 01 - Redbone.flac"},
+  {"slot": "imagery and narrative", "artist": "Frank Ocean", "title": "Bad Religion", "album": "channel ORANGE", "isrc": "USUM71207189", "duration": 175, "path": "Frank Ocean/14 - Bad Religion.flac"},
+  {"slot": "atmospheric form", "artist": "Beach House", "title": "Space Song", "album": "Depression Cherry", "isrc": null, "duration": 320, "path": "Beach House/03 - Space Song.flac"},
+  {"slot": "rhythm curveball", "artist": "Frank Ocean", "title": "Nights", "album": "Blonde", "isrc": "QZ5C81600009", "duration": 307, "path": "Frank Ocean/09 - Nights.flac"},
+  {"slot": "dense production", "artist": "Kanye West", "title": "All Of The Lights", "album": "My Beautiful Dark Twisted Fantasy", "isrc": "USUM71027273", "duration": 300, "path": "Ye/05 - All Of The Lights.flac"},
+  {"slot": "favourite", "artist": "Kanye West, PARTYNEXTDOOR", "title": "Ghost Town", "album": "ye", "isrc": "USUM71807761", "duration": 271, "path": "Ye/06 - Ghost Town.flac"},
+  {"slot": "unique and long", "artist": "Kanye West, Pusha T", "title": "Runaway", "album": "My Beautiful Dark Twisted Fantasy", "isrc": "USUM71027402", "duration": 548, "path": "Ye/09 - Runaway.flac"},
+  {"slot": "holdout", "artist": "Burna Boy", "title": "Last Last", "album": "Love, Damini", "isrc": "USAT22204901", "duration": 172, "path": "Burna Boy/01 - Last Last.flac"},
+  {"slot": "holdout", "artist": "KAYTRANADA, Kali Uchis", "title": "10%", "album": "BUBBA", "isrc": "USRC11901973", "duration": 187, "path": "KAYTRANADA/06 - 10% (feat. Kali Uchis).flac"}
+]
