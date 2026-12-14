@@ -3,7 +3,9 @@
 import gzip
 import importlib.util
 import json
+import shutil
 import struct
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -201,6 +203,22 @@ class MusicStudioTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 server.preview(*args)
 
+    def test_effect_language(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        result = subprocess.run(
+            [node, "--test", "check_fx.mjs"],
+            cwd=SITE,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+        self.assertEqual(
+            result.returncode, 0, result.stdout[-6000:] + result.stderr[-2000:]
+        )
+
     def test_served_assets_are_packaged(self) -> None:
         spec = importlib.util.spec_from_file_location("studio", SITE / "server.py")
         assert spec and spec.loader
@@ -210,6 +228,7 @@ class MusicStudioTests(unittest.TestCase):
         mounts = {
             "": "app.yaml",
             "/scores": "scores.yaml",
+            "/fx": "fx.yaml",
             "/visual": "visual.yaml",
             "/vendor": "vendor.yaml",
             "/seating": "seating.yaml",
@@ -224,6 +243,10 @@ class MusicStudioTests(unittest.TestCase):
                 self.assertIn(f"\n  {name}: ", generated[mounts[directory]])
         # Rehearsal is a mode of the single studio page.
         self.assertEqual(server.ASSETS["/score"], server.ASSETS["/"])
+        # Only the show renderer's worker may evaluate generated code.
+        self.assertIn(server.WORKER, server.ASSETS)
+        self.assertIn("'unsafe-eval'", server.WORKER_POLICY)
+        self.assertIn("default-src 'none'", server.WORKER_POLICY)
 
     def test_roommates_and_music_assistant_only(self) -> None:
         stack = json.loads(

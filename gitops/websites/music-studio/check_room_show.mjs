@@ -22,6 +22,8 @@ import {
   player,
   serve,
   isEntry,
+  bakeShow,
+  LEAD,
 } from "./room-show.mjs";
 import { compile } from "./score.js";
 import layout from "./room-layout.json" with { type: "json" };
@@ -236,7 +238,15 @@ test("the player starts when launched through ConfigMap-style symlinks", async (
   const dir = await mkdtemp(join(tmpdir(), "room-show-"));
   const data = join(dir, "..data");
   await mkdir(data);
-  const files = ["room-show.mjs", "score.js", "shows.json"];
+  const files = [
+    "room-show.mjs",
+    "room-bake.mjs",
+    "score.js",
+    "fx-show.js",
+    "fx-lang.js",
+    "fx-lib.js",
+    "shows.json",
+  ];
   for (const name of files)
     await copyFile(new URL(name, import.meta.url), join(data, name));
   const outputs = structuredClone(layout);
@@ -305,4 +315,54 @@ test("the HTTP API looks up, plays, reports and stops a show", async () => {
   } finally {
     server.close();
   }
+});
+
+test("program shows bake on a thread and play once frames lead the playhead", async () => {
+  const h = harness();
+  const id = timelineId(timeline);
+  const score = {
+    title: "Program",
+    program: 'clip(0, END, hex("#ff4000") * bell((u - fract(cb / 4)) * 6), { on: "bars" });',
+  };
+  const library = { ...shows, libraryScores: { [id]: score } };
+  const server = serve({ layout, shows: library, room: h.room });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const url = "http://127.0.0.1:" + server.address().port;
+  const call = async (path, payload) => {
+    const r = await fetch(url + path, { method: "POST", body: JSON.stringify(payload) });
+    return [r.status, await r.json()];
+  };
+  try {
+    const started = Date.now();
+    const [code, found] = await call("/show", { timeline });
+    assert.equal(code, 200);
+    assert.equal(found.title, "Program");
+    assert.ok(Date.now() - started < 800, "the lookup answers within Home Assistant's timeout");
+    let status, body;
+    for (let attempt = 0; attempt < 100; attempt++) {
+      [status, body] = await call("/play", { id, origin: h.now - 60 });
+      if (status === 200) break;
+      assert.equal(body.error, "Show still rendering");
+      await new Promise((r) => setTimeout(r, 100));
+    }
+    assert.equal(status, 200);
+    h.room.tick();
+    assert.ok(h.sent.some(([, data]) => data.subarray(10).some(Boolean)), "the bars light");
+  } finally {
+    server.close();
+  }
+});
+
+test("a failed bake refuses playback with the reason", async () => {
+  const { EventEmitter } = await import("node:events");
+  const thread = new EventEmitter();
+  const show = bakeShow({ program: "clip(0, END, WHITE);" }, timeline, 40, () => thread);
+  assert.equal(show.ready(0), false);
+  thread.emit("message", { done: 400 });
+  assert.equal(show.ready(5), true);
+  assert.equal(show.ready(5 + LEAD * 10), false);
+  thread.emit("message", { error: "boom" });
+  assert.throws(() => show.ready(0), /Show failed to render: boom/);
+  assert.throws(() => bakeShow({ program: "clip(0, END, nope);" }, timeline, 40, () => thread), /unknown name 'nope'/);
 });
