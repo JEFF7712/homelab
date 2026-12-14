@@ -410,13 +410,18 @@ def moments(
     # Not inside the quietest quarter of the song (intros, outros fading out).
     loud_floor = np.percentile(rms, 25)
     window = max(4, 2 * g.meter)
+    # One stop per second; compared with the last stop only, so a drop just
+    # after (the classic stop-then-drop) does not hide it.
+    last_stop = -10.0
     for i in range(window, len(rms) - 1):
         before = rms[i - window : i].mean()
         if (
             before >= loud_floor
             and rms[i] < before - STOP_DB
             and rms[i + 1 : i + 4].max(initial=-99) > before - 6
-        ) and (not events or abs(events[-1].time - beats[i]) > 1):
+            and beats[i] - last_stop > 1
+        ):
+            last_stop = float(beats[i])
             events.append(
                 Moment(
                     float(beats[i]),
