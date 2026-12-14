@@ -495,8 +495,22 @@ def query(
             "pages",
         },
     }[name]
+    scope = set(courses)
+    if ids:
+        # Found items and course-prefixed string IDs name their courses; an
+        # unresolved numeric ID could be in any selected course.
+        found = {r.get("id") for r in rows} | {r.get("event_id") for r in rows}
+        unresolved = ids - found
+        if not any(isinstance(i, int) for i in unresolved):
+            scope = {r["course_id"] for r in rows} | {
+                int(head)
+                for i in unresolved
+                if (head := str(i).partition(":")[0]).isdigit()
+            }
     errors = {}
     for cid, c in courses.items():
+        if cid not in scope:
+            continue
         relevant = {
             key: value
             for key, value in (c.get("errors") or {}).items()

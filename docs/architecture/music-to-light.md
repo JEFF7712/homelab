@@ -25,9 +25,13 @@ The [director](../../gitops/websites/music-studio/director.mjs) condenses a
 timeline into musical landmarks for a local model. The
 [score renderer](../../gitops/websites/music-studio/score.js) uses the detailed
 signals to animate the selected motifs and fixture accents. Preserve this
-division so playback never waits for inference. Keep the existing effect library
-through the first comparisons. Revisit custom shaders when a specific design
-cannot be expressed.
+division so playback never waits for inference. Motifs and room-wide layers
+evaluate each pixel's position in metres, and a layer `axis` chooses strip,
+across, depth, height, radial or around motion. Origin, width and offset
+shape each gesture, and wave and pulse join the effects. The rehearsal page
+has a spatial playground for auditioning that vocabulary without a song.
+*Arrivals*, the first show composed for it, is the default Stateside version.
+Revisit custom shaders when a specific design cannot be expressed.
 
 ## Milestones and acceptance tests
 
@@ -61,12 +65,15 @@ cannot be expressed.
    Next, carry a content digest from the analyzer
    through the cache and into score generation. Replacing audio at the same path must invalidate
    incompatible timings. Missing research must still produce a playable show.
-4. **In progress — revise from previews.** The director can now inspect
-   rendered pixels over time, zoom into transitions and replace selected cue
-   fields. Next, add short synchronized room clips and repeat on more tracks. Compare a
-   targeted revision with its original. Confirm unchanged cues outside the
-   edit and check brightness, abrupt changes and repetitive flashing before
-   output. A sampled brightness check alone cannot judge movement.
+4. **In progress — revise from previews.** The director can inspect
+   rendered pixels over time, draw room plan clips of any passage and
+   replace selected cue fields. The review flags dim phrases, more than three
+   room-wide flashes a second and frozen phrases, and the local director
+   feeds those warnings back before accepting a score. *Arrivals* was revised
+   this way: the check found three phrases at the same brightness, so
+   Touchdown and Circling were lowered to leave one climax. Next, repeat on
+   more tracks and compare revisions with their originals by ear. These
+   render heuristics cannot certify flash safety or judge physical brightness.
 5. **Later — scale what works.** Calibrate the rest of the room, compare
    against live LedFx and section rules, and consider cached RGB or FSEQ
    export if playback measurements justify it.

@@ -656,6 +656,7 @@ class Syncer:
         course["front_page"] = (
             pick(front, ("url", "title", "updated_at", "body")) if front else None
         )
+        course["navigation"] = self.navigation(course, base, old or {})
         course["files"] = self.files(course, base, (old or {}).get("files", []))
         self.module_items(course, base, old or {})
         self.linked_pages(course, base, old or {})
@@ -1059,6 +1060,38 @@ class Syncer:
             course.setdefault("errors", {})["module items"] = (
                 f"{refused} not accessible"
             )
+
+    def navigation(
+        self, course: dict[str, Any], base: str, old: dict[str, Any]
+    ) -> list[dict[str, Any]]:
+        """Sidebar tabs that redirect to a URL, such as "Policies and Grading".
+
+        Courses hide the Pages tab and add Redirect Tool tabs that point at
+        pages nothing else links to. The tool's custom url field is the target.
+        """
+        try:
+            tabs = self.client.get(f"{base}/tabs")
+        except CanvasHTTPError:
+            return old.get("navigation", [])
+        previous = {t.get("tab_id"): t for t in old.get("navigation", [])}
+        out = []
+        for tab in tabs or []:
+            tab_id = str(tab.get("id") or "")
+            if tab.get("type") != "external" or tab.get("hidden"):
+                continue
+            tool_id = tab_id.removeprefix("context_external_tool_")
+            if not tool_id.isdigit():
+                continue
+            try:
+                tool = self.client.get(f"{base}/external_tools/{tool_id}")
+            except CanvasHTTPError:
+                if tab_id in previous:
+                    out.append(previous[tab_id])
+                continue
+            url = ((tool or {}).get("custom_fields") or {}).get("url")
+            if isinstance(url, str) and url.startswith("https://"):
+                out.append({"tab_id": tab_id, "label": tab.get("label"), "url": url})
+        return out
 
     def linked_pages(
         self, course: dict[str, Any], base: str, old: dict[str, Any]

@@ -5,521 +5,259 @@
     content="width=device-width, initial-scale=1"
   />
   <title>Living Room · Music Mode</title>
-  <style>
-    * {
-      box-sizing: border-box;
-    }
-    body {
-      margin: 0;
-      background: #101116;
-      color: #f4f2fc;
-      font: 14px system-ui;
-      display: grid;
-      grid-template-columns: 1fr 326px;
-      height: 100dvh;
-    }
-    main {
-      position: relative;
-      min-width: 0;
-      min-height: 0;
-    }
-    canvas {
-      display: block;
-    }
-    aside {
-      background: #18191f;
-      padding: 20px;
-      overflow: auto;
-    }
-    h1 {
-      font-size: 25px;
-      letter-spacing: -1px;
-      margin: 6px 0 10px;
-    }
-    small,
-    h2 {
-      font: bold 11px monospace;
-      letter-spacing: 1.5px;
-      color: #aaa9ba;
-    }
-    small {
-      color: #93efd1;
-    }
-    h2 {
-      margin: 15px 0 10px;
-      border-top: 1px solid #353641;
-      padding-top: 12px;
-    }
-    button,
-    select,
-    .file {
-      background: #282932;
-      color: inherit;
-      padding: 10px 12px;
-      border: 1px solid #393945;
-      border-radius: 9px;
-      font: inherit;
-      cursor: pointer;
-    }
-    button:hover,
-    select:hover,
-    .file:hover {
-      background: #42404d;
-    }
-    select {
-      width: 100%;
-    }
-    label,
-    .row {
-      display: flex;
-      align-items: center;
-      justify-content: space-between;
-      margin: 13px 0;
-      gap: 7px;
-    }
-    input {
-      accent-color: #bba3ff;
-      min-width: 0;
-    }
-    input[type="range"] {
-      width: 52%;
-    }
-    #seek {
-      width: 100%;
-      margin: 0;
-    }
-    input[type="color"] {
-      width: 31%;
-      border: none;
-      background: none;
-      height: 32px;
-      cursor: pointer;
-    }
-    nav {
-      position: absolute;
-      top: 18px;
-      left: 18px;
-      display: flex;
-      gap: 5px;
-      flex-wrap: wrap;
-    }
-    button.active,
-    #play {
-      background: #d5c6ff;
-      color: #181426;
-    }
-    footer {
-      position: absolute;
-      bottom: 18px;
-      left: 18px;
-      background: #14141cca;
-      padding: 10px;
-      border-radius: 8px;
-      font-size: 12px;
-    }
-    #walk:not(.active) {
-      color: #93efd1;
-      border-color: #538679;
-    }
-    #stick {
-      position: absolute;
-      bottom: 16px;
-      left: 16px;
-      width: 98px;
-      height: 98px;
-      border-radius: 50%;
-      background: #14141ca6;
-      border: 1px solid #ffffff6b;
-      display: grid;
-      place-items: center;
-      touch-action: none;
-      user-select: none;
-      cursor: grab;
-    }
-    #stick span {
-      width: 38px;
-      height: 38px;
-      border-radius: 50%;
-      background: #d5c6ff;
-      pointer-events: none;
-    }
-    footer.walking {
-      left: 126px;
-      right: auto;
-      margin-right: 8px;
-      pointer-events: none;
-    }
-    #track {
-      overflow: hidden;
-      white-space: nowrap;
-      text-overflow: ellipsis;
-      color: #babac9;
-      font-size: 12px;
-    }
-    #meter {
-      height: 6px;
-      background: #32333c;
-      margin: 12px 0;
-      border-radius: 6px;
-    }
-    #meter div {
-      background: #ac91ff;
-      height: 100%;
-      border-radius: 6px;
-    }
-    @media (max-width: 760px) {
-      body {
-        display: block;
-      }
-      main {
-        height: 52dvh;
-        position: sticky;
-        top: 0;
-        z-index: 2;
-      }
-      aside {
-        padding: 16px;
-      }
-      nav {
-        top: 8px;
-        left: 8px;
-      }
-      button {
-        font-size: 12px;
-        padding: 8px;
-      }
-      footer {
-        bottom: 6px;
-        left: 6px;
-      }
-    }
-    #cues {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 5px;
-      margin-top: 10px;
-    }
-    #cues button {
-      font-size: 12px;
-      padding: 5px 7px;
-      text-transform: capitalize;
-    }
-    #status {
-      color: #d5c6ff;
-    }
-    p {
-      font-size: 12px;
-      color: #babac9;
-    }
-    #library {
-      margin: 12px 0;
-      background: #20212a;
-      padding: 10px;
-      border: 1px solid #383943;
-      border-radius: 10px;
-    }
-    #library summary {
-      cursor: pointer;
-      color: #93efd1;
-      font-weight: 600;
-    }
-    #library form,
-    #library .actions,
-    #results div {
-      display: flex;
-      gap: 5px;
-      align-items: center;
-    }
-    #library form {
-      margin-top: 9px;
-    }
-    #library input {
-      background: #101116;
-      color: inherit;
-      flex: 1;
-    }
-    #library button,
-    #library input,
-    #library select {
-      border: 1px solid #454553;
-      border-radius: 6px;
-      font: 12px system-ui;
-      padding: 7px;
-    }
-    #library select {
-      margin-top: 6px;
-      min-width: 0;
-    }
-    #found {
-      margin: 8px 0;
-      overflow-wrap: anywhere;
-    }
-    #results {
-      max-height: 236px;
-      overflow: auto;
-      overscroll-behavior: contain;
-    }
-    #results div {
-      margin-bottom: 5px;
-    }
-    #results button:first-child {
-      flex: 1;
-      text-align: left;
-      min-width: 0;
-      overflow-wrap: anywhere;
-    }
-    #results span {
-      display: block;
-      font-size: 11px;
-      color: #bdb9d6;
-      margin-top: 2px;
-    }
-    #results button:last-child:not(:first-child) {
-      font-size: 18px;
-      color: #93efd1;
-    }
-    #library .actions button {
-      flex: 1;
-    }
-    #remoteStatus {
-      color: #edcc94;
-    }
-    #playlist,
-    #genre {
-      margin-top: 10px;
-    }
-    #outputs label {
-      margin: 10px 0 5px;
-      font-size: 12px;
-    }
-    #barPanel summary {
-      cursor: pointer;
-      color: #d5c6ff;
-    }
-    #individual label {
-      margin: 6px 0;
-      font-size: 12px;
-    }
-    #individual select,
-    #outputs select {
-      width: 54%;
-      padding: 6px;
-      font-size: 12px;
-    }
-    #outputs canvas {
-      width: 100%;
-      height: 10px;
-      image-rendering: pixelated;
-      background: #080910;
-    }
-    #status {
-      font-size: 12px;
-      min-height: 16px;
-    }
-    #scale {
-      width: 52%;
-    }
-    #swatches {
-      height: 7px;
-      margin: 7px 0;
-      border-radius: 6px;
-    }
-    #time {
-      font-variant-numeric: tabular-nums;
-      font-size: 12px;
-    }
-    #color {
-      height: 25px;
-    }
-    #meter {
-      height: 4px;
-    }
-    [hidden] {
-      display: none !important;
-    }
-    @media (max-width: 760px) {
-      nav {
-        gap: 3px;
-      }
-      nav button {
-        padding: 7px 8px;
-        font-size: 11px;
-      }
-      footer {
-        font-size: 11px;
-      }
-    }
-  </style>
-  <main>
-    <nav>
-      <button id="walk" aria-pressed="false" title="First-person view">
-        Walk
-      </button>
-    </nav>
-    <div id="stick" hidden aria-hidden="true"><span></span></div>
-    <footer>Drag to orbit · Pinch or scroll to zoom</footer>
-  </main>
-  <aside>
-    <small>● &nbsp;SIMULATION ONLY</small>
-    <h1>Living room</h1>
-    <a href="/score" style="color: #89ebd7">Rehearse a full song →</a>
-    <div id="status" role="status">Connecting to LedFx…</div>
-    <details id="library">
-      <summary>Music Assistant</summary>
-      <form id="search">
+  <link rel="stylesheet" href="/ui.css" />
+  <body class="room">
+    <header class="topbar">
+      <a class="brand" href="/"
+        ><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span
+        ><span>Music Studio</span></a
+      >
+      <div class="tabs">
+        <a href="/" aria-current="page">Live room</a>
+        <a href="/score">Rehearse <kbd>→</kbd></a>
+      </div>
+      <span class="spacer"></span>
+      <span class="tag">Space · play</span>
+      <span class="tag">Simulation only</span>
+    </header>
+    <main>
+      <nav>
+        <button id="walk" aria-pressed="false" title="First-person view">
+          Walk
+        </button>
+      </nav>
+      <div class="hud" aria-hidden="true">
+        <div class="sweep"></div>
+        <div class="readout">
+          <span>Live palette</span
+          ><i style="background: var(--live-1); color: var(--live-1)"></i
+          ><i style="background: var(--live-2); color: var(--live-2)"></i
+          ><i style="background: var(--live-3); color: var(--live-3)"></i>
+        </div>
+        <div class="edge"></div>
+      </div>
+      <div id="stick" hidden aria-hidden="true"><span></span></div>
+      <footer>Drag to orbit · Pinch or scroll to zoom</footer>
+    </main>
+    <section class="deck" aria-label="Transport">
+      <div id="swatches"></div>
+      <button id="play" title="Play or pause (Space)">Pause</button>
+      <div class="track">
+        <span class="eyebrow">Now playing</span>
+        <select id="playlist" aria-label="Playlist">
+          <option>Demo · synthesized beats</option>
+        </select>
+        <p id="remoteStatus" class="toast" role="status"></p>
+      </div>
+      <div class="tools">
+        <span id="time">0:00</span>
+        <label class="file"
+          >Add songs<input
+            hidden
+            multiple
+            type="file"
+            id="file"
+            accept="audio/*"
+        /></label>
+      </div>
+      <div class="seek">
         <input
-          id="query"
-          type="search"
-          maxlength="120"
-          placeholder="Song, artist or playlist"
-          aria-label="Search Music Assistant"
+          id="seek"
+          aria-label="Position"
+          type="range"
+          min="0"
+          max="32"
+          value="0"
+          step=".01"
         />
-        <button>Search</button>
-      </form>
-      <div class="actions">
-        <select id="kind" aria-label="Browse by">
-          <option value="track">Tracks</option>
-          <option value="playlist">Playlists</option>
-          <option value="album">Albums</option>
-        </select>
-        <select id="provider" aria-label="Music source">
-          <option value="all">All sources</option>
-          <option value="library">Library</option>
-          <option value="filesystem_local">Local</option>
-          <option value="spotify">Spotify</option>
-          <option value="ytmusic">YouTube Music</option>
-        </select>
+        <div id="meter" title="Input level"><div></div></div>
       </div>
-      <p id="found" role="status"></p>
-      <div id="results"></div>
-      <div class="actions">
-        <button hidden id="back">Back</button
-        ><button hidden id="more">More</button
-        ><button hidden id="queueAll">Play shown</button>
+    </section>
+    <aside>
+      <div class="intro">
+        <span class="eyebrow">Shared lights · Living room</span>
+        <h1>Living room</h1>
+        <div id="status" class="status" role="status">Connecting to LedFx…</div>
+        <p class="note">
+          Playback stays in this tab. Private LedFx receives audio samples and
+          thumbnail colours during playback. No recordings are saved.
+        </p>
       </div>
-    </details>
-    <p id="remoteStatus" role="status"></p>
-    <select id="playlist" aria-label="Playlist">
-      <option>Demo · synthesized beats</option>
-    </select>
-    <div id="meter"><div></div></div>
-    <input
-      id="seek"
-      aria-label="Position"
-      type="range"
-      min="0"
-      max="32"
-      value="0"
-      step=".01"
-    />
-    <div class="row">
-      <button id="play">Pause</button><span id="time">0:00</span>
-      <label class="file"
-        >Add songs<input hidden multiple type="file" id="file" accept="audio/*"
-      /></label>
-    </div>
-    <p>
-      Playback stays in this tab. Private LedFx receives audio samples and
-      thumbnail colours during playback. No recordings are saved.
-    </p>
-    <h2>STRIPS · <span id="pixelCount">641</span> PIXELS</h2>
-    <div id="outputs"></div>
-    <label
-      >Above couch<select id="layout" style="width: 54%; padding: 6px">
-        <option value="4">4 bars · current</option>
-        <option value="8">8 bars · planned</option>
-      </select></label
-    >
-    <details id="barPanel">
-      <summary>Individual bar effects</summary>
-      <p>Left to right · 60 pixels each · bottom to top</p>
-      <div id="individual"></div>
-    </details>
-    <label
-      >Brightness <output id="pct">70%</output
-      ><input type="range" id="power" min="10" max="100" value="70"
-    /></label>
-    <label>Flash on drops<input type="checkbox" id="flash" checked /></label>
-    <div class="row">
-      <button id="drop">Test drop</button
-      ><button id="indexes">Pixel test</button>
-    </div>
-    <div id="inspect" hidden>
-      <select id="device" aria-label="Test device">
-        <option value="0">Window pair</option>
-        <option value="1">Dining</option>
-        <option value="2">Counter</option>
-        <option value="3">Couch bars</option>
-      </select>
-      <label
-        >Pixel <output id="number">0</output
-        ><input id="index" type="range" min="0" max="102" value="0"
-      /></label>
-    </div>
-    <h2>MUSIC DIRECTOR</h2>
-    <div id="cues"></div>
-    <p id="guide">Demo cue sheet · 64 beats</p>
-    <select id="section" aria-label="Section" hidden>
-      <option value="">Follow audio</option>
-    </select>
-    <label
-      >Colour override<input id="override" type="checkbox" /><input
-        type="color"
-        id="color"
-        value="#663bff"
-        aria-label="Colour"
-    /></label>
-    <div id="swatches"></div>
-    <div class="row">
-      <button id="pin">Pin look</button><button id="unpin">Unpin</button>
-    </div>
-    <p id="artStatus">Pins stay in this tab.</p>
-    <select aria-label="Genre" id="genre">
-      <option>House</option>
-      <option>Ambient</option>
-      <option>Hip-hop</option>
-      <option>Rock</option>
-      <option>Soul</option>
-      <option>Pop</option>
-    </select>
-    <label
-      >Tempo <output id="tempo">120</output
-      ><input type="range" id="bpm" min="60" max="180" value="120"
-    /></label>
-    <label>Energy<input type="range" id="energy" value="68" /></label>
-    <label>Mood<input type="range" id="mood" value="45" /></label>
-    <h2>ROOM</h2>
-    <label>Music colours<input id="follow" type="checkbox" checked /></label>
-    <label>Kitchen ceiling<input id="kitchen" type="checkbox" /></label>
-    <label>Dining table<input id="table" type="checkbox" /></label>
-    <label>Tulip lamp<input id="tulip" type="checkbox" /></label>
-    <label>Ceiling strip<input id="apollo" type="checkbox" /></label>
-    <label>Good Vibes glow<input id="sign" type="checkbox" /></label>
-    <label>Floor lamp<input id="lamp" type="checkbox" checked /></label>
-    <label
-      >Daylight<input type="range" id="daylight" value="0" min="0" max="100"
-    /></label>
-    <label>Room light<input id="ambient" type="range" value="13" /></label>
-    <label
-      >Exposure<input id="exposure" type="range" min="20" max="200" value="100"
-    /></label>
-    <label
-      >Lens glow<input id="bloom" type="range" min="0" max="160" value="56"
-    /></label>
-    <label
-      >Quality<select style="width: 52%" id="quality">
-        <option value="cinema">Cinema</option>
-        <option value="fast">Performance</option>
-      </select></label
-    >
-    <label
-      >Render scale<select id="scale">
-        <option value="auto">Auto</option>
-        <option value="1">1×</option>
-        <option value="2">2×</option>
-        <option value="native">Native</option>
-      </select></label
-    >
-  </aside>
-  <script type="module" src="/studio.js"></script>
+
+      <details id="library" class="panel">
+        <summary>
+          <span class="idx">01</span>Music Assistant<span class="meta"
+            >/ to search</span
+          >
+        </summary>
+        <div class="body">
+          <form id="search">
+            <input
+              id="query"
+              type="search"
+              maxlength="120"
+              placeholder="Song, artist or playlist"
+              aria-label="Search Music Assistant"
+            />
+            <button>Search</button>
+          </form>
+          <div class="actions">
+            <select id="kind" aria-label="Browse by">
+              <option value="track">Tracks</option>
+              <option value="playlist">Playlists</option>
+              <option value="album">Albums</option>
+            </select>
+            <select id="provider" aria-label="Music source">
+              <option value="all">All sources</option>
+              <option value="library">Library</option>
+              <option value="filesystem_local">Local</option>
+              <option value="spotify">Spotify</option>
+              <option value="ytmusic">YouTube Music</option>
+            </select>
+          </div>
+          <p id="found" role="status"></p>
+          <div id="results"></div>
+          <div class="actions">
+            <button hidden id="back">Back</button
+            ><button hidden id="more">More</button
+            ><button hidden id="queueAll">Play shown</button>
+          </div>
+        </div>
+      </details>
+
+      <details class="panel" open>
+        <summary>
+          <span class="idx">02</span>Strips<span class="meta"
+            ><span id="pixelCount">641</span> px</span
+          >
+        </summary>
+        <div class="body">
+          <div id="outputs"></div>
+          <label
+            >Above couch<select id="layout">
+              <option value="4">4 bars · current</option>
+              <option value="8">8 bars · planned</option>
+            </select></label
+          >
+          <details id="barPanel" class="panel">
+            <summary>Individual bar effects</summary>
+            <div class="body">
+              <p class="note">Left to right · 60 pixels each · bottom to top</p>
+              <div id="individual"></div>
+            </div>
+          </details>
+          <label
+            >Brightness <output id="pct">70%</output
+            ><input type="range" id="power" min="10" max="100" value="70"
+          /></label>
+          <label>Flash on drops<input type="checkbox" id="flash" checked /></label>
+          <div class="grid2">
+            <button id="drop">Test drop</button
+            ><button id="indexes">Pixel test</button>
+          </div>
+          <div id="inspect" hidden>
+            <select id="device" aria-label="Test device">
+              <option value="0">Window pair</option>
+              <option value="1">Dining</option>
+              <option value="2">Counter</option>
+              <option value="3">Couch bars</option>
+            </select>
+            <label
+              >Pixel <output id="number">0</output
+              ><input id="index" type="range" min="0" max="102" value="0"
+            /></label>
+          </div>
+        </div>
+      </details>
+
+      <details class="panel" open>
+        <summary><span class="idx">03</span>Music director</summary>
+        <div class="body">
+          <div id="cues"></div>
+          <p id="guide" class="note">Demo cue sheet · 64 beats</p>
+          <select id="section" aria-label="Section" hidden>
+            <option value="">Follow audio</option>
+          </select>
+          <select aria-label="Genre" id="genre">
+            <option>House</option>
+            <option>Ambient</option>
+            <option>Hip-hop</option>
+            <option>Rock</option>
+            <option>Soul</option>
+            <option>Pop</option>
+          </select>
+          <label
+            >Tempo <output id="tempo">120</output
+            ><input type="range" id="bpm" min="60" max="180" value="120"
+          /></label>
+          <label>Energy<input type="range" id="energy" value="68" /></label>
+          <label>Mood<input type="range" id="mood" value="45" /></label>
+          <div class="field">
+            <label for="override">Colour override</label>
+            <span class="swatch"
+              ><input
+                type="color"
+                id="color"
+                value="#663bff"
+                aria-label="Colour" /><input id="override" type="checkbox"
+            /></span>
+          </div>
+          <div class="grid2">
+            <button id="pin">Pin look</button><button id="unpin">Unpin</button>
+          </div>
+          <p id="artStatus" class="note">Pins stay in this tab.</p>
+        </div>
+      </details>
+
+      <details class="panel" open>
+        <summary><span class="idx">04</span>Room lights</summary>
+        <div class="body">
+          <label>Music colours<input id="follow" type="checkbox" checked /></label>
+          <label>Kitchen ceiling<input id="kitchen" type="checkbox" /></label>
+          <label>Dining table<input id="table" type="checkbox" /></label>
+          <label>Tulip lamp<input id="tulip" type="checkbox" /></label>
+          <label>Ceiling strip<input id="apollo" type="checkbox" /></label>
+          <label>Good Vibes glow<input id="sign" type="checkbox" /></label>
+          <label>Floor lamp<input id="lamp" type="checkbox" checked /></label>
+          <label
+            >Daylight<input type="range" id="daylight" value="0" min="0" max="100"
+          /></label>
+          <label>Room light<input id="ambient" type="range" value="13" /></label>
+        </div>
+      </details>
+
+      <details class="panel">
+        <summary><span class="idx">05</span>Render</summary>
+        <div class="body">
+          <label
+            >Exposure<input
+              id="exposure"
+              type="range"
+              min="20"
+              max="200"
+              value="100"
+          /></label>
+          <label
+            >Lens glow<input id="bloom" type="range" min="0" max="160" value="56"
+          /></label>
+          <label
+            >Quality<select id="quality">
+              <option value="cinema">Cinema</option>
+              <option value="fast">Performance</option>
+            </select></label
+          >
+          <label
+            >Render scale<select id="scale">
+              <option value="auto">Auto</option>
+              <option value="1">1×</option>
+              <option value="2">2×</option>
+              <option value="native">Native</option>
+            </select></label
+          >
+        </div>
+      </details>
+    </aside>
+    <script type="module" src="/ui.js"></script>
+    <script type="module" src="/studio.js"></script>
+  </body>
 </html>

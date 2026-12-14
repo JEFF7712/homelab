@@ -16,6 +16,8 @@ from director import choreo, palette, rules, sections
 
 GENRES = ("House", "Ambient", "Hip-hop", "Rock", "Soul", "Pop")
 ASSETS = {
+    "/bounce.bin": ("/visual/bounce.bin.gz", "application/octet-stream"),
+    "/bounce.js": ("/visual/bounce.js", "text/javascript"),
     "/visibility.rgba": ("/visual/visibility.rgba.gz", "application/octet-stream"),
     "/seating.glb": ("/seating/seating.glb.gz", "model/gltf-binary"),
     "/textiles.glb": ("/furnishings/textiles.glb.gz", "model/gltf-binary"),
@@ -28,6 +30,8 @@ ASSETS = {
     "/stateside.json": ("/scores/stateside.json", "application/json"),
     "/shows.json": ("/scores/shows.json", "application/json"),
     "/": ("index.html", "text/html; charset=utf-8"),
+    "/ui.css": ("/visual/ui.css", "text/css; charset=utf-8"),
+    "/ui.js": ("/visual/ui.js", "text/javascript"),
     "/room.js": ("room.js", "text/javascript"),
     "/studio.js": ("studio.js", "text/javascript"),
     "/diffusion.js": ("/visual/diffusion.js", "text/javascript"),

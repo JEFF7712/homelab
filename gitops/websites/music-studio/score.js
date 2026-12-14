@@ -1,6 +1,22 @@
 export const targets = ["bars", "windows", "dining", "counter", "room"];
 export const sources = ["vocals", "bass", "drums", "other"];
-export const effects = ["ribbon", "chase", "split", "comet", "curtain", "echo"];
+export const effects = [
+  "ribbon",
+  "chase",
+  "split",
+  "comet",
+  "curtain",
+  "echo",
+  "wave",
+  "pulse",
+];
+// strip follows pixel order. The others measure metres across the target:
+// across runs lounge to kitchen, depth windows/dining to bars/counter,
+// height floor to ceiling, radial outward from the origin and around turns
+// about the origin.
+export const axes = ["strip", "across", "depth", "height", "radial", "around"];
+// centre is the target's own centre. A fixture origin radiates from it.
+export const origins = ["centre", "windows", "bars", "dining", "counter"];
 // Metres in the Studio scan frame. Paths follow visible LED order.
 // The dining span follows Door3. Couch pitch and mounting height are estimates.
 export function stripPaths(bars = 8) {
@@ -62,26 +78,22 @@ function positions({ path, n }) {
 
 function layout(bars) {
   const paths = stripPaths(bars);
-  // Existing scores use these artistic phase offsets, independent of metres.
-  const phases = [
-    -1,
-    -0.75,
-    ...Array.from({ length: bars }, (_, i) => (i - (bars - 1) / 2) / 7),
-    0.72,
-    1,
-  ];
-  const fixtures = paths.map(({ name, n, id }, i) => [
+  const positions3d = paths.map(positions);
+  // Fixture-local effects keep these artistic bar offsets.
+  const phases = Array.from(
+    { length: bars },
+    (_, i) => (i - (bars - 1) / 2) / 7,
+  );
+  const fixtures = paths.map(({ name, n, id }) => [
     name,
     n,
-    phases[i],
     Number(id.startsWith("bar")),
   ]);
-  const pixels = fixtures.flatMap(([, n, x, vertical], fixture) =>
+  const pixels = fixtures.flatMap(([, n, vertical], fixture) =>
     Array.from({ length: n }, (_, i) => {
       const u = i / (n - 1);
       return {
-        x: x + (vertical ? 0 : 0.23 * (u - 0.5)),
-        y: vertical ? u : 0.5,
+        world: positions3d[fixture][i],
         vertical,
         group: vertical
           ? "bars"
@@ -91,12 +103,85 @@ function layout(bars) {
               ? "dining"
               : "counter",
         u,
-        tilt: vertical ? (x * 7) / (bars - 1) : 0,
+        tilt: vertical ? (phases[fixture - 2] * 7) / (bars - 1) : 0,
       };
     }),
   );
+  const span = (values) => {
+    const lo = Math.min(...values),
+      size = Math.max(...values) - lo;
+    return (v) => (size > 1e-6 ? (v - lo) / size : 0.5);
+  };
+  const centre = (members) =>
+    [0, 1, 2].map((k) => {
+      const v = members.map((p) => p.world[k]);
+      return (Math.min(...v) + Math.max(...v)) / 2;
+    });
+  // Motifs read room-normalised coordinates: sx and sz from -1 to 1, r from
+  // the room centre outward and near from the couch bars in metres.
+  const across = span(pixels.map((p) => p.world[0])),
+    depth = span(pixels.map((p) => p.world[2])),
+    height = span(pixels.map((p) => p.world[1])),
+    [cx, , cz] = centre(pixels),
+    [bx, , bz] = centre(pixels.filter((p) => p.vertical)),
+    flat = pixels.map((p) => Math.hypot(p.world[0] - cx, p.world[2] - cz)),
+    radius = span(flat);
+  pixels.forEach((p, j) => {
+    p.sx = 2 * across(p.world[0]) - 1;
+    p.sz = 2 * depth(p.world[2]) - 1;
+    p.y = p.vertical ? p.u : height(p.world[1]);
+    p.r = radius(flat[j]);
+    p.near = Math.hypot(p.world[0] - bx, p.world[2] - bz);
+  });
+  // Layer coordinates from 0 to 1, normalised over the targeted pixels.
+  const group = (name) =>
+    pixels.filter((p) => name === "room" || p.group === name);
+  const cache = new Map();
+  function coordinate(target, axis, origin) {
+    const key = target + ":" + axis + ":" + origin;
+    if (cache.has(key)) return cache.get(key);
+    const members = group(target);
+    const [ox, oy, oz] = centre(origin === "centre" ? members : group(origin));
+    const measure = {
+      across: (p) => p.world[0],
+      depth: (p) => p.world[2],
+      height: (p) => p.world[1],
+      radial: (p) =>
+        Math.hypot(p.world[0] - ox, p.world[1] - oy, p.world[2] - oz),
+    };
+    let values;
+    if (axis === "around")
+      values = Float64Array.from(
+        pixels,
+        (p) =>
+          (Math.atan2(p.world[2] - oz, p.world[0] - ox) + Math.PI) /
+          (2 * Math.PI),
+      );
+    else if (axis === "strip") values = Float64Array.from(pixels, (p) => p.u);
+    else {
+      const f = measure[axis],
+        scale = span(members.map(f));
+      values = Float64Array.from(pixels, (p) => scale(f(p)));
+    }
+    cache.set(key, values);
+    return values;
+  }
+  return { fixtures, pixels, positions3d, coordinate };
+}
 
-  return { fixtures, pixels, positions3d: paths.map(positions) };
+// A steady 120 BPM clock with constant stems for auditioning effects.
+export function playgroundTimeline(seconds = 64) {
+  const level = btoa(
+    String.fromCharCode(...new Uint8Array(seconds * 10).fill(180)),
+  );
+  return {
+    version: 2,
+    duration: seconds,
+    beats: Array.from({ length: seconds * 2 }, (_, i) => i / 2),
+    stems: { fps: 10, ...Object.fromEntries(sources.map((k) => [k, level])) },
+    sections: [],
+    drops: [],
+  };
 }
 
 // Beat zero is the first detected beat, 14.5 seconds into this recording.
@@ -133,6 +218,10 @@ function compileLayer(layer, cue) {
     beats = 4,
     reverse = false,
     color = signal === "vocals" ? 1 : 2,
+    axis = target === "room" ? "across" : "strip",
+    origin = "centre",
+    width = 1,
+    offset = 0,
   } = layer ?? {};
   requireValue(
     targets.includes(target) &&
@@ -143,7 +232,16 @@ function compileLayer(layer, cue) {
       gain <= 1 &&
       [1, 2, 4, 8, 16].includes(beats) &&
       typeof reverse === "boolean" &&
-      [0, 1, 2].includes(color),
+      [0, 1, 2].includes(color) &&
+      axes.includes(axis) &&
+      !(target === "room" && axis === "strip") &&
+      origins.includes(origin) &&
+      Number.isFinite(width) &&
+      width >= 0.25 &&
+      width <= 4 &&
+      Number.isFinite(offset) &&
+      offset >= 0 &&
+      offset <= 1,
     "Invalid layer in cue " + cue,
   );
   return {
@@ -154,46 +252,60 @@ function compileLayer(layer, cue) {
     beats,
     reverse,
     color,
+    axis,
+    origin,
+    width,
+    offset,
     channel: sources.indexOf(signal),
   };
 }
 
-// Local motion follows the fixture. Room motion traverses the entire installation.
-function shape({ effect, target, reverse }, pixel, cycle) {
-  const { u, x, tilt } = pixel;
-  const local = target === "room" ? (x + 1.12) / 2.24 : u;
+// Strip motion follows the fixture. Other axes travel through the room, so
+// pixels at the same coordinate light together and bars lose their stagger.
+// Width scales each profile; 2 is twice as broad, 0.5 half.
+function shape({ effect, axis, reverse, width }, local, pixel, cycle) {
+  const tilt = axis === "strip" ? pixel.tilt : 0;
   const p = reverse ? 1 - local : local;
   const angle = cycle * 2 * Math.PI;
+  const k = 1 / width;
   switch (effect) {
     case "echo": {
       // A narrow lead and two softer images follow the same path.
       // Offset each bar in time, preserving continuity at the loop boundary.
       const path = (delay) => 0.5 - 0.45 * Math.cos(angle - tilt * 3 - delay);
       return Math.max(
-        bell(12 * (p - path(0))),
-        0.52 * bell(16 * (p - path(0.8))),
-        0.24 * bell(20 * (p - path(1.6))),
+        bell(12 * k * (p - path(0))),
+        0.52 * bell(16 * k * (p - path(0.8))),
+        0.24 * bell(20 * k * (p - path(1.6))),
       );
     }
     case "ribbon":
-      return bell((p - 0.5 - 0.35 * Math.sin(angle + tilt * 4)) * 7);
+      return bell((p - 0.5 - 0.35 * Math.sin(angle + tilt * 4)) * 7 * k);
     case "chase":
-      return bell((p - 0.5 + 0.5 * Math.cos(angle)) * 9);
+      return bell((p - 0.5 + 0.5 * Math.cos(angle)) * 9 * k);
     case "split":
       return bell(
-        (Math.abs(2 * local - 1) - (reverse ? 1 - cycle : cycle) * 1.35) * 6,
+        (Math.abs(2 * local - 1) - (reverse ? 1 - cycle : cycle) * 1.35) *
+          6 *
+          k,
       );
     case "comet": {
       const d = cycle * 1.6 - 0.12 - p;
-      return d < 0 ? bell(18 * d) : Math.exp(-8 * d);
+      return d < 0 ? bell(18 * k * d) : Math.exp(-8 * k * d);
     }
     case "curtain":
-      return clamp(9 * (0.5 + 0.53 * Math.sin(angle + tilt * 5) - p));
+      return clamp(9 * k * (0.5 + 0.53 * Math.sin(angle + tilt * 5) - p));
+    case "wave":
+      // Two crests travel along the axis each cycle at width 1.
+      return 0.5 + 0.5 * Math.cos(2 * Math.PI * (2 * k * p - cycle) + tilt);
+    case "pulse":
+      // The whole target flashes on the cycle and decays; width lengthens it.
+      return Math.exp(-5 * k * cycle);
   }
 }
 
 export function compile(timeline, score, bars = 4) {
-  const { fixtures, pixels, positions3d } = layout(bars);
+  const { fixtures, pixels, positions3d, coordinate } = layout(bars);
   const { duration, beats, stems } = timeline;
   requireValue(
     timeline.version === 2 &&
@@ -291,26 +403,26 @@ export function compile(timeline, score, bars = 4) {
       const pulse = drums * Math.exp(-4 * (beat - Math.floor(beat)));
       const overlays = s.layers.map((l) => ({
         spec: l,
-        cycle: (((phase / l.beats) % 1) + 1) % 1,
+        cycle: (((phase / l.beats + l.offset) % 1) + 1) % 1,
         strength: l.gain * Math.sqrt(levels[l.channel]),
+        coords: coordinate(l.target, l.axis, l.origin),
       }));
       for (let j = 0; j < pixels.length; j++) {
-        const { x, y, vertical } = pixels[j],
-          r = Math.hypot(x, 0.52 * (y - 0.5));
+        // Room-wide motifs use physical positions. Opposite fixtures that share
+        // an x coordinate light together.
+        const { sx, sz, y, r, near, vertical } = pixels[j],
+          glow = bell(near * 1.6);
         let blue = 0.12 + 0.26 * pad,
           pink = 0,
           mint = 0;
         switch (s.motif) {
           case "voice":
-            pink =
-              (0.22 + voice) *
-              bell(x * 3) *
-              bell((y - 0.22 - 0.55 * voice) * 3);
+            pink = (0.22 + voice) * glow * bell((y - 0.22 - 0.55 * voice) * 3);
             blue *= 0.4 + vertical;
             break;
           case "tide":
             mint =
-              (0.48 + bass) * bell(4 * (x - Math.sin((phase * Math.PI) / 8)));
+              (0.48 + bass) * bell(4 * (sx - Math.sin((phase * Math.PI) / 8)));
             pink = voice * bell((y - 0.5) * 4) * vertical;
             break;
           case "gather":
@@ -325,8 +437,9 @@ export function compile(timeline, score, bars = 4) {
             break;
           }
           case "drift":
-            blue += 0.22 * (1 + Math.cos(phase * 0.19 + x * 4 + y * 2));
-            pink = voice * 0.38 * bell(x * 2);
+            blue +=
+              0.22 * (1 + Math.cos(phase * 0.19 + sx * 4 + sz * 1.5 + y * 2));
+            pink = voice * 0.38 * bell(near * 0.8);
             break;
         }
         // Screen blends keep highlights bounded. Apply the crossfade after compositing.
@@ -335,10 +448,11 @@ export function compile(timeline, score, bars = 4) {
         let red = base(0),
           green = base(1),
           b = base(2);
-        for (const { spec, cycle, strength } of overlays) {
+        for (const { spec, cycle, strength, coords } of overlays) {
           if (spec.target !== "room" && pixels[j].group !== spec.target)
             continue;
-          const amount = strength * shape(spec, pixels[j], cycle);
+          const local = coords[j];
+          const amount = strength * shape(spec, local, pixels[j], cycle);
           const c = colors[spec.color];
           red += Math.max(0, 1 - red / 255) * amount * c[0];
           green += Math.max(0, 1 - green / 255) * amount * c[1];
@@ -436,6 +550,8 @@ export function inspect(timeline, start, end, bars = 4) {
     fixtures: fixtures.map(([name, n]) => [name, n]),
     effects,
     targets,
+    axes,
+    origins,
     sections: sections.filter((s) => s.end > a && s.start < b),
     drops: drops.filter((d) => d.time >= a && d.build_start < b),
     columns: ["beat", "seconds", ...sources],
@@ -453,7 +569,7 @@ export function directorBrief(timeline, title, bars = 4) {
     timing:
       "Beat indices start at zero in beatSeconds. Open with beat null, then use strictly increasing beat times after zero and before duration. Columns describe eightBeatMeans.",
     rules:
-      "Three hex colors for background, vocal glow and accent. Choose motif drift, voice, tide, gather or bloom. Level and gain range from 0 to 1. Up to six layers per cue. Choose a listed target, effect and signal (vocals, bass, drums or other). Layer beats may be 1, 2, 4, 8 or 16. Color is a palette index from 0 to 2.",
+      "Three hex colors for background, vocal glow and accent. Choose motif drift, voice, tide, gather or bloom. Level and gain range from 0 to 1. Up to six layers per cue. Choose a listed target, effect and signal (vocals, bass, drums or other). Layer beats may be 1, 2, 4, 8 or 16. Color is a palette index from 0 to 2. Optional axis sets the path of motion: strip follows pixel order (fixture targets only, their default), across runs lounge to kitchen (room default), depth from windows and dining toward bars and counter, height floor to ceiling, radial outward from the origin and around rotates about it. Physical axes light opposite fixtures together. Optional origin (centre or a fixture name, default centre) moves the radial and around pivot, so room radial from counter spreads from the kitchen. Optional width (0.25 to 4, default 1) narrows or broadens the profile. Optional offset (0 to 1 of a cycle, default 0) shifts timing, so two layers with offsets 0 and 0.5 answer each other. Wave sends continuous crests along the axis; pulse flashes the whole target on each cycle and decays.",
     example: {
       title: "Show title",
       concept: "Describe the visual arc.",
@@ -473,6 +589,7 @@ export function directorBrief(timeline, title, bars = 4) {
               gain: 0.5,
               color: 1,
               reverse: false,
+              axis: "strip",
             },
           ],
         },

@@ -840,7 +840,7 @@ Music Assistant streams use the vibe palette without embedded cover art.
 ### Score rehearsal
 
 [Rehearse a full song](https://music-studio.rupan.dev/score) runs locally in
-the browser. Open **Choose from Music Assistant**, search a local track and
+the browser. Open the **Music Assistant** panel (or press `/`), search a local track and
 select it to load a section draft. New analyses enter the song-timeline queue.
 Studio checks every 15 seconds. Cancel stops waiting and leaves the shared
 analysis job intact. Selecting another library result replaces the current
@@ -863,7 +863,10 @@ replaces the timeline and releases audio.
 
 The two bundled demos are Stateside (168.04 s) and Reminder (218.879 s).
 Switch between Layered AI, Local AI and Section rules to compare at the
-same position. Stateside also has the original authored score. Changing
+same position. Stateside opens on **Spatial AI**, *Arrivals*, an agent
+production built on the physical axes: light flies from the windows toward
+the couch bars, both drops radiate from the windows and the outro carries it
+back out. It also has the original authored score. Changing
 songs releases the recording. Choose **Play with Music Assistant** to hear
 either demo at the current position. The browser searches the library by
 title, checks artist and length, then buffers one stereo recording in the tab
@@ -896,14 +899,18 @@ The schematic, 3D room and director brief share the ordered paths in
 `stripPaths` in `score.js`. Coordinates are metres. X increases from the
 lounge toward the kitchen, Y is height and Z runs from windows toward the
 couch. Check the dining endpoints against Door3 when replacing the scan.
-Existing show effects retain their artistic phase offsets for playback.
+Motifs and room-wide layers evaluate these physical positions, so a tide or
+room sweep lights the windows with the couch bars and the dining strip with
+the counter. Only strip-axis layers keep the artistic bar stagger.
 The positions describe the model and have not been surveyed on the hardware.
 
 A cue can include a `layers` array. The director chooses up to two accents.
 The editor accepts up to six. Each layer chooses a target (bars, windows,
 dining, counter or room), a stem (vocals, drums, bass or other) and an
-effect (ribbon, chase, split, comet, curtain or echo). Echo follows a moving
-line with two fading copies and offsets the vertical bars in time. For example
+effect (ribbon, chase, split, comet, curtain, echo, wave or pulse). Echo follows a moving
+line with two fading copies and offsets the vertical bars in time. Wave
+sends two continuous crests along the axis each cycle. Pulse flashes the
+whole target at the start of each cycle and decays. For example
 
 ```json
 {
@@ -918,11 +925,26 @@ line with two fading copies and offsets the vertical bars in time. For example
 }
 ```
 
-Motion follows local pixel order or the schematic horizontal axis for
-room-wide layers. Optional fields are `gain` (0–1, default 0.85), `beats`
-(1, 2, 4, 8 or 16, default 4), `reverse` (default false) and `color`
-(palette index 0–2, default 1 for vocals and 2 otherwise). Each layer
-uses screen blending before cue intensity and transitions are applied.
+Optional `axis` sets the path of motion. `strip` follows pixel order and is
+the default for fixture targets; room layers cannot use it. `across` runs
+from the lounge to the kitchen (the room default), `depth` from windows and
+dining toward bars and counter, `height` from floor to ceiling, `radial`
+outward from the origin and `around` rotates about it. `origin` is `centre`
+(the target's own centre, default) or a fixture group, so a room radial from
+`counter` spreads out of the kitchen. Physical axes are normalised over the
+targeted pixels, so `{"target": "windows", "axis": "across"}` sweeps both
+rails as one span. `width` (0.25–4, default 1) scales the profile and `offset`
+(0–1 of a cycle, default 0) shifts its timing; two otherwise identical layers
+at offsets 0 and 0.5 answer each other. Other optional fields are `gain`
+(0–1, default 0.85), `beats` (1, 2, 4, 8 or 16, default 4), `reverse`
+(default false) and `color` (palette index 0–2, default 1 for vocals and 2
+otherwise). Each layer uses screen blending before cue intensity and
+transitions are applied.
+
+Open **Spatial playground** on /score to audition one motif and one layer
+on a steady 120 BPM clock with constant stems, independent of any song.
+It exposes every layer field. **Answer** adds a reversed copy half a cycle
+later in the vocal colour. Audition plays it in the schematic or the 3D room.
 
 No packets go to WLED. Run `node --test gitops/websites/music-studio/check_*.mjs`
 and regenerate the site assets after editing. To verify a rollout, open
@@ -1073,13 +1095,23 @@ node -p 'JSON.stringify(require("./shows.json").agent.reminder)' > "$work/score.
 node production.mjs build reminder "$work/score.json" reminder.ir.json > "$work/show.json"
 node production.mjs check "$work/show.json"
 node production.mjs preview "$work/show.json" > "$work/overview.png"
+node production.mjs clip "$work/show.json" 119 123 12 > "$work/drop.png"
 ```
 
 The overview shows actual rendered RGB samples across the song. Rows follow
 fixture order. Preview accepts start and end times in seconds and optionally
-the bar count. The check samples 24 frames per cue for channel peak and mean,
-plus the visibility check from the local director. Inspect transitions and the
-3D room before making visual judgments. The skill includes the edit format.
+the bar count. Clip takes start, end, a frame count (2–48) and the bar count
+and draws a room plan per frame, so movement between facing fixtures is
+visible. The check samples 24 frames per cue for channel peak and mean and
+runs the local director's review. The review flags dim phrases, a low peak,
+more than three room-wide flashes a second (a room-mean swing of at least a
+tenth of full scale on each side of a peak, after the WCAG general flash
+idea) and phrases of at least 8 s whose pixels change by under one level per
+half second. `motion` reports the flagged times and cues. The local director
+feeds the same warnings back to the model before accepting a score. These are
+render heuristics, not a photosensitivity certification. Inspect transitions
+and the 3D room before making visual judgments. The skill includes the edit
+format.
 
 In [rehearsal](https://music-studio.rupan.dev/score), select Reminder and
 **Codex** to inspect *Afterimage*. Under **Edit choreography**, **Save show
@@ -1272,6 +1304,35 @@ Inspect Lounge, Sofa and Bars in Cinema with daylight at zero and again
 at full intensity. Verify the blanket clears the chaise, the sofa touches
 the floor, and the TV and window reflections follow the active camera.
 Use Performance to disable both reflection passes.
+
+### Baking reflected LED light
+
+The browser integrates direct light per LED. For diffuse reflections it
+combines each visible strip's mean linear RGB after power limiting and
+diffusion with a transport grid. Each bar has its own contribution. This
+preserves fast colour changes, but a moving dot within one strip only
+changes the position of direct light. A half-metre grid covers the lounge
+and dining area, fading out towards the back of the kitchen.
+
+Rebake after changing the furnished model or LED paths. Use the private,
+fully assembled `Studio.blend` with updated furniture, hidden reference
+collection, active walls and ceiling, and channel curves. The furniture
+export above creates a separate project with a reference shell only.
+Use the same `site` and `work` variables and regenerate `paths.json` above.
+The Blender script traces 16,000 rays per strip, recording two diffuse
+bounces, surface colours and incoming directions. It uses material base
+colours and excludes the animated direct path. Only the compressed grid
+belongs in Git.
+
+```sh
+blender -b "$work/Studio.blend" --python-exit-code 1 --python "$site/bounce.py" -- "$work/paths.json"
+node --test "$site/check_bounce.mjs"
+python -m scripts.websites.studio
+```
+
+Compare at fixed exposure, room light and camera. Test a blackout, a single
+bar, then the full layout. Switching layouts must clear hidden bars' light.
+The Cycles still is a visual reference. It does not measure real LED output.
 
 After editing Studio assets or the director’s pure modules, run
 `python -m scripts.websites.studio` and `python -m unittest tests.test_music_studio`.

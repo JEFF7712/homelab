@@ -154,18 +154,18 @@ export function createMarker({ $, time, jump, duration, playing }) {
     const total = duration() || 1;
     const X = (s) => (s / total) * canvas.width;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    ctx.fillStyle = "#151724";
+    ctx.fillStyle = "#15161c";
     ctx.fillRect(0, 0, canvas.width, canvas.height);
     for (const c of list) {
       const v = review.verdicts[c.id];
       ctx.fillStyle =
-        v === "accept" ? "#89ebd7" : v === "reject" ? "#4a4c60" : "#d8d6ff";
+        v === "accept" ? "#3df5a0" : v === "reject" ? "#34363f" : "#a3a7b4";
       ctx.fillRect(X(c.time) - 1.5, 6, 3, 24 * (0.4 + 0.6 * c.strength));
     }
-    ctx.fillStyle = "#ffb86b";
+    ctx.fillStyle = "#ffb547";
     for (const a of review.added) ctx.fillRect(X(a.time) - 1.5, 0, 3, 36);
     if (review.climax !== null) {
-      ctx.fillStyle = "#ff5f8f";
+      ctx.fillStyle = "#ff5468";
       ctx.fillRect(X(review.climax) - 3, 0, 6, 36);
     }
     ctx.fillStyle = "#ffffff";

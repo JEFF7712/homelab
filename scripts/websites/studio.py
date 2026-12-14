@@ -75,6 +75,10 @@ def manifests() -> dict[str, str]:
             "interior.js",
             "diffusion.js",
             "visibility.rgba.gz",
+            "bounce.bin.gz",
+            "bounce.js",
+            "ui.css",
+            "ui.js",
         ),
     )
     seating = config_map("studio-seating", ("seating.glb.gz",))
