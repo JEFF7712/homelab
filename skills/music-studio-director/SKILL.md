@@ -40,6 +40,13 @@ see `docs/architecture/music-to-light.md`). Trust credits and lyrics over
 anything an audio model said; treat the key as an estimate. Bracketed
 numbers are the zero-based beat indices score cues use.
 
+You decide which moments get light. The ranked moments are candidates with
+their evidence (what changed, how many detectors agree), not a checklist:
+reserve accents for what a listener would feel, use the lyrics and the
+returns to decide which moments matter to this song, and drill down
+(`section`, `compare`, `bars`, `lyrics`) before committing to a doubtful
+one. Say in the rationale which moments you chose to light and why.
+
 ## Inspect and compose
 
 - Run `node production.mjs inspect reminder` for the room, sections, drops

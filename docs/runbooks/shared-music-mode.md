@@ -1144,30 +1144,6 @@ Unbound imports support loopback only. For a bound import, appending
 [local player](#dining-strip-score-player). The two bundled demos continue
 to use duration matching.
 
-### Mark moments
-
-The research corpus in the [project plan](../architecture/music-to-light.md)
-needs a listener's answer key: the moments the lights must catch and the
-climax. **Mark moments** in the Rehearse sidebar proposes candidates from
-independent detectors (`moments.js`): label changes in All-In-One's sections, every
-drop the song-timeline service marked however weak, stems coming in or out
-against their own range, stops (a short near-silence inside loud music) and
-overall surges and falls. Candidates within 0.6 s merge; each row lists what
-the detectors heard and how many agreed. The ticks above the list place them
-in the song; click to seek.
-
-Load the song, pair its recording and open the panel. While listening press
-Y to accept the candidate just heard, N to reject it, M to add a moment none
-proposed, C for the climax, Z to undo, Space to play or pause. Each time
-button replays from two seconds before. Accepted rows take an optional note.
-The review stays in that browser, keyed by the timeline digest, until Start
-over. Save moments downloads `<title>.moments.json`
-(`music-studio-moments/1`): every candidate with its verdict (null when
-unreviewed), the added moments at key-press time (not corrected for reaction
-time) and the climax. Copy moments puts the same JSON on the clipboard.
-Nothing leaves the tab otherwise. Run `node --test check_moments.mjs` after
-editing the detectors.
-
 ### Direct a show with Codex
 
 Use the [music-studio-director skill](../../skills/music-studio-director/SKILL.md)

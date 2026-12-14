@@ -220,6 +220,16 @@ lyrics under "chorus", a beat switch called "intro"); the documents show
 both the label and the evidence. The key estimate disagrees with sheet
 music for Flashing Lights and is labelled an estimate.
 
+The director chooses which moments to light; nobody labels songs by hand.
+A Mark moments panel for listener answer keys was tried on 2026-12-13 and
+removed: judging detector candidates one by one felt inconsistent. The
+ranked moments are candidates with their evidence, not instructions.
+Representations are compared on whole shows instead: blind A/B when
+listening anyway, plus automatic proxies that need no labels, such as
+whether two directors (Claude Code and Codex) pick the same moments from the
+same document, whether shows catch moments several detectors agree on, and
+what each layer costs in tokens.
+
 ## Human interpretation experiment
 
 The first briefs summarize named critical readings. They contain no artist
