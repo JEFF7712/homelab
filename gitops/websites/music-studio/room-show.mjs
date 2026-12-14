@@ -6,6 +6,7 @@ import { createServer } from "node:http";
 import { createSocket } from "node:dgram";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { compile } from "./score.js";
 
@@ -380,8 +381,16 @@ async function main() {
   // Keep the playhead on wall time; a slow check never delays frames.
   setInterval(() => room.tick(), 1000 / layout.fps);
   setInterval(() => room.guard(), 250);
-  serve({ layout, shows, room }).listen(Number(process.env.PORT ?? 8081));
+  const port = Number(process.env.PORT ?? 8081);
+  serve({ layout, shows, room }).listen(port, () =>
+    console.log("Room show player on port " + port),
+  );
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  await main();
+// ConfigMap files are symlinks; Node resolves its own module URL but not
+// argv, so compare real paths.
+export function isEntry(argv1, url = import.meta.url) {
+  return Boolean(argv1) && url === pathToFileURL(realpathSync(argv1)).href;
+}
+
+if (isEntry(process.argv[1])) await main();
