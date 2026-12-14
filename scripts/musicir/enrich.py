@@ -42,6 +42,7 @@ class Fetcher:
         self.cache = cache
         self.secrets = secrets
         self.last: dict[str, float] = {}
+        self.refresh_covers = False
         cache.mkdir(parents=True, exist_ok=True)
 
     def get(
@@ -272,6 +273,58 @@ def wikipedia(fetch: Fetcher, song: dict[str, Any]) -> dict[str, Any] | None:
     }
 
 
+def cover(fetch: Fetcher, song: dict[str, Any]) -> dict[str, Any] | None:
+    """The album cover (Deezer), saved beside the enrichment as
+    <slug>.cover.jpg for the director to look at. Prefers a release of the
+    corpus album: ISRC lookups often land on a single or a compilation
+    (Redbone on "Nova Tunes 3.5")."""
+    candidates = []
+    if song.get("isrc"):
+        hit = fetch.get(f"https://api.deezer.com/track/isrc:{song['isrc']}")
+        if isinstance(hit, dict) and "error" not in hit:
+            candidates.append(hit)
+    found = (
+        fetch.get(
+            "https://api.deezer.com/search",
+            {
+                "q": f'artist:"{sources.artists(song["artist"])[0]}" track:"{song["title"]}"'
+            },
+        )
+        or {}
+    )
+    candidates += [
+        t
+        for t in found.get("data", [])
+        if sources.same_title(t.get("title", ""), song["title"])
+        and sources.shares_artist(
+            t.get("artist", {}).get("name", ""), sources.artists(song["artist"])
+        )
+    ]
+    album_name = sources.normalize(song["album"])
+    track = next(
+        (
+            t
+            for t in candidates
+            if sources.normalize(t.get("album", {}).get("title", "")) == album_name
+        ),
+        candidates[0] if candidates else None,
+    )
+    album = (track or {}).get("album") or {}
+    url = album.get("cover_xl") or album.get("cover_big")
+    if not url:
+        return None
+    target = fetch.cache.parent / f"{slug(song)}.cover.jpg"
+    if not target.exists() or fetch.refresh_covers:
+        request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+        with urllib.request.urlopen(request, timeout=30) as response:
+            target.write_bytes(response.read())
+    return {
+        "source": f"https://www.deezer.com/album/{album.get('id')}",
+        "album": album.get("title"),
+        "image": target.name,
+    }
+
+
 def slug(song: dict[str, Any]) -> str:
     return "-".join(sources.normalize(song["title"]).split()) or "song"
 
@@ -282,6 +335,7 @@ GATHERERS = {
     "genius": genius,
     "discogs": discogs,
     "wikipedia": wikipedia,
+    "cover": cover,
 }
 
 
@@ -291,6 +345,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--only")
     args = parser.parse_args(argv)
     fetch = Fetcher(args.out / "cache", load_secrets())
+    fetch.refresh_covers = True
     for song in json.loads(CORPUS.read_text()):
         if args.only and sources.normalize(args.only) != sources.normalize(
             song["title"]
