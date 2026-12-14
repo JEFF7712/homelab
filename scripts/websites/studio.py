@@ -71,6 +71,7 @@ def manifests() -> dict[str, str]:
         (
             "index.html",
             "studio.js",
+            "stage.js",
             "room.js",
             "walk.js",
             "library.js",
@@ -88,7 +89,6 @@ def manifests() -> dict[str, str]:
     scores = config_map(
         "studio-scores",
         (
-            "score.html",
             "score.js",
             "rehearse.js",
             "marking.js",

@@ -1,6 +1,17 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { once } from "node:events";
+import { spawn } from "node:child_process";
+import {
+  copyFile,
+  mkdir,
+  mkdtemp,
+  rm,
+  symlink,
+  writeFile,
+} from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   timelineId,
   findShow,
@@ -10,6 +21,7 @@ import {
   orderShow,
   player,
   serve,
+  isEntry,
 } from "./room-show.mjs";
 import { compile } from "./score.js";
 import layout from "./room-layout.json" with { type: "json" };
@@ -216,6 +228,38 @@ test("the order test lights one fixture at a time from its first score pixel", (
   assert.ok(Math.max(...late) > Math.max(...early) + 30);
   assert.ok(late.every((p) => p >= 51 && p < 103));
   assert.ok(lit(22).every((p) => p >= 462));
+});
+
+test("the player starts when launched through ConfigMap-style symlinks", async () => {
+  // Kubernetes mounts each key as a symlink into ..data; a path comparison
+  // that ignores symlinks exits at once without serving (the first rollout).
+  const dir = await mkdtemp(join(tmpdir(), "room-show-"));
+  const data = join(dir, "..data");
+  await mkdir(data);
+  const files = ["room-show.mjs", "score.js", "shows.json"];
+  for (const name of files)
+    await copyFile(new URL(name, import.meta.url), join(data, name));
+  const outputs = structuredClone(layout);
+  for (const c of outputs.controllers) c.address = "127.0.0.1";
+  await writeFile(join(data, "room-outputs.json"), JSON.stringify(outputs));
+  for (const name of [...files, "room-outputs.json"])
+    await symlink(join("..data", name), join(dir, name));
+  const child = spawn(process.execPath, [join(dir, "room-show.mjs")], {
+    env: { ...process.env, PORT: "0" },
+  });
+  try {
+    const [line] = await Promise.race([
+      once(child.stdout, "data"),
+      once(child, "exit").then(() => {
+        throw Error("Player exited without serving");
+      }),
+    ]);
+    assert.match(String(line), /Room show player on port/);
+  } finally {
+    child.kill();
+    await rm(dir, { recursive: true });
+  }
+  assert.equal(isEntry(undefined), false);
 });
 
 test("the HTTP API looks up, plays, reports and stops a show", async () => {

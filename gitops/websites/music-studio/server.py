@@ -1,6 +1,7 @@
 """Room preview and isolated, in-memory LedFx sessions."""
 
 import asyncio
+import hashlib
 import json
 import hmac
 import os
@@ -22,7 +23,7 @@ ASSETS = {
     "/seating.glb": ("/seating/seating.glb.gz", "model/gltf-binary"),
     "/textiles.glb": ("/furnishings/textiles.glb.gz", "model/gltf-binary"),
     "/joinery.glb": ("/furnishings/joinery.glb.gz", "model/gltf-binary"),
-    "/score": ("/scores/score.html", "text/html; charset=utf-8"),
+    "/score": ("index.html", "text/html; charset=utf-8"),
     "/score.js": ("/scores/score.js", "text/javascript"),
     "/rehearse.js": ("/scores/rehearse.js", "text/javascript"),
     "/marking.js": ("/scores/marking.js", "text/javascript"),
@@ -34,6 +35,7 @@ ASSETS = {
     "/ui.js": ("/visual/ui.js", "text/javascript"),
     "/room.js": ("room.js", "text/javascript"),
     "/studio.js": ("studio.js", "text/javascript"),
+    "/stage.js": ("stage.js", "text/javascript"),
     "/diffusion.js": ("/visual/diffusion.js", "text/javascript"),
     "/surfaces.js": ("/visual/surfaces.js", "text/javascript"),
     "/interior.js": ("/visual/interior.js", "text/javascript"),
@@ -270,6 +272,16 @@ def application():
                 await ws.close()
             return ws
 
+    # Mounted assets change only with a new pod, so hash each file once and
+    # let browsers revalidate instead of downloading the room on every visit.
+    cache: dict[str, tuple[bytes, str]] = {}
+
+    def asset(path: str) -> tuple[bytes, str]:
+        if path not in cache:
+            body = (ROOT / path).read_bytes()
+            cache[path] = (body, '"' + hashlib.sha256(body).hexdigest()[:32] + '"')
+        return cache[path]
+
     async def get(request):
         headers = {
             "Cache-Control": "private, no-store",
@@ -291,10 +303,15 @@ def application():
             except (KeyError, ValueError):
                 raise web.HTTPBadRequest()
         path, mime = ASSETS[request.path]
+        body, etag = asset(path)
+        headers["Cache-Control"] = "private, no-cache"
+        headers["ETag"] = etag
+        if etag in request.headers.get("If-None-Match", ""):
+            return web.Response(status=304, headers=headers)
         if path.endswith(".gz"):
             headers["Content-Encoding"] = "gzip"
         headers["Content-Type"] = mime
-        return web.Response(body=(ROOT / path).read_bytes(), headers=headers)
+        return web.Response(body=body, headers=headers)
 
     app = web.Application(client_max_size=2048)
     for path in (*ASSETS, "/director"):

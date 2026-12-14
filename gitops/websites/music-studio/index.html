@@ -4,44 +4,80 @@
     name="viewport"
     content="width=device-width, initial-scale=1"
   />
-  <title>Living Room · Music Mode</title>
+  <title>Music Studio</title>
   <link rel="stylesheet" href="/ui.css" />
-  <body class="room">
+  <link rel="modulepreload" href="/stage.js" />
+  <link rel="modulepreload" href="/room.js" />
+  <link rel="modulepreload" href="/three.js" />
+  <link rel="modulepreload" href="/score.js" />
+  <link rel="modulepreload" href="/surfaces.js" />
+  <link rel="modulepreload" href="/optics.js" />
+  <link rel="modulepreload" href="/interior.js" />
+  <link rel="modulepreload" href="/light.js" />
+  <link rel="modulepreload" href="/walk.js" />
+  <link rel="modulepreload" href="/library.js" />
+  <link rel="modulepreload" href="/bounce.js" />
+  <link rel="modulepreload" href="/diffusion.js" />
+  <link rel="preload" href="/room.json" as="fetch" crossorigin />
+  <link rel="preload" href="/visibility.rgba" as="fetch" crossorigin />
+  <link rel="preload" href="/bounce.bin" as="fetch" crossorigin />
+  <link rel="preload" href="/seating.glb" as="fetch" crossorigin />
+  <link rel="preload" href="/textiles.glb" as="fetch" crossorigin />
+  <link rel="preload" href="/joinery.glb" as="fetch" crossorigin />
+  <body data-mode="live">
     <header class="topbar">
       <a class="brand" href="/"
         ><span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span
         ><span>Music Studio</span></a
       >
-      <div class="tabs">
-        <a href="/" aria-current="page">Live room</a>
-        <a href="/score">Rehearse <kbd>→</kbd></a>
+      <div class="modes" role="tablist" aria-label="Mode">
+        <a href="/" role="tab" data-mode="live">Live</a>
+        <a href="/score" role="tab" data-mode="rehearse">Rehearse</a>
       </div>
       <span class="spacer"></span>
-      <span class="tag">Space · play</span>
-      <span class="tag">Simulation only</span>
+      <span class="tag"><kbd>Space</kbd> play <kbd>/</kbd> search</span>
     </header>
+
     <main>
       <nav>
         <button id="walk" aria-pressed="false" title="First-person view">
           Walk
         </button>
       </nav>
+      <canvas
+        id="map"
+        width="1200"
+        height="600"
+        hidden
+        aria-label="Windows opposite couch bars, dining opposite the L-shaped counter"
+      ></canvas>
       <div class="hud" aria-hidden="true">
-        <div class="sweep"></div>
         <div class="readout">
-          <span>Live palette</span
-          ><i style="background: var(--live-1); color: var(--live-1)"></i
-          ><i style="background: var(--live-2); color: var(--live-2)"></i
-          ><i style="background: var(--live-3); color: var(--live-3)"></i>
+          <span>Live palette</span><i class="c1"></i><i class="c2"></i
+          ><i class="c3"></i>
         </div>
         <div class="edge"></div>
+      </div>
+      <div id="levels" class="levels" aria-label="Stem levels">
+        <div>Vox<progress aria-label="Vocal level" value="0"></progress></div>
+        <div>Bass<progress aria-label="Bass level" value="0"></progress></div>
+        <div>Drums<progress aria-label="Drum level" value="0"></progress></div>
+        <div>
+          Other<progress aria-label="Other instruments" value="0"></progress>
+        </div>
+      </div>
+      <div id="veil" aria-live="polite">
+        <span class="mark" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+        <span>Loading room</span>
+        <b></b>
       </div>
       <div id="stick" hidden aria-hidden="true"><span></span></div>
       <footer>Drag to orbit · Pinch or scroll to zoom</footer>
     </main>
-    <section class="deck" aria-label="Transport">
+
+    <section class="deck live" aria-label="Live transport">
       <div id="swatches"></div>
-      <button id="play" title="Play or pause (Space)">Pause</button>
+      <button id="play" class="play" title="Play or pause (Space)">Pause</button>
       <div class="track">
         <span class="eyebrow">Now playing</span>
         <select id="playlist" aria-label="Playlist">
@@ -50,7 +86,7 @@
         <p id="remoteStatus" class="toast" role="status"></p>
       </div>
       <div class="tools">
-        <span id="time">0:00</span>
+        <span id="time" class="clock">0:00</span>
         <label class="file"
           >Add songs<input
             hidden
@@ -73,25 +109,52 @@
         <div id="meter" title="Input level"><div></div></div>
       </div>
     </section>
-    <aside>
+
+    <section class="deck rehearse" aria-label="Rehearsal transport">
+      <button id="r-play" class="play" title="Play or pause (Space)">Play</button>
+      <div class="track">
+        <span class="eyebrow" id="now">Loading score…</span>
+        <span id="layers"></span>
+      </div>
+      <div class="tools">
+        <span id="clock" class="clock"></span>
+        <button id="view" title="Switch between the 3D room and the schematic">
+          Schematic
+        </button>
+        <button id="listen" hidden>Play with Music Assistant</button>
+        <label class="file"
+          >Pair audio<input hidden type="file" accept="audio/*" id="audio"
+        /></label>
+        <button id="silent" hidden>Silent</button>
+      </div>
+      <div class="seek">
+        <input
+          type="range"
+          min="0"
+          value="0"
+          step=".01"
+          id="r-seek"
+          aria-label="Song position"
+        />
+        <div id="r-cues" class="cues"></div>
+      </div>
+    </section>
+
+    <aside class="live">
       <div class="intro">
-        <span class="eyebrow">Shared lights · Living room</span>
+        <span class="eyebrow">Shared lights</span>
         <h1>Living room</h1>
         <div id="status" class="status" role="status">Connecting to LedFx…</div>
         <p class="note">
-          Playback stays in this tab. Private LedFx receives audio samples and
-          thumbnail colours during playback. No recordings are saved.
+          Audio stays in this tab. LedFx gets samples and cover colours, and
+          nothing is saved.
         </p>
       </div>
 
       <details id="library" class="panel">
-        <summary>
-          <span class="idx">01</span>Music Assistant<span class="meta"
-            >/ to search</span
-          >
-        </summary>
+        <summary>Music Assistant<span class="meta">/ to search</span></summary>
         <div class="body">
-          <form id="search">
+          <form id="search" class="search">
             <input
               id="query"
               type="search"
@@ -99,22 +162,12 @@
               placeholder="Song, artist or playlist"
               aria-label="Search Music Assistant"
             />
-            <button>Search</button>
-          </form>
-          <div class="actions">
             <select id="kind" aria-label="Browse by">
               <option value="track">Tracks</option>
               <option value="playlist">Playlists</option>
               <option value="album">Albums</option>
             </select>
-            <select id="provider" aria-label="Music source">
-              <option value="all">All sources</option>
-              <option value="library">Library</option>
-              <option value="filesystem_local">Local</option>
-              <option value="spotify">Spotify</option>
-              <option value="ytmusic">YouTube Music</option>
-            </select>
-          </div>
+          </form>
           <p id="found" role="status"></p>
           <div id="results"></div>
           <div class="actions">
@@ -126,137 +179,309 @@
       </details>
 
       <details class="panel" open>
-        <summary>
-          <span class="idx">02</span>Strips<span class="meta"
-            ><span id="pixelCount">641</span> px</span
-          >
-        </summary>
+        <summary>Lights</summary>
         <div class="body">
-          <div id="outputs"></div>
           <label
-            >Above couch<select id="layout">
-              <option value="4">4 bars · current</option>
-              <option value="8">8 bars · planned</option>
+            >Effect<select id="effect">
+              <option value="auto">Auto</option>
+              <option value="track">Follow track</option>
             </select></label
           >
-          <details id="barPanel" class="panel">
-            <summary>Individual bar effects</summary>
-            <div class="body">
-              <p class="note">Left to right · 60 pixels each · bottom to top</p>
-              <div id="individual"></div>
-            </div>
-          </details>
           <label
             >Brightness <output id="pct">70%</output
             ><input type="range" id="power" min="10" max="100" value="70"
           /></label>
-          <label>Flash on drops<input type="checkbox" id="flash" checked /></label>
-          <div class="grid2">
-            <button id="drop">Test drop</button
-            ><button id="indexes">Pixel test</button>
-          </div>
-          <div id="inspect" hidden>
-            <select id="device" aria-label="Test device">
-              <option value="0">Window pair</option>
-              <option value="1">Dining</option>
-              <option value="2">Counter</option>
-              <option value="3">Couch bars</option>
-            </select>
-            <label
-              >Pixel <output id="number">0</output
-              ><input id="index" type="range" min="0" max="102" value="0"
-            /></label>
-          </div>
-        </div>
-      </details>
-
-      <details class="panel" open>
-        <summary><span class="idx">03</span>Music director</summary>
-        <div class="body">
-          <div id="cues"></div>
-          <p id="guide" class="note">Demo cue sheet · 64 beats</p>
-          <select id="section" aria-label="Section" hidden>
-            <option value="">Follow audio</option>
-          </select>
-          <select aria-label="Genre" id="genre">
-            <option>House</option>
-            <option>Ambient</option>
-            <option>Hip-hop</option>
-            <option>Rock</option>
-            <option>Soul</option>
-            <option>Pop</option>
-          </select>
-          <label
-            >Tempo <output id="tempo">120</output
-            ><input type="range" id="bpm" min="60" max="180" value="120"
-          /></label>
-          <label>Energy<input type="range" id="energy" value="68" /></label>
-          <label>Mood<input type="range" id="mood" value="45" /></label>
-          <div class="field">
-            <label for="override">Colour override</label>
-            <span class="swatch"
-              ><input
-                type="color"
-                id="color"
-                value="#663bff"
-                aria-label="Colour" /><input id="override" type="checkbox"
-            /></span>
-          </div>
-          <div class="grid2">
-            <button id="pin">Pin look</button><button id="unpin">Unpin</button>
-          </div>
-          <p id="artStatus" class="note">Pins stay in this tab.</p>
-        </div>
-      </details>
-
-      <details class="panel" open>
-        <summary><span class="idx">04</span>Room lights</summary>
-        <div class="body">
-          <label>Music colours<input id="follow" type="checkbox" checked /></label>
-          <label>Kitchen ceiling<input id="kitchen" type="checkbox" /></label>
-          <label>Dining table<input id="table" type="checkbox" /></label>
-          <label>Tulip lamp<input id="tulip" type="checkbox" /></label>
-          <label>Ceiling strip<input id="apollo" type="checkbox" /></label>
-          <label>Good Vibes glow<input id="sign" type="checkbox" /></label>
-          <label>Floor lamp<input id="lamp" type="checkbox" checked /></label>
           <label
             >Daylight<input type="range" id="daylight" value="0" min="0" max="100"
           /></label>
-          <label>Room light<input id="ambient" type="range" value="13" /></label>
+          <label>Room lamps<input id="lamps" type="checkbox" checked /></label>
+          <label>Flash on drops<input id="flash" type="checkbox" checked /></label>
         </div>
       </details>
 
       <details class="panel">
-        <summary><span class="idx">05</span>Render</summary>
+        <summary>Vibe<span class="meta" id="artStatus">Genre palette</span></summary>
         <div class="body">
           <label
-            >Exposure<input
-              id="exposure"
-              type="range"
-              min="20"
-              max="200"
-              value="100"
-          /></label>
-          <label
-            >Lens glow<input id="bloom" type="range" min="0" max="160" value="56"
-          /></label>
-          <label
-            >Quality<select id="quality">
-              <option value="cinema">Cinema</option>
-              <option value="fast">Performance</option>
+            >Genre<select id="genre">
+              <option>House</option>
+              <option>Ambient</option>
+              <option>Hip-hop</option>
+              <option>Rock</option>
+              <option>Soul</option>
+              <option>Pop</option>
             </select></label
           >
+          <label>Energy<input type="range" id="energy" value="68" /></label>
+          <label>Mood<input type="range" id="mood" value="45" /></label>
           <label
-            >Render scale<select id="scale">
-              <option value="auto">Auto</option>
-              <option value="1">1×</option>
-              <option value="2">2×</option>
-              <option value="native">Native</option>
-            </select></label
-          >
+            >Colour<span class="swatch"
+              ><input
+                type="color"
+                id="color"
+                value="#663bff"
+                aria-label="Override colour" /><input
+                id="override"
+                type="checkbox"
+                aria-label="Use override colour" /></span
+          ></label>
         </div>
       </details>
     </aside>
+
+    <aside class="rehearse">
+      <div class="intro">
+        <span class="eyebrow">Score rehearsal</span>
+        <h1 id="title">Loading…</h1>
+        <p id="concept" class="note"></p>
+        <output id="r-status" class="status" role="status"
+          >Silent preview · Pair the recording for sound.</output
+        >
+      </div>
+
+      <section id="trial" hidden aria-label="Blind comparison">
+        <span class="eyebrow">Blind A/B</span>
+        <p>Which show fits the song better? Switch at any point.</p>
+        <div class="grid2">
+          <button id="a">Show A</button><button id="b">Show B</button>
+        </div>
+        <div class="grid2">
+          <select id="pick" aria-label="Preferred show" disabled>
+            <option value="">Try both shows</option>
+            <option value="A">Prefer A</option>
+            <option value="B">Prefer B</option>
+            <option value="tie">Tie</option>
+          </select>
+          <button id="reveal" class="primary" disabled>Reveal</button>
+        </div>
+        <button id="cancel">Cancel</button>
+      </section>
+      <output id="result" hidden></output>
+
+      <details class="panel" open>
+        <summary>Show</summary>
+        <div class="body">
+          <label
+            >Song<select id="song" aria-label="Rehearsal track" disabled></select
+          ></label>
+          <label
+            >Version<select
+              id="version"
+              aria-label="Choreography"
+              disabled
+            ></select
+          ></label>
+          <div class="grid2">
+            <button id="blind" hidden>Blind A/B</button>
+            <button id="compare-agent" hidden>Codex vs local</button>
+          </div>
+          <button id="tools-open" class="wide">Score tools</button>
+        </div>
+      </details>
+
+      <details id="catalog" class="panel">
+        <summary>Music Assistant<span class="meta">/ to search</span></summary>
+        <div class="body">
+          <form id="r-search" class="search">
+            <input
+              id="r-query"
+              aria-label="Artist or track"
+              placeholder="Artist or track"
+              required
+              maxlength="120"
+            />
+            <button>Search</button>
+          </form>
+          <p class="note">
+            Local tracks up to ten minutes. First analysis can take a few
+            minutes.
+          </p>
+          <output role="status" id="progress"></output>
+          <div id="tracks"></div>
+          <div class="actions">
+            <button id="r-more" hidden>More results</button>
+            <button id="abort" hidden>Cancel wait</button>
+          </div>
+        </div>
+      </details>
+
+      <details id="mark" class="panel">
+        <summary>Mark moments<span class="meta">Y N M C Z</span></summary>
+        <div class="body">
+          <p class="note">
+            Play the matching recording and confirm the moments the lights must
+            catch. <kbd>Y</kbd> accepts the candidate you just heard,
+            <kbd>N</kbd> rejects it, <kbd>M</kbd> adds a missed moment,
+            <kbd>C</kbd> marks the climax and <kbd>Z</kbd> undoes. Progress
+            stays in this tab.
+          </p>
+          <output id="tally"></output>
+          <canvas
+            id="marks"
+            width="1200"
+            height="36"
+            aria-label="Candidate moments"
+          ></canvas>
+          <div id="moments"></div>
+          <div class="grid2">
+            <button id="export" class="primary">Save moments</button>
+            <button id="copy">Copy moments</button>
+          </div>
+          <button id="reset" class="wide">Start over</button>
+        </div>
+      </details>
+    </aside>
+
+    <dialog id="tools" aria-label="Score tools">
+      <header>
+        <span class="eyebrow">Score tools</span>
+        <div class="tabs" role="tablist">
+          <button role="tab" aria-selected="true" data-tab="edit">Edit</button
+          ><button role="tab" aria-selected="false" data-tab="playground">
+            Playground
+          </button>
+        </div>
+        <button id="tools-close" aria-label="Close">Close</button>
+      </header>
+      <section id="edit" data-tab="edit">
+        <div class="copy">
+          <p>
+            Beat 0 is the first detected beat. Use <code>null</code> for the
+            opening cue. Choose voice, tide, gather, bloom or drift and a level
+            from 0 to 1.
+          </p>
+          <p>
+            Each cue can have up to six layers. Target bars, windows, dining,
+            counter or room with a vocals, bass, drums or other signal and a
+            ribbon, chase, split, comet, curtain, echo, wave or pulse effect.
+            Axis strip follows pixel order; across, depth, height, radial and
+            around move through the room. The runbook lists origin, width and
+            offset ranges.
+          </p>
+          <p>
+            Give the director brief to your AI agent, then open its score JSON
+            here to audition it.
+          </p>
+          <button id="brief" class="primary">Save director brief</button>
+        </div>
+        <div>
+          <textarea id="editor" spellcheck="false" aria-label="Score JSON"></textarea>
+          <div class="actions">
+            <button id="apply" class="primary">Apply edits</button
+            ><button id="save">Save score</button
+            ><button id="bundle">Save show with timeline</button>
+            <label class="file"
+              >Open score or AI show<input
+                hidden
+                type="file"
+                accept=".json"
+                id="open"
+            /></label>
+            <label class="file"
+              >Open v2 timeline<input
+                hidden
+                type="file"
+                accept=".json"
+                id="timeline"
+            /></label>
+          </div>
+          <output id="error" role="alert"></output>
+        </div>
+      </section>
+      <section id="playground" data-tab="playground" hidden>
+        <div class="copy">
+          <p>
+            Audition one motif and one layer on a steady 120 BPM clock with
+            constant stems. Across runs lounge to kitchen, depth runs from
+            windows and dining toward bars and counter, radial and around turn
+            about the origin. Answer adds a reversed copy half a cycle later in
+            the vocal colour.
+          </p>
+        </div>
+        <form id="effect-form" class="lab">
+          <label
+            >Motif<select id="pg-motif">
+              <option>drift</option>
+              <option>voice</option>
+              <option>tide</option>
+              <option>gather</option>
+              <option>bloom</option>
+            </select></label
+          >
+          <label
+            >Target<select id="pg-target">
+              <option>room</option>
+              <option>bars</option>
+              <option>windows</option>
+              <option>dining</option>
+              <option>counter</option>
+            </select></label
+          >
+          <label
+            >Effect<select id="pg-effect">
+              <option>comet</option>
+              <option>chase</option>
+              <option>ribbon</option>
+              <option>split</option>
+              <option>curtain</option>
+              <option>echo</option>
+              <option>wave</option>
+              <option>pulse</option>
+            </select></label
+          >
+          <label
+            >Axis<select id="pg-axis">
+              <option>across</option>
+              <option>depth</option>
+              <option>height</option>
+              <option>radial</option>
+              <option>around</option>
+              <option>strip</option>
+            </select></label
+          >
+          <label
+            >Origin<select id="pg-origin">
+              <option>centre</option>
+              <option>windows</option>
+              <option>bars</option>
+              <option>dining</option>
+              <option>counter</option>
+            </select></label
+          >
+          <label
+            >Beats / cycle<select id="pg-beats">
+              <option>1</option>
+              <option>2</option>
+              <option selected>4</option>
+              <option>8</option>
+              <option>16</option>
+            </select></label
+          >
+          <label
+            >Width<input
+              id="pg-width"
+              type="range"
+              min="0.25"
+              max="4"
+              step="0.25"
+              value="1"
+          /></label>
+          <label
+            >Offset<input
+              id="pg-offset"
+              type="range"
+              min="0"
+              max="1"
+              step="0.05"
+              value="0"
+          /></label>
+          <label class="check">Reverse<input type="checkbox" id="pg-reverse" /></label>
+          <label class="check">Answer<input type="checkbox" id="pg-answer" /></label>
+          <button class="primary">Audition</button>
+          <output id="pg-error" role="alert"></output>
+        </form>
+      </section>
+    </dialog>
     <script type="module" src="/ui.js"></script>
     <script type="module" src="/studio.js"></script>
   </body>

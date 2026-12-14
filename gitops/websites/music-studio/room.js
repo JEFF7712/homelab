@@ -7,17 +7,25 @@ import { installWalk } from "/walk.js";
 import { installLighting, floorContacts } from "/light.js";
 import * as T from "/three.js";
 const { OrbitControls, RoundedBoxGeometry } = T;
-export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
+export async function createRoom({
+  walking = true,
+  initial = "Lounge",
+  progress = () => {},
+} = {}) {
   let dirty = true;
   const loader = new T.GLTFLoader();
-  const [scan, visibility, transport, ...collections] = await Promise.all([
-    fetch("/room.json").then((r) => r.json()),
-    fetch("/visibility.rgba").then((r) => r.arrayBuffer()),
-    fetch("/bounce.bin").then((r) => r.arrayBuffer()),
-    ...["seating", "textiles", "joinery"].map((name) =>
-      loader.loadAsync("/" + name + ".glb"),
-    ),
-  ]);
+  progress("Loading room");
+  // Weave the surface maps while the models download.
+  const [surface, scan, visibility, transport, ...collections] =
+    await Promise.all([
+      surfaces(),
+      fetch("/room.json").then((r) => r.json()),
+      fetch("/visibility.rgba").then((r) => r.arrayBuffer()),
+      fetch("/bounce.bin").then((r) => r.arrayBuffer()),
+      ...["seating", "textiles", "joinery"].map((name) =>
+        loader.loadAsync("/" + name + ".glb"),
+      ),
+    ]);
   const $ = (s) => document.querySelector(s),
     main = $("main"),
     scene = new T.Scene(),
@@ -27,10 +35,14 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
   r.setClearColor(0x12141e);
   let orbit = new OrbitControls(cam, r.domElement);
   const quality = $("#quality");
+  // Pixel budget scale. draw() lowers it when frames run long, then lets it
+  // recover, so slow GPUs settle at a smooth resolution without a setting.
+  let budget = 1;
   const cinematic = () =>
     quality
       ? quality.value === "cinema"
-      : !matchMedia("(pointer:coarse)").matches &&
+      : budget > 0.45 &&
+        !matchMedia("(pointer:coarse)").matches &&
         r.extensions.has("EXT_color_buffer_float");
   function resize() {
     dirty = true;
@@ -42,7 +54,7 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
       scale === "auto"
         ? Math.min(
             devicePixelRatio,
-            Math.sqrt((cinematic() ? 2300000 : 960000) / (w * h)),
+            Math.sqrt(((cinematic() ? 2300000 : 960000) * budget) / (w * h)),
           )
         : scale === "native"
           ? devicePixelRatio
@@ -63,7 +75,6 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
     if (quality) quality.value = "fast";
   }
   const day = daylight(scene),
-    surface = surfaces(),
     panes = [];
   function mat(c) {
     if (c.isMaterial) return c;
@@ -392,11 +403,14 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
   fixture("sign", 5, light(-3.28, 1.61, -2.05, 0xff2386, 0, 1.5), null, 0.36);
 
   const target = new T.Color();
+  const accents = new Set(["lamp", "tulip", "sign"]);
   function roomLights(dt, areas) {
-    const follow = $("#follow")?.checked;
+    const follow = $("#follow")?.checked ?? true;
+    const lamps = $("#lamps")?.checked;
     for (const { id, area, bulb, mesh, intensity } of fixtures) {
-      const enabled =
-        walking && $("#" + id).checked && (area !== 5 || areas[16]);
+      // One switch drives the lounge accents; task lights stay off.
+      const chosen = $("#" + id)?.checked ?? (lamps && accents.has(id));
+      const enabled = walking && chosen && (area !== 5 || areas[16]);
       const power = enabled ? (follow ? areas[15] / 100 : 1) : 0;
       if (area === 5) target.set(0xff2288);
       else if (follow)
@@ -437,7 +451,27 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
       housing.visible = strip.core.visible = visible;
     });
   }
+  let pace = 1 / 60,
+    paced = 0;
+  function adapt(dt) {
+    if (!(dt > 0 && dt < 5) || $("#scale")) return;
+    pace += (Math.min(dt, 0.1) - pace) * 0.05;
+    paced += dt;
+    if (paced < 1.5) return;
+    const next =
+      pace > 0.026
+        ? Math.max(0.3, budget * 0.8)
+        : pace < 0.0185
+          ? Math.min(1, budget * 1.12)
+          : budget;
+    if (next !== budget) {
+      budget = next;
+      paced = 0;
+      resize();
+    }
+  }
   function draw(dt, areas, ambient) {
+    adapt(dt);
     if (!walking && !dirty) return;
     dirty = false;
     const daylightLevel = Number($("#daylight")?.value ?? 0) / 100;
@@ -452,5 +486,9 @@ export async function createRoom({ walking = true, initial = "Lounge" } = {}) {
     locate();
     render(exposure, Number($("#bloom")?.value ?? 56) / 100, cinematic());
   }
+  // Compile every program and upload every map before the first frame, so
+  // the room appears without the multi-second stall of lazy compilation.
+  progress("Compiling shaders");
+  await render.prepare();
   return { illuminate, draw, setBars, rails };
 }
