@@ -3,7 +3,9 @@
 import gzip
 import importlib.util
 import json
+import shutil
 import struct
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -200,6 +202,22 @@ class MusicStudioTests(unittest.TestCase):
         ]:
             with self.assertRaises(ValueError):
                 server.preview(*args)
+
+    def test_effect_language(self) -> None:
+        node = shutil.which("node")
+        if node is None:
+            self.skipTest("node is not installed")
+        result = subprocess.run(
+            [node, "--test", "check_fx.mjs"],
+            cwd=SITE,
+            capture_output=True,
+            text=True,
+            timeout=300,
+            check=False,
+        )
+        self.assertEqual(
+            result.returncode, 0, result.stdout[-6000:] + result.stderr[-2000:]
+        )
 
     def test_served_assets_are_packaged(self) -> None:
         spec = importlib.util.spec_from_file_location("studio", SITE / "server.py")

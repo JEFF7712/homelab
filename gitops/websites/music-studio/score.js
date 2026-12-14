@@ -76,7 +76,7 @@ function positions({ path, n }) {
   });
 }
 
-function layout(bars) {
+export function layout(bars) {
   const paths = stripPaths(bars);
   const positions3d = paths.map(positions);
   // Fixture-local effects keep these artistic bar offsets.
