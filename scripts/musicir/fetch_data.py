@@ -1,6 +1,7 @@
 """Assemble a document DATA directory for the corpus: each song's v2
-timeline and extracted features from the song-timeline volume (read through
-the server pod) and its enrichment from enrich.py's output.
+timeline, the service's event streams and extracted features (with their
+manifest) from the song-timeline volume (read through the server pod), and
+its enrichment from enrich.py's output.
 
     python -m scripts.musicir.fetch_data DATA [ENRICHMENT_DIR]
 """
@@ -39,8 +40,8 @@ def main(argv: list[str]) -> int:
         for remote, local in (
             (f"/data/timelines/{key}.v2.json", f"{slug}.timeline.json"),
             (f"/data/research/{key}.features.npz", f"{slug}.features.npz"),
-            (f"/data/research/{key}.events.json", f"{slug}.audio-events.json"),
-            (f"/data/research/{key}.drums.npz", f"{slug}.drums.npz"),
+            (f"/data/research/{key}.manifest.json", f"{slug}.manifest.json"),
+            (f"/data/timelines/{key}.events.v1.json", f"{slug}.service-events.json"),
         ):
             body = pod_file(remote)
             if body:

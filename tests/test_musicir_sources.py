@@ -200,6 +200,10 @@ class TestCorpus(unittest.TestCase):
             (Path(sources.__file__).with_name("corpus.json")).read_text()
         )
         self.assertEqual(len(corpus), 13)
+        # Data files are named by title slug; two recordings sharing one
+        # would overwrite each other.
+        slugs = ["-".join(sources.normalize(song["title"]).split()) for song in corpus]
+        self.assertEqual(len(set(slugs)), len(slugs))
         for song in corpus:
             for field in ("artist", "title", "album", "duration", "path"):
                 self.assertTrue(song[field], (song["title"], field))

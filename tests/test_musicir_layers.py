@@ -80,6 +80,28 @@ class TestLayers(unittest.TestCase):
         self.assertEqual(self.sections[1].words["brightness"], "brilliant")
         self.assertEqual(self.sections[1].vocal_register, "high")
 
+    def test_an_overlapped_section_is_described_from_the_bars_it_keeps(self) -> None:
+        timeline = dict(self.timeline)
+        # The analyser lets the first verse run 4 s into the chorus.
+        timeline["sections"] = [
+            {"start": 0.0, "end": 20.0, "label": "verse"},
+            *self.timeline["sections"][1:],
+        ]
+        found = layers.sections(timeline, self.grid, self.features)
+        verse, chorus = found[0], found[1]
+        self.assertEqual((verse.last_bar, verse.end), (8, chorus.start))
+        self.assertEqual(verse.detected_end, 20.0)
+        # Only the quiet verse bars count: none of the louder chorus.
+        self.assertEqual(verse.words["energy"], self.sections[0].words["energy"])
+
+    def test_a_stem_far_under_the_mix_is_absent_whatever_its_own_range(self) -> None:
+        features = dict(self.features)
+        # Bleed: a steady vocal stem 40 dB under the mix, "loud" against itself.
+        features["vocals_rms_db"] = np.full(len(self.grid.beats), -56.0)
+        found = layers.sections(self.timeline, self.grid, features)
+        self.assertTrue(all(s.stems["vocals"] == "absent" for s in found))
+        self.assertLess(found[0].to_mix["vocals"], -30)
+
     def test_the_silent_beat_is_a_stop(self) -> None:
         found = layers.moments(self.timeline, self.grid, self.features, self.sections)
         stops = [m for m in found if m.kind == "stop"]

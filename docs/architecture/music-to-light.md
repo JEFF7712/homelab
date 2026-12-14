@@ -313,6 +313,36 @@ whether two directors (Claude Code and Codex) pick the same moments from the
 same document, whether shows catch moments several detectors agree on, and
 what each layer costs in tokens.
 
+## Event streams and review (2026-12-14)
+
+The song-timeline service now writes event streams beside every timeline
+(`docs/runbooks/song-timeline.md`, Event streams): drum hits, onsets, sung
+phrases, structure and 100 Hz signals for the effect language, backfilled
+across the playlists. `scripts/musicir/events.py` adds only lyric lines and
+group-based section strengths; `extract.py` keeps the per-beat features and
+records a manifest (audio, timeline and extractor hashes) so changed inputs
+re-extract, and the document loader refuses features made against another
+beat grid or timeline.
+
+A review of the MusicIR code (relayed from rupan, 2026-12-14) found four
+bugs, all fixed: unkeyed caches (the manifest above), section statistics
+computed before overlapping boundaries were settled (boundaries now settle
+first, and the detected boundary is kept), a final sung phrase dropped at
+the end of a song, and separation bleed reading as singing or as a present
+stem (phrases and stem labels now also need the stem near the mix and above
+an absolute floor). Merged moments are a derived view over atomic events;
+the song document names the cover art without telling the director how to
+use it (that belongs in the director skill).
+
+Next, from the same review: per-section audio-LM descriptions constrained to
+texture, delivery and production (no timestamps), and separate tension
+curves (harmonic, rhythmic, spectral, arrangement) instead of one energy
+value. Evaluate in three parts: acoustic accuracy, representation quality
+(objective questions about songs, including anonymised ones) and creative
+usefulness (blind whole-show preference). Agreement between two models is
+weak evidence on its own. The drum events are band-split transients; if a
+drum-transcription model arrives, name its streams apart from these.
+
 ## Human interpretation experiment
 
 The first briefs summarize named critical readings. They contain no artist
