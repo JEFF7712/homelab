@@ -1,23 +1,15 @@
 import { installLibrary, audioBlocks, decodeBlock } from "/library.js";
-import { createRoom } from "/room.js";
+import { room, mode } from "/stage.js";
 const $ = (s) => document.querySelector(s);
-const { illuminate, draw: drawRoom, setBars, rails } = await createRoom();
+const { illuminate, draw: drawRoom, setBars, rails } = await room;
 let areas = new Uint8Array(17);
+// Four couch bars of 60 pixels after the 401 window, dining and counter LEDs.
 const basePixels = 401,
   barPixels = 60,
+  barCount = 4,
   frameBytes = (basePixels + barPixels * rails.length) * 3;
-const barGroup = {
-  key: "bars",
-  name: "Bars",
-  start: basePixels,
-  count: 240,
-};
-const outputs = [
-  { key: "windows", name: "Windows", start: 0, count: 103 },
-  { key: "dining", name: "Dining", start: 103, count: 119 },
-  { key: "counter", name: "Counter", start: 222, count: 179 },
-  barGroup,
-];
+const outputs = ["windows", "dining", "counter", "bars"];
+const live = () => mode() === "live";
 const playlist = $("#playlist"),
   seek = $("#seek"),
   play = $("#play"),
@@ -35,7 +27,7 @@ let socket,
   samples,
   loading = false,
   revision = 0;
-let running = true,
+let running = live(),
   position = 0,
   origin = performance.now() / 1000,
   duration = 32,
@@ -46,75 +38,16 @@ let queue = [],
   info,
   activeCue,
   currentSection = "normal";
-let testing = false,
-  lastSignal = 0,
+let lastSignal = 0,
   lastConfig = "",
-  samplePower = 0;
+  samplePower = 0,
+  bpm = 120;
 const tell = (text) => ($("#status").textContent = text);
 const clock = () => (buffer ? ctx.currentTime : performance.now() / 1000);
 const time = () => (running ? Math.max(0, clock() - origin) : position);
 const stamp = (t) =>
   Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
-for (const device of outputs) {
-  const row = document.createElement("label");
-  const toggle = document.createElement("input");
-  toggle.type = "checkbox";
-  toggle.checked = true;
-  const select = document.createElement("select");
-  select.setAttribute("aria-label", device.name + " effect");
-  select.add(new Option("Auto", "auto"));
-  select.add(new Option("Track Auto", "track"));
-  const caption = document.createElement("span");
-  caption.textContent = device.name + " · " + device.count;
-  row.append(toggle, caption, select);
-  const canvas = document.createElement("canvas");
-  canvas.width = device.count;
-  canvas.height = 1;
-  const context = canvas.getContext("2d");
-  Object.assign(device, {
-    caption,
-    canvas,
-    select,
-    toggle,
-    context,
-    line: context.createImageData(device.count, 1),
-  });
-  canvas.title = "Raw RGB in controller order · pixel 0 at left";
-  $("#outputs").append(row, canvas);
-  toggle.onchange = () => (dirty = true);
-  select.onchange = () => configure();
-}
-const barControls = rails.map((_, i) => {
-  const row = document.createElement("label"),
-    caption = document.createElement("span"),
-    select = document.createElement("select");
-  select.add(new Option("Follow group", "group"));
-  select.add(new Option("Off", "off"));
-  select.add(new Option("Track Auto", "track"));
-  select.onchange = () => configure();
-  row.append(caption, select);
-  $("#individual").append(row);
-  return { row, caption, select };
-});
-function layout() {
-  const count = +$("#layout").value;
-  barGroup.count = count * barPixels;
-  barGroup.caption.textContent = "Bars · " + barGroup.count;
-  barGroup.canvas.width = barGroup.count;
-  barGroup.line = barGroup.context.createImageData(barGroup.count, 1);
-  $("#pixelCount").textContent = basePixels + barGroup.count;
-  barControls.forEach(({ row, caption }, i) => {
-    row.hidden = i >= count;
-    const output = count === 4 ? i + 1 : Math.floor(i / 2) + 1;
-    caption.textContent = "Bar " + (i + 1) + " · Out " + output;
-  });
-  setBars(count);
-  if ($("#device").value === "3") $("#device").onchange();
-  dirty = true;
-  configure();
-}
-$("#layout").onchange = layout;
-layout();
+setBars(barCount);
 // Keep the original file and embedded artwork in this tab. Look for a JPEG
 // cover in the tag area, sending only 12 x 12 RGB samples for palette selection.
 async function artwork(file) {
@@ -145,46 +78,15 @@ async function artwork(file) {
   }
   return "";
 }
-const pins = new Map();
 let art = "";
-function pinStatus() {
-  $("#pin").disabled = !buffer;
-  $("#unpin").disabled = !buffer || !pins.has(trackKey);
-  $("#artStatus").textContent =
-    (art ? "Cover palette" : "Genre palette") +
-    " · " +
-    (pins.has(trackKey) ? "Look pinned in this tab" : "Pins stay in this tab");
-}
-$("#pin").onclick = () => {
-  pins.set(trackKey, controls());
-  pinStatus();
-};
-$("#unpin").onclick = () => {
-  pins.delete(trackKey);
-  pinStatus();
-};
-function restorePin() {
-  const pin = pins.get(trackKey);
-  if (pin) {
-    $("#flash").checked = pin.flash;
-    for (const key of ["genre", "bpm", "energy", "mood", "power"])
-      $("#" + key).value = pin[key];
-    $("#tempo").value = pin.bpm;
-    $("#pct").value = pin.power + "%";
-    $("#override").checked = !!pin.color;
-    if (pin.color) $("#color").value = pin.color;
-    for (const d of outputs) d.select.value = pin.effects[d.key];
-    barControls.forEach(
-      ({ select }, i) => (select.value = pin.bars[i] ?? "group"),
-    );
-  }
-  pinStatus();
+function artStatus() {
+  $("#artStatus").textContent = art ? "Cover palette" : "Genre palette";
 }
 
 function controls() {
   return {
     genre: $("#genre").value,
-    bpm: +$("#bpm").value,
+    bpm,
     mood: +$("#mood").value,
     energy: +$("#energy").value,
     key: trackKey,
@@ -193,16 +95,14 @@ function controls() {
     flash: $("#flash").checked,
     color: $("#override").checked ? $("#color").value : "",
     section: buffer
-      ? $("#section").value
+      ? ""
       : activeCue?.name === "build"
         ? "intro"
         : activeCue?.name === "drop"
           ? "chorus"
           : activeCue?.name || "",
-    bars: barControls
-      .slice(0, +$("#layout").value)
-      .map(({ select }) => select.value),
-    effects: Object.fromEntries(outputs.map((d) => [d.key, d.select.value])),
+    bars: Array(barCount).fill("group"),
+    effects: Object.fromEntries(outputs.map((key) => [key, $("#effect").value])),
   };
 }
 function syncClock(reset = false, preview = false) {
@@ -248,10 +148,10 @@ function connect() {
       return;
     }
     if (data.effects) {
-      for (const { select } of [...outputs, ...barControls])
-        if (select.length <= 3)
-          for (const name of data.effects)
-            select.add(new Option(label(name), name));
+      const effect = $("#effect");
+      if (effect.length <= 2)
+        for (const name of data.effects)
+          effect.add(new Option(label(name), name));
       ready = true;
       configure();
       lastSignal = performance.now();
@@ -292,9 +192,6 @@ setInterval(() => {
     if (cue && cue !== activeCue) {
       activeCue = cue;
       configure(cue.name === "drop");
-      [...$("#cues").children].forEach((b) =>
-        b.classList.toggle("active", cue.name === b.textContent),
-      );
     }
   }
 }, 35);
@@ -355,7 +252,7 @@ async function playRemote() {
   }
   function launch() {
     if (!initial.length || available <= from) throw new Error("Empty stream");
-    if (!begin && !pins.has(trackKey)) {
+    if (!begin) {
       const intro = new Float32Array(initial.length * 30000);
       initial.forEach((part, i) => intro.set(part.mono, i * 30000));
       analyse(intro);
@@ -456,9 +353,6 @@ function seekTo(t) {
     if (!buffer && info) {
       activeCue = info.cues.findLast((c) => c.time <= position);
       configure();
-      [...$("#cues").children].forEach((b) =>
-        b.classList.toggle("active", b.textContent === activeCue?.name),
-      );
     }
     syncClock(true, true);
   }
@@ -485,12 +379,6 @@ async function load() {
   const file = files[playlist.selectedIndex - 1];
   remoteStatus.textContent = "";
   remote = file?.kind === "track" ? file : null;
-  $("#section").hidden = !file;
-  $("#cues").hidden = !!file;
-  $("#guide").textContent = file
-    ? "Song sections follow LedFx loudness. Adjust the estimated tempo, genre and mood if needed."
-    : "64-beat demo · synthesized input";
-  $("#section").value = "";
   try {
     if (remote) {
       ctx ??= new AudioContext();
@@ -540,7 +428,7 @@ async function load() {
       trackKey = "demo";
       duration = info?.duration || 32;
     }
-    restorePin();
+    artStatus();
     if (ready) socket.postMessage({ samples });
     seek.max = duration;
     configure();
@@ -567,8 +455,8 @@ function analyse(data) {
     prev = rms;
     total += rms;
   }
-  let best = 0,
-    bpm = 120;
+  let best = 0;
+  bpm = 120;
   if (n >= 800)
     for (let lag = 34; lag <= 90; lag++) {
       let score = 0;
@@ -578,8 +466,6 @@ function analyse(data) {
         bpm = Math.round(6000 / lag);
       }
     }
-  $("#bpm").value = bpm;
-  $("#tempo").value = bpm;
   $("#energy").value = Math.min(
     100,
     Math.round((420 * total) / Math.max(1, n)),
@@ -599,97 +485,56 @@ $("#file").onchange = (e) => {
 };
 playlist.onchange = load;
 async function demo() {
-  const params = new URLSearchParams(
-    ["genre", "bpm", "energy", "mood"].map((id) => [id, $("#" + id).value]),
-  );
+  const params = new URLSearchParams([
+    ["bpm", 120],
+    ...["genre", "energy", "mood"].map((id) => [id, $("#" + id).value]),
+  ]);
   const next = await fetch("/director?" + params).then((r) => r.json());
   if (buffer || loading) return;
   info = next;
   duration = info.duration;
   seek.max = duration;
-  $("#cues").replaceChildren(
-    ...info.cues.map((cue) => {
-      const b = document.createElement("button");
-      b.textContent = cue.name;
-      b.onclick = () => seekTo(cue.time);
-      return b;
-    }),
-  );
 }
-for (const label of ["intro", "verse", "chorus", "break", "bridge", "outro"])
-  $("#section").add(new Option("Force " + label, label));
 for (const id of [
   "genre",
-  "bpm",
   "energy",
   "mood",
   "power",
   "flash",
   "override",
-  "section",
   "color",
+  "effect",
 ]) {
   $("#" + id).onchange = () => {
     if (id === "color") $("#override").checked = true;
     configure();
-    if (!buffer && ["genre", "bpm", "energy", "mood"].includes(id)) demo();
+    if (!buffer && ["genre", "energy", "mood"].includes(id)) demo();
   };
 }
 $("#power").oninput = () => ($("#pct").value = $("#power").value + "%");
-$("#bpm").oninput = () => ($("#tempo").value = $("#bpm").value);
-$("#drop").onclick = () => {
-  if (!running) start();
-  configure(true);
-};
-$("#indexes").onclick = () => {
-  testing = !testing;
-  $("#inspect").hidden = !testing;
-  $("#indexes").classList.toggle("active", testing);
-  dirty = true;
-};
-$("#device").onchange = () => {
-  $("#index").max = outputs[+$("#device").value].count - 1;
-  $("#index").value = 0;
-  $("#index").oninput();
-};
-$("#index").oninput = () => {
-  dirty = true;
-  const i = +$("#index").value;
-  $("#number").value =
-    $("#device").value === "3"
-      ? Math.floor(i / barPixels) + 1 + " / " + (i % barPixels)
-      : i;
-};
-$("#exposure").oninput = () => (dirty = true);
 function display() {
-  const rgb = testing ? new Uint8Array(frameBytes) : frame.slice();
-  if (testing) {
-    const p = 3 * (outputs[+$("#device").value].start + +$("#index").value);
-    rgb.fill(255, p, p + 3);
-  }
-  for (const { toggle, start, count, line, context } of outputs) {
-    if (!toggle.checked && !testing)
-      rgb.fill(0, 3 * start, 3 * (start + count));
-    for (let i = 0; i < count; i++) {
-      const k = 3 * (start + i);
-      line.data.set(rgb.subarray(k, k + 3), i * 4);
-      line.data[i * 4 + 3] = 255;
-    }
-    context.putImageData(line, 0, 0);
-  }
-  // Shift only the rendered geometry. The RGB monitor remains in wire order.
-  if (barGroup.count === 240) {
-    const start = 3 * basePixels,
-      shift = 3 * 2 * barPixels;
-    rgb.copyWithin(start + shift, start, start + 3 * barGroup.count);
-    rgb.fill(0, start, start + shift);
-    rgb.fill(0, start + shift + 3 * barGroup.count);
-  }
-  illuminate(rgb, +$("#exposure").value / 100);
+  const rgb = frame.slice();
+  // Shift only the rendered geometry: the four bars sit in the middle slots.
+  const start = 3 * basePixels,
+    shift = 3 * 2 * barPixels,
+    bars = 3 * barCount * barPixels;
+  rgb.copyWithin(start + shift, start, start + bars);
+  rgb.fill(0, start, start + shift);
+  rgb.fill(0, start + shift + bars);
+  illuminate(rgb, 1);
 }
 let lastDraw = performance.now();
+const clockText = $("#time"),
+  meter = $("#meter div"),
+  swatches = $("#swatches");
 function draw() {
   requestAnimationFrame(draw);
+  const now = performance.now();
+  // Rehearsal drives the shared room while it is active.
+  if (!live()) {
+    lastDraw = now;
+    return;
+  }
   const t = time();
   let latest;
   while (queue.length && queue[0].at <= Math.round(t * 60))
@@ -701,14 +546,14 @@ function draw() {
     const colors = [5, 8, 11].map(
       (i) => "rgb(" + latest.slice(i, i + 3).join(",") + ")",
     );
-    $("#swatches").style.background =
+    swatches.style.background =
       "linear-gradient(90deg," + colors.join(",") + ")";
     if (ready)
       tell(
         "LedFx 2.2.1 · " +
           currentSection +
           " · " +
-          (basePixels + barGroup.count) +
+          (basePixels + barCount * barPixels) +
           " LEDs",
       );
     dirty = true;
@@ -720,13 +565,25 @@ function draw() {
     dirty = false;
   }
   if (!remote || !seek.matches(":active")) seek.value = Math.min(t, duration);
-  $("#time").textContent = stamp(t) + " / " + stamp(duration);
-  $("#meter div").style.width = samplePower * 100 + "%";
-  const now = performance.now();
-  drawRoom((now - lastDraw) / 1000, areas, +$("#ambient").value);
+  clockText.textContent = stamp(t) + " / " + stamp(duration);
+  meter.style.width = samplePower * 100 + "%";
+  drawRoom((now - lastDraw) / 1000, areas, 13);
   lastDraw = now;
 }
-pinStatus();
+// Leaving live pauses playback; coming back resumes it if it was playing.
+let resume = true;
+addEventListener("studio:mode", () => {
+  if (live()) {
+    setBars(barCount);
+    dirty = true;
+    if (resume) start();
+  } else {
+    resume = running || (remote && loading);
+    pause();
+  }
+});
+artStatus();
 demo();
-connect();
+if (running) connect();
+else tell("LedFx connects when the live room plays");
 requestAnimationFrame(draw);

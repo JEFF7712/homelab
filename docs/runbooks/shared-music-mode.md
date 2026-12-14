@@ -839,8 +839,10 @@ Music Assistant streams use the vibe palette without embedded cover art.
 
 ### Score rehearsal
 
-[Rehearse a full song](https://music-studio.rupan.dev/score) runs locally in
-the browser. Open the **Music Assistant** panel (or press `/`), search a local track and
+[Rehearse](https://music-studio.rupan.dev/score), the second mode of the
+studio, runs a full song locally in the browser. It shares the live room's
+3D model, and switching modes pauses the other transport. Open the
+**Music Assistant** panel (or press `/`), search a local track and
 select it to load a section draft. New analyses enter the song-timeline queue.
 Studio checks every 15 seconds. Cancel stops waiting and leaves the shared
 analysis job intact. Selecting another library result replaces the current
@@ -853,7 +855,7 @@ The lookup key is the SHA-256 of the serialized v2 timeline fields in director
 order. Changed analysis falls back to section rules. A file replaced at the
 same path can still have stale analysis. Check timing by ear.
 
-Under **Edit choreography**, choose **Save director brief**. Give that JSON
+Open **Score tools** and, on **Edit**, choose **Save director brief**. Give that JSON
 to a frontier agent and bring the returned score JSON back with **Open score
 or AI show** on the same song. The brief includes title, layout, beat times,
 eight-beat stem summaries, sections, drops and a score example. Audio,
@@ -879,21 +881,22 @@ for imports. Imported titles are never sent for lookup.
 No recording or library path ships with the examples. The player checks duration within 0.75 s, which cannot distinguish
 edits of equal length. It samples the audio clock on each frame.
 
-Edit choreography accepts JSON. The palette colours drive the background,
+The **Edit** tab accepts JSON. The palette colours drive the background,
 vocal and moving accents in order. Cue beats are increasing zero-based
 indices into the measured beat grid, with null at song start. Opening a v2
 timeline with four stems creates a rule-based starting score. Load the
 timeline before reopening a saved score. Save edits locally before leaving.
-Choose four 60-pixel bars (641 visible room pixels) or eight (881).
-Both views omit the unmatched controller address. Select View in 3D for
-the room model. The **Strips** camera opens above both opposing pairs.
+Rehearsal uses the four installed 60-pixel bars (641 visible room pixels).
+Both views omit the unmatched controller address. **Schematic** switches
+the stage to the flat plan and **3D room** back to the model. The **Strips**
+camera looks down on both opposing pairs.
 Windows face the couch bars and dining faces the L-shaped counter. Select
 Bars to check the bottom-to-top orientation. The overview looks down the bars,
 so they appear shorter. The room uses the same RGB values as
 the schematic, reordered to windows, dining, counter and eight bar slots.
 Four bars occupy the centre slots. The room adds gamma and light spill.
-The score controls the strips only. Try half or quarter resolution on
-slower devices. The schematic works without WebGL.
+The score controls the strips only. The renderer lowers its resolution on
+slower devices by itself. The schematic works without WebGL.
 
 The schematic, 3D room and director brief share the ordered paths in
 `stripPaths` in `score.js`. Coordinates are metres. X increases from the
@@ -941,7 +944,7 @@ at offsets 0 and 0.5 answer each other. Other optional fields are `gain`
 otherwise). Each layer uses screen blending before cue intensity and
 transitions are applied.
 
-Open **Spatial playground** on /score to audition one motif and one layer
+Open **Score tools → Playground** in Rehearse to audition one motif and one layer
 on a steady 120 BPM clock with constant stems, independent of any song.
 It exposes every layer field. **Answer** adds a reversed copy half a cycle
 later in the vocal colour. Audition plays it in the schematic or the 3D room.
@@ -950,8 +953,10 @@ No packets go to WLED. Run `node --test gitops/websites/music-studio/check_*.mjs
 and regenerate the site assets after editing. To verify a rollout, open
 /score and select the tenth Stateside cue in Layered AI. Confirm the bars
 show vocal ribbons and the counter follows bass. Switch views while playing
-and check the clock advances. Check the original simulator at / as well.
+and check the clock advances. Switch to Live and back and check that both transports resume.
 Revert the website change and generated ConfigMap together to roll back.
+Assets are served with an ETag and `no-cache`, so a rollout reaches browsers
+on their next load.
 
 ### Dining strip score player
 
@@ -1121,8 +1126,8 @@ to use duration matching.
 
 The research corpus in the [project plan](../architecture/music-to-light.md)
 needs a listener's answer key: the moments the lights must catch and the
-climax. **Mark moments** on /score proposes candidates from independent
-detectors (`moments.js`): label changes in All-In-One's sections, every
+climax. **Mark moments** in the Rehearse sidebar proposes candidates from
+independent detectors (`moments.js`): label changes in All-In-One's sections, every
 drop the song-timeline service marked however weak, stems coming in or out
 against their own range, stops (a short near-silence inside loud music) and
 overall surges and falls. Candidates within 0.6 s merge; each row lists what
@@ -1176,7 +1181,7 @@ and the 3D room before making visual judgments. The skill includes the edit
 format.
 
 In [rehearsal](https://music-studio.rupan.dev/score), select Reminder and
-**Codex** to inspect *Afterimage*. Under **Edit choreography**, **Save show
+**Codex** to inspect *Afterimage*. In **Score tools → Edit**, **Save show
 with timeline** downloads a player-compatible bundle with the current editor
 contents. An imported recording digest survives export. The download contains
 no audio. **Save score** still exports the editable score alone.
@@ -1250,7 +1255,7 @@ with the path relative to the music root. HTTP 202 queues analysis. Retry
 until HTTP 200 before using /tmp/timeline.json as the first argument.
 
 Replace the timeline, title and optional direction for other tracks. Open
-the resulting file with **Edit choreography → Open score or AI show**.
+the resulting file with **Score tools → Edit → Open score or AI show**.
 It contains a timeline and a score. Save score exports just the editable
 score. Apply edits before comparing, and save them before leaving.
 
@@ -1281,56 +1286,57 @@ furniture as approximate obstacles. Run the collision tests with
 Add songs accepts multiple local files. The browser plays stereo and sends
 30 kHz mono samples in 500-sample blocks over the same-origin WebSocket.
 Only audio samples, a track hash, thumbnail colours and control values go to
-the process. Recordings and pins are never saved on the server. The worker
+the process. Recordings are never saved on the server. The worker
 buffers 14 ticks ahead and the browser selects frames against playback time.
-The raw RGB rows show the full controller order. Pixel test isolates one LED
-at a time. The window pair uses a 52-pixel virtual. LedFx interpolates the
+The window pair uses a 52-pixel virtual. LedFx interpolates the
 first 51 pixels in reverse. Dining (119) and counter (179) both start at the
 left when facing them. Select Bars for a front view of the green couch.
 
-Above couch switches between four bars (641 room pixels) and eight bars
-(881). Each vertical metre has 60 LEDs, ordered left to right and bottom
+Studio simulates the four installed couch bars (641 room pixels). The
+frame keeps slots for the planned eight (881). Each vertical metre has 60 LEDs, ordered left to right and bottom
 to top. Output 1 covers bars 1 and 2 in the planned layout, output 2 covers
 3 and 4, and so on. The current layout centres four bars on the same wall.
 The 26 cm pitch and 1.23 m lower edge are estimates. Studio uses 240 visible
 pixels for the current bars, while the WLED configuration lists 241.
 The simulation leaves the physical controller unchanged.
 
-Couch bars defaults to a single Blade Power+ virtual. Individual bar effects
-can replace each 60-pixel slice or turn it off. Pixel test shows the bar
-number (1–8) and local index (0–59). The frame reserves 480 RGB slots in
-both layouts, with unused slots zeroed in the four-bar layout.
+Couch bars run as a single Blade Power+ virtual. The frame reserves 480
+RGB slots for bars, with the unused slots zeroed.
 
-Each strip has Auto, Track Auto and the ten shared strip effects. Auto uses
+**Effect** under **Lights** applies Auto, Follow track (Track Auto) or one of
+the ten shared strip effects to every strip. Auto uses
 Blade Power+ for windows and dining, Power at 55% gain for the counter.
 A drop uses the shared ramp, hold and fade timings. Music Director uses the
 live loudness fallback on songs. The 64-beat cue sheet is only for the demo.
-Tempo and energy are estimates. Adjust genre and mood manually. Studio samples
+Tempo and energy are estimated from the file. Adjust genre, energy and mood
+under **Vibe**. Studio samples
 embedded JPEG art near the start of a file and falls back to the vibe palette.
 The track hash differs from HA's artist/title/album key and can change Track
 Auto choices. No HA metadata, song-timeline stems or saved HA pins are read.
 The 60 Hz analysis stream drives one render per tick, while the physical
 LedFx devices request 62 Hz. Random sparks, frame timing and transitions
-can differ. Pins are local to the tab.
+can differ.
 
-In Room, Daylight fades in an illustrative skyline, ambient skylight and
+Under **Lights**, **Room lamps** lights the floor lamp, tulip lamp and Good
+Vibes sign in the music colours. Daylight fades in an illustrative skyline, ambient skylight and
 sunlight through the scanned openings. At zero, Cinema shows nighttime
 window reflections. Sun angle and intensity are fixed estimates from the
 daylight photos, independent of local time and LED output. The photos
 are reference material only and are never served to browsers.
 
 Studio opens in Lounge. Cinema adds multisample antialiasing, TV and window
-reflections and a higher automatic resolution budget. Performance is the
-default for coarse pointers. Both use contact shading and bloom, with HDR
-when the browser supports floating-point colour targets. Exposure, bloom,
-render scale and quality affect only the view. Score rehearsal shares the
-same renderer and opens on Strips.
+reflections and a higher resolution budget. It is the default with a fine
+pointer and floating-point colour targets. When frames run long the renderer
+lowers its pixel budget, falling back to Performance below about half, and
+recovers once frames are fast again. Both use contact shading and bloom.
+The room generates its surface maps while the models download, then
+compiles every shader and uploads every texture before the loading veil
+lifts, so the first frames do not stall.
 
 The renderer applies WLED colour gamma 2.8 and an approximate 4 A window
 limiter. A five-tap filter models frosted covers in linear RGB, stopping at
 each physical rail end. The same light drives the cover and surrounding
-surfaces. Pixel test and the raw RGB rows still show controller addresses.
-Run `node --test gitops/websites/music-studio/check_diffusion.mjs` to check
+surfaces. Run `node --test gitops/websites/music-studio/check_diffusion.mjs` to check
 light spread, end caps and power limiting. Surface textures are generated
 locally. The scan supplies room geometry. Decorative detail, diffuser width,
 light falloff, brightness and fixture placement are estimates.

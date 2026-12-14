@@ -106,7 +106,7 @@ export function optics(renderer, scene, camera) {
  }`,
   );
   const size = finish.uniforms.size.value;
-  return (exposure, strength, cinema) => {
+  const render = (exposure, strength, cinema) => {
     renderer.getDrawingBufferSize(size);
     const full = cinema;
     const samples = full ? Math.min(4, renderer.capabilities.maxSamples) : 0;
@@ -136,4 +136,25 @@ export function optics(renderer, scene, camera) {
     renderer.setRenderTarget(null);
     renderer.render(stage, screen);
   };
+  // Programs depend on the target they draw into, so compile each pass
+  // against its own. KHR_parallel_shader_compile keeps this off the main thread.
+  render.prepare = async () => {
+    const maps = new Set();
+    scene.traverse((o) => {
+      for (const m of [o.material].flat())
+        for (const key of ["map", "bumpMap", "emissiveMap"])
+          if (m?.[key]) maps.add(m[key]);
+    });
+    for (const map of maps) renderer.initTexture(map);
+    renderer.setRenderTarget(beauty);
+    const pending = [renderer.compileAsync(scene, camera)];
+    quad.material = down;
+    renderer.setRenderTarget(mip[0]);
+    pending.push(renderer.compileAsync(stage, screen));
+    quad.material = finish;
+    renderer.setRenderTarget(null);
+    pending.push(renderer.compileAsync(stage, screen));
+    await Promise.all(pending);
+  };
+  return render;
 }
