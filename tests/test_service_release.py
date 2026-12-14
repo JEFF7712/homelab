@@ -381,6 +381,8 @@ class FirstPublishTests(unittest.TestCase):
             self.RELEASE.bootstrap,
             str(kustomization),
             "registry/images.lock.json",
+            # Further consumers (the MusicIR lab) exist before the first publish.
+            *self.RELEASE.consumers[1:],
         ):
             (root / name).parent.mkdir(parents=True, exist_ok=True)
             (root / name).write_bytes((ROOT / name).read_bytes())
@@ -439,6 +441,8 @@ class FirstPublishTests(unittest.TestCase):
             moved = (root / consumer).read_text()
             self.assertIn(second["digest"], moved)
             self.assertNotIn(receipt["digest"], moved)
+            for other in self.RELEASE.consumers[1:]:
+                self.assertIn(second["digest"], (root / other).read_text())
             self.assertEqual(kustomization_path.read_text(), kustomization)
 
     def test_a_consumer_without_its_record_is_refused(self) -> None:
