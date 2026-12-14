@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import sqlite3
@@ -192,6 +193,15 @@ class TestManifest(unittest.TestCase):
             d
             for d in self.documents
             if d["kind"] == kind and d["metadata"]["name"] == name
+        )
+
+    def test_script_change_restarts_the_sidecar(self) -> None:
+        pod = self._doc("Deployment", "navidrome")["spec"]["template"]["metadata"]
+        digest = hashlib.sha256(SCRIPT.read_bytes()).hexdigest()[:16]
+        self.assertEqual(
+            pod["annotations"]["homelab.rupan.dev/lookup-script"],
+            digest,
+            "update the annotation in gitops/media/music.yaml",
         )
 
     def test_configmap_matches_script_source(self) -> None:

@@ -16,6 +16,11 @@ spec:
     metadata:
       labels:
         app: navidrome
+      annotations:
+        # The lookup ConfigMap has no name hash, so a script change alone
+        # would not restart the sidecar; this digest of lookup.py does
+        # (tests/test_navidrome_lookup.py keeps it current).
+        homelab.rupan.dev/lookup-script: "f28faee09359d68c"
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -102,12 +107,15 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+          # The in-memory index of the whole library (lookup.py) outgrew
+          # 128 MiB on its first build (OOM-killed, 2026-12-13); measured use
+          # is recorded in docs/runbooks/shared-music-mode.md.
           resources:
             requests:
               cpu: 10m
-              memory: 32Mi
+              memory: 64Mi
             limits:
-              memory: 128Mi
+              memory: 512Mi
       volumes:
         - name: data
           persistentVolumeClaim:
