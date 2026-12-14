@@ -56,7 +56,7 @@ shows; the syntax serves agents. Earlier scores need not keep working.
   allow-lists, there are no loops, assignment or globals, and errors give the
   line, column and a suggested fix.
 - **Library** ([fx-lib.js](../../gitops/websites/music-studio/fx-lib.js)):
-  22 effects written in the same language. An agent reads any definition and
+  32 effects written in the same language. An agent reads any definition and
   copies it under a new name to change it. Shows define their own motifs the
   same way and develop them on each return.
 - **Baked frames** ([fx-show.js](../../gitops/websites/music-studio/fx-show.js)):
@@ -83,13 +83,33 @@ Remaining steps, in order:
    shared buffer at many times real time; `/show` answers at once and `/play`
    is refused until frames run three seconds past the playhead, inside Home
    Assistant's three refusals. *Arrivals II* (`stateside.fx`) is Stateside's
-   default studio version; the room library still plays *Arrivals*.
-   `production.mjs build` accepts `.fx` programs and `--events` files, and
-   `check`, `preview` and `clip` bake them.
-3. Grow the library with a rendered thumbnail per effect.
-4. Agent tools (`lib`, `try`, `check`, `render`, `clip`, `revise`) and the
-   director skill rewritten for the language; then a new show for a corpus song.
-5. Load the MusicIR event files into Studio timelines.
+   default studio version and the room's show for that analysis.
+3. **Done:** 32 library effects, ripples tuned to cross the room. Instead of
+   static thumbnails, `production.mjs try` renders any expression over a
+   passage as room-plan frames.
+4. **Done:** agent tools — `ref`, `lib [words]`, `lib show NAME`, `inspect
+   --events`, `try`, `build` (`.fx` and `--events`), `check` (with the
+   limiter's report), `preview`, `clip` and `publish`, which writes
+   `shows/<slug>.fx` with a `// timeline:` header and, beside it,
+   `<slug>.data.json` with only the imported events and signals the program
+   reads (signals resampled to 40 fps, keeping each frame's peak).
+   `scripts.websites.studio` gzips them into `programs.json.gz` in the
+   `studio-programs` ConfigMap, mounted in Studio and the room player, where
+   it replaces cue scores for the same recording. The
+   [director skill](../../skills/music-studio-director/SKILL.md) is rewritten
+   for the language.
+5. **First agent show (2026-12-14):** *Flashing Lights*
+   (`shows/flashing-lights.fx`), composed with the song document, cover art and
+   events file: the hook's sung "flashing lights" fire camera flashes with two
+   echoes, snares launch rings up the bars, the strings paint the cover's sky
+   by height, and the hook widens on every return. Review caught an inverted
+   brightness arc, an invisible sky on the windows and flashes landing between
+   fixtures; each was revised from `check` numbers and clips. It bakes in about
+   9 s. An event-driven show adds about 30 KB to the 256 KiB programs
+   ConfigMap, so roughly eight more fit; serving event files from the
+   song-timeline service would lift that limit and give Studio events for
+   every analysed song.
+6. Serve MusicIR event files with timelines from the song-timeline service.
 
 The nightly local model only arranges library effects and sets parameters;
 frontier agents on the user's subscriptions get the full language. Next

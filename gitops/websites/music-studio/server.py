@@ -32,7 +32,7 @@ ASSETS = {
     "/fx-worker.js": ("/fx/fx-worker.js", "text/javascript"),
     "/stateside.json": ("/scores/stateside.json", "application/json"),
     "/shows.json": ("/scores/shows.json", "application/json"),
-    "/stateside.fx": ("/scores/stateside.fx", "text/plain; charset=utf-8"),
+    "/programs.json": ("/programs/programs.json.gz", "application/json"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/ui.css": ("/visual/ui.css", "text/css; charset=utf-8"),
     "/ui.js": ("/visual/ui.js", "text/javascript"),

@@ -127,9 +127,13 @@ class MusicStudioTests(unittest.TestCase):
             )
         )
         self.assertFalse(pod.get("hostNetwork", False))
-        # A plain ConfigMap volume: the merge policy vets no projected sources.
+        # Plain ConfigMap volumes: the merge policy vets no projected sources.
         self.assertEqual(
-            pod["volumes"], [{"name": "app", "configMap": {"name": "studio-room"}}]
+            pod["volumes"],
+            [
+                {"name": "app", "configMap": {"name": "studio-room"}},
+                {"name": "programs", "configMap": {"name": "studio-programs"}},
+            ],
         )
         self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
         self.assertEqual(container["securityContext"]["capabilities"]["drop"], ["ALL"])
@@ -229,6 +233,7 @@ class MusicStudioTests(unittest.TestCase):
             "": "app.yaml",
             "/scores": "scores.yaml",
             "/fx": "fx.yaml",
+            "/programs": "programs.yaml",
             "/visual": "visual.yaml",
             "/vendor": "vendor.yaml",
             "/seating": "seating.yaml",

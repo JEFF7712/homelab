@@ -1,6 +1,7 @@
 """Package only Music Director's offline modules for the isolated preview."""
 
 import base64
+import gzip
 import hashlib
 import json
 import re
@@ -53,6 +54,30 @@ def room_outputs() -> dict[str, Any]:
     return layout
 
 
+def programs() -> bytes:
+    """Published effect-language shows, keyed by the timeline each names in
+    its header (node production.mjs publish writes them)."""
+    out: dict[str, dict[str, str]] = {}
+    for path in sorted((SITE / "shows").glob("*.fx")):
+        text = path.read_text()
+        timeline = re.search(r"^// timeline: ([0-9a-f]{64})$", text, re.M)
+        if timeline is None:
+            raise ValueError(f"{path.name} has no '// timeline: <id>' header")
+        if timeline[1] in out:
+            raise ValueError(f"{path.name} repeats the show for {timeline[1]}")
+        title = re.search(r'^title\("([^"\\]*)"\);', text, re.M)
+        concept = re.search(r"^// concept: (.+)$", text, re.M)
+        data = path.with_suffix(".data.json")
+        out[timeline[1]] = {
+            "title": title[1] if title else path.stem,
+            **({"concept": concept[1]} if concept else {}),
+            "program": text,
+            **(json.loads(data.read_text()) if data.exists() else {}),
+        }
+    text = json.dumps(out, separators=(",", ":"), ensure_ascii=False).encode()
+    return gzip.compress(text, mtime=0)
+
+
 def room_shows() -> bytes:
     """The shows the room player reads: library scores and the timeline its
     order test takes fixture counts from, compact to fit one ConfigMap."""
@@ -100,7 +125,6 @@ def manifests() -> dict[str, str]:
             "score.js",
             "rehearse.js",
             "stateside.json",
-            "stateside.fx",
             "shows.json",
         ),
     )
@@ -109,6 +133,7 @@ def manifests() -> dict[str, str]:
         "studio-fx",
         ("fx-lang.js", "fx-lib.js", "fx-show.js", "fx-worker.js"),
     )
+    published = config_map("studio-programs", (), {"programs.json.gz": programs()})
     visual = config_map(
         "studio-visual",
         (
@@ -128,7 +153,9 @@ def manifests() -> dict[str, str]:
         "studio-furnishings", ("textiles.glb.gz", "joinery.glb.gz")
     )
     digest = hashlib.sha256(
-        (app + vendor + scores + fx + visual + seating + furnishings).encode()
+        (
+            app + vendor + scores + fx + published + visual + seating + furnishings
+        ).encode()
     ).hexdigest()
     deployment = re.sub(
         r"studio\.rupan\.dev/assets: .*",
@@ -151,7 +178,7 @@ def manifests() -> dict[str, str]:
             "shows.json": room_shows(),
         },
     )
-    room_digest = hashlib.sha256(room.encode()).hexdigest()
+    room_digest = hashlib.sha256((room + published).encode()).hexdigest()
     return {
         "room.yaml": room,
         "room-show.yaml": room_manifest(room_digest, layout),
@@ -159,6 +186,7 @@ def manifests() -> dict[str, str]:
         "vendor.yaml": vendor,
         "scores.yaml": scores,
         "fx.yaml": fx,
+        "programs.yaml": published,
         "visual.yaml": visual,
         "seating.yaml": seating,
         "furnishings.yaml": furnishings,

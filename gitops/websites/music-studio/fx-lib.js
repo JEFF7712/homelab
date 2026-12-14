@@ -35,9 +35,9 @@ const lighthouse = (col, from = centre("room"), beats = 8, width = 0.06) => {
 };
 
 /// Rings expanding from a point on each event, colour moving through the gradient as they age.
-const ripple = (pal, event = "beat", from = centre("bars"), speed = 3, width = 0.25) => {
+const ripple = (pal, event = "beat", from = centre("bars"), speed = 4.5, width = 0.3) => {
   const age = since(event);
-  return pal(clamp(age)) * bell((dist(from) - age * speed) / width) * exp(-1.5 * age) * strength(event);
+  return pal(clamp(age)) * bell((dist(from) - age * speed) / width) * exp(-0.8 * age) * strength(event);
 };
 
 /// The whole target flashes on each event and decays (the flash limiter caps fast repeats).
@@ -96,10 +96,10 @@ const gather = (col, from = centre("room"), reach = 4) => {
 const burst = (pal, from = centre("room"), speed = 4, decay = 1.5) =>
   pal(clamp(ct * 0.5)) * bell((dist(from) - ct * speed) / 0.5) * exp(-decay * ct) + pal(0) * exp(-6 * ct);
 
-/// Keeps a fading copy of the clip's last frame shifted along the fixture: wrap any colour to leave a trail.
+/// Leaves a fading trail: its own last output, shifted along the fixture, under any colour you wrap.
 const trail = (src, shift = -0.5, keep = 0.9) => max(src, self(shift) * keep);
 
-/// Lets the clip's last frame diffuse and fade like smoke: wrap any colour.
+/// Smoke: its own last output diffuses along the fixture and fades under any colour you wrap.
 const smoke = (src, keep = 0.96, spread = 1) =>
   max(src, (self(-spread) + self(spread) + self(0)) * (keep / 3));
 
@@ -108,5 +108,61 @@ const fire = (pal, signal = "all", heat = 1.2) => {
   const seed = noise(i * 0.3 - t * 6, f * 7.1, t) * env(signal) * heat * step(u, 0.12);
   const flicker = 0.86 + 0.12 * noise(i * 0.5, t * 3, f);
   return max(pal(clamp(seed)) * clamp(seed * 2), self(-1.5) * flicker);
+};
+/// A soft edge sweeping across the room along a direction over the clip: a transition. Reverse with a negative direction.
+const wipe = (col, dir = ACROSS, soft = 0.15) => {
+  const d = normalize(dir);
+  const x = dot([rx, ry, rz], d) / max(0.0001, abs(d.x) + abs(d.y) + abs(d.z)) + (d.x + d.y + d.z < 0 ? 1 : 0);
+  return col * smoothstep(cp * (1 + soft) + 0.0001, cp * (1 + soft) - soft, x);
+};
+
+/// A steady ring of light at a distance from a point.
+const halo = (col, from = centre("bars"), radius = 1.5, width = 0.25) => col * bell((dist(from) - radius) / width);
+
+/// Bright dots orbiting a vertical axis through a point, one turn every given beats.
+const orbit = (pal, from = centre("room"), dots = 3, beats = 8, width = 0.04) =>
+  sum(dots, (k) => {
+    const a = fract(atan2(z - from.z, x - from.x) / TAU - cb / beats - k / dots);
+    return pal(k / dots) * bell(min(a, 1 - a) / width);
+  });
+
+/// Drops falling down every fixture (bars fall top to bottom), new ones on each event.
+const rain = (col, event = "beat", density = 0.3, speed = 1.2) => {
+  const which = floor(count(event));
+  const lit = step(1 - density, hash(f, which, 3));
+  const head = 1 - since(event) * speed;
+  const d = u - head;
+  return col * lit * (d > 0 ? exp(-12 * d) : bell(d * 40));
+};
+
+/// An oscilloscope: each fixture scrolls a signal's recent history from its start.
+const scope = (pal, signal = "all", gain = 1.4) => {
+  const v = clamp(env(signal) * gain);
+  return i < 1 ? pal(v) * v : self(-1);
+};
+
+/// Aurora: slow luminous curtains whose height and colour drift with noise.
+const aurora = (pal, speed = 0.1, height = 0.6) => {
+  const n = fbm([rx * 2.5, t * speed, rz * 2], 3);
+  return pal(n) * smoothstep(height + 0.3, height - 0.2, ry + 0.4 * (n - 0.5)) * (0.4 + 0.6 * n);
+};
+
+/// A spot bouncing back and forth along each fixture, one way every given beats.
+const bounce = (col, beats = 2, width = 0.06) => col * bell((u - tri(cb / (2 * beats))) / width);
+
+/// Light opening from the middle of each fixture to both ends, once every given beats.
+const split = (col, beats = 4, width = 0.08) => col * bell((abs(2 * u - 1) - fract(cb / beats)) / width);
+
+/// A double pulse on each event, like a heartbeat.
+const heartbeat = (col, event = "bar", decay = 10) => {
+  const a = since(event);
+  return col * (exp(-decay * a) + 0.6 * exp(-decay * abs(a - 0.18)) * step(0.18, a)) * strength(event);
+};
+
+/// Glitch: on each event random segments jump to a palette colour and fade.
+const glitch = (pal, event = "beat", size = 8, density = 0.25, decay = 9) => {
+  const k = count(event);
+  const seg = floor(i / size);
+  return pal(hash(f, seg, k + 1)) * step(1 - density, hash(seg, f, k)) * exp(-decay * since(event));
 };
 `;

@@ -9,8 +9,15 @@ import { readFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
+import { gunzipSync } from "node:zlib";
 import { compile } from "./score.js";
-import { bakedShow, compileShow, frameCount, geometry } from "./fx-show.js";
+import {
+  bakedShow,
+  compileShow,
+  frameCount,
+  geometry,
+  withSongData,
+} from "./fx-show.js";
 
 export const outputs = ["windows", "bars", "dining", "counter"];
 
@@ -39,6 +46,7 @@ export const LEAD = 3;
 // buffer in song order at many times real time, so the show can play while
 // the rest bakes; ready(t) says whether song time t is baked.
 export function bakeShow(score, timeline, fps, spawn = bakeThread) {
+  timeline = withSongData(timeline, score);
   const { program } = compileShow(score.program, timeline, { bars: BARS });
   const geo = geometry(BARS);
   const total = frameCount(timeline.duration, fps);
@@ -422,11 +430,19 @@ export function serve({ layout, shows, room, spawn }) {
 
 async function main() {
   const dir = new URL(".", import.meta.url);
-  const [layout, shows] = await Promise.all(
-    ["room-outputs.json", "shows.json"].map(async (name) =>
-      JSON.parse(await readFile(new URL(name, dir), "utf8")),
-    ),
+  // Published programs come from their own ConfigMap (PROGRAMS).
+  const [layout, shows, programs] = await Promise.all(
+    [
+      new URL("room-outputs.json", dir),
+      new URL("shows.json", dir),
+      process.env.PROGRAMS ?? new URL("programs.json", dir),
+    ].map(async (path) => {
+      const bytes = await readFile(path);
+      return JSON.parse(String(path).endsWith(".gz") ? gunzipSync(bytes) : bytes);
+    }),
   );
+  // Published programs replace cue scores for the same recording.
+  shows.libraryScores = { ...shows.libraryScores, ...programs };
   const socket = createSocket("udp4");
   const source = process.env.HOST_IP ?? "";
   const room = player(layout, {

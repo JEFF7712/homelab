@@ -327,6 +327,17 @@ export function createShow(source, timeline, { bars = 8, fps = 40, limits = LIMI
   );
 }
 
+// A published program carries the events and dense signals it uses (they
+// are keyed to its analysis); merge them into the timeline it plays on.
+export function withSongData(timeline, score) {
+  if (!score?.events && !score?.signals) return timeline;
+  return {
+    ...timeline,
+    events: { ...timeline.events, ...score.events },
+    signals: score.signals ? { ...timeline.signals, ...score.signals } : timeline.signals,
+  };
+}
+
 // Either score form as a playable show: a cue score compiles and a program
 // bakes. Bakes are remembered per score so tools can share one.
 const playables = new WeakMap();
@@ -335,7 +346,7 @@ export function playable(timeline, score, bars = 8) {
 
   const cached = playables.get(score);
   if (cached?.timeline === timeline && cached.bars === bars) return cached.show;
-  const show = createShow(score.program, timeline, { bars });
+  const show = createShow(score.program, withSongData(timeline, score), { bars });
   playables.set(score, { timeline, bars, show });
   return show;
 }
