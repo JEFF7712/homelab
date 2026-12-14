@@ -48,9 +48,11 @@ shows; the syntax serves agents. Earlier scores need not keep working.
   placed on beat numbers, `sec()`, `start(i)`, `drop(i)` and `END`. Effects
   read the pixel (metres, room-normalised and along-fixture positions), the
   frame (beat, bar and section phase), the clip (time, beats, progress) and the
-  song (`env`, `since`, `until`, `count`, `strength`, `label`). `prev(k)` and
-  `self(k)` read the previous frame of the room or of the clip, `k` pixels along
-  the fixture, for trails, smoke and fire. Names are checked against
+  song (`env`, `since`, `until`, `count`, `strength`, `label`). `prev(k)`
+  reads the room's previous frame `k` pixels along the fixture. `self(k)` inside
+  a function reads that call's own previous result (each call site keeps its
+  own memory), so `trail`, `smoke` and `fire` feed back only what they drew;
+  written directly in a clip it reads the clip's output. Names are checked against
   allow-lists, there are no loops, assignment or globals, and errors give the
   line, column and a suggested fix.
 - **Library** ([fx-lib.js](../../gitops/websites/music-studio/fx-lib.js)):
@@ -60,9 +62,10 @@ shows; the syntax serves agents. Earlier scores need not keep working.
 - **Baked frames** ([fx-show.js](../../gitops/websites/music-studio/fx-show.js)):
   every frame of the song is rendered once in order at the strips' 40 fps (about
   4 s and 23 MB for a typical four-minute show). Mean power is capped at 0.6 and
-  room-wide luminance swings are held to three flashes a second on the finished
-  frames, so the limits never constrain the vocabulary. The same frames feed the
-  simulator and the room player.
+  room-wide swings of a tenth of full scale are held to three flashes (six
+  swings) a second on the finished frames, so the limits never constrain the
+  vocabulary; `motion.mjs` counts flashes the same way. The same frames feed
+  the simulator and the room player.
 - **Signals.** Today the four 10 Hz stem envelopes, the beat grid, sections and
   drops. The MusicIR event files (`scripts/musicir/events.py`) add 100 Hz
   envelopes (`drums.low`, `vocals.pitch`, …) and events (`kick`, `snare`,
@@ -73,8 +76,16 @@ Remaining steps, in order:
 
 1. **Done:** language, compiler, baking engine, output limits and
    `node --test check_fx.mjs` (run by `tests.test_music_studio`).
-2. Studio and room player play baked frames. The page's CSP forbids `eval`, so
-   the browser bakes in a Web Worker served with its own policy.
+2. **Done:** Studio and room player play program scores (`{ title, program }`;
+   cue scores still compile as before). The page's CSP forbids `eval`, so the
+   browser bakes in `fx-worker.js`, served with its own policy (about 6 s for
+   Stateside in Chromium). The room player bakes on a worker thread into a
+   shared buffer at many times real time; `/show` answers at once and `/play`
+   is refused until frames run three seconds past the playhead, inside Home
+   Assistant's three refusals. *Arrivals II* (`stateside.fx`) is Stateside's
+   default studio version; the room library still plays *Arrivals*.
+   `production.mjs build` accepts `.fx` programs and `--events` files, and
+   `check`, `preview` and `clip` bake them.
 3. Grow the library with a rendered thumbnail per effect.
 4. Agent tools (`lib`, `try`, `check`, `render`, `clip`, `revise`) and the
    director skill rewritten for the language; then a new show for a corpus song.

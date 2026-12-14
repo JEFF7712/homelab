@@ -26,8 +26,13 @@ ASSETS = {
     "/score": ("index.html", "text/html; charset=utf-8"),
     "/score.js": ("/scores/score.js", "text/javascript"),
     "/rehearse.js": ("/scores/rehearse.js", "text/javascript"),
+    "/fx-lang.js": ("/fx/fx-lang.js", "text/javascript"),
+    "/fx-lib.js": ("/fx/fx-lib.js", "text/javascript"),
+    "/fx-show.js": ("/fx/fx-show.js", "text/javascript"),
+    "/fx-worker.js": ("/fx/fx-worker.js", "text/javascript"),
     "/stateside.json": ("/scores/stateside.json", "application/json"),
     "/shows.json": ("/scores/shows.json", "application/json"),
+    "/stateside.fx": ("/scores/stateside.fx", "text/plain; charset=utf-8"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/ui.css": ("/visual/ui.css", "text/css; charset=utf-8"),
     "/ui.js": ("/visual/ui.js", "text/javascript"),
@@ -45,6 +50,11 @@ ASSETS = {
     "/stream.js": ("stream.js", "text/javascript"),
     "/room.json": ("/model/room.json", "application/json"),
 }
+
+# The show renderer compiles effect programs to functions, so only its
+# worker may evaluate code. A worker takes the policy of its own response.
+WORKER = "/fx-worker.js"
+WORKER_POLICY = "default-src 'none'; script-src 'self' 'unsafe-eval'"
 
 
 def preview(genre: str, bpm: int, energy: int, mood: int) -> dict:
@@ -301,6 +311,8 @@ def application():
             except (KeyError, ValueError):
                 raise web.HTTPBadRequest()
         path, mime = ASSETS[request.path]
+        if request.path == WORKER:
+            headers["Content-Security-Policy"] = WORKER_POLICY
         body, etag = asset(path)
         headers["Cache-Control"] = "private, no-cache"
         headers["ETag"] = etag

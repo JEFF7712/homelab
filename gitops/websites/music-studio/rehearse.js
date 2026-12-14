@@ -11,6 +11,7 @@ import {
   directorBrief,
   playgroundTimeline,
 } from "./score.js";
+import { compileShow, bakedShow } from "./fx-show.js";
 import { room as shared, mode } from "/stage.js";
 const $ = (s) => document.querySelector(s);
 const ctx = $("#map").getContext("2d");
@@ -28,6 +29,45 @@ let track,
   position = 0,
   origin = 0,
   last = -1;
+// Program scores bake in a worker; the page's policy forbids eval. Keep the
+// baked show with its score so switching versions does not bake again.
+const isProgram = (plan) => typeof plan?.program === "string";
+let baker,
+  bakeCount = 0;
+const bakes = new Map(),
+  baked = new WeakMap();
+function bake(timeline, plan) {
+  const hit = baked.get(plan);
+  if (hit?.timeline === timeline) return Promise.resolve(hit.show);
+  if (!baker) {
+    baker = new Worker("/fx-worker.js", { type: "module" });
+    baker.onmessage = ({ data }) => {
+      const job = bakes.get(data.id);
+      bakes.delete(data.id);
+      if (data.error) job?.reject(new Error(data.error));
+      else job?.resolve(bakedShow(data.meta, data.frames, job.timeline));
+    };
+    baker.onerror = (event) => {
+      for (const job of bakes.values())
+        job.reject(new Error(event.message || "The show renderer failed"));
+      bakes.clear();
+      baker = null;
+    };
+  }
+  const id = ++bakeCount;
+  return new Promise((resolve, reject) => {
+    bakes.set(id, { resolve, reject, timeline });
+    baker.postMessage({ id, program: plan.program, timeline, bars });
+  }).then((result) => {
+    baked.set(plan, { timeline, show: result });
+    return result;
+  });
+}
+// Check a score without rendering it.
+function validate(timeline, plan) {
+  if (isProgram(plan)) compileShow(plan.program, timeline, { bars });
+  else compile(timeline, plan, bars);
+}
 const time = () =>
   audio
     ? audio.currentTime
@@ -92,18 +132,17 @@ function paint(t) {
   palette(rgb);
   if (last !== index) {
     last = index;
+    const scene = show.scenes[index];
     $("#now").textContent =
-      show.scenes[index].name.replaceAll("_", " ") +
+      scene.name.replaceAll("_", " ") +
       " · " +
-      show.scenes[index].motif +
-      " " +
-      Math.round(show.scenes[index].level * 100) +
-      "%" +
-      " · Cue " +
+      (scene.motif
+        ? scene.motif + " " + Math.round(scene.level * 100) + "% · Cue "
+        : scene.on.join(" + ") + " " + scene.blend + " · Clip ") +
       (index + 1) +
       " of " +
       show.scenes.length;
-    $("#layers").textContent = show.scenes[index].layers
+    $("#layers").textContent = (scene.layers ?? [])
       .map((l) => l.target + " · " + l.signal + " " + l.effect)
       .join("   /   ");
     [...$("#r-cues").children].forEach((b, i) =>
@@ -196,8 +235,24 @@ function silent() {
   $("#silent").hidden = true;
   status.textContent = "Silent preview · Audio stays in this tab.";
 }
-function install(data, plan, compare = false) {
-  const candidate = compile(data, plan, bars);
+let installing = 0;
+async function install(data, plan, compare = false) {
+  const request = ++installing;
+  let candidate;
+  if (isProgram(plan)) {
+    const before = status.textContent;
+    $("#r-play").disabled = true;
+    status.textContent = "Rendering " + (plan.title ?? "show") + "…";
+    try {
+      candidate = await bake(data, plan);
+    } finally {
+      if (request === installing) {
+        $("#r-play").disabled = !!loading;
+        status.textContent = before;
+      }
+    }
+    if (request !== installing) return;
+  } else candidate = compile(data, plan, bars);
   if (show && !compare) stop();
   if (track !== data) {
     if (show) silent();
@@ -208,10 +263,12 @@ function install(data, plan, compare = false) {
   show = candidate;
   last = -1;
   seek.max = show.duration;
-  $("#title").textContent = plan.title;
+  $("#title").textContent = plan.title ?? show.title;
   $("#concept").textContent = plan.concept || "";
   $("#concept").hidden = !!trial || !plan.concept;
-  editor.value = JSON.stringify(plan, null, 2);
+  editor.value = isProgram(plan)
+    ? plan.program
+    : JSON.stringify(plan, null, 2);
   $("#r-cues").replaceChildren(
     ...show.scenes.map((s) => {
       const b = document.createElement("button");
@@ -337,13 +394,18 @@ async function edit(action) {
     $("#error").textContent = error.message;
   }
 }
-$("#apply").onclick = () => edit(() => custom(JSON.parse(editor.value)));
+// The editor holds a cue score as JSON or a program as its source.
+const edited = () =>
+  editor.value.trimStart().startsWith("{")
+    ? JSON.parse(editor.value)
+    : { program: editor.value };
+$("#apply").onclick = () => edit(() => custom(edited()));
 $("#save").onclick = () => save(false);
 $("#bundle").onclick = () => save(true);
 function save(includeTimeline) {
   edit(() => {
-    const plan = JSON.parse(editor.value);
-    compile(track, plan);
+    const plan = edited();
+    validate(track, plan);
     const { version, duration, beats, stems, sections, drops } = track;
     const data = includeTimeline
       ? JSON.stringify(
@@ -355,7 +417,7 @@ function save(includeTimeline) {
           null,
           2,
         )
-      : editor.value;
+      : JSON.stringify(plan, null, 2);
     download(data, includeTimeline ? "show.json" : "score.json");
   });
 }
@@ -414,7 +476,7 @@ function register(id, timeline, plan, label, alternatives = {}, audioSha256) {
   const versions = new Map([[label, plan], ...Object.entries(alternatives)]);
   if (label !== "Section rules")
     versions.set("Section rules", rules(timeline, plan.title));
-  for (const variant of versions.values()) compile(timeline, variant);
+  for (const variant of versions.values()) validate(timeline, variant);
   library.set(id, { timeline, versions, audioSha256 });
   const option = new Option(plan.title, id);
   song.querySelector('[value="' + id + '"]')?.remove();
@@ -425,7 +487,7 @@ let trial;
 const names = { grid: "Timeline AI", context: "Context AI" };
 function audition(side) {
   const { versions } = library.get(song.value);
-  install(track, versions.get(trial[side]), true);
+  install(track, versions.get(trial[side]), true).catch(report);
   for (const label of ["A", "B"])
     $("#" + label.toLowerCase()).setAttribute(
       "aria-pressed",
@@ -504,10 +566,13 @@ function select(id) {
   version.replaceChildren(
     ...[...versions.keys()].map((label) => new Option(label, label)),
   );
-  install(timeline, versions.get(version.value));
+  install(timeline, versions.get(version.value)).catch(report);
 }
-function custom(plan) {
-  install(track, plan);
+function report(error) {
+  status.textContent = error.message;
+}
+async function custom(plan) {
+  await install(track, plan);
   const { versions } = library.get(song.value);
   if (!versions.has("Edited")) version.add(new Option("Edited", "Edited"));
   versions.set("Edited", plan);
@@ -647,19 +712,19 @@ async function prepareTrack(item) {
         data,
         rules(data, title),
         "Section rules",
-        authored ? { "Codex production": authored } : {},
+        authored ? { "Agent production": authored } : {},
       );
 
       library.get("library").audioId = result.audio;
       recordings.set("library", [item.name, item.artist]);
       select("library");
       if (authored) {
-        $("#version").value = "Codex production";
+        $("#version").value = "Agent production";
         $("#version").onchange();
       }
       $("#catalog").open = false;
       status.textContent =
-        (authored ? "Codex production ready" : "Section draft ready") +
+        (authored ? "Agent production ready" : "Section draft ready") +
         " · Play with Music Assistant or save a director brief from Score tools.";
     } catch (error) {
       if (signal.aborted) return;
@@ -672,7 +737,11 @@ async function prepareTrack(item) {
 }
 song.onchange = () => select(song.value);
 version.onchange = () =>
-  install(track, library.get(song.value).versions.get(version.value), true);
+  install(
+    track,
+    library.get(song.value).versions.get(version.value),
+    true,
+  ).catch(report);
 for (const id of ["open", "timeline"])
   $("#" + id).onchange = (e) =>
     edit(async () => {
@@ -707,11 +776,12 @@ for (const tab of tools.querySelectorAll("[role=tab]"))
       panel.hidden = panel.dataset.tab !== tab.dataset.tab;
   };
 try {
-  const [data, examples] = await Promise.all(
-    ["stateside", "shows"].map(async (name) =>
+  const [data, examples, program] = await Promise.all([
+    ...["stateside", "shows"].map(async (name) =>
       (await fetch("/" + name + ".json")).json(),
     ),
-  );
+    fetch("/stateside.fx").then((r) => r.text()),
+  ]);
   libraryScores = examples.libraryScores ?? {};
   function pair(id) {
     const { grid, context } = examples.pairs[id];
@@ -720,7 +790,15 @@ try {
   // Arrivals is the library score for this exact analysis, so the room
   // player finds the same show when Stateside plays.
   const spatial = libraryScores[await timelineKey(data)];
-  register("stateside", data, spatial, "Spatial AI", {
+  // The default is the effect-language production of the same analysis.
+  const production = {
+    title: "Arrivals II · Stateside",
+    concept:
+      "A night flight: runway lights toward the couch, a rose haze for the voice and neon pulses that grow each chorus.",
+    program,
+  };
+  register("stateside", data, production, "Effect language", {
+    "Spatial AI": spatial,
     "Layered AI": examples.layered.stateside,
     ...pair("stateside"),
     Original: stateside,

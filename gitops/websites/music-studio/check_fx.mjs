@@ -81,6 +81,21 @@ test("self() leaves trails that advect along fixtures and prev() sees the room",
   assert.ok(mean(echo.frame(1.5).rgb) > 0, "light persists after its clip ends");
 });
 
+test("self() in a function remembers only that call's own result", () => {
+  // A wash beside smoke must not feed back through the smoke's memory.
+  const mixed = bake(`clip(0, END, WHITE * 0.2 + smoke(BLACK, 0.95));`);
+  assert.ok(Math.abs(mean(mixed.frame(10).rgb) - 51) <= 1, "the wash stays at its own level");
+  // Two trails in one clip keep separate memories: one holds, one is empty.
+  const two = bake(
+    `const glow = (lit) => trail(WHITE * lit * (cb < 1 ? 1 : 0), 0, 0.99);
+     clip(0, 8, glow(1) * [1, 0, 0] + glow(0) * [0, 1, 0], { on: "bars" });`,
+  );
+  const { rgb } = two.frame(2);
+  const bar = two.fixtures.slice(0, two.fixtures.findIndex(([, , v]) => v)).reduce((n, f) => n + f[1], 0);
+  assert.ok(rgb[bar * 3] > 100 && rgb[bar * 3 + 1] === 0);
+  assert.match(errorOf(`const f2 = () => luma(self());\nclip(0, 4, WHITE * f2());`), /uses self\(\), so it must return a colour/);
+});
+
 test("room-wide strobes are held to three flashes a second", () => {
   const show = bake(`clip(0, END, WHITE * sqr(t * 10));`);
   assert.ok(show.stats.flashLimited > 0);

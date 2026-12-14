@@ -8,7 +8,9 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
+import { Worker } from "node:worker_threads";
 import { compile } from "./score.js";
+import { bakedShow, compileShow, frameCount, geometry } from "./fx-show.js";
 
 export const outputs = ["windows", "bars", "dining", "counter"];
 
@@ -26,6 +28,51 @@ export function findShow(shows, timeline) {
   const id = timelineId(timeline);
   const score = shows.libraryScores?.[id];
   return score ? { id, score } : null;
+}
+
+// The room as wired: four couch bars on the bar controller.
+export const BARS = 4;
+// Seconds of baked frames ahead of the playhead before playback may start.
+export const LEAD = 3;
+
+// Bake an effect-language show on a worker thread. Frames fill a shared
+// buffer in song order at many times real time, so the show can play while
+// the rest bakes; ready(t) says whether song time t is baked.
+export function bakeShow(score, timeline, fps, spawn = bakeThread) {
+  const { program } = compileShow(score.program, timeline, { bars: BARS });
+  const geo = geometry(BARS);
+  const total = frameCount(timeline.duration, fps);
+  const shared = new SharedArrayBuffer(total * geo.count * 3);
+  const show = bakedShow(
+    {
+      title: score.title ?? program.title,
+      duration: timeline.duration,
+      fps,
+      fixtures: geo.fixtures,
+      positions3d: geo.positions3d,
+      pixels: geo.count,
+      scenes: [],
+    },
+    new Uint8Array(shared),
+    timeline,
+  );
+  let done = 0,
+    failure;
+  const worker = spawn({ program: score.program, timeline, bars: BARS, fps, shared });
+  worker.on("message", (m) => {
+    if (m.error) failure = m.error;
+    else done = Math.max(done, m.done);
+  });
+  worker.on("error", (error) => (failure = error.message));
+  show.ready = (t) => {
+    if (failure) throw Error("Show failed to render: " + failure);
+    return done >= total || Math.max(0, t) * fps < done;
+  };
+  return show;
+}
+
+function bakeThread(workerData) {
+  return new Worker(new URL("./room-bake.mjs", import.meta.url), { workerData });
 }
 
 // Copy score-ordered pixels into each controller's own pixel order.
@@ -145,6 +192,7 @@ export function player(layout, { send, check, now = () => Date.now() / 1000 }) {
   }
   return {
     status,
+    now,
     // Start or renew. A new id restarts; the same id renews the lease.
     // hold overrides the lease length; the order test runs unattended.
     async play({
@@ -298,17 +346,22 @@ function body(req, limit = 2_000_000) {
   });
 }
 
-export function serve({ layout, shows, room }) {
+export function serve({ layout, shows, room, spawn }) {
   const compiled = new Map();
   function lookup(timeline) {
     const found = findShow(shows, timeline);
     if (!found) return null;
     if (!compiled.has(found.id)) {
-      if (compiled.size >= 4) compiled.delete(compiled.keys().next().value);
-      compiled.set(found.id, compile(timeline, found.score, 4));
-      compiled.get(found.id).title = found.score.title;
+      // Baked shows hold every frame; keep three.
+      if (compiled.size >= 3) compiled.delete(compiled.keys().next().value);
+      const show =
+        typeof found.score.program === "string"
+          ? bakeShow(found.score, timeline, layout.fps, spawn)
+          : compile(timeline, found.score, BARS);
+      show.title = found.score.title ?? show.title;
+      compiled.set(found.id, show);
     }
-    return { id: found.id, title: found.score.title };
+    return { id: found.id, title: compiled.get(found.id).title };
   }
   const routes = {
     "GET /status": () => room.status,
@@ -321,6 +374,9 @@ export function serve({ layout, shows, room }) {
       const { id, origin, brightness, outputs: enabled } = await body(req);
       const show = compiled.get(id);
       if (!show) return [404, { error: "Unknown show; call /show first" }];
+      // Refuse until the frames run LEAD seconds past the playhead.
+      if (show.ready && !show.ready(room.now() - origin + LEAD))
+        return [409, { error: "Show still rendering" }];
       return room.play({ id, show, origin, brightness, enabled });
     },
     "POST /stop": async (req) => {

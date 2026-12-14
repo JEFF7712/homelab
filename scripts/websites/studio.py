@@ -53,6 +53,14 @@ def room_outputs() -> dict[str, Any]:
     return layout
 
 
+def room_shows() -> bytes:
+    """The shows the room player reads: library scores and the timeline its
+    order test takes fixture counts from, compact to fit one ConfigMap."""
+    shows = json.loads((SITE / "shows.json").read_text())
+    subset = {key: shows[key] for key in ("libraryScores", "reminder")}
+    return json.dumps(subset, separators=(",", ":")).encode()
+
+
 def room_manifest(digest: str, layout: dict[str, Any]) -> str:
     """room-show.yaml with the rollout digest and controller egress."""
     text = (SITE / "room-show.yaml").read_text()
@@ -92,8 +100,14 @@ def manifests() -> dict[str, str]:
             "score.js",
             "rehearse.js",
             "stateside.json",
+            "stateside.fx",
             "shows.json",
         ),
+    )
+    # The effect-language engine; its own map keeps each under the size limit.
+    fx = config_map(
+        "studio-fx",
+        ("fx-lang.js", "fx-lib.js", "fx-show.js", "fx-worker.js"),
     )
     visual = config_map(
         "studio-visual",
@@ -114,7 +128,7 @@ def manifests() -> dict[str, str]:
         "studio-furnishings", ("textiles.glb.gz", "joinery.glb.gz")
     )
     digest = hashlib.sha256(
-        (app + vendor + scores + visual + seating + furnishings).encode()
+        (app + vendor + scores + fx + visual + seating + furnishings).encode()
     ).hexdigest()
     deployment = re.sub(
         r"studio\.rupan\.dev/assets: .*",
@@ -124,8 +138,18 @@ def manifests() -> dict[str, str]:
     layout = room_outputs()
     room = config_map(
         "studio-room",
-        ("room-show.mjs", "score.js", "shows.json"),
-        {"room-outputs.json": (json.dumps(layout, indent=2) + "\n").encode()},
+        (
+            "room-show.mjs",
+            "room-bake.mjs",
+            "score.js",
+            "fx-lang.js",
+            "fx-lib.js",
+            "fx-show.js",
+        ),
+        {
+            "room-outputs.json": (json.dumps(layout, indent=2) + "\n").encode(),
+            "shows.json": room_shows(),
+        },
     )
     room_digest = hashlib.sha256(room.encode()).hexdigest()
     return {
@@ -134,6 +158,7 @@ def manifests() -> dict[str, str]:
         "app.yaml": app,
         "vendor.yaml": vendor,
         "scores.yaml": scores,
+        "fx.yaml": fx,
         "visual.yaml": visual,
         "seating.yaml": seating,
         "furnishings.yaml": furnishings,

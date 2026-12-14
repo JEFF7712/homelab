@@ -467,12 +467,40 @@ class Compiler {
     this.used = new Set(); // context names used at pixel or frame time
     this.prev = false;
     this.selfUse = false;
+    this.memories = []; // per call-site memory: the clip that owns it
+    this.owner = undefined;
+    this.clipIndex = -1;
     this.stack = [];
     this.counter = 0;
   }
 
   error(node, message) {
     fail(node.unit ?? this.unit, node.pos, message);
+  }
+
+  // Does a top-level function use self(), directly or through calls?
+  remembers(def, seen = new Set()) {
+    if (def.remembers !== undefined) return def.remembers;
+    if (seen.has(def.name)) return false;
+    seen.add(def.name);
+    let found = false;
+    walk(def.node.body, (node) => {
+      if (found || node.type !== "call" || node.callee.type !== "id") return;
+      const name = node.callee.name;
+      if (name === "self") found = true;
+      const top = this.top.get(name);
+      if (top?.kind === "fn" && this.remembers(top, seen)) found = true;
+    });
+    def.remembers = found;
+    return found;
+  }
+
+  usesSelfDirectly(body) {
+    let found = false;
+    walk(body, (node) => {
+      if (node.type === "call" && node.callee.type === "id" && node.callee.name === "self") found = true;
+    });
+    return found;
   }
 
   slot(kind, arg) {
@@ -732,11 +760,14 @@ class Compiler {
     for (const [i, v] of values.entries())
       if (![NUM, VEC, GRAD].includes(v.type) && !isStr(v.type))
         this.error(args[i] ?? node, `cannot pass ${typeName(v.type)}`);
+    const remembers = this.remembers(def);
     const key =
       def.name +
       "(" +
       values.map((v) => (isStr(v.type) ? JSON.stringify(v.type.str) : v.type)).join(",") +
-      ")";
+      ")" +
+      // A function with memory gets its own copy, and memory, per call site.
+      (remembers ? "@" + this.counter++ : "");
     let spec = this.functions.get(key);
     if (!spec) {
       if (this.stack.includes(def.name))
@@ -757,8 +788,20 @@ class Compiler {
           jsParams.push(`a_${p.name}`);
         }
       }
-      const { js, ret } = this.body(def.node.body, fnScope, def.name);
+      const outer = this.owner;
+      if (remembers && this.usesSelfDirectly(def.node.body)) {
+        this.owner = this.memories.length;
+        this.memories.push(this.clipIndex);
+      } else this.owner = undefined;
+      const owner = this.owner;
+      let { js, ret } = this.body(def.node.body, fnScope, def.name);
       this.unit = unit;
+      this.owner = outer;
+      if (owner !== undefined) {
+        if (ret !== VEC) this.error(def.node, `'${def.name}' uses self(), so it must return a colour`);
+        this.used.add("j");
+        js = js.replace(/\u0001([^\u0001]*)\u0001/g, (_, v) => `$keep(${owner},c_j,${v})`);
+      } else js = js.replace(/\u0001([^\u0001]*)\u0001/g, "$1");
       this.emitted.push(`function ${name}(${jsParams.join(",")}){${js}}`);
       spec = { name, ret };
       this.functions.set(key, spec);
@@ -774,7 +817,7 @@ class Compiler {
       const r = this.expr(body, scope);
       if (r.type !== NUM && r.type !== VEC && r.type !== GRAD)
         this.error(body, `'${name}' must return a number, vector or gradient`);
-      return { js: `return ${r.js};`, ret: r.type };
+      return { js: `return \u0001${r.js}\u0001;`, ret: r.type };
     }
     const returns = [];
     const marker = (i) => `\u0000${i}\u0000`;
@@ -823,10 +866,19 @@ class Compiler {
       this.error(body, `'${name}' must return a number, vector or gradient`);
     const out = js.replace(/\u0000(\d+)\u0000/g, (_, i) => {
       const r = returns[i].r;
-      return ret === VEC && r.type === NUM ? `$v(${r.js})` : r.js;
+      return `\u0001${ret === VEC && r.type === NUM ? `$v(${r.js})` : r.js}\u0001`;
     });
     return { js: out, ret };
   }
+}
+
+// Visit every node of an expression or block.
+function walk(node, visit) {
+  if (!node || typeof node !== "object") return;
+  if (Array.isArray(node)) return node.forEach((n) => walk(n, visit));
+  if (node.type) visit(node);
+  for (const key of ["left", "right", "arg", "test", "then", "otherwise", "callee", "object", "init", "body", "items", "args", "props", "value", "default", "params"])
+    if (key in node) walk(node[key], visit);
 }
 
 function suggest(name, names) {
@@ -1033,9 +1085,15 @@ function memoryBuiltin(kind) {
     if (scope?.constOnly) this.error(node, `${kind}() reads earlier frames, so it cannot be constant`);
     const k = args[0] ? this.number(args[0], scope, `${kind}'s offset`) : { js: "0" };
     this.used.add("j");
-    if (kind === "prev") this.prev = true;
-    else this.selfUse = true;
-    return { type: VEC, js: `$mem(${kind === "prev" ? "$prevBuf" : "$selfBuf"},c_j,${k.js})`, constant: false };
+    if (kind === "prev") {
+      this.prev = true;
+      return { type: VEC, js: `$mem($prevBuf,c_j,${k.js})`, constant: false };
+    }
+    // Inside a function, self() is that call's own previous result.
+    if (this.owner !== undefined)
+      return { type: VEC, js: `$memr(${this.owner},c_j,${k.js})`, constant: false };
+    this.selfUse = true;
+    return { type: VEC, js: `$mem($selfBuf,c_j,${k.js})`, constant: false };
   };
 }
 
@@ -1191,6 +1249,8 @@ export function compileProgram(units, { groups, centres, envs, events, timing })
     `const {${RUNTIME_NAMES.join(",")}}=R;`,
     `const $G=GEO.membership,$X=GEO.x,$Y=GEO.y,$Z=GEO.z,$U=GEO.u,$I=GEO.i,$N=GEO.n,$F=GEO.f,$RX=GEO.rx,$RY=GEO.ry,$RZ=GEO.rz,$P=GEO.p;`,
     `let ${lets.join(",")},$prevBuf=null,$selfBuf=null;`,
+    `const $memr=(k,j,o)=>MEM[k].read.read(j,o);`,
+    `const $keep=(k,j,v)=>{const d=MEM[k].write.data,q=j*3;for(let a=0;a<3;a++){const x=v[a];d[q+a]=x>0?(x<1?x:1):0;}return v;};`,
     ...c.constants,
     ...c.emitted,
     ...clips.map((clip) => clip.js),
@@ -1207,6 +1267,7 @@ export function compileProgram(units, { groups, centres, envs, events, timing })
     slots,
     usesPrev: c.prev,
     usesSelf: c.selfUse,
+    memories: c.memories,
     docs,
   };
 }
@@ -1264,6 +1325,7 @@ function clip(c, e, timing, index) {
   if (!Array.isArray(options.on)) options.on = [options.on];
   const effectNode = args[2];
   if (effectNode.type === "arrow") c.error(effectNode, "write the effect expression directly, without () =>");
+  c.clipIndex = index;
   const r = c.expr(effectNode, { vars: new Map(), parent: null });
   if (r.type === NUM) c.error(effectNode, "a clip's effect must give a colour; multiply the number by a colour or gradient");
   if (r.type !== VEC) c.error(effectNode, `a clip's effect must give a colour, not ${typeName(r.type)}`);

@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { compile, inspect, range } from "./score.js";
+import { compileShow, playable } from "./fx-show.js";
 export { inspect };
 import { review } from "./director.mjs";
 import { interpretation } from "./musicir.mjs";
@@ -11,16 +12,41 @@ import { motion } from "./motion.mjs";
 async function json(path) {
   return JSON.parse(await readFile(path, "utf8"));
 }
-async function timelineFor(path) {
-  if (path === "reminder")
-    return (await json(new URL("shows.json", import.meta.url))).reminder
-      .timeline;
-  const { version, duration, beats, stems, sections, drops } = await json(path);
-  return { version, duration, beats, stems, sections, drops };
+// A timeline file, or a bundled demo by name. An events file from
+// scripts/musicir/events.py adds its events and dense signals.
+async function timelineFor(path, events) {
+  let timeline;
+  if (path === "reminder" || path === "stateside") {
+    const shows = await json(new URL("shows.json", import.meta.url));
+    timeline =
+      path === "reminder"
+        ? shows.reminder.timeline
+        : await json(new URL("stateside.json", import.meta.url));
+  } else timeline = await json(path);
+  const { version, duration, beats, stems, sections, drops } = timeline;
+  const out = { version, duration, beats, stems, sections, drops };
+  if (events) {
+    const extra = await json(events);
+    if (Math.abs(extra.duration - duration) > 0.5)
+      throw Error("The events file is for a recording of another length");
+    Object.assign(out, { events: extra.events, signals: extra.signals });
+  }
+  return out;
+}
+
+// A score file: cue JSON, or an effect program (.fx) whose title() names it.
+async function scoreFor(path, timeline) {
+  if (!path.endsWith(".fx")) return json(path);
+  const program = await readFile(path, "utf8");
+  const { program: compiled } = compileShow(program, timeline);
+  return { title: compiled.title, program };
 }
 
 export function validate(bundle) {
-  for (const bars of [4, 8]) compile(bundle.timeline, bundle.score, bars);
+  for (const bars of [4, 8])
+    if (typeof bundle.score.program === "string")
+      compileShow(bundle.score.program, bundle.timeline, { bars });
+    else compile(bundle.timeline, bundle.score, bars);
   return bundle;
 }
 
@@ -62,7 +88,7 @@ function chunk(type, body) {
 
 // One column per timestamp, one row per actual LED. White ticks mark cue starts.
 export function preview(bundle, start, end, bars = 4) {
-  const show = compile(bundle.timeline, bundle.score, Number(bars));
+  const show = playable(bundle.timeline, bundle.score, Number(bars));
   const [a, b] = range(show.duration, start, end);
   const width = 1024,
     stride = 1 + 3 * width;
@@ -97,7 +123,7 @@ export function preview(bundle, start, end, bars = 4) {
 // Bars rise upward from their base. The bar under each frame shows its
 // position in the interval; a white top edge marks the first frame of a cue.
 export function clip(bundle, start, end, frames = 12, bars = 4) {
-  const show = compile(bundle.timeline, bundle.score, Number(bars));
+  const show = playable(bundle.timeline, bundle.score, Number(bars));
   const [a, b] = range(show.duration, start, end);
   frames = Number(frames);
   if (!Number.isInteger(frames) || frames < 2 || frames > 48)
@@ -176,8 +202,10 @@ function png(width, height, raw) {
 async function main([action, file, ...args]) {
   if (action === "inspect") return inspect(await timelineFor(file), ...args);
   if (action === "build") {
-    const timeline = await timelineFor(file),
-      score = await json(args[0]);
+    const flag = args.indexOf("--events");
+    const events = flag >= 0 ? args.splice(flag, 2)[1] : undefined;
+    const timeline = await timelineFor(file, events),
+      score = await scoreFor(args[0], timeline);
     if (args[1]) interpretation(await json(args[1]), timeline, score.title);
     return validate({ timeline, score });
   }
@@ -186,12 +214,13 @@ async function main([action, file, ...args]) {
   if (action === "clip") return clip(await json(file), ...args);
   if (action === "check") {
     const bundle = validate(await json(file));
-    const show = compile(bundle.timeline, bundle.score);
+    const show = playable(bundle.timeline, bundle.score, 4);
     return {
       warnings: review(bundle),
       motion: motion(bundle),
-      cues: show.scenes.map(({ name, beat, start }, i) => {
-        const end = show.scenes[i + 1]?.start ?? show.duration;
+      ...(show.stats ? { output: show.stats } : {}),
+      cues: show.scenes.map(({ name, beat, start, end: stop }, i) => {
+        const end = stop ?? show.scenes[i + 1]?.start ?? show.duration;
         let count = 0,
           peak = 0,
           total = 0;

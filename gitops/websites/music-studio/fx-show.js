@@ -3,7 +3,7 @@
 // the room player sends exactly the frames the studio showed. Output limits
 // (mean power and room-wide flashes) apply to the finished frames.
 import { compileProgram, RUNTIME } from "./fx-lang.js";
-import { layout } from "./score.js";
+import { compile, layout } from "./score.js";
 import { LIBRARY } from "./fx-lib.js";
 
 export const STEMS = ["vocals", "bass", "drums", "other"];
@@ -218,10 +218,16 @@ export function compileShow(source, timeline, { bars = 8 } = {}) {
 }
 
 // Compile and bake. Returns the show interface the studio and player use.
-export function createShow(source, timeline, { bars = 8, fps = 40, limits = LIMITS } = {}) {
+// Frames in a show of this length; callers that preallocate (the room
+// player's shared buffer) size it with this.
+export const frameCount = (duration, fps = 40) => Math.floor(duration * fps) + 1;
+
+// frames may be a preallocated buffer; progress(done) reports baked frames.
+export function createShow(source, timeline, { bars = 8, fps = 40, limits = LIMITS, frames: target, progress } = {}) {
   const started = Date.now();
   const { geo, song, program } = compileShow(source, timeline, { bars });
-  const module = new Function("R", "GEO", program.source)(RUNTIME, geo.arrays);
+  const memories = program.memories.map(() => ({ read: new Memory(geo), write: new Memory(geo) }));
+  const module = new Function("R", "GEO", "MEM", program.source)(RUNTIME, geo.arrays, memories);
   const clips = program.clips.map((c, k) => {
     const start = Math.max(0, timeAt(song.grid, c.from)),
       end = Math.min(song.duration, timeAt(song.grid, c.to));
@@ -235,12 +241,14 @@ export function createShow(source, timeline, { bars = 8, fps = 40, limits = LIMI
       idx,
       run: module.clips[k],
       self: program.usesSelf ? [new Memory(geo), new Memory(geo)] : null,
+      memories: memories.filter((_, m) => program.memories[m] === k),
       active: false,
     };
   });
-  const total = Math.floor(song.duration * fps) + 1,
+  const total = frameCount(song.duration, fps),
     size = geo.count * 3;
-  const frames = new Uint8Array(total * size);
+  const frames = target ?? new Uint8Array(total * size);
+  if (frames.length !== total * size) throw Error("The frame buffer does not fit this show");
   const acc = new Float32Array(size);
   const prev = new Memory(geo);
   module.setPrev(prev);
@@ -255,7 +263,10 @@ export function createShow(source, timeline, { bars = 8, fps = 40, limits = LIMI
     for (const c of clips) {
       const on = t >= c.start && t < c.end;
       if (!on) {
-        if (c.active && c.self) c.self.forEach((m) => m.data.fill(0));
+        if (c.active) {
+          c.self?.forEach((m) => m.data.fill(0));
+          for (const m of c.memories) (m.read.data.fill(0), m.write.data.fill(0));
+        }
         c.active = false;
         continue;
       }
@@ -284,6 +295,7 @@ export function createShow(source, timeline, { bars = 8, fps = 40, limits = LIMI
         c.run(c.idx, acc, k, c.self[0], c.self[1].data);
         c.self.reverse();
       } else c.run(c.idx, acc, k, null, null);
+      for (const m of c.memories) [m.read, m.write] = [m.write, m.read];
     }
     for (let v = 0; v < size; v++) {
       const x = acc[v];
@@ -293,28 +305,64 @@ export function createShow(source, timeline, { bars = 8, fps = 40, limits = LIMI
     prev.data.set(acc);
     const out = frames.subarray(q * size, (q + 1) * size);
     lumaTotal += limit(acc, out, flash, t, limits, stats);
+    if (progress && (q + 1) % 200 === 0) progress(q + 1);
   }
   stats.mean = Math.round((lumaTotal / total) * 1000) / 1000;
   stats.bakeMs = Date.now() - started;
-  const levelsAt = (t) => STEMS.map((k) => envValue(song.envs[k], t));
-  const scenes = clips.map(({ name, start, end, from, on, blend }) => ({ name, start, end, beat: from, on, blend, layers: [] }));
-  return {
-    title: program.title,
-    duration: song.duration,
-    fps,
-    fixtures: geo.fixtures,
-    fixtureNames: geo.fixtureNames,
-    positions3d: geo.positions3d,
-    pixels: geo.count,
+  const scenes = clips.map(({ name, start, end, from, on, blend }) => ({ name, start, end, beat: from, on, blend }));
+  return bakedShow(
+    {
+      title: program.title,
+      duration: song.duration,
+      fps,
+      fixtures: geo.fixtures,
+      fixtureNames: geo.fixtureNames,
+      positions3d: geo.positions3d,
+      pixels: geo.count,
+      scenes,
+      stats,
+    },
     frames,
-    scenes,
-    stats,
+    song,
+  );
+}
+
+// Either score form as a playable show: a cue score compiles and a program
+// bakes. Bakes are remembered per score so tools can share one.
+const playables = new WeakMap();
+export function playable(timeline, score, bars = 8) {
+  if (typeof score?.program !== "string") return compile(timeline, score, bars);
+
+  const cached = playables.get(score);
+  if (cached?.timeline === timeline && cached.bars === bars) return cached.show;
+  const show = createShow(score.program, timeline, { bars });
+  playables.set(score, { timeline, bars, show });
+  return show;
+}
+
+// The playable show from baked frames, also used where a worker baked them.
+// song is songSignals(timeline) or the timeline itself.
+export function bakedShow(meta, frames, song) {
+  if (!song.grid) song = songSignals(song);
+  const size = meta.pixels * 3,
+    total = frames.length / size;
+  if (!Number.isInteger(total) || total < 1) throw Error("Baked frames do not match the room");
+  return {
+    ...meta,
+    frames,
     frame(t) {
-      t = Math.max(0, Math.min(Number(t) || 0, song.duration));
-      const q = Math.min(total - 1, Math.floor(t * fps + 1e-6));
+      t = Math.max(0, Math.min(Number(t) || 0, meta.duration));
+      const q = Math.min(total - 1, Math.floor(t * meta.fps + 1e-6));
       let index = 0;
-      for (let k = 0; k < clips.length; k++) if (t >= clips[k].start && t < clips[k].end) index = k;
-      return { rgb: frames.subarray(q * size, (q + 1) * size), index, beat: position(song.grid, t), levels: levelsAt(t) };
+      meta.scenes.forEach((s, k) => {
+        if (t >= s.start && t < s.end) index = k;
+      });
+      return {
+        rgb: frames.subarray(q * size, (q + 1) * size),
+        index,
+        beat: position(song.grid, t),
+        levels: STEMS.map((k) => envValue(song.envs[k], t)),
+      };
     },
   };
 }
@@ -372,10 +420,12 @@ function frameState(song, fps) {
   return update;
 }
 
+// Room level for flash limiting: the mean channel value, as motion.mjs
+// measures it, so the limiter and the review agree.
 const luma = (b) => {
   let s = 0;
-  for (let j = 0; j < b.length; j += 3) s += 0.2126 * b[j] + 0.7152 * b[j + 1] + 0.0722 * b[j + 2];
-  return s / (b.length / 3);
+  for (let j = 0; j < b.length; j++) s += b[j];
+  return s / b.length;
 };
 
 // Cap mean power, then hold back room-wide luminance swings that would make
