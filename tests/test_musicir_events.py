@@ -4,6 +4,8 @@ structural events on the synthetic song of test_musicir_layers."""
 
 import unittest
 
+import numpy as np
+
 from scripts.musicir import events, layers
 from tests.test_musicir_layers import song
 
@@ -52,6 +54,29 @@ class TestEvents(unittest.TestCase):
         for name, points in e.items():
             self.assertRegex(name, events.NAME)
             self.assertEqual(points, sorted(points))
+
+    def test_drum_onsets_are_labelled_by_the_bands_that_rise(self) -> None:
+        fps = 100.0
+        n = 400
+        onset = np.zeros(n)
+        bands = {k: np.zeros(n) for k in ("kick", "snare", "hat")}
+        # A kick at 0.5 s, a snare at 1.5 s, a kick with a hat at 2.5 s and
+        # a kick whose harmonics reach the snare band at 3.5 s.
+        for frame, rises in (
+            (50, {"kick": 1.0}),
+            (150, {"snare": 1.0}),
+            (250, {"kick": 1.0, "hat": 1.0}),
+            (350, {"kick": 1.0, "snare": 0.5}),
+        ):
+            onset[frame] = 1.0
+            for band, value in rises.items():
+                bands[band][frame] = value
+        for band in bands.values():
+            band += 0.01  # a floor, so the 95th percentile is the hits
+        found = events.drum_hits({"fps": np.float32(fps), "onset": onset, **bands})
+        self.assertEqual([t for t, _ in found["kick"]], [0.5, 2.5, 3.5])
+        self.assertEqual([t for t, _ in found["snare"]], [1.5])
+        self.assertEqual([t for t, _ in found["hat"]], [2.5])
 
     def test_names_the_language_cannot_address_are_refused(self) -> None:
         timeline, features = song()

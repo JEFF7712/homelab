@@ -40,6 +40,7 @@ def main(argv: list[str]) -> int:
             (f"/data/timelines/{key}.v2.json", f"{slug}.timeline.json"),
             (f"/data/research/{key}.features.npz", f"{slug}.features.npz"),
             (f"/data/research/{key}.events.json", f"{slug}.audio-events.json"),
+            (f"/data/research/{key}.drums.npz", f"{slug}.drums.npz"),
         ):
             body = pod_file(remote)
             if body:
