@@ -9,6 +9,7 @@ resources:
   - app.yaml
   - scores.yaml
   - fx.yaml
+  - programs.yaml
   - vendor.yaml
   - visual.yaml
   - seating.yaml

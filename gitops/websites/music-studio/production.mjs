@@ -1,5 +1,5 @@
 // Offline tools for an agent or a human author. No model or device connection.
-import { readFile, writeFile } from "node:fs/promises";
+import { readFile, rm, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
 import { compile, inspect, range } from "./score.js";
@@ -100,7 +100,42 @@ export async function publish(bundle, slug, concept) {
   const header = [`// timeline: ${timelineId(bundle.timeline)}`, ...(concept ? [`// concept: ${concept.replace(/\s+/g, " ")}`] : [])];
   const path = new URL(`shows/${slug}.fx`, import.meta.url);
   await writeFile(path, header.join("\n") + "\n" + body);
-  return { path: path.pathname, timeline: timelineId(bundle.timeline) };
+  // Keep only the imported events and signals the program reads, rounded.
+  const { program } = compileShow(bundle.score.program, bundle.timeline);
+  const events = {},
+    signals = {};
+  const rate = 40;
+  for (const { kind, arg } of program.slots) {
+    if (kind === "env" && bundle.timeline.signals?.[arg])
+      signals[arg] = resample(bundle.timeline.signals[arg], bundle.timeline.signals.fps, rate);
+    else if (kind !== "env" && kind !== "label" && bundle.timeline.events?.[arg])
+      events[arg] = bundle.timeline.events[arg].map(([t, s = 1]) => [Math.round(t * 1000) / 1000, Math.round(s * 100) / 100]);
+  }
+  const data = new URL(`shows/${slug}.data.json`, import.meta.url);
+  if (Object.keys(signals).length) signals.fps = rate;
+  if (Object.keys(events).length || Object.keys(signals).length)
+    await writeFile(
+      data,
+      JSON.stringify({ ...(Object.keys(events).length ? { events } : {}), ...(Object.keys(signals).length ? { signals } : {}) }) + "\n",
+    );
+  else await rm(data, { force: true });
+  return { path: path.pathname, timeline: timelineId(bundle.timeline), events: Object.keys(events), signals: Object.keys(signals) };
+}
+
+// A base64 uint8 envelope at another rate, keeping each frame's peak:
+// the strips show nothing finer than their frame rate.
+function resample(b64, from, to) {
+  const data = Buffer.from(b64, "base64");
+  if (from <= to) return b64;
+  const out = Buffer.alloc(Math.ceil((data.length * to) / from));
+  for (let k = 0; k < out.length; k++) {
+    const a = Math.floor((k * from) / to),
+      b = Math.max(a + 1, Math.floor(((k + 1) * from) / to));
+    let peak = 0;
+    for (let q = a; q < Math.min(b, data.length); q++) peak = Math.max(peak, data[q]);
+    out[k] = peak;
+  }
+  return out.toString("base64");
 }
 
 // Match by musical position. Never accept edits to the shared analysis or clock.

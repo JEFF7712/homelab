@@ -11,7 +11,7 @@ import {
   directorBrief,
   playgroundTimeline,
 } from "./score.js";
-import { compileShow, bakedShow } from "./fx-show.js";
+import { compileShow, bakedShow, withSongData } from "./fx-show.js";
 import { room as shared, mode } from "/stage.js";
 const $ = (s) => document.querySelector(s);
 const ctx = $("#map").getContext("2d");
@@ -57,7 +57,12 @@ function bake(timeline, plan) {
   const id = ++bakeCount;
   return new Promise((resolve, reject) => {
     bakes.set(id, { resolve, reject, timeline });
-    baker.postMessage({ id, program: plan.program, timeline, bars });
+    baker.postMessage({
+      id,
+      program: plan.program,
+      timeline: withSongData(timeline, plan),
+      bars,
+    });
   }).then((result) => {
     baked.set(plan, { timeline, show: result });
     return result;
@@ -65,7 +70,8 @@ function bake(timeline, plan) {
 }
 // Check a score without rendering it.
 function validate(timeline, plan) {
-  if (isProgram(plan)) compileShow(plan.program, timeline, { bars });
+  if (isProgram(plan))
+    compileShow(plan.program, withSongData(timeline, plan), { bars });
   else compile(timeline, plan, bars);
 }
 const time = () =>

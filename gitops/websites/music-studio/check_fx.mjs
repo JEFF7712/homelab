@@ -1,11 +1,25 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FxError, reference } from "./fx-lang.js";
-import { compileShow, createShow, LIMITS } from "./fx-show.js";
+import { compileShow, createShow, LIMITS, playable, withSongData } from "./fx-show.js";
 import { playgroundTimeline } from "./score.js";
 import { readdir, readFile } from "node:fs/promises";
 import { timelineId } from "./room-show.mjs";
 import stateside from "./stateside.json" with { type: "json" };
+
+test("a published program brings the events and signals it uses", () => {
+  const timeline = playgroundTimeline(8);
+  const level = Buffer.from(new Uint8Array(320).fill(255)).toString("base64");
+  const score = {
+    program: 'clip(0, END, WHITE * exp(-8 * since("snare")) * env("drums.low"));',
+    events: { snare: [[1, 1]] },
+    signals: { fps: 40, "drums.low": level },
+  };
+  assert.throws(() => compileShow(score.program, timeline), /unknown event 'snare'/);
+  const show = playable(timeline, score);
+  assert.ok(show.frame(1.02).rgb[0] > 100);
+  assert.equal(withSongData(timeline, { program: "" }), timeline);
+});
 
 test("published programs name their recording and compile against it", async () => {
   const known = { [timelineId(stateside)]: stateside };

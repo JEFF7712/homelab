@@ -1425,6 +1425,13 @@ const GRADS = [
   [1, 0, -1], [-1, 0, -1], [0, 1, 1], [0, -1, 1], [0, 1, -1], [0, -1, -1],
 ];
 const fade5 = (t) => t * t * t * (t * (t * 6 - 15) + 10);
+// Gradient components by permutation value, so a lookup never allocates.
+const GX = Int8Array.from({ length: 256 }, (_, p) => GRADS[p % 12][0]),
+  GY = Int8Array.from({ length: 256 }, (_, p) => GRADS[p % 12][1]),
+  GZ = Int8Array.from({ length: 256 }, (_, p) => GRADS[p % 12][2]);
+function corner(p, dx, dy, dz) {
+  return GX[p] * dx + GY[p] * dy + GZ[p] * dz;
+}
 function noise3(x, y, z) {
   const X = Math.floor(x),
     Y = Math.floor(y),
@@ -1435,19 +1442,34 @@ function noise3(x, y, z) {
   const xi = X & 255,
     yi = Y & 255,
     zi = Z & 255;
-  const g = (i, j, k, dx, dy, dz) => {
-    const h = GRADS[PERM[xi + i + PERM[yi + j + PERM[zi + k]]] % 12];
-    return h[0] * dx + h[1] * dy + h[2] * dz;
-  };
+  const a = PERM[zi],
+    b = PERM[zi + 1];
+  const p000 = PERM[xi + PERM[yi + a]],
+    p100 = PERM[xi + 1 + PERM[yi + a]],
+    p010 = PERM[xi + PERM[yi + 1 + a]],
+    p110 = PERM[xi + 1 + PERM[yi + 1 + a]],
+    p001 = PERM[xi + PERM[yi + b]],
+    p101 = PERM[xi + 1 + PERM[yi + b]],
+    p011 = PERM[xi + PERM[yi + 1 + b]],
+    p111 = PERM[xi + 1 + PERM[yi + 1 + b]];
   const u = fade5(x),
     v = fade5(y),
     w = fade5(z);
-  const lerp = (a, b, t) => a + (b - a) * t;
-  const value = lerp(
-    lerp(lerp(g(0, 0, 0, x, y, z), g(1, 0, 0, x - 1, y, z), u), lerp(g(0, 1, 0, x, y - 1, z), g(1, 1, 0, x - 1, y - 1, z), u), v),
-    lerp(lerp(g(0, 0, 1, x, y, z - 1), g(1, 0, 1, x - 1, y, z - 1), u), lerp(g(0, 1, 1, x, y - 1, z - 1), g(1, 1, 1, x - 1, y - 1, z - 1), u), v),
-    w,
-  );
+  const n000 = corner(p000, x, y, z),
+    n100 = corner(p100, x - 1, y, z),
+    n010 = corner(p010, x, y - 1, z),
+    n110 = corner(p110, x - 1, y - 1, z),
+    n001 = corner(p001, x, y, z - 1),
+    n101 = corner(p101, x - 1, y, z - 1),
+    n011 = corner(p011, x, y - 1, z - 1),
+    n111 = corner(p111, x - 1, y - 1, z - 1);
+  const x00 = n000 + (n100 - n000) * u,
+    x10 = n010 + (n110 - n010) * u,
+    x01 = n001 + (n101 - n001) * u,
+    x11 = n011 + (n111 - n011) * u;
+  const y0 = x00 + (x10 - x00) * v,
+    y1 = x01 + (x11 - x01) * v;
+  const value = y0 + (y1 - y0) * w;
   return Math.min(1, Math.max(0, 0.5 + 0.5 * value));
 }
 

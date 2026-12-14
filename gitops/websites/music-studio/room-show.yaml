@@ -16,7 +16,7 @@ spec:
   template:
     metadata:
       annotations:
-        studio.rupan.dev/room: 8514316b5cc2e498a005b98b48eb7710d8b4d0663dfcbc117f73ae7955e91082
+        studio.rupan.dev/room: 7b450a402f70f4878c5f9ac55294b169aab31702ef4ebe3e2e04a4be8651c239
       labels:
         app: room-show
     spec:
@@ -37,6 +37,8 @@ spec:
                   fieldPath: status.hostIP
             - name: PORT
               value: "8081"
+            - name: PROGRAMS
+              value: /programs/programs.json.gz
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -62,6 +64,9 @@ spec:
             - name: app
               mountPath: /app
               readOnly: true
+            - name: programs
+              mountPath: /programs
+              readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -76,6 +81,10 @@ spec:
         - name: app
           configMap:
             name: studio-room
+        # Published effect-language shows, shared with Studio.
+        - name: programs
+          configMap:
+            name: studio-programs
 ---
 apiVersion: v1
 kind: Service

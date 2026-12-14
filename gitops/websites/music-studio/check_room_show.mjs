@@ -11,6 +11,7 @@ import {
   writeFile,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
+import { gzipSync } from "node:zlib";
 import { join } from "node:path";
 import {
   timelineId,
@@ -252,11 +253,13 @@ test("the player starts when launched through ConfigMap-style symlinks", async (
   const outputs = structuredClone(layout);
   for (const c of outputs.controllers) c.address = "127.0.0.1";
   await writeFile(join(data, "room-outputs.json"), JSON.stringify(outputs));
-  await writeFile(join(data, "programs.json"), "{}");
-  for (const name of [...files, "room-outputs.json", "programs.json"])
+  // Published programs arrive gzipped from their own ConfigMap.
+  const programs = join(dir, "programs.json.gz");
+  await writeFile(programs, gzipSync("{}"));
+  for (const name of [...files, "room-outputs.json"])
     await symlink(join("..data", name), join(dir, name));
   const child = spawn(process.execPath, [join(dir, "room-show.mjs")], {
-    env: { ...process.env, PORT: "0" },
+    env: { ...process.env, PORT: "0", PROGRAMS: programs },
   });
   try {
     const [line] = await Promise.race([
