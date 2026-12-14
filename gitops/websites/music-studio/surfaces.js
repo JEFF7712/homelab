@@ -217,15 +217,25 @@ function stone() {
   grain(c, 18);
   return texture(c);
 }
-export function surfaces() {
+// Yield between maps so the page keeps painting while they are woven. Nothing
+// else draws from random() until this resolves, so the sequence is unchanged.
+const breathe = () => new Promise((resolve) => setTimeout(resolve));
+export async function surfaces() {
   seed = 71;
-  const cloth = fabric(),
-    oak = timber(false),
-    floor = timber(true),
-    woven = rug(),
-    quartz = stone(),
-    velvet = textile(false),
-    knit = textile(true);
+  const maps = [];
+  for (const make of [
+    fabric,
+    () => timber(false),
+    () => timber(true),
+    rug,
+    stone,
+    () => textile(false),
+    () => textile(true),
+  ]) {
+    maps.push(make());
+    await breathe();
+  }
+  const [cloth, oak, floor, woven, quartz, velvet, knit] = maps;
   const plaster = canvas();
   plaster.fillStyle = "#f8f6f2";
   plaster.fillRect(0, 0, 512, 512);

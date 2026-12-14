@@ -201,6 +201,30 @@ class MusicStudioTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 server.preview(*args)
 
+    def test_served_assets_are_packaged(self) -> None:
+        spec = importlib.util.spec_from_file_location("studio", SITE / "server.py")
+        assert spec and spec.loader
+        server = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(server)
+        # Mount directory -> generated ConfigMap. /model is a Secret.
+        mounts = {
+            "": "app.yaml",
+            "/scores": "scores.yaml",
+            "/visual": "visual.yaml",
+            "/vendor": "vendor.yaml",
+            "/seating": "seating.yaml",
+            "/furnishings": "furnishings.yaml",
+        }
+        generated = manifests()
+        for route, (path, _) in server.ASSETS.items():
+            directory, _, name = path.rpartition("/")
+            if directory == "/model":
+                continue
+            with self.subTest(route=route):
+                self.assertIn(f"\n  {name}: ", generated[mounts[directory]])
+        # Rehearsal is a mode of the single studio page.
+        self.assertEqual(server.ASSETS["/score"], server.ASSETS["/"])
+
     def test_roommates_and_music_assistant_only(self) -> None:
         stack = json.loads(
             (ROOT / "tofu/cloudflare-access/applications.tf.json").read_text()
