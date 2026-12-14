@@ -38,7 +38,49 @@ API: `GET /timeline?path=<library path>` returns 200 with the timeline,
 202 when it was queued first in line, 404 when the file is not in the
 library and 400 for a path outside it. `POST /queue {"paths": [...]}`
 queues songs for the batch window. `GET /status` reports queue and store
-counts.
+counts. `GET /events?path=` answers the same way with the song's event
+streams (below).
+
+## Event streams
+
+Beside each timeline the worker writes `<hash>.events.v1.json`
+(`eventstreams.py`, the audio parts in `analyzer.event_streams`) for Music
+Studio's effect language (`gitops/websites/music-studio/fx-*.js`):
+
+    {"version": 1, "duration": s,
+     "events": {name: [[seconds, strength 0-1], ...]},
+     "signals": {"fps": 100, name: "<base64 uint8>"}}
+
+| Events | From |
+| --- | --- |
+| kick, snare, hat | onsets of the drums stem, each labelled by the bands (30-120 Hz, 200-3000 Hz, 6-11 kHz) that rise at it against the band's typical hit; a snare must rise more than the kick band |
+| bass, vocal, other | onsets of those stems |
+| hit | full-mix onsets at least half the song's strong ones |
+| phrase, phrase_end | where singing starts and stops; strength is the phrase's loudness |
+| bar, section | downbeats (1.0 where a section starts) and section starts (0.6 when the label was heard before) |
+| drop, build | drops of strength 0.2 or more and the bar that builds into them |
+| stop, surge | a beat far quieter than the beats before it; a jump of 5 dB over four bars |
+
+Signals at 100 frames a second: `vocals`, `bass`, `drums`, `other` share
+one loudness scale (0 is 60 dB below the loudest stem's 99th percentile, 255
+that level); `drums.low`, `drums.mid`, `drums.high` and `other.bright` are
+each scaled to their own 99th percentile; `vocals.pitch` maps MIDI 36-96 to
+1-255 and is 0 when unvoiced. Times are seconds, sorted, merged within
+30 ms; there is no text. A file is about 350 KB.
+
+A song is done with both files. A new song gets both from one demucs pass.
+A song that has a timeline but no events (everything analysed before
+2026-12-14) is a backfill: the worker runs demucs alone and keys the events
+to the stored timeline, which `/claim` hands it. The nightly playlist run
+queues those in a separate backfill queue (`backfill.json`) that runs
+after songs with no timeline, about 45 s each, so the playlists' roughly
+5,000 songs take about eight nights of the batch window. Songs asked for on
+demand still go first. `/status` reports `queued_backfill` and
+`events_done`. The events version is separate from the timeline schema, so
+a new event format backfills without re-running All-In-One. On the 13-song
+research corpus the drum rule put snares on the backbeat in seven songs
+(scripts/musicir, docs/architecture/music-to-light.md); claps and toms can
+still land in snare and kick.
 
 ### Server and GPU worker Job
 

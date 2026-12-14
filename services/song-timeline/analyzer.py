@@ -9,6 +9,7 @@ Dockerfile); nothing is downloaded at runtime.
 
 from __future__ import annotations
 
+import base64
 import os
 import shutil
 from pathlib import Path
@@ -18,8 +19,10 @@ from typing import Any
 import natten_compat  # noqa: F401 - restores the NATTEN names allin1 imports
 import allin1
 import allin1.models.loaders
+from allin1.demix import demix
 
 # isort: on
+import eventstreams
 import librosa
 import numpy as np
 import soundfile
@@ -94,6 +97,147 @@ def onset_strength_at(audio: np.ndarray, sr: int, times: list[float]) -> list[fl
     return strengths
 
 
+# Event streams (eventstreams.py): envelopes at EVENT_SR / EVENT_HOP frames
+# a second, signals resampled to SIGNAL_FPS as uint8. Loudness signals share
+# one scale (LOUDNESS_FLOOR_DB below the loudest stem's 99th percentile up to
+# it), so stems compare; vocal pitch maps MIDI PITCH_RANGE to 1-255, 0 when
+# unvoiced.
+EVENT_SR = 22050
+EVENT_HOP = 256
+DRUM_BANDS = {"kick": (30, 120), "snare": (200, 3000), "hat": (6000, 11000)}
+SIGNAL_FPS = 100
+LOUDNESS_FLOOR_DB = 60.0
+PITCH_RANGE = (36.0, 96.0)
+# Onsets of bass, vocals and other weaker than this share of the stream's
+# 95th percentile are dropped; full-mix onsets this strong are "hit".
+MIN_STRENGTH = 0.15
+HIT_STRENGTH = 0.5
+
+
+def _frames_per_second() -> float:
+    return EVENT_SR / EVENT_HOP
+
+
+def _onsets(envelope: np.ndarray, gap: float) -> list[list[float]]:
+    """[seconds, strength] at an onset envelope's peaks, at least gap apart."""
+    scale = float(np.percentile(envelope, 95)) or 1.0
+    found = librosa.util.peak_pick(
+        envelope,
+        pre_max=3,
+        post_max=3,
+        pre_avg=10,
+        post_avg=10,
+        delta=0.07 * scale,
+        wait=max(1, round(gap * _frames_per_second())),
+    )
+    return [
+        [float(i) / _frames_per_second(), min(1.0, float(envelope[i]) / scale)]
+        for i in found
+        if envelope[i] / scale >= MIN_STRENGTH
+    ]
+
+
+def _at_signal_fps(values: np.ndarray) -> np.ndarray:
+    source = np.arange(len(values)) / _frames_per_second()
+    return np.interp(np.arange(0, source[-1], 1 / SIGNAL_FPS), source, values)
+
+
+def _uint8(values: np.ndarray) -> str:
+    clipped = np.clip(np.round(values), 0, 255).astype(np.uint8)
+    return base64.b64encode(clipped.tobytes()).decode()
+
+
+def event_streams(
+    tracks: dict[str, np.ndarray], sr: int, song: dict[str, Any]
+) -> dict[str, Any]:
+    """The events file (eventstreams.document) for a song's demucs stems and
+    its timeline."""
+    stems = {
+        name: librosa.resample(audio.astype(np.float32), orig_sr=sr, target_sr=EVENT_SR)
+        for name, audio in tracks.items()
+    }
+    fps = _frames_per_second()
+    spectrum = np.abs(librosa.stft(stems["drums"], n_fft=1024, hop_length=EVENT_HOP))
+    freqs = librosa.fft_frequencies(sr=EVENT_SR, n_fft=1024)
+    log = np.log1p(100 * spectrum)
+    bands = {}
+    for name, (low, high) in DRUM_BANDS.items():
+        band = log[(freqs >= low) & (freqs < high)]
+        bands[name] = np.maximum(0.0, np.diff(band, axis=1, prepend=band[:, :1])).sum(
+            axis=0
+        )
+    drum_onset = librosa.onset.onset_strength(
+        y=stems["drums"], sr=EVENT_SR, hop_length=EVENT_HOP
+    )
+    events = eventstreams.drum_hits(drum_onset, bands, fps)
+    for name, key in (("bass", "bass"), ("vocals", "vocal"), ("other", "other")):
+        events[key] = _onsets(
+            librosa.onset.onset_strength(
+                y=stems[name], sr=EVENT_SR, hop_length=EVENT_HOP
+            ),
+            0.08,
+        )
+    mix = sum(stems.values())
+    mix_onset = librosa.onset.onset_strength(y=mix, sr=EVENT_SR, hop_length=EVENT_HOP)
+    events["hit"] = [e for e in _onsets(mix_onset, 0.15) if e[1] >= HIT_STRENGTH]
+    mix_db = librosa.amplitude_to_db(
+        librosa.feature.rms(y=mix, hop_length=EVENT_HOP)[0] + 1e-6
+    )
+    vocal_db = librosa.amplitude_to_db(
+        librosa.feature.rms(y=stems["vocals"], hop_length=EVENT_HOP)[0] + 1e-6
+    )
+    events["phrase"], events["phrase_end"] = eventstreams.phrases(vocal_db, mix_db, fps)
+    events.update(eventstreams.structure(song, mix_db, fps))
+
+    signals: dict[str, Any] = {"fps": SIGNAL_FPS}
+    levels = {
+        name: librosa.amplitude_to_db(
+            librosa.feature.rms(y=audio, hop_length=EVENT_HOP)[0] + 1e-6
+        )
+        for name, audio in stems.items()
+    }
+    top = max(float(np.percentile(v, 99)) for v in levels.values())
+    for name, level in levels.items():
+        signals[name] = _uint8(
+            _at_signal_fps((level - top + LOUDNESS_FLOOR_DB) / LOUDNESS_FLOOR_DB * 255)
+        )
+    for name, label in (
+        ("kick", "drums.low"),
+        ("snare", "drums.mid"),
+        ("hat", "drums.high"),
+    ):
+        smooth = np.convolve(bands[name], np.ones(4) / 4, mode="same")
+        signals[label] = _uint8(
+            _at_signal_fps(smooth / (np.percentile(smooth, 99) or 1) * 255)
+        )
+    bright = librosa.feature.spectral_centroid(
+        y=stems["other"], sr=EVENT_SR, hop_length=EVENT_HOP
+    )[0]
+    signals["other.bright"] = _uint8(
+        _at_signal_fps(bright / (np.percentile(bright, 99) or 1) * 255)
+    )
+    f0, voiced, _ = librosa.pyin(
+        stems["vocals"],
+        fmin=65,
+        fmax=1000,
+        sr=EVENT_SR,
+        hop_length=EVENT_HOP,
+        frame_length=2048,
+    )
+    low, high = PITCH_RANGE
+    midi = librosa.hz_to_midi(np.where(voiced, f0, np.nan))
+    scaled = np.where(
+        np.isfinite(midi), 1 + (np.clip(midi, low, high) - low) / (high - low) * 254, 0
+    )
+    # Nearest frame, so unvoiced stays 0 rather than blending with a note.
+    source = np.arange(len(scaled)) / fps
+    grid = np.arange(0, source[-1], 1 / SIGNAL_FPS)
+    signals["vocals.pitch"] = _uint8(
+        scaled[np.clip(np.searchsorted(source, grid), 0, len(scaled) - 1)]
+    )
+    return eventstreams.document(song["duration"], events, signals)
+
+
 def read_stems(
     stems: Path,
 ) -> tuple[np.ndarray, np.ndarray, dict[str, np.ndarray], int]:
@@ -116,49 +260,67 @@ def read_stems(
     return low, mix, tracks, rates.pop()
 
 
-def analyze(path: Path, relative: str, work: Path, device: str) -> dict[str, Any]:
-    """The timeline for the file at path (relative is its library path)."""
+def analyze(
+    path: Path,
+    relative: str,
+    work: Path,
+    device: str,
+    known: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """{"timeline", "events"} for the file at path (relative is its library
+    path). With a known timeline (an events backfill) only demucs runs."""
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
     try:
-        result = allin1.analyze(
-            path,
-            model=MODEL,
-            device=device,
-            demix_dir=work / "demix",
-            spec_dir=work / "spec",
-            keep_byproducts=True,
-            multiprocess=False,
-        )
-        low, mix, tracks, sr = read_stems(work / "demix" / "htdemucs" / path.stem)
-        onsets = onset_envelope(mix.astype(np.float32), sr)
-        duration = len(mix) / sr
-        beats = [float(t) for t in result.beats]
-        bpm = float(result.bpm or 0)
-        drums = tracks["drums"].astype(np.float32)
-        middles = [(a + b) / 2 for a, b in zip(beats, beats[1:])]
-        tempo_beats, tempo_bpm, doubled = timeline.undouble(
-            beats,
-            bpm,
-            onset_strength_at(drums, sr, beats),
-            onset_strength_at(drums, sr, middles),
-        )
-        return timeline.build(
-            path=relative,
-            duration=duration,
-            bpm=bpm,
-            beats=beats,
-            downbeats=[float(t) for t in result.downbeats],
-            segments=[
-                timeline.Section(float(s.start), float(s.end), str(s.label))
-                for s in result.segments
-            ],
-            beat_energy=beat_energy(low, sr, beats, bpm),
-            onsets=onsets,
-            stems=stem_levels(tracks, sr),
-            tempo_beats=tempo_beats if doubled else None,
-            tempo_bpm=tempo_bpm if doubled else None,
-        )
+        if known is not None:
+            stem_dir = demix([path], work / "demix", device)[0]
+            _, _, tracks, sr = read_stems(stem_dir)
+            return {"timeline": None, "events": event_streams(tracks, sr, known)}
+        song = _timeline(path, relative, work, device)
+        _, _, tracks, sr = read_stems(work / "demix" / "htdemucs" / path.stem)
+        return {"timeline": song, "events": event_streams(tracks, sr, song)}
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _timeline(path: Path, relative: str, work: Path, device: str) -> dict[str, Any]:
+    """The timeline for the file at path; leaves demucs' stems in work."""
+    result = allin1.analyze(
+        path,
+        model=MODEL,
+        device=device,
+        demix_dir=work / "demix",
+        spec_dir=work / "spec",
+        keep_byproducts=True,
+        multiprocess=False,
+    )
+    low, mix, tracks, sr = read_stems(work / "demix" / "htdemucs" / path.stem)
+    onsets = onset_envelope(mix.astype(np.float32), sr)
+    duration = len(mix) / sr
+    beats = [float(t) for t in result.beats]
+    bpm = float(result.bpm or 0)
+    drums = tracks["drums"].astype(np.float32)
+    middles = [(a + b) / 2 for a, b in zip(beats, beats[1:])]
+    tempo_beats, tempo_bpm, doubled = timeline.undouble(
+        beats,
+        bpm,
+        onset_strength_at(drums, sr, beats),
+        onset_strength_at(drums, sr, middles),
+    )
+    return timeline.build(
+        path=relative,
+        duration=duration,
+        bpm=bpm,
+        beats=beats,
+        downbeats=[float(t) for t in result.downbeats],
+        segments=[
+            timeline.Section(float(s.start), float(s.end), str(s.label))
+            for s in result.segments
+        ],
+        beat_energy=beat_energy(low, sr, beats, bpm),
+        onsets=onsets,
+        stems=stem_levels(tracks, sr),
+        tempo_beats=tempo_beats if doubled else None,
+        tempo_bpm=tempo_bpm if doubled else None,
+    )

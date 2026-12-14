@@ -64,7 +64,7 @@ class TestStore(unittest.TestCase):
 
     def test_batch_queue_survives_a_restart_and_skips_finished_songs(self) -> None:
         self.assertEqual(self.store.ask_batch(["a", "b", "a"]), 2)
-        self.store.save("a", {"version": 1})
+        self.store.save("a", {"version": 1}, {"version": 1, "events": {}})
         restarted = jobs.Store(self.path)
         self.assertEqual(restarted.next(batch_open=True), "b")
         self.assertEqual(restarted.ask_batch(["a"]), 0)
@@ -83,6 +83,56 @@ class TestStore(unittest.TestCase):
         self.store.save("a", {"version": 1})
         status = self.store.status()
         self.assertEqual((status.done, status.queued_batch), (1, 2))
+
+
+class TestEvents(unittest.TestCase):
+    """A song is done with a timeline and an events file; songs that only
+    lack events wait behind songs with no timeline at all."""
+
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.path = Path(self.directory.name)
+        self.store = jobs.Store(self.path)
+
+    def tearDown(self) -> None:
+        self.directory.cleanup()
+
+    def test_timeline_only_songs_backfill_after_new_songs(self) -> None:
+        self.store.save("old", {"version": jobs.SCHEMA_VERSION})
+        self.assertEqual(self.store.ask_batch(["old", "new"]), 2)
+        status = self.store.status()
+        self.assertEqual((status.queued_batch, status.queued_backfill), (1, 1))
+        self.assertEqual(self.store.next(batch_open=True), "new")
+        self.assertEqual(self.store.next(batch_open=True), "old")
+        restarted = jobs.Store(self.path)
+        self.assertEqual(restarted.status().queued_backfill, 0)
+
+    def test_events_and_timeline_are_saved_and_kept_apart(self) -> None:
+        self.store.save("a", {"version": jobs.SCHEMA_VERSION})
+        self.assertFalse(self.store.done("a"))
+        self.store.save("a", None, {"version": jobs.EVENTS_VERSION, "events": {}})
+        self.assertTrue(self.store.done("a"))
+        # A new timeline must not remove the events beside it.
+        self.store.save("a", {"version": jobs.SCHEMA_VERSION, "bpm": 90})
+        self.assertEqual(
+            self.store.events("a"), {"version": jobs.EVENTS_VERSION, "events": {}}
+        )
+        self.assertEqual(self.store.timeline("a")["bpm"], 90)
+        status = self.store.status()
+        self.assertEqual((status.done, status.events_done), (1, 1))
+        self.assertEqual(jobs.Store(self.path).status().events_done, 1)
+        self.assertEqual(self.store.ask_batch(["a"]), 0)
+
+    def test_older_event_versions_count_as_missing_and_are_replaced(self) -> None:
+        self.store.save("a", {"version": jobs.SCHEMA_VERSION})
+        old = self.path / jobs.events_name("a").replace(
+            f".events.v{jobs.EVENTS_VERSION}", ".events.v0"
+        )
+        old.write_text("{}")
+        self.assertFalse(self.store.has_events("a"))
+        self.store.save("a", None, {"events": {}})
+        self.assertFalse(old.exists())
+        self.assertTrue(self.store.has("a"))
 
 
 class TestClaims(unittest.TestCase):

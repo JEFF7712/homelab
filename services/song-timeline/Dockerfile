@@ -72,7 +72,7 @@ RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
   pip install --no-cache-dir --no-index --find-links /wheels /wheels/*.whl
 COPY --from=builder /models /models
 WORKDIR /app
-COPY timeline.py jobs.py natten_compat.py analyzer.py server.py /app/
+COPY timeline.py jobs.py eventstreams.py natten_compat.py analyzer.py server.py /app/
 ENV PYTHONUNBUFFERED=1 \
     HOME=/tmp \
     TORCH_HOME=/models/torch \
