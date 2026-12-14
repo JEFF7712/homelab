@@ -886,7 +886,7 @@ vocal and moving accents in order. Cue beats are increasing zero-based
 indices into the measured beat grid, with null at song start. Opening a v2
 timeline with four stems creates a rule-based starting score. Load the
 timeline before reopening a saved score. Save edits locally before leaving.
-Rehearsal uses the four installed 60-pixel bars (641 visible room pixels).
+Rehearsal uses the eight 60-pixel couch bars (881 visible room pixels).
 Both views omit the unmatched controller address. **Schematic** switches
 the stage to the flat plan and **3D room** back to the model. The **Strips**
 camera looks down on both opposing pairs.
@@ -1292,16 +1292,13 @@ The window pair uses a 52-pixel virtual. LedFx interpolates the
 first 51 pixels in reverse. Dining (119) and counter (179) both start at the
 left when facing them. Select Bars for a front view of the green couch.
 
-Studio simulates the four installed couch bars (641 room pixels). The
-frame keeps slots for the planned eight (881). Each vertical metre has 60 LEDs, ordered left to right and bottom
-to top. Output 1 covers bars 1 and 2 in the planned layout, output 2 covers
-3 and 4, and so on. The current layout centres four bars on the same wall.
-The 26 cm pitch and 1.23 m lower edge are estimates. Studio uses 240 visible
-pixels for the current bars, while the WLED configuration lists 241.
-The simulation leaves the physical controller unchanged.
+Studio always simulates the eight-bar layout (881 room pixels), in both
+Live and Rehearse. Each vertical metre has 60 LEDs, ordered left to right
+and bottom to top. Output 1 covers bars 1 and 2, output 2 covers 3 and 4,
+and so on. The 26 cm pitch and 1.23 m lower edge are estimates. The
+simulation leaves the physical controller unchanged.
 
-Couch bars run as a single Blade Power+ virtual. The frame reserves 480
-RGB slots for bars, with the unused slots zeroed.
+Couch bars run as a single Blade Power+ virtual over all 480 bar pixels.
 
 **Effect** under **Lights** applies Auto, Follow track (Track Auto) or one of
 the ten shared strip effects to every strip. Auto uses
@@ -1324,7 +1321,8 @@ window reflections. Sun angle and intensity are fixed estimates from the
 daylight photos, independent of local time and LED output. The photos
 are reference material only and are never served to browsers.
 
-Studio opens in Lounge. Cinema adds multisample antialiasing, TV and window
+With every light off the room keeps only a faint skylight, so it reads
+near black, in both modes. Studio opens in Lounge. Cinema adds multisample antialiasing, TV and window
 reflections and a higher resolution budget. It is the default with a fine
 pointer and floating-point colour targets. When frames run long the renderer
 lowers its pixel budget, falling back to Performance below about half, and

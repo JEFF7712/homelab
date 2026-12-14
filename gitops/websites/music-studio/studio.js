@@ -3,13 +3,15 @@ import { room, mode } from "/stage.js";
 const $ = (s) => document.querySelector(s);
 const { illuminate, draw: drawRoom, setBars, rails } = await room;
 let areas = new Uint8Array(17);
-// Four couch bars of 60 pixels after the 401 window, dining and counter LEDs.
+// Eight couch bars of 60 pixels after the 401 window, dining and counter LEDs.
 const basePixels = 401,
   barPixels = 60,
-  barCount = 4,
+  barCount = 8,
   frameBytes = (basePixels + barPixels * rails.length) * 3;
 const outputs = ["windows", "dining", "counter", "bars"];
 const live = () => mode() === "live";
+// Skylight left in the room with every light off: near black, as the room is.
+const ambient = 1;
 const playlist = $("#playlist"),
   seek = $("#seek"),
   play = $("#play"),
@@ -513,15 +515,7 @@ for (const id of [
 }
 $("#power").oninput = () => ($("#pct").value = $("#power").value + "%");
 function display() {
-  const rgb = frame.slice();
-  // Shift only the rendered geometry: the four bars sit in the middle slots.
-  const start = 3 * basePixels,
-    shift = 3 * 2 * barPixels,
-    bars = 3 * barCount * barPixels;
-  rgb.copyWithin(start + shift, start, start + bars);
-  rgb.fill(0, start, start + shift);
-  rgb.fill(0, start + shift + bars);
-  illuminate(rgb, 1);
+  illuminate(frame.slice(), 1);
 }
 let lastDraw = performance.now();
 const clockText = $("#time"),
@@ -567,7 +561,7 @@ function draw() {
   if (!remote || !seek.matches(":active")) seek.value = Math.min(t, duration);
   clockText.textContent = stamp(t) + " / " + stamp(duration);
   meter.style.width = samplePower * 100 + "%";
-  drawRoom((now - lastDraw) / 1000, areas, 13);
+  drawRoom((now - lastDraw) / 1000, areas, ambient);
   lastDraw = now;
 }
 // Leaving live pauses playback; coming back resumes it if it was playing.
