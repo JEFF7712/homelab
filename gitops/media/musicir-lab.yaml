@@ -11,8 +11,9 @@ metadata:
   name: musicir-lab
   namespace: media
 spec:
-  # Parked after extracting the 13-song corpus (2026-12-13); set 1 to run.
-  replicas: 0
+  # Running to extract event streams for the corpus (2026-12-14); park
+  # again (replicas: 0) when done.
+  replicas: 1
   strategy:
     type: Recreate
   selector:
