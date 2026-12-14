@@ -65,6 +65,30 @@ refuses it on a digest mismatch; a `.sha256` marker beside each verified file
 skips rehashing on later starts. Check that the GGUF fits the 4 GB cards with
 its projector before making it a default.
 
+## Audio lab
+
+`lab.yaml` is a time-boxed experiment for Music Studio's song
+representations (`docs/architecture/music-to-light.md`): can an
+audio-language model describe songs usefully on a 4 GB card? Deployment
+`audio-lab` holds homelab-05's T600 and 4 GiB of its memory (about all that
+was unrequested on 2026-12-13) and runs nothing by itself. Its init container
+fetches `lab-models.txt` into the shared `models` volume with the same
+digest checks. The image ships `llama-server` but no `llama-mtmd-cli`, so
+start a server by hand and send audio (`input_audio`, base64 WAV or MP3)
+to `/v1/chat/completions` over a port-forward:
+
+```sh
+kubectl -n inference exec deploy/audio-lab -- sh -c 'nohup /app/llama-server \
+  -m /models/music-flamingo/music-flamingo-Q4_0.gguf \
+  --mmproj /models/music-flamingo/mmproj-music-flamingo-bf16.gguf \
+  --fit on --no-mmap -c 12288 --port 8080 >/tmp/server.log 2>&1 &'
+kubectl -n inference port-forward deploy/audio-lab 18090:8080
+```
+
+While it runs, song-timeline's worker Jobs stay pending for the GPU and
+resume when the lab is gone. Delete `lab.yaml`, its kustomization entries and
+`lab-models.txt` to end it; the model files stay on the volume until removed.
+
 ## Operations
 
 ```sh
