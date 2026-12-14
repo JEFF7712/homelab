@@ -15,8 +15,8 @@ import { createMarker } from "./marking.js";
 import { room as shared, mode } from "/stage.js";
 const $ = (s) => document.querySelector(s);
 const ctx = $("#map").getContext("2d");
-// The live room has four couch bars; the plan and the 3D room both use them.
-const bars = 4;
+// The room has eight couch bars; the plan and the 3D room both use them.
+const bars = 8;
 const active = () => mode() === "rehearse";
 const seek = $("#r-seek"),
   editor = $("#editor"),
@@ -264,7 +264,7 @@ function tick(now) {
     if (t >= show.duration || audio?.ended) stop();
     else paint(t);
   }
-  if (visible && room) room.draw(dt, dark, 4);
+  if (visible && room) room.draw(dt, dark, 1);
 }
 // The live room pauses while rehearsing and the other way round.
 addEventListener("studio:mode", () => {
