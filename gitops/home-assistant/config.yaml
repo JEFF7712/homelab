@@ -391,6 +391,15 @@ data:
       # Song timelines (docs/runbooks/song-timeline.md); while the service is
       # down or a song is missing, Music Mode reacts to the audio instead.
       timeline_url: http://song-timeline.media.svc.cluster.local:8890
+      # Authored Music Studio shows on the strips while Music Room Shows is on
+      # (docs/runbooks/shared-music-mode.md#room-shows). Keys are LedFx virtuals.
+      room_show:
+        url: http://room-show.music-studio.svc.cluster.local:8081
+        outputs:
+          living-room-led-strip: windows
+          living-room-8-bar-strip: bars
+          dining-room-strip: dining
+          kitchen-counter-led-strip: counter
       areas:
         - kitchen_ceiling
         - dining_table
@@ -2741,6 +2750,7 @@ data:
     from homeassistant.helpers.discovery import async_load_platform
     from homeassistant.helpers.typing import ConfigType
 
+    from . import roomshow
     from .director import (
         DOMAIN,
         ZONES,
@@ -2844,6 +2854,12 @@ data:
                     vol.Required("library_url"): cv.url,
                     # song-timeline service; without it Music Mode stays reactive.
                     vol.Optional("timeline_url"): cv.url,
+                    # Music Studio room-show player for the shared strips
+                    # (roomshow.py): its URL and each LedFx virtual's output.
+                    vol.Optional("room_show"): {
+                        vol.Required("url"): cv.url,
+                        vol.Required("outputs"): {cv.string: vol.In(roomshow.OUTPUTS)},
+                    },
                     vol.Optional("overrides", default=[]): vol.All(
                         cv.ensure_list, [OVERRIDE_SCHEMA]
                     ),
@@ -2879,6 +2895,15 @@ data:
             },
             lastfm_key=os.environ.get("LASTFM_API_KEY") or None,
             zone=name,
+            # Only the shared spaces' strips are in the room the shows describe.
+            **(
+                {
+                    "room_show_url": conf["room_show"]["url"].rstrip("/"),
+                    "room_outputs": dict(conf["room_show"]["outputs"]),
+                }
+                if not name and "room_show" in conf
+                else {}
+            ),
         )
 
 
@@ -3355,7 +3380,7 @@ data:
     from homeassistant.helpers.storage import Store
     from homeassistant.util.json import json_loads
 
-    from . import choreo
+    from . import choreo, roomshow
     from .metadata import (
         QueuedTrack,
         SongOverride,
@@ -3434,6 +3459,8 @@ data:
     RECCOBEATS_URL = "https://api.reccobeats.com/v1/audio-features"
     LASTFM_URL = "https://ws.audioscrobbler.com/2.0/"
     HTTP_TIMEOUT = aiohttp.ClientTimeout(total=8)
+    # Room-show calls renew a one-second heartbeat; never let one stall the next.
+    ROOM_TIMEOUT = aiohttp.ClientTimeout(total=0.8)
     # LedFx is on the LAN and answers in milliseconds; strip updates wait on each
     # other, so a hung LedFx must not hold the queue for long.
     LEDFX_TIMEOUT = aiohttp.ClientTimeout(total=3)
@@ -3525,6 +3552,10 @@ data:
         other_players: dict[str, OtherPlayer] = field(default_factory=dict)
         # The song-timeline service (docs/runbooks/song-timeline.md), or None.
         timeline_url: str | None = None
+        # The Music Studio room-show player (roomshow.py), or None, and which
+        # room output each LedFx virtual it can drive is.
+        room_show_url: str | None = None
+        room_outputs: dict[str, str] = field(default_factory=dict)
         lastfm_key: str | None = field(default=None, repr=False)
         # "" for the shared spaces; another zone's slug names its sensor,
         # controls and their dispatcher signal.
@@ -3728,6 +3759,15 @@ data:
             # The followed player, and whether its own LedFx shows the look.
             self.followed = config.player
             self.external_ledfx = False
+            # Music Room Shows: off until the room is commissioned. While a show
+            # runs, the player drives the covered strips and LedFx stands aside.
+            self.room_shows = False
+            self.room_show_active = False
+            self.room_show_status = "off"
+            self._show_id: str | None = None
+            self._room_task: asyncio.Task[None] | None = None
+            self._room_failures = 0
+            self._room_refusal = ""
 
         def entity_name(self, name: str) -> str:
             """A control's name: "Music Mode Colour", "Bedroom Music Mode Colour"."""
@@ -3752,6 +3792,10 @@ data:
             if self._is_on(self.config.enabled):
                 self.schedule(force=True)
                 self._start_audio()
+            if self.config.room_show_url is not None:
+                self._room_task = self.hass.async_create_background_task(
+                    self._room_loop(), "music_director room show"
+                )
 
         def _start_audio(self) -> None:
             if self._audio_task is None or self._audio_task.done():
@@ -3973,6 +4017,10 @@ data:
                     task.cancel()
             self._timeline_task = self._align_task = None
             self.follower = None
+            # The room loop releases a running show on its next step.
+            self._room_failures = 0
+            self._room_refusal = ""
+            self._show_id = None
             self._sign_hold = False
             self.section_label = ""
             self.vocals = None
@@ -4019,6 +4067,10 @@ data:
                     self.follower = choreo.Follower(body, neon)
                     self.timeline_status = "syncing"
                     _LOGGER.info("Timeline for %s", key.replace("\n", " - "))
+                    if self.config.room_show_url is not None:
+                        show = await self._room_lookup(body)
+                        if self._track_key == key:
+                            self._show_id = show
                     break
                 self.timeline_status = {202: "analysing", 404: "not in library"}.get(
                     status, "unavailable"
@@ -4438,6 +4490,15 @@ data:
                     await self._send(virtual, decision)
 
         def _active_strips(self) -> list[str]:
+            """The strips LedFx drives: taking part, not paused for the matrix's
+            vinyl and not handed to a running room show."""
+            return [
+                virtual
+                for virtual in self._taking_part()
+                if not (self.room_show_active and virtual in self.config.room_outputs)
+            ]
+
+        def _taking_part(self) -> list[str]:
             return [
                 virtual
                 for toggle, virtual in self.config.strips.items()
@@ -4508,7 +4569,7 @@ data:
                     decision is not None
                     and self._is_on(self.config.enabled)
                     and self._is_on(toggle)
-                    and not self._vinyl(virtual)
+                    and virtual in self._active_strips()
                     and not self.ledfx_manual
                     and not self.external_ledfx
                 ):
@@ -5261,12 +5322,118 @@ data:
                     # Dark through a drop's build-up bar in neon songs.
                     "neon_sign": neon_sign(decision.palette) and not self._sign_hold,
                     "timeline": self.timeline_status,
+                    "room_show": self.room_show_status,
                     "sync_confidence": self.follower.confidence
                     if self.follower is not None and self.follower.aligned
                     else None,
                     "gradient": gradient(decision.palette),
                 },
             )
+
+        @callback
+        def set_room_shows(self, enabled: bool) -> None:
+            """Music Room Shows: play authored shows on the strips when in sync."""
+            self.room_shows = enabled
+            async_dispatcher_send(self.hass, self.signal)
+
+        async def _room(self, path: str, payload: dict[str, Any]) -> tuple[int, Any]:
+            """(HTTP status, body) from the room-show player; 0 when unreachable."""
+            assert self.config.room_show_url is not None
+            try:
+                async with self._session.post(
+                    f"{self.config.room_show_url}/{path}",
+                    json=payload,
+                    timeout=ROOM_TIMEOUT,
+                ) as response:
+                    return response.status, await response.json(content_type=None)
+            except (aiohttp.ClientError, TimeoutError, ValueError) as error:
+                _LOGGER.debug("Room show %s failed: %s", path, type(error).__name__)
+                return 0, None
+
+        async def _room_lookup(self, timeline: dict[str, Any]) -> str | None:
+            """The player's id for this song's show, or None."""
+            status, body = await self._room("show", {"timeline": timeline})
+            if status == 200 and isinstance(body, dict) and isinstance(body.get("id"), str):
+                return body["id"]
+            return None
+
+        async def _room_loop(self) -> None:
+            while True:
+                await asyncio.sleep(roomshow.HEARTBEAT_SECONDS)
+                try:
+                    await self._room_step(time.monotonic(), time.time())
+                except asyncio.CancelledError:
+                    raise
+                except Exception:
+                    _LOGGER.exception("Room show step failed")
+
+        async def _room_step(self, now: float, wall: float) -> None:
+            """Start, renew or release the room show for the current state."""
+            player, _ = self._player()
+            follower = self.follower
+            strips = roomshow.covered(self._taking_part(), self.config.room_outputs)
+            reason = roomshow.blocked(
+                switched_on=self.room_shows,
+                music_mode=self._is_on(self.config.enabled),
+                playing=player is not None and player.state == "playing",
+                show=self._show_id,
+                aligned=follower is not None and follower.aligned,
+                ledfx_manual=self.ledfx_manual,
+                external_ledfx=self.external_ledfx,
+                strips=strips,
+            )
+            if reason is None:
+                assert follower is not None and follower.origin is not None
+                if not self.room_show_active:
+                    await self._room_take(strips)
+                status, body = await self._room(
+                    "play",
+                    {
+                        "id": self._show_id,
+                        "origin": roomshow.wall_origin(follower.origin, now, wall),
+                        "brightness": self.brightness_pct / 100,
+                        "outputs": [self.config.room_outputs[v] for v in strips],
+                    },
+                )
+                if status == 200:
+                    self._room_failures = 0
+                    self._set_room_status("playing")
+                    return
+                error = body.get("error") if isinstance(body, dict) else None
+                reason = "player: " + (str(error)[:80] if error else "unreachable")
+                # LedFx can report streaming briefly after its effect is removed;
+                # after a few refusals leave this song to LedFx.
+                self._room_failures += 1
+                if self._room_failures >= roomshow.MAX_REFUSALS:
+                    self._show_id = None
+                    self._room_refusal = reason
+            elif reason == "no show" and self._room_refusal:
+                reason = self._room_refusal
+            if self.room_show_active:
+                await self._room_release(reason)
+            self._set_room_status(reason)
+
+        async def _room_take(self, strips: list[str]) -> None:
+            """Stop LedFx on the strips the show covers."""
+            async with self._strip_lock:
+                self.room_show_active = True
+                for virtual in strips:
+                    self._sent.pop(virtual, None)
+                    await self._ledfx(virtual, "DELETE")
+
+        async def _room_release(self, reason: str) -> None:
+            """Stop the player and give the strips back to LedFx."""
+            self.room_show_active = False
+            await self._room("stop", {"reason": reason})
+            self._reapply()
+
+        def _set_room_status(self, status: str) -> None:
+            if status == self.room_show_status:
+                return
+            self.room_show_status = status
+            _LOGGER.debug("Room show: %s", status)
+            if self._decision is not None and self._is_on(self.config.enabled):
+                self._publish(self._decision)
 
         async def _ledfx(
             self,
@@ -7285,6 +7452,69 @@ data:
 
         def save(self) -> None:
             self._storage.async_delay_save(self.pins.to_data, 1)
+  component.music_director.roomshow.py: |
+    """Room shows: authored Music Studio scores played on the shared strips.
+
+    The room-show player (gitops/websites/music-studio/room-show.mjs) knows
+    which songs have a show by their timeline. While Music Room Shows is on,
+    the playing song has a show and its timeline is in sync, the director
+    hands the covered strips from LedFx to the player and renews the player's
+    lease every second with where song time 0 falls on the wall clock. Any
+    other state releases the strips back to LedFx. Pure decisions; the
+    director does the I/O.
+    """
+
+    from __future__ import annotations
+
+    from collections.abc import Iterable
+
+    HEARTBEAT_SECONDS = 1.0
+    OUTPUTS = ("windows", "bars", "dining", "counter")
+    # Player refusals in a row before the song is left to LedFx.
+    MAX_REFUSALS = 3
+
+
+    def wall_origin(origin: float, monotonic_now: float, wall_now: float) -> float:
+        """Song time 0 (origin, on this host's monotonic clock) as Unix time,
+        for the player on another host. Both hosts keep NTP time."""
+        return wall_now - (monotonic_now - origin)
+
+
+    def covered(active: Iterable[str], outputs: dict[str, str]) -> list[str]:
+        """The taking-part strips (LedFx virtuals) the player can drive."""
+        return [virtual for virtual in active if virtual in outputs]
+
+
+    def blocked(
+        *,
+        switched_on: bool,
+        music_mode: bool,
+        playing: bool,
+        show: str | None,
+        aligned: bool,
+        ledfx_manual: bool,
+        external_ledfx: bool,
+        strips: list[str],
+    ) -> str | None:
+        """Why the room show cannot run now, or None when it can. The reason
+        is published on the Music Mode sensor."""
+        if not switched_on:
+            return "off"
+        if not music_mode:
+            return "music mode off"
+        if ledfx_manual:
+            return "ledfx manual"
+        if external_ledfx:
+            return "another player's ledfx"
+        if not playing:
+            return "not playing"
+        if show is None:
+            return "no show"
+        if not aligned:
+            return "syncing"
+        if not strips:
+            return "no strips"
+        return None
   component.music_director.rules.py: |
     """Choose a LedFx effect for a track from its genre and audio features.
 
@@ -7859,8 +8089,8 @@ data:
           selector:
             boolean:
   component.music_director.switch.py: |
-    """Music Mode Drop Flash (flash the strip when a song drops) and LedFx
-    Manual (leave LedFx to the user)."""
+    """Music Mode Drop Flash (flash the strip when a song drops), LedFx
+    Manual (leave LedFx to the user) and Music Room Shows (play authored shows)."""
 
     from __future__ import annotations
 
@@ -7888,7 +8118,11 @@ data:
         async_add_entities(
             entity
             for director in hass.data[ZONES]
-            for entity in (DropFlash(director), LedFxManual(director))
+            for entity in (
+                DropFlash(director),
+                LedFxManual(director),
+                *([RoomShows(director)] if director.config.room_show_url else []),
+            )
         )
 
 
@@ -7957,6 +8191,42 @@ data:
 
         async def async_turn_off(self, **kwargs: Any) -> None:
             self._director.set_ledfx_manual(False)
+
+
+    class RoomShows(SwitchEntity, RestoreEntity):
+        """While on, a song with an authored Music Studio show plays it on the
+        shared strips once its timeline is in sync; LedFx stands aside on those
+        strips until the song, sync or playback changes."""
+
+        _attr_icon = "mdi:movie-open-play"
+        _attr_should_poll = False
+
+        def __init__(self, director: Director) -> None:
+            self._director = director
+            self._attr_name = director.entity_name("Music Room Shows")
+            self._attr_unique_id = director.unique_id("music_director_room_shows")
+
+        async def async_added_to_hass(self) -> None:
+            await super().async_added_to_hass()
+            last = await self.async_get_last_state()
+            # Off by default until the room is commissioned.
+            if last is not None and last.state == STATE_ON:
+                self._director.set_room_shows(True)
+            self.async_on_remove(
+                async_dispatcher_connect(
+                    self.hass, self._director.signal, self.async_write_ha_state
+                )
+            )
+
+        @property
+        def is_on(self) -> bool:
+            return self._director.room_shows
+
+        async def async_turn_on(self, **kwargs: Any) -> None:
+            self._director.set_room_shows(True)
+
+        async def async_turn_off(self, **kwargs: Any) -> None:
+            self._director.set_room_shows(False)
   component.music_director.sync.py: |
     """Where in the song we are: LedFx's live loudness against the timeline.
 

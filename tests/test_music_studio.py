@@ -11,7 +11,7 @@ from pathlib import Path
 import yaml
 
 from scripts.verifier.websites import MAX_FILE_BYTES
-from scripts.websites.studio import ROOT, SITE, manifests, package
+from scripts.websites.studio import ROOT, SITE, manifests, package, room_outputs
 
 
 class MusicStudioTests(unittest.TestCase):
@@ -92,6 +92,54 @@ class MusicStudioTests(unittest.TestCase):
             ],
             ["studio-model"],
         )
+
+    def test_room_player_targets_only_reserved_strip_controllers(self) -> None:
+        reservations = json.loads((ROOT / "tofu/opnsense/main.tf.json").read_text())[
+            "locals"
+        ]["dhcpv4_reservations"]
+        layout = room_outputs()
+        self.assertEqual(
+            [c["output"] for c in layout["controllers"]],
+            ["windows", "bars", "dining", "counter"],
+        )
+        controllers = json.loads((ROOT / "config/wled/controllers.json").read_text())[
+            "controllers"
+        ]
+        wled = {
+            c["device"]: c["settings"]["hw.led.total"] for c in controllers.values()
+        }
+        for controller in layout["controllers"]:
+            with self.subTest(controller=controller["output"]):
+                self.assertEqual(
+                    controller["address"],
+                    reservations[controller["device"]]["ip_address"],
+                )
+                self.assertEqual(controller["pixels"], wled[controller["device"]])
+        docs = list(yaml.safe_load_all((SITE / "room-show.yaml").read_text()))
+        deployment, service, policy = docs
+        pod = deployment["spec"]["template"]["spec"]
+        container = pod["containers"][0]
+        self.assertTrue(
+            container["image"].startswith(
+                "registry.rupan.dev/upstream/docker.io/library/node@sha256:"
+            )
+        )
+        self.assertFalse(pod.get("hostNetwork", False))
+        # A plain ConfigMap volume: the merge policy vets no projected sources.
+        self.assertEqual(
+            pod["volumes"], [{"name": "app", "configMap": {"name": "studio-room"}}]
+        )
+        self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
+        self.assertEqual(container["securityContext"]["capabilities"]["drop"], ["ALL"])
+        egress = policy["spec"]["egress"]
+        self.assertEqual(
+            egress[1]["toCIDR"],
+            [f"{c['address']}/32" for c in layout["controllers"]],
+        )
+        self.assertEqual(
+            {p["port"] for p in egress[1]["toPorts"][0]["ports"]}, {"80", "4048"}
+        )
+        self.assertEqual(service["spec"]["ports"][0]["port"], 8081)
 
     def test_blender_assets(self) -> None:
         for name, required in {

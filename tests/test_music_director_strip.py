@@ -1042,5 +1042,116 @@ class TestZones(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(bedroom_ledfx.methods(), ["POST", "PUT"])
 
 
+def make_room() -> tuple[Any, Hass, LedFx, list[tuple[str, Any]]]:
+    """A shared director with a room-show player covering the window strip
+    (not the kitchen), playing a song whose timeline is in sync."""
+    hass = Hass()
+    for entity in (ENABLED, STRIP, KITCHEN):
+        hass.states.async_set(entity, "on")
+    hass.states.async_set("media_player.speaker", "playing")
+    config = director.DirectorConfig(
+        player="media_player.speaker",
+        spotify="media_player.spotify",
+        enabled=ENABLED,
+        strips={STRIP: "strip", KITCHEN: "kitchen"},
+        ledfx_url="http://ledfx",
+        library_url="http://library",
+        areas=("kitchen",),
+        effect_select=WINDOW_EFFECT,
+        transition_time=1.5,
+        room_show_url="http://room-show:8081",
+        room_outputs={"strip": "windows"},
+    )
+    music = director.Director(hass, config)  # type: ignore[arg-type]
+    ledfx = LedFx(music)
+    music._ledfx = ledfx
+    calls: list[tuple[str, Any]] = []
+    music.room_reply = (200, {"state": "playing"})
+
+    async def room(path: str, payload: dict[str, Any]) -> tuple[int, Any]:
+        calls.append((path, payload))
+        return music.room_reply if path == "play" else (200, {})
+
+    music._room = room
+    music.room_shows = True
+    music._show_id = "show"
+    music.follower = types.SimpleNamespace(aligned=True, origin=950.0, confidence=0.9)
+    return music, hass, ledfx, calls
+
+
+class TestRoomShows(unittest.IsolatedAsyncioTestCase):
+    async def test_a_synced_show_takes_only_the_covered_strip_from_ledfx(self) -> None:
+        music, hass, ledfx, calls = make_room()
+        await music._apply(song(music))
+        ledfx.calls.clear()
+        ledfx.targets.clear()
+        await music._room_step(1000.0, 1_700_000_000.0)
+        self.assertEqual(ledfx.targets, [("strip", "DELETE")])
+        path, payload = calls[-1]
+        self.assertEqual(path, "play")
+        self.assertEqual(payload["id"], "show")
+        self.assertEqual(payload["origin"], 1_700_000_000.0 - 50.0)
+        self.assertEqual(payload["outputs"], ["windows"])
+        self.assertEqual(music.room_show_status, "playing")
+        # While the show runs LedFx keeps the kitchen and leaves the windows.
+        ledfx.targets.clear()
+        music.brightness_pct = 40
+        await music._apply(music._recompose(music._decision))
+        self.assertEqual([t for t, _ in ledfx.targets], ["kitchen"])
+        await music._strip_on(STRIP, "strip")
+        self.assertEqual([t for t, _ in ledfx.targets], ["kitchen"])
+        # Renewals do not touch LedFx again.
+        await music._room_step(1001.0, 1_700_000_001.0)
+        self.assertEqual([t for t, _ in ledfx.targets], ["kitchen"])
+        self.assertEqual(calls[-1][1]["origin"], 1_700_000_001.0 - 51.0)
+
+    async def test_pausing_stops_the_player_and_gives_the_strip_back(self) -> None:
+        music, hass, ledfx, calls = make_room()
+        await music._apply(song(music))
+        await music._room_step(1000.0, 1_700_000_000.0)
+        ledfx.targets.clear()
+        hass.states.async_set("media_player.speaker", "paused")
+        await music._room_step(1001.0, 1_700_000_001.0)
+        await hass.settle()
+        self.assertEqual(calls[-1], ("stop", {"reason": "not playing"}))
+        self.assertFalse(music.room_show_active)
+        self.assertIn(("strip", "POST"), ledfx.targets)
+        self.assertEqual(music.room_show_status, "not playing")
+
+    async def test_a_new_track_releases_the_show(self) -> None:
+        music, hass, ledfx, calls = make_room()
+        await music._apply(song(music))
+        await music._room_step(1000.0, 1_700_000_000.0)
+        music._drop_timeline()
+        await music._room_step(1001.0, 1_700_000_001.0)
+        self.assertEqual(calls[-1], ("stop", {"reason": "no show"}))
+
+    async def test_repeated_refusals_leave_the_song_to_ledfx(self) -> None:
+        music, hass, ledfx, calls = make_room()
+        await music._apply(song(music))
+        music.room_reply = (409, {"error": "LedFx is streaming to the room"})
+        for second in range(director.roomshow.MAX_REFUSALS + 1):
+            await music._room_step(1000.0 + second, 1_700_000_000.0 + second)
+        await hass.settle()
+        plays = [c for c in calls if c[0] == "play"]
+        self.assertEqual(len(plays), director.roomshow.MAX_REFUSALS)
+        self.assertIsNone(music._show_id)
+        self.assertEqual(
+            music.room_show_status, "player: LedFx is streaming to the room"
+        )
+        self.assertFalse(music.room_show_active)
+        self.assertEqual(ledfx.targets[-1], ("strip", "POST"))
+
+    async def test_nothing_is_sent_while_switched_off(self) -> None:
+        music, hass, ledfx, calls = make_room()
+        music.room_shows = False
+        await music._apply(song(music))
+        ledfx.targets.clear()
+        await music._room_step(1000.0, 1_700_000_000.0)
+        self.assertEqual(calls, [])
+        self.assertEqual(ledfx.targets, [])
+        self.assertEqual(music.room_show_status, "off")
+
+
 if __name__ == "__main__":
     unittest.main()
