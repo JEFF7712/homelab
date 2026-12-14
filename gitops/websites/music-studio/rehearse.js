@@ -5,6 +5,7 @@ import {
   trackTimeline,
 } from "./library.js";
 import { compile, stateside, roomFrame, directorBrief } from "./score.js";
+import { createMarker } from "./marking.js";
 const $ = (s) => document.querySelector(s);
 const ctx = $("#map").getContext("2d");
 const seek = $("#seek"),
@@ -79,6 +80,7 @@ function paint(t) {
   }
   seek.value = t;
   $("#clock").textContent = stamp(t) + " / " + stamp(show.duration);
+  marker.paint(t);
   if (room && visible) {
     const bars = +$("#bars").value;
     room.setBars(bars);
@@ -143,6 +145,35 @@ function jump(t) {
   if (audio) audio.currentTime = t;
   paint(t);
 }
+const marker = createMarker({
+  $,
+  time,
+  jump: (t) => jump(Math.min(Math.max(0, t), show.duration)),
+  duration: () => show?.duration ?? 0,
+  playing: () => playing,
+});
+$("#export").onclick = () =>
+  download(
+    marker.file(),
+    marker.title().replace(/[^\w.-]+/g, "_") + ".moments.json",
+  );
+$("#copy").onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(marker.file());
+    status.textContent = "Moments copied.";
+  } catch {
+    status.textContent = "Copy blocked. Use Save moments.";
+  }
+};
+$("#reset").onclick = () => marker.reset();
+document.addEventListener("keydown", (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey || !show) return;
+  if (e.target.closest?.("input, textarea, select")) return;
+  if (e.key === " " && $("#mark").open) {
+    e.preventDefault();
+    $("#play").click();
+  } else if (marker.key(e)) e.preventDefault();
+});
 const recordings = new Map([
   ["stateside", ["Stateside", "PinkPantheress"]],
   ["reminder", ["Reminder", "The Weeknd"]],
@@ -170,6 +201,7 @@ function install(data, plan, compare = false) {
   if (track !== data) {
     if (show) silent();
     position = 0;
+    marker.load(data, plan.title);
   }
   track = data;
   score = plan;
@@ -398,6 +430,7 @@ function setBlind(active) {
     "#layers",
     "#cues",
     "#edit",
+    "#mark",
     "#catalog",
   ])
     $(selector).hidden = active;

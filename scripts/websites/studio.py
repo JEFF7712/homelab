@@ -57,7 +57,15 @@ def manifests() -> dict[str, str]:
     )
     scores = config_map(
         "studio-scores",
-        ("score.html", "score.js", "rehearse.js", "stateside.json", "shows.json"),
+        (
+            "score.html",
+            "score.js",
+            "rehearse.js",
+            "marking.js",
+            "moments.js",
+            "stateside.json",
+            "shows.json",
+        ),
     )
     visual = config_map(
         "studio-visual",

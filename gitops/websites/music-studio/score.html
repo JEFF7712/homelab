@@ -163,6 +163,57 @@
       border-radius: 10px;
       padding: 9px;
     }
+    #marks {
+      height: 36px;
+      border-radius: 8px;
+      margin: 8px 0;
+      cursor: pointer;
+    }
+    #moments {
+      max-height: 22em;
+      overflow: auto;
+      display: grid;
+      gap: 4px;
+      margin: 8px 0;
+    }
+    #moments div {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      flex-wrap: wrap;
+      padding: 4px 8px;
+      border-radius: 8px;
+      background: #151724;
+    }
+    #moments .accept {
+      background: #183a33;
+    }
+    #moments .reject {
+      opacity: 0.45;
+    }
+    #moments .near {
+      outline: 1px solid #89ebd7;
+    }
+    #moments button {
+      padding: 3px 9px;
+      font-size: 13px;
+    }
+    #moments input {
+      font: inherit;
+      font-size: 13px;
+      flex: 1;
+      min-width: 8em;
+      background: #101019;
+      color: inherit;
+      border: 1px solid #37374c;
+      border-radius: 8px;
+      padding: 3px 8px;
+    }
+    kbd {
+      border: 1px solid #37374c;
+      border-radius: 5px;
+      padding: 0 5px;
+    }
     #trial {
       margin-top: 12px;
       padding: 14px;
@@ -201,7 +252,7 @@
     <p>
       Search local tracks. Select a recording for a section-based draft.
       First-time analysis may take a few minutes. Browser audio supports up to
-      five minutes.
+      ten minutes.
     </p>
     <form class="controls" id="search">
       <input
@@ -286,6 +337,30 @@
     tab.</output
   >
   <div id="cues"></div>
+  <details id="mark">
+    <summary>Mark moments</summary>
+    <p>
+      Play the matching recording and confirm the moments the lights must catch.
+      Detectors propose candidates (ticks above the list). Press
+      <kbd>Y</kbd> to accept the candidate you just heard, <kbd>N</kbd> to
+      reject it, <kbd>M</kbd> to add a moment they missed, <kbd>C</kbd> to mark
+      the climax and <kbd>Z</kbd> to undo. Space plays and pauses. Progress
+      stays in this tab; save the file when you finish.
+    </p>
+    <canvas
+      id="marks"
+      width="1200"
+      height="36"
+      aria-label="Candidate moments"
+    ></canvas>
+    <output id="tally"></output>
+    <div id="moments"></div>
+    <div class="controls">
+      <button id="export">Save moments</button>
+      <button id="copy">Copy moments</button>
+      <button id="reset">Start over</button>
+    </div>
+  </details>
   <details id="edit">
     <summary>Edit choreography</summary>
     <p>
