@@ -52,6 +52,8 @@ spec:
             - {name: CANVAS_SYNC_INTERVAL, value: '1800'}
             - {name: CANVAS_MAX_FILE_MB, value: '50'}
             - {name: CANVAS_FILES_BUDGET_GB, value: '8'}
+            # The student's own submission and comment PDFs; this volume is private.
+            - {name: CANVAS_CACHE_SUBMISSIONS, value: '1'}
             - {name: CANVAS_DEPS, value: /deps}
             - {name: CANVAS_NTFY_URL, value: 'http://ntfy-ntfy.observability.svc.cluster.local/canvas'}
             - {name: CANVAS_NTFY_TOKEN_FILE, value: /ntfy/token}
