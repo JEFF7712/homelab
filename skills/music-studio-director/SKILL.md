@@ -20,6 +20,26 @@ The example demonstrates the format. Compose original cues. A brief omits
 the full stem arrays. For pixel previews use the timeline from Save show
 with timeline, extracted with `jq .timeline show.json > timeline.json`.
 
+## Song documents (research corpus)
+
+For the 13 corpus songs in `scripts/musicir/corpus.json`, read the song
+document before composing. It joins the timeline, per-beat stem features
+and public metadata (credits, synced lyrics, meaning) into bar-addressed
+sections, repetition groups with what each return changes, and ranked
+moments. From the repository root:
+
+```sh
+python -m scripts.musicir.document DATA "Flashing Lights"             # overview
+python -m scripts.musicir.document DATA "Flashing Lights" section S5  # drill down
+python -m scripts.musicir.document DATA "Flashing Lights" moments 0.5
+```
+
+DATA comes from `python -m scripts.musicir.fetch_data DATA ENRICHMENT_DIR`
+(features from the MusicIR lab, enrichment from `scripts.musicir.enrich`;
+see `docs/architecture/music-to-light.md`). Trust credits and lyrics over
+anything an audio model said; treat the key as an estimate. Bracketed
+numbers are the zero-based beat indices score cues use.
+
 ## Inspect and compose
 
 - Run `node production.mjs inspect reminder` for the room, sections, drops

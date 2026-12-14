@@ -84,7 +84,14 @@ class TestLayers(unittest.TestCase):
         found = layers.moments(self.timeline, self.grid, self.features, self.sections)
         stops = [m for m in found if m.kind == "stop"]
         self.assertEqual([self.grid.address(m.time) for m in stops], ["24.4"])
-        self.assertIn("drums in", [m.kind for m in found])
+        # The last chorus's surge, section change and drums arrive together:
+        # one moment, ranked above any of them alone.
+        entry = next(m for m in found if "drums in" in m.kind)
+        self.assertEqual(entry.kind, "surge + section + drums in")
+        self.assertEqual(self.grid.address(entry.time), "25.1")
+        # Only the stop just before it (the classic drop setup) ranks as high.
+        self.assertIn(entry, found[:2])
+        self.assertEqual({m.kind for m in found[:2]}, {"stop", entry.kind})
 
     def test_key_from_chroma(self) -> None:
         c_major = layers.MAJOR.copy()

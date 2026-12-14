@@ -120,6 +120,11 @@ trigger through only when `area_colors`, `brightness_pct` or
   `gitops/media/navidrome-lookup/lookup.py` for the ConfigMap generator;
   `tests/test_navidrome_lookup.py` keeps them equal): read-only lookup into the Navidrome
   database at `http://navidrome-lookup.media.svc.cluster.local:4534/lookup`.
+  It answers from an in-memory index of the database, read at startup and
+  again at most every 30 minutes when the file changed; `/healthz` reports
+  the indexed track count. Querying the 770 MB file on NFS per request took
+  17-35 s, past the director's 8 s timeout, so until 2026-12-13 no song got
+  library genres, BPM or paths.
 - MusicBrainz and Deezer: keyless public APIs for genres the library does
   not know (Metadata order).
 

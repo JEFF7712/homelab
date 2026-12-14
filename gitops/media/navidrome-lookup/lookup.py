@@ -3,7 +3,13 @@
 
 Serves GET /lookup?isrc=&artist=&title=&duration= and returns the best local
 match with its genres, BPM and ISRCs, so Home Assistant can choose music
-lighting from local tags. The database is opened read-only per request.
+lighting from local tags.
+
+The database (about 770 MB on NFS) is read once into an in-memory index by
+ISRC and cleaned title, and read again at most every REFRESH_SECONDS when it
+has changed. Queries against the file itself took 17 s by title and 35 s by
+ISRC (a JSON scan of every track) in 2026-12, longer than Home Assistant
+waits, so every lookup failed. The index answers in microseconds.
 """
 
 from __future__ import annotations
@@ -11,8 +17,11 @@ from __future__ import annotations
 import argparse
 import json
 import logging
+import os
 import re
 import sqlite3
+import threading
+import time
 import unicodedata
 from dataclasses import dataclass
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -22,6 +31,9 @@ from urllib.parse import parse_qs, urlparse
 logger = logging.getLogger("navidrome_lookup")
 
 DURATION_TOLERANCE_SECONDS = 5.0
+# Navidrome rewrites its WAL on every play, so re-reading on each change
+# would re-read hundreds of MB from NFS all day; new files can wait this long.
+REFRESH_SECONDS = 1800.0
 ARTIST_SEPARATORS = re.compile(
     r"\s*(?:,|&|;|/|•|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b|\band\b)\s*",
     re.IGNORECASE,
@@ -64,7 +76,7 @@ def artist_names(artist: str) -> set[str]:
     return names
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, slots=True)
 class Track:
     title: str
     artist: str
@@ -152,34 +164,98 @@ def best_match(
     return max(ranked, key=lambda entry: entry[0])[1]
 
 
-def _like_prefix(value: str) -> str:
-    escaped = value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
-    return f"{escaped}%"
+def title_key(title: str) -> str:
+    return normalize(clean_title(title))
+
+
+@dataclass(frozen=True)
+class Index:
+    by_isrc: dict[str, tuple[Track, ...]]
+    by_title: dict[str, tuple[Track, ...]]
+    tracks: int
+
+
+def build_index(rows: Any) -> Index:
+    isrcs: dict[str, list[Track]] = {}
+    titles: dict[str, list[Track]] = {}
+    count = 0
+    for row in rows:
+        track = track_from_row(row)
+        count += 1
+        for isrc in track.isrcs:
+            isrcs.setdefault(isrc.strip().upper(), []).append(track)
+        titles.setdefault(title_key(track.title), []).append(track)
+    return Index(
+        {k: tuple(v) for k, v in isrcs.items()},
+        {k: tuple(v) for k, v in titles.items()},
+        count,
+    )
 
 
 class Library:
-    def __init__(self, database: str) -> None:
+    def __init__(self, database: str, refresh: float = REFRESH_SECONDS) -> None:
         self.database = database
+        self.refresh = refresh
+        self._index: Index | None = None
+        self._stamp: tuple[float, ...] = ()
+        self._loaded_at = 0.0
+        self._lock = threading.Lock()
+        self._reloading = False
+        self.reloader: threading.Thread | None = None
 
-    def _query(self, sql: str, params: tuple[Any, ...]) -> list[Track]:
+    def _changed_stamp(self) -> tuple[float, ...]:
+        stamps = []
+        for suffix in ("", "-wal"):
+            try:
+                stamps.append(os.stat(self.database + suffix).st_mtime)
+            except OSError:
+                stamps.append(0.0)
+        return tuple(stamps)
+
+    def _load(self) -> None:
+        stamp = self._changed_stamp()
         uri = f"file:{self.database}?mode=ro"
         connection = sqlite3.connect(uri, uri=True, timeout=5)
         try:
-            rows = connection.execute(sql, params).fetchall()
+            index = build_index(connection.execute(SELECT_ROWS))
         finally:
             connection.close()
-        return [track_from_row(row) for row in rows]
+        self._index, self._stamp, self._loaded_at = index, stamp, time.monotonic()
+        logger.info("indexed %d tracks", index.tracks)
+
+    def _reload(self) -> None:
+        try:
+            self._load()
+        except sqlite3.Error as error:
+            logger.warning("library reload failed, keeping the old index: %s", error)
+        finally:
+            self._reloading = False
+
+    def index(self) -> Index:
+        """The current index; the first call loads it, later calls start a
+        background reload when it is old and the database has changed."""
+        if self._index is None:
+            with self._lock:
+                if self._index is None:
+                    self._load()
+        elif (
+            not self._reloading
+            and time.monotonic() - self._loaded_at >= self.refresh
+            and self._changed_stamp() != self._stamp
+        ):
+            with self._lock:
+                if not self._reloading:
+                    self._reloading = True
+                    self.reloader = threading.Thread(target=self._reload, daemon=True)
+                    self.reloader.start()
+        assert self._index is not None
+        return self._index
 
     def by_isrc(self, isrc: str) -> list[Track]:
-        sql = (
-            f"{SELECT_ROWS} AND EXISTS (SELECT 1 FROM json_each(media_file.tags, "
-            "'$.isrc') WHERE upper(json_extract(value, '$.value')) = ?) LIMIT 20"
-        )
-        return self._query(sql, (isrc.strip().upper(),))
+        return list(self.index().by_isrc.get(isrc.strip().upper(), ()))
 
     def by_title(self, title: str) -> list[Track]:
-        sql = f"{SELECT_ROWS} AND title LIKE ? ESCAPE '\\' LIMIT 200"
-        return self._query(sql, (_like_prefix(clean_title(title)),))
+        return list(self.index().by_title.get(title_key(title), ()))
 
     def lookup(
         self, isrc: str, artist: str, title: str, duration: float | None
@@ -209,7 +285,11 @@ def make_handler(library: Library) -> type[BaseHTTPRequestHandler]:
         def do_GET(self) -> None:
             url = urlparse(self.path)
             if url.path == "/healthz":
-                self._send(200, {"status": "ok"})
+                loaded = library._index
+                self._send(
+                    200,
+                    {"status": "ok", "tracks": loaded.tracks if loaded else None},
+                )
                 return
             if url.path != "/lookup":
                 self._send(404, {"error": "not found"})
@@ -245,6 +325,13 @@ def make_handler(library: Library) -> type[BaseHTTPRequestHandler]:
     return Handler
 
 
+def _warm(library: Library) -> None:
+    try:
+        library.index()
+    except sqlite3.Error as error:
+        logger.warning("initial index failed, retrying on the first lookup: %s", error)
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--database", default="/data/navidrome.db")
@@ -252,9 +339,10 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=4534)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
-    server = ThreadingHTTPServer(
-        (args.listen, args.port), make_handler(Library(args.database))
-    )
+    library = Library(args.database)
+    server = ThreadingHTTPServer((args.listen, args.port), make_handler(library))
+    # Build the index now rather than inside the first request.
+    threading.Thread(target=_warm, args=(library,), daemon=True).start()
     logger.info("serving on %s:%d", args.listen, args.port)
     server.serve_forever()
 

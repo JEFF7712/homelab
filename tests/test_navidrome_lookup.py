@@ -1,7 +1,9 @@
 import json
+import os
 import sqlite3
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -130,6 +132,34 @@ class TestLibrary(unittest.TestCase):
         assert match is not None
         self.assertNotEqual(match.album, "Gone")
 
+    def test_lookups_use_the_index_not_the_file(self) -> None:
+        self.library.lookup("us1", "", "", None)
+        # Reading the 770 MB file per query took up to 35 s on NFS; once
+        # indexed, lookups must not touch it.
+        self.database.unlink()
+        match, matched_by = self.library.lookup("", "egobreak", "Who Knows", 227)
+        self.assertEqual(matched_by, "title")
+        assert match is not None
+        self.assertEqual(match.bpm, 140)
+
+    def test_a_changed_library_is_indexed_again_after_the_refresh(self) -> None:
+        library = Library(str(self.database), refresh=0.0)
+        self.assertEqual(
+            library.lookup("", "New Artist", "New Song", None), (None, None)
+        )
+        connection = sqlite3.connect(self.database)
+        connection.execute(
+            "INSERT INTO media_file VALUES (?,?,?,?,?,?,?,?)",
+            ("New Song", "New Artist", "New", 100.0, 0, "{}", 0, "n.flac"),
+        )
+        connection.commit()
+        connection.close()
+        os.utime(self.database, (time.time() + 5, time.time() + 5))
+        library.index()  # notices the change and reloads in the background
+        assert library.reloader is not None
+        library.reloader.join(timeout=10)
+        self.assertEqual(library.lookup("", "New Artist", "New Song", None)[1], "title")
+
     def test_http_endpoint(self) -> None:
         server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.library))
         thread = threading.Thread(target=server.serve_forever, daemon=True)
@@ -142,7 +172,8 @@ class TestLibrary(unittest.TestCase):
             self.assertEqual(body["matched_by"], "title")
             self.assertEqual(body["match"]["genres"], ["R&B"])
             with urllib.request.urlopen(f"{base}/healthz", timeout=5) as r:
-                self.assertEqual(json.load(r), {"status": "ok"})
+                # Three files are present; the missing one is not indexed.
+                self.assertEqual(json.load(r), {"status": "ok", "tracks": 3})
             with self.assertRaises(urllib.error.HTTPError) as caught:
                 urllib.request.urlopen(f"{base}/lookup?duration=x", timeout=5)
             self.assertEqual(caught.exception.code, 400)

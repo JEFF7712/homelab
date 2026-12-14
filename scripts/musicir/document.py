@@ -38,7 +38,7 @@ def load(data: Path, title: str) -> dict[str, Any]:
         json.loads(enrichment_path.read_text()) if enrichment_path.exists() else {}
     )
     g = layers.grid(timeline)
-    found = layers.sections(timeline, g, features)
+    found = layers.sections(timeline, g, features, enrichment.get("lyrics"))
     return {
         "timeline": timeline,
         "features": features,
@@ -70,9 +70,14 @@ def overview(song: dict[str, Any]) -> str:
     out.append(
         f"{meta.get('album', '')} · {clock(song['timeline']['duration'])} · "
         f"{g.bpm:.0f} BPM{' (beat tracker doubled a half-time count)' if song['timeline'].get('tempo_doubled') else ''}"
-        f" · {g.meter} beats/bar · {len(g.bars)} bars · key {key}"
-        + (" (uncertain)" if sure < 0.05 else "")
+        f" · {g.meter} beats/bar · {len(g.bars)} bars · key estimate {key}"
+        + (" (low confidence)" if sure < 0.05 else "")
     )
+    if g.beats and g.beats[0] > 1.0:
+        out.append(
+            f"0:00-{clock(g.beats[0])} has no tracked beat (free intro); "
+            "address it by seconds."
+        )
     if g.pickup_beats:
         out.append(f"Beat 0 is {g.pickup_beats} beats before bar 1.")
     if g.irregular:
@@ -86,7 +91,8 @@ def overview(song: dict[str, Any]) -> str:
     ]
 
     out.append("## Identity and context (public sources)")
-    styles = sorted(set((dis.get("styles") or []) + (mb.get("genres") or [])[:4]))
+    named = (dis.get("styles") or []) + (mb.get("genres") or [])[:4]
+    styles = list({s.lower(): s for s in named}.values())
     if styles:
         out.append(f"- Styles: {', '.join(styles)}")
     performers = [
@@ -123,7 +129,9 @@ def overview(song: dict[str, Any]) -> str:
     if borrowed:
         out.append(f"- Borrows: {'; '.join(borrowed)}")
     if gen.get("description"):
-        out.append(f"- Meaning (Genius, editorial): {trim(gen['description'])}")
+        # The first paragraphs carry the reading; later ones drift to trivia.
+        meaning = "\n".join(gen["description"].split("\n\n")[:2])
+        out.append(f"- Meaning (Genius, editorial): {trim(meaning, 450)}")
     for name, text in (wiki.get("sections") or {}).items():
         if any(
             w in name.lower()
@@ -150,7 +158,7 @@ def overview(song: dict[str, Any]) -> str:
             else ""
         )
         out.append(
-            f"| {s.id} | {s.group} | {s.label} | {s.first_bar}-{s.last_bar} | {clock(s.start)} | "
+            f"| {s.id} | {s.group} | {s.label}{' (hook)' if s.hook else ''} | {s.first_bar}-{s.last_bar} | {clock(s.start)} | "
             f"[{g.bars[s.first_bar - 1].first_beat}] | {s.words['energy']} | {s.words['density']} | "
             f"{s.words['brightness']} | {s.words['width']} | {vocals} | {s.stems['drums']} | "
             f"{s.stems['bass']} | {s.stems['other']} | {trim(lines[0][1], 60) if lines else ''} |"

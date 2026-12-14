@@ -192,6 +192,34 @@ Uchis's verse in Get You) but misnamed instruments and voices and
 hallucinated hook lyrics. Use public metadata for facts and analysis for
 timing; check any audio-model claim against the credits.
 
+## Song documents (2026-12-13)
+
+`scripts/musicir/extract.py` runs in the parked `media/musicir-lab`
+Deployment (song-timeline image, homelab-05's T600): demucs again, then per
+beat for the mix and each stem the loudness, onset density, brightness,
+noisiness, chroma, MFCC, vocal pitch and stereo width, about 30-80 s a song.
+`layers.py` turns them, the timeline and the public metadata into bar.beat
+addresses, sections described against the song, repetition groups with what
+each return changes and ranked moments; `document.py` renders the overview
+(about 3.5k tokens) and drill-down views, and the director skill points to
+them.
+
+Reviewing all 13 corpus songs shaped the rules. Harmony alone groups a rap
+verse with its hook because one loop runs through the song, so sections group
+only within a role (hook, verse, edge) unless they share sung lines, and a
+section singing a line the song repeats three times is a hook; 80% shared
+lines makes the same part however re-arranged (We Found Love's chorus with
+and without drums). Lyric lines count from half a bar before a section,
+since verses often start on a pickup. Stem entries need a 10 dB gap between
+the on and off levels held for two bars. Events on one beat merge into one
+moment, so a section change with the drums and bass entering outranks each
+alone. The documents then show the late band entrance in Bad Religion, the
+beat switches in Nights and Stargazing, Runaway's drumless coda and the
+drops in All Of The Lights. All-In-One's labels stay unreliable (verse
+lyrics under "chorus", a beat switch called "intro"); the documents show
+both the label and the evidence. The key estimate disagrees with sheet
+music for Flashing Lights and is labelled an estimate.
+
 ## Human interpretation experiment
 
 The first briefs summarize named critical readings. They contain no artist
