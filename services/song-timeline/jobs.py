@@ -1,10 +1,12 @@
-"""Which song to analyse next, and where timelines live.
+"""Which song to analyse next, and where timelines and event streams live.
 
 Songs the director asks for while they play (or are up next) jump the
 queue and run at any hour. Batch songs (posted nightly from the prepared
 playlists) wait for the batch window, so the GPU, CPU and NFS reads stay
-off the evening and the 00:00-02:00 backup window. Pure logic plus small
-JSON files; no torch.
+off the evening and the 00:00-02:00 backup window. A song is done when it
+has a timeline and an events file (eventstreams.py); batch songs that only
+lack events wait in a backfill queue behind songs with no timeline. Pure
+logic plus small JSON files; no torch.
 """
 
 from __future__ import annotations
@@ -17,6 +19,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+from eventstreams import EVENTS_VERSION
 from timeline import SCHEMA_VERSION
 
 # A song that failed this many times is not tried again until it is asked
@@ -69,6 +72,12 @@ def store_name(relative: str) -> str:
     return f"{_key(relative)}.v{SCHEMA_VERSION}.json"
 
 
+def events_name(relative: str) -> str:
+    """The events file beside the timeline; its own version, so a new event
+    format backfills without re-running the timeline."""
+    return f"{_key(relative)}.events.v{EVENTS_VERSION}.json"
+
+
 def _key(relative: str) -> str:
     return hashlib.sha256(relative.encode()).hexdigest()[:32]
 
@@ -77,7 +86,9 @@ def _key(relative: str) -> str:
 class Status:
     queued_now: int
     queued_batch: int
+    queued_backfill: int
     done: int
+    events_done: int
     failed: int
     current: str | None
 
@@ -91,12 +102,16 @@ class Store:
         self._lock = threading.Lock()
         self._now: deque[str] = deque()
         self._batch: deque[str] = deque(self._load("queue.json", []))
+        self._backfill: deque[str] = deque(self._load("backfill.json", []))
         self._failures: dict[str, int] = self._load("failures.json", {})
         self.current: str | None = None
         self._claimed_at = 0.0
         # Counted once: globbing thousands of files over NFS on every
         # /status call took over ten seconds.
-        self._done = sum(1 for _ in directory.glob(f"*.v{SCHEMA_VERSION}.json"))
+        self._done = sum(1 for _ in directory.glob(f"*[0-9a-f].v{SCHEMA_VERSION}.json"))
+        self._events_done = sum(
+            1 for _ in directory.glob(f"*.events.v{EVENTS_VERSION}.json")
+        )
 
     def _load(self, name: str, default: Any) -> Any:
         try:
@@ -119,14 +134,43 @@ class Store:
     def has(self, relative: str) -> bool:
         return (self.directory / store_name(relative)).is_file()
 
-    def save(self, relative: str, timeline: dict[str, Any]) -> None:
+    def events(self, relative: str) -> dict[str, Any] | None:
+        try:
+            return json.loads((self.directory / events_name(relative)).read_text())
+        except (OSError, ValueError):
+            return None
+
+    def has_events(self, relative: str) -> bool:
+        return (self.directory / events_name(relative)).is_file()
+
+    def done(self, relative: str) -> bool:
+        return self.has(relative) and self.has_events(relative)
+
+    def save(
+        self,
+        relative: str,
+        timeline: dict[str, Any] | None,
+        events: dict[str, Any] | None = None,
+    ) -> None:
+        """Store a worker's result: a new timeline, events, or both. Files
+        from older schema or event versions are removed."""
         with self._lock:
-            if not self.has(relative):
-                self._done += 1
-            self._save(store_name(relative), timeline)
-            for old in self.directory.glob(f"{_key(relative)}.*json"):
-                if old.name != store_name(relative):
-                    old.unlink(missing_ok=True)
+            if timeline is not None:
+                if not self.has(relative):
+                    self._done += 1
+                self._save(store_name(relative), timeline)
+                # Older timelines: <key>.json (schema 1) and <key>.v<n>.json;
+                # the events file beside them stays.
+                for old in self.directory.glob(f"{_key(relative)}.*json"):
+                    if old.name != store_name(relative) and ".events." not in old.name:
+                        old.unlink(missing_ok=True)
+            if events is not None:
+                if not self.has_events(relative):
+                    self._events_done += 1
+                self._save(events_name(relative), events)
+                for old in self.directory.glob(f"{_key(relative)}.events.v*.json"):
+                    if old.name != events_name(relative):
+                        old.unlink(missing_ok=True)
             self._failures.pop(relative, None)
             self._save("failures.json", self._failures)
             if relative == self.current:
@@ -156,7 +200,11 @@ class Store:
     def pending(self, batch_open: bool) -> bool:
         """Whether a worker has anything to do now."""
         with self._lock:
-            return bool(self.current or self._now or (batch_open and self._batch))
+            return bool(
+                self.current
+                or self._now
+                or (batch_open and (self._batch or self._backfill))
+            )
 
     def ask_now(self, relative: str) -> None:
         """Queue a song first, whatever the hour; on-demand clears failures."""
@@ -166,18 +214,24 @@ class Store:
                 self._now.append(relative)
 
     def ask_batch(self, paths: list[str]) -> int:
+        """Queue songs for the batch window: those without a timeline first,
+        then (backfill) those that only lack events."""
         with self._lock:
-            known = set(self._batch) | set(self._now)
-            added = [
-                p
-                for p in dict.fromkeys(paths)
-                if p not in known
-                and not self.has(p)
-                and self._failures.get(p, 0) < MAX_FAILURES
-            ]
-            self._batch.extend(added)
+            known = set(self._batch) | set(self._now) | set(self._backfill)
+            added = 0
+            for p in dict.fromkeys(paths):
+                if p in known or self._failures.get(p, 0) >= MAX_FAILURES:
+                    continue
+                if not self.has(p):
+                    self._batch.append(p)
+                elif not self.has_events(p):
+                    self._backfill.append(p)
+                else:
+                    continue
+                added += 1
             self._save("queue.json", list(self._batch))
-            return len(added)
+            self._save("backfill.json", list(self._backfill))
+            return added
 
     def next(self, batch_open: bool) -> str | None:
         """The next song to analyse: on-demand first, batch only in its
@@ -185,18 +239,22 @@ class Store:
         with self._lock:
             while self._now:
                 relative = self._now.popleft()
-                if not self.has(relative):
+                if not self.done(relative):
                     self.current = relative
                     return relative
-            while batch_open and self._batch:
-                relative = self._batch.popleft()
-                self._save("queue.json", list(self._batch))
-                if (
-                    not self.has(relative)
-                    and self._failures.get(relative, 0) < MAX_FAILURES
-                ):
-                    self.current = relative
-                    return relative
+            for queue, name in (
+                (self._batch, "queue.json"),
+                (self._backfill, "backfill.json"),
+            ):
+                while batch_open and queue:
+                    relative = queue.popleft()
+                    self._save(name, list(queue))
+                    if (
+                        not self.done(relative)
+                        and self._failures.get(relative, 0) < MAX_FAILURES
+                    ):
+                        self.current = relative
+                        return relative
             self.current = None
             return None
 
@@ -205,7 +263,9 @@ class Store:
             return Status(
                 queued_now=len(self._now),
                 queued_batch=len(self._batch),
+                queued_backfill=len(self._backfill),
                 done=self._done,
+                events_done=self._events_done,
                 failed=sum(1 for n in self._failures.values() if n >= MAX_FAILURES),
                 current=self.current,
             )

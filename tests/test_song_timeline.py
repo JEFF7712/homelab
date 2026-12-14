@@ -1,6 +1,6 @@
 """Run services/song-timeline's standard-library tests with the repo suite.
 
-timeline.py and jobs.py need no torch; analyzer.py and server.py run only in
+timeline.py, jobs.py and eventstreams.py need no torch; analyzer.py and server.py run only in
 the image, whose release build runs the same tests inside it.
 """
 
@@ -12,8 +12,10 @@ from pathlib import Path
 SERVICE = Path(__file__).resolve().parents[1] / "services" / "song-timeline"
 sys.path.insert(0, str(SERVICE))
 
+from test_eventstreams import TestDrumHits, TestPhrases, TestStructure  # noqa: E402
 from test_jobs import (  # noqa: E402
     TestClaims,
+    TestEvents,
     TestLibraryPaths,
     TestStore,
     TestVersions,
@@ -23,6 +25,10 @@ from test_timeline import TestDrops, TestStems, TestTempo, TestTimeline  # noqa:
 
 __all__ = [
     "TestClaims",
+    "TestDrumHits",
+    "TestEvents",
+    "TestPhrases",
+    "TestStructure",
     "TestDrops",
     "TestLibraryPaths",
     "TestStems",

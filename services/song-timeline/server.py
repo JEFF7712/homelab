@@ -4,9 +4,13 @@ GET  /healthz                  liveness
 GET  /status                   queue and store counts
 GET  /timeline?path=<library>  200 timeline, 202 queued (first in line), 404
                                not in the library, 400 bad path
+GET  /events?path=<library>    200 event streams (eventstreams.py), else as
+                               /timeline
 POST /queue {"paths": [...]}   batch songs for the nightly window
-POST /claim                    (server role) 200 {"path"} for a worker, or 204
-POST /result {"path", "timeline" | "error"}
+POST /claim                    (server role) 200 {"path", "timeline"} for a
+                               worker (the stored timeline when only events
+                               are missing, else null), or 204
+POST /result {"path", "timeline", "events" | "error"}
                                (server role) a worker's finished song
 
 SONG_TIMELINE_ROLE picks the shape:
@@ -97,11 +101,15 @@ def make_handler(
             elif url.path == "/status":
                 self._send(HTTPStatus.OK, asdict(store.status()))
             elif url.path == "/timeline":
-                self._timeline(parse_qs(url.query).get("path", [""])[0])
+                self._serve(parse_qs(url.query).get("path", [""])[0], store.timeline)
+            elif url.path == "/events":
+                self._serve(parse_qs(url.query).get("path", [""])[0], store.events)
             else:
                 self._send(HTTPStatus.NOT_FOUND, {"error": "unknown endpoint"})
 
-        def _timeline(self, raw: str) -> None:
+        def _serve(self, raw: str, read: Any) -> None:
+            """A stored file (timeline or events) for a library path, or 202
+            with the song queued first in line."""
             path = jobs.library_path(LIBRARY, raw)
             if path is None:
                 self._send(
@@ -112,7 +120,7 @@ def make_handler(
                 self._send(HTTPStatus.NOT_FOUND, {"error": "not in the library"})
                 return
             relative = jobs.relative_key(LIBRARY, path)
-            found = store.timeline(relative)
+            found = read(relative)
             if found is not None:
                 self._send(HTTPStatus.OK, found)
                 return
@@ -137,7 +145,12 @@ def make_handler(
                     self.send_response(HTTPStatus.NO_CONTENT)
                     self.end_headers()
                 else:
-                    self._send(HTTPStatus.OK, {"path": relative})
+                    # A song with a timeline only needs its events: the
+                    # worker skips All-In-One and keys events to this one.
+                    self._send(
+                        HTTPStatus.OK,
+                        {"path": relative, "timeline": store.timeline(relative)},
+                    )
                 return
             if worker is None and path == "/result":
                 self._result()
@@ -188,9 +201,20 @@ def make_handler(
                 # A late result for a claim that already expired.
                 self._send(HTTPStatus.CONFLICT, {"error": "not the claimed song"})
                 return
-            if isinstance(body.get("timeline"), dict):
-                store.save(relative, body["timeline"])
-                LOGGER.info("Analysed %s in %s s", relative, body.get("seconds", "?"))
+            timeline = body.get("timeline")
+            events = body.get("events")
+            if isinstance(timeline, dict) or isinstance(events, dict):
+                store.save(
+                    relative,
+                    timeline if isinstance(timeline, dict) else None,
+                    events if isinstance(events, dict) else None,
+                )
+                LOGGER.info(
+                    "Analysed %s (%s) in %s s",
+                    relative,
+                    "timeline and events" if isinstance(timeline, dict) else "events",
+                    body.get("seconds", "?"),
+                )
             else:
                 LOGGER.error("Analysis failed for %s: %s", relative, body.get("error"))
                 store.fail(relative)
@@ -209,10 +233,12 @@ def _device() -> str:
     return "cuda" if torch.cuda.is_available() else "cpu"
 
 
-def _analyze(relative: str, device: str) -> dict[str, Any]:
+def _analyze(
+    relative: str, device: str, known: dict[str, Any] | None = None
+) -> dict[str, Any]:
     import analyzer
 
-    return analyzer.analyze(LIBRARY / relative, relative, WORK, device)
+    return analyzer.analyze(LIBRARY / relative, relative, WORK, device, known)
 
 
 def _in_child(function: Any, *args: Any) -> Any:
@@ -237,7 +263,8 @@ def work_loop(store: jobs.Store, wake: threading.Event) -> None:
             continue
         started = time.monotonic()
         try:
-            store.save(relative, _in_child(_analyze, relative, device))
+            result = _in_child(_analyze, relative, device, store.timeline(relative))
+            store.save(relative, result["timeline"], result["events"])
             LOGGER.info("Analysed %s in %.0f s", relative, time.monotonic() - started)
         except Exception:  # noqa: BLE001 - one bad file must not stop the queue
             LOGGER.exception("Analysis failed for %s", relative)
@@ -360,9 +387,11 @@ def worker_main() -> None:
         relative = claimed["path"]
         started = time.monotonic()
         try:
+            analysed = _in_child(_analyze, relative, device, claimed.get("timeline"))
             result: dict[str, Any] = {
                 "path": relative,
-                "timeline": _in_child(_analyze, relative, device),
+                "timeline": analysed["timeline"],
+                "events": analysed["events"],
                 "seconds": round(time.monotonic() - started),
             }
         except Exception as error:  # noqa: BLE001 - report it, keep working
