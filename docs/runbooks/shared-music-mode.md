@@ -124,7 +124,12 @@ trigger through only when `area_colors`, `brightness_pct` or
   again at most every 30 minutes when the file changed; `/healthz` reports
   the indexed track count. Querying the 770 MB file on NFS per request took
   17-35 s, past the director's 8 s timeout, so until 2026-12-13 no song got
-  library genres, BPM or paths.
+  library genres, BPM or paths. Indexed, a lookup takes 6-25 ms. The index
+  of 125,814 tracks holds about 150 MiB; building it peaked at 494 MiB with
+  the database's page cache, and a reload briefly holds two indexes, hence
+  the 512 MiB limit (128 MiB was OOM-killed on the first build). A change to
+  `lookup.py` restarts the sidecar through the pod annotation
+  `homelab.rupan.dev/lookup-script`, because the ConfigMap has no name hash.
 - MusicBrainz and Deezer: keyless public APIs for genres the library does
   not know (Metadata order).
 
