@@ -81,12 +81,20 @@ to `/v1/chat/completions` over a port-forward:
 kubectl -n inference exec deploy/audio-lab -- sh -c 'nohup /app/llama-server \
   -m /models/music-flamingo/music-flamingo-Q4_0.gguf \
   --mmproj /models/music-flamingo/mmproj-music-flamingo-bf16.gguf \
-  --fit on --no-mmap -c 12288 --port 8080 >/tmp/server.log 2>&1 &'
+  --no-mmproj-offload --fit on -c 8192 -np 1 --cache-ram 0 \
+  --host 127.0.0.1 --port 8080 >/tmp/server.log 2>&1 &'
 kubectl -n inference port-forward deploy/audio-lab 18090:8080
 ```
 
 While it runs, song-timeline's worker Jobs stay pending for the GPU and
-resume when the lab is gone. Delete `lab.yaml`, its kustomization entries and
+resume when the lab is gone, so it is parked at `replicas: 0` between
+experiments; set 1 to run again (the models stay on the volume). In the
+pod, pass `--cache-ram 0 -np 1`: llama-server's default host prompt cache
+kept the first song's audio tokens and pushed the 4 GiB pod into
+thrashing (0.09 tokens/s). `--no-mmproj-offload --fit on -c 8192` fit the
+Q4_0 model at about 7 tokens/s output and 30 tokens/s prompt. This build
+spells `--no-mmap` as `--load-mode none`; that loads every CPU layer into
+anonymous memory and was OOM-killed at 4 GiB, so keep the default mmap. Delete `lab.yaml`, its kustomization entries and
 `lab-models.txt` to end it; the model files stay on the volume until removed.
 
 ## Operations

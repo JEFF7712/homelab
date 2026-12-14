@@ -162,6 +162,36 @@ per claim. Attach a section only when supported. Keep dense arrays outside
 the overview and test [JAMS](https://jams.readthedocs.io/en/stable/) interchange
 for timed annotations before defining a public format.
 
+## Public metadata (2026-12-13)
+
+`python -m scripts.musicir.enrich OUT_DIR` gathers, for the research corpus
+in `scripts/musicir/corpus.json`, the facts audio models get wrong:
+line-synced lyrics (LRCLIB), credits with instruments, writers and samples
+(MusicBrainz by ISRC, Discogs), meaning and per-line annotations (Genius)
+and background and composition sections (Wikipedia). Matching
+(`scripts/musicir/sources.py`) requires the title, a credited artist and
+the duration within 2–3 s, so covers, live versions and other edits are
+refused. Responses are cached under OUT_DIR, which stays outside Git
+because it holds lyrics. Genius and Discogs tokens live in
+`~/.config/musicir/tokens.env` on the agent VM. Last.fm is left out: every
+method answers "Pro Required" (error 33) for the existing key, which also
+leaves music_director's Last.fm genre fallback without data.
+
+The first run matched all 13 corpus songs in every source except Wikipedia
+for KAYTRANADA's 10%. LRCLIB's first hook line in Flashing Lights lands at
+22.4 s against the analysed chorus at 21 s. MusicBrainz credits its string
+section and Dwele, which Music Flamingo heard as synthesizers and a
+female sample.
+
+In the same session an audio lab (`docs/runbooks/inference.md`) ran Music
+Flamingo (pre-2601, Q4_0) on homelab-05's T600 with CPU offload: about
+6 minutes per whole-song pass and 35 s per 20 s section. Whole-song passes
+gave plausible genre, mood and lyrics but invented timestamps. Section
+passes described density and texture and found who sings when (Kali
+Uchis's verse in Get You) but misnamed instruments and voices and
+hallucinated hook lyrics. Use public metadata for facts and analysis for
+timing; check any audio-model claim against the credits.
+
 ## Human interpretation experiment
 
 The first briefs summarize named critical readings. They contain no artist
