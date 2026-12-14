@@ -66,6 +66,13 @@ only choose them. Work in `gitops/websites/music-studio` with Node 24 and set
   Give instruments places (voice on the bars, drums travelling, bass broad).
 - React to the right events: individual hits for accents, `env` for swells,
   phrase and lyric times for the voice. Not every beat needs a flash.
+- Keep the voice a moving band, not a wash: a broad, steady glow turns the
+  bars into one slab for the whole song. Narrow it (`bell(... * 4)` or more),
+  ride `env("vocals.pitch")` and pulse it on `vocal` or `phrase` events.
+- Place clips on the beat numbers in the song document. `drop(i)` and
+  `build(i)` come from the timeline's drop detector, which can disagree with
+  the document: in Nights it finds an extra drop at 2:54, so `drop(0)` is not
+  the 3:56 switch; in We Found Love it finds none.
 - Mean power and room-wide flashes are limited automatically on the final
   frames, so write freely; `check` reports when the limiter had to act.
 

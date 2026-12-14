@@ -118,6 +118,20 @@ Remaining steps, in order:
    publish theirs; published song data overrides served events of the same
    name, keeping each show's reviewed frames.
 
+Shows directed with the tools (2026-12-14), each reviewed with `check`,
+`preview` and `clip` and published with its goldens: *Nights* (the sun going
+down: gold window light, blinks on every stop, a visible sunset before the
+beat switch, then indigo night and a bass tide), *Redbone* (black light: the
+cover's crown of rods as rays fanning from the bars across every wall with
+the slap bass, a pitch-following falsetto, a shadow creeping round the room)
+and *We Found Love* (newsprint-grey verses with a red heartbeat, builds where
+colour seeps back as light climbs the bars, rave drops pumping against the
+kick). Lessons fed back: locals may now shadow builtins (`length`, `count`,
+`floor` kept colliding); broad voice glows flatten the bars into slabs; the
+drop detector's `drop(i)` can miss real drops or count extra ones, so shows use
+the document's beat numbers. Five published shows fill about 165 KB of the
+256 KiB programs ConfigMap.
+
 Engineering round (2026-12-14):
 
 - **Frame regression.** `check_golden.mjs` (run by `tests.test_music_studio`)

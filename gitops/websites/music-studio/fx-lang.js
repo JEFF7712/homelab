@@ -562,13 +562,19 @@ class Compiler {
     scope.vars.set(name, value);
   }
 
-  // Locals and parameters may shadow context names, constants and top-level
-  // definitions, as in JavaScript, but not builtin functions they would hide.
+  // Locals and parameters may shadow anything outside their function, as in
+  // JavaScript (natural names like length, count or floor collided too often);
+  // calling a shadowed builtin then reports that the name is a value.
   // Top-level definitions may shadow nothing.
   taken(name, scope, local = true) {
     for (let s = scope; s; s = s.parent) if (s.vars.has(name)) return true;
-    if (BUILTIN_NAMES.has(name)) return true;
-    return !local && (Object.hasOwn(CONTEXT, name) || Object.hasOwn(CONSTANTS, name) || this.top.has(name));
+    if (local) return false;
+    return (
+      BUILTIN_NAMES.has(name) ||
+      Object.hasOwn(CONTEXT, name) ||
+      Object.hasOwn(CONSTANTS, name) ||
+      this.top.has(name)
+    );
   }
 
   // Compile an expression. Returns { type, js, constant }.

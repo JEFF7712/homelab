@@ -222,7 +222,7 @@ class MusicStudioTests(unittest.TestCase):
             cwd=SITE,
             capture_output=True,
             text=True,
-            timeout=300,
+            timeout=900,
             check=False,
         )
         self.assertEqual(
