@@ -109,9 +109,14 @@ Remaining steps, in order:
    ConfigMap, so roughly eight more fit; serving event files from the
    song-timeline service would lift that limit and give Studio events for
    every analysed song.
-6. Serve MusicIR event files with timelines from the song-timeline service
-   (GET /events, in progress in the song-timeline service); then Studio merges
-   them into library timelines and published shows keep only lyric events.
+6. **Done:** song-timeline serves event files (GET /events, #2855) and the
+   Music Assistant studio library attaches matching ones (version 1, same
+   duration, allowed names only) to the library timelines Studio loads; a
+   song whose events are still queued returns its timeline without them. Save
+   show keeps them, and `production.mjs` keeps events already in a timeline
+   file. Served files have no `lyric` events, so lyric-driven shows still
+   publish theirs; published song data overrides served events of the same
+   name, keeping each show's reviewed frames.
 
 Engineering round (2026-12-14):
 

@@ -39,11 +39,15 @@ async function timelineFor(path, events) {
   } else timeline = await json(path);
   const { version, duration, beats, stems, sections, drops } = timeline;
   const out = { version, duration, beats, stems, sections, drops };
+  // A timeline saved from Studio may already carry the served event streams.
+  if (timeline.events) out.events = timeline.events;
+  if (timeline.signals) out.signals = timeline.signals;
   if (events) {
     const extra = await json(events);
     if (Math.abs(extra.duration - duration) > 0.5)
       throw Error("The events file is for a recording of another length");
-    Object.assign(out, { events: extra.events, signals: extra.signals });
+    out.events = { ...out.events, ...extra.events };
+    out.signals = { ...out.signals, ...extra.signals };
   }
   return out;
 }

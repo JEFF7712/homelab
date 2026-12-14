@@ -130,3 +130,64 @@ class StudioLibraryTests(unittest.IsolatedAsyncioTestCase):
                 await catalog.timeline(key)
             mapping.available = False
             self.assertEqual(await catalog.timeline(key), {"status": "missing"})
+
+    async def test_timeline_carries_matching_event_streams(self) -> None:
+        from unittest.mock import AsyncMock, MagicMock
+
+        path = "Artist/song.flac"
+        mapping = SimpleNamespace(
+            provider_instance="disk",
+            provider_domain="filesystem_local",
+            item_id=path,
+            available=True,
+        )
+        track = SimpleNamespace(provider_mappings=[mapping])
+        mass = SimpleNamespace(
+            music=SimpleNamespace(
+                tracks=SimpleNamespace(get_library_item=AsyncMock(return_value=track))
+            ),
+            get_provider=lambda name: SimpleNamespace(domain="filesystem_local"),
+        )
+        catalog = library.Catalog(mass)
+        key = catalog.remember("track", "library", "27", 180)
+        timeline = {
+            "version": 2,
+            "path": path,
+            "duration": 180.0,
+            "beats": [1, 2],
+            "sections": [],
+            "drops": [],
+            "stems": {},
+        }
+        events = {
+            "version": 1,
+            "duration": 180.2,
+            "events": {"kick": [[1.0, 0.9]], "Bad Name": [[1, 1]]},
+            "signals": {"fps": 100, "drums.low": "AAE=", "x.y.z": "AA=="},
+            "path": "private",
+        }
+        replies = {"/timeline": (200, timeline), "/events": (200, events)}
+
+        def get(url, **kwargs):
+            status, body = replies["/" + url.rsplit("/", 1)[1]]
+            context = MagicMock()
+            response = context.__aenter__.return_value
+            response.status = status
+            response.json = AsyncMock(return_value=body)
+            return context
+
+        client = MagicMock()
+        client.return_value.__aenter__.return_value.get = get
+        with patch.dict(
+            sys.modules, {"aiohttp": SimpleNamespace(ClientSession=client)}
+        ):
+            result = (await catalog.timeline(key))["timeline"]
+            self.assertEqual(result["events"], {"kick": [[1.0, 0.9]]})
+            self.assertEqual(result["signals"], {"fps": 100, "drums.low": "AAE="})
+            self.assertNotIn("private", str(result))
+            # Queued or mismatched event files leave the timeline as it was.
+            replies["/events"] = (202, {"status": "queued"})
+            self.assertNotIn("events", (await catalog.timeline(key))["timeline"])
+            events["duration"] = 175
+            replies["/events"] = (200, events)
+            self.assertNotIn("events", (await catalog.timeline(key))["timeline"])
