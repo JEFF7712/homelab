@@ -413,10 +413,21 @@ function save(includeTimeline) {
     const plan = edited();
     validate(track, plan);
     const { version, duration, beats, stems, sections, drops } = track;
+    // Served event streams travel with the timeline so agents can use them.
+    const { events, signals } = track;
     const data = includeTimeline
       ? JSON.stringify(
           {
-            timeline: { version, duration, beats, stems, sections, drops },
+            timeline: {
+              version,
+              duration,
+              beats,
+              stems,
+              sections,
+              drops,
+              ...(events ? { events } : {}),
+              ...(signals ? { signals } : {}),
+            },
             score: plan,
             audioSha256: library.get(song.value).audioSha256,
           },
