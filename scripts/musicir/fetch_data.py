@@ -49,6 +49,9 @@ def main(argv: list[str]) -> int:
                 enrichment / f"{slug}.enrichment.json", data / f"{slug}.enrichment.json"
             )
             got.append("enrichment")
+        if enrichment and (enrichment / f"{slug}.cover.jpg").exists():
+            shutil.copy(enrichment / f"{slug}.cover.jpg", data / f"{slug}.cover.jpg")
+            got.append("cover")
         print(f"{song['title']}: {', '.join(got) or 'nothing'}")
     return 0
 

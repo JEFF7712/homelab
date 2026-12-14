@@ -39,7 +39,9 @@ def load(data: Path, title: str) -> dict[str, Any]:
     )
     g = layers.grid(timeline)
     found = layers.sections(timeline, g, features, enrichment.get("lyrics"))
+    image = data / f"{slug}.cover.jpg"
     return {
+        "cover": image.resolve() if image.exists() else None,
         "timeline": timeline,
         "features": features,
         "enrichment": enrichment,
@@ -91,6 +93,12 @@ def overview(song: dict[str, Any]) -> str:
     ]
 
     out.append("## Identity and context (public sources)")
+    if song.get("cover"):
+        album = (e.get("cover") or {}).get("album") or meta.get("album", "")
+        out.append(
+            f"- Cover art ({album}): {song['cover']} — look at it; its colours "
+            "and imagery are the song's visual identity unless the music argues otherwise."
+        )
     named = (dis.get("styles") or []) + (mb.get("genres") or [])[:4]
     styles = list({s.lower(): s for s in named}.values())
     if styles:
@@ -147,11 +155,10 @@ def overview(song: dict[str, Any]) -> str:
     )
     out += ["", "## Sections", ""]
     out.append(
-        "| id | group | label | bars | time | beat | energy | density | brightness | width | vocals | drums | bass | other | first lyric |"
+        "| id | group | label | bars | time | beat | energy | density | brightness | width | vocals | drums | bass | other |"
     )
-    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
     for s in found:
-        lines = song["lyrics"].get(s.id) or []
         vocals = s.stems["vocals"] + (
             f" ({s.vocal_register})"
             if s.vocal_register and s.stems["vocals"] != "absent"
@@ -161,7 +168,7 @@ def overview(song: dict[str, Any]) -> str:
             f"| {s.id} | {s.group} | {s.label}{' (hook)' if s.hook else ''} | {s.first_bar}-{s.last_bar} | {clock(s.start)} | "
             f"[{g.bars[s.first_bar - 1].first_beat}] | {s.words['energy']} | {s.words['density']} | "
             f"{s.words['brightness']} | {s.words['width']} | {vocals} | {s.stems['drums']} | "
-            f"{s.stems['bass']} | {s.stems['other']} | {trim(lines[0][1], 60) if lines else ''} |"
+            f"{s.stems['bass']} | {s.stems['other']} |"
         )
     returns = [s for s in found if s.changes]
     if returns:
@@ -181,6 +188,15 @@ def overview(song: dict[str, Any]) -> str:
             + (f" · {m.detail}" if m.detail else "")
             + f" · {m.salience:.2f}"
         )
+    sung = [(s, song["lyrics"].get(s.id) or []) for s in found]
+    if any(lines for _, lines in sung):
+        # Every line, where it is sung: what a section is about is the
+        # strongest cue for what it should look like.
+        out += ["", "## Lyrics (LRCLIB, line starts at bar.beat)", ""]
+        for s, lines in sung:
+            if lines:
+                out.append(f"{s.id} {s.group} {s.label}:")
+                out += [f"  {address} {line}" for address, line in lines]
     annotations = gen.get("annotations") or []
     if annotations:
         out += ["", "## Selected lyric annotations (Genius, community)", ""]
@@ -191,7 +207,7 @@ def overview(song: dict[str, Any]) -> str:
         "## Drill down",
         "",
         (
-            "`bars A B`, `section Sn`, `compare Sa Sb`, `moments [min]`, `lyrics [Sn]` "
+            "`bars A B`, `section Sn`, `compare Sa Sb`, `moments [min]` "
             "(python -m scripts.musicir.document DATA TITLE ...)."
         ),
     ]

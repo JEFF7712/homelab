@@ -37,7 +37,8 @@ python -m scripts.musicir.document DATA "Flashing Lights" moments 0.5
 DATA comes from `python -m scripts.musicir.fetch_data DATA ENRICHMENT_DIR`
 (features from the MusicIR lab, enrichment from `scripts.musicir.enrich`;
 see `docs/architecture/music-to-light.md`). Trust credits and lyrics over
-anything an audio model said; treat the key as an estimate. Bracketed
+anything an audio model said; treat the key as an estimate. Open the cover
+art the document names and look at it before choosing a palette. Bracketed
 numbers are the zero-based beat indices score cues use.
 
 You decide which moments get light. The ranked moments are candidates with
