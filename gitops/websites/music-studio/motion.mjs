@@ -1,12 +1,12 @@
 // Offline motion diagnostics over rendered frames. These are heuristics for
 // revision, not a photosensitivity certification or a perceptual model.
-import { compile } from "./score.js";
+import { playable } from "./fx-show.js";
 
 const rate = 30;
 
 // Room mean brightness at 30 Hz and the mean per-pixel change over 0.5 s.
 export function measure({ timeline, score }, bars = 4) {
-  const show = compile(timeline, score, bars);
+  const show = playable(timeline, score, bars);
   const count = Math.floor(show.duration * rate);
   const mean = new Float64Array(count);
   const change = new Float64Array(count);
@@ -28,29 +28,32 @@ export function measure({ timeline, score }, bars = 4) {
   return { show, mean, change };
 }
 
-// After the WCAG general flash idea: a flash is a room-mean peak standing at
-// least a tenth of full scale above the troughs on both sides within half a
-// second. Flag any second holding more than three. Report each run once.
+// After the WCAG general flash threshold: a flash is a pair of opposite
+// swings in room level of at least a tenth of full scale, measured from the
+// last turning point. Flag any second holding more than three flashes (six
+// swings), counted as the show renderer's limiter counts them. Report each
+// run once.
 export function flashes(mean) {
   const threshold = 25.5;
-  const peaks = [];
-  for (let i = 1; i < mean.length - 1; i++) {
-    if (!(mean[i] > mean[i - 1] && mean[i] >= mean[i + 1])) continue;
-    let left = mean[i],
-      right = mean[i];
-    for (let j = i - 1; j >= Math.max(0, i - rate / 2); j--)
-      left = Math.min(left, mean[j]);
-    for (let j = i + 1; j <= Math.min(mean.length - 1, i + rate / 2); j++)
-      right = Math.min(right, mean[j]);
-    if (mean[i] - Math.max(left, right) >= threshold) peaks.push(i / rate);
+  let extreme = mean[0] ?? 0,
+    direction = 0;
+  const swings = [];
+  for (let i = 1; i < mean.length; i++) {
+    const swing = mean[i] - extreme;
+    if (direction && Math.sign(swing) === direction) extreme = mean[i];
+    else if (Math.abs(swing) >= threshold) {
+      swings.push(i / rate);
+      direction = Math.sign(swing);
+      extreme = mean[i];
+    }
   }
   const runs = [];
-  for (let a = 0, b = 0; b < peaks.length; b++) {
-    while (peaks[b] - peaks[a] >= 1) a++;
-    if (b - a + 1 <= 3) continue;
+  for (let a = 0, b = 0; b < swings.length; b++) {
+    while (swings[b] - swings[a] >= 1) a++;
+    if (b - a + 1 <= 6) continue;
     const last = runs.at(-1);
-    if (last && peaks[a] <= last.end) last.end = peaks[b];
-    else runs.push({ start: peaks[a], end: peaks[b] });
+    if (last && swings[a] <= last.end) last.end = swings[b];
+    else runs.push({ start: swings[a], end: swings[b] });
   }
   return runs;
 }
@@ -60,7 +63,7 @@ export function flashes(mean) {
 export function still({ show, change }, minimum = 8, floor = 1) {
   const out = [];
   for (const [i, cue] of show.scenes.entries()) {
-    const end = show.scenes[i + 1]?.start ?? show.duration;
+    const end = cue.end ?? show.scenes[i + 1]?.start ?? show.duration;
     const a = Math.ceil((cue.start + 1) * rate),
       b = Math.floor(Math.min(end, show.duration - 2) * rate);
     if (end - cue.start < minimum || b - a < rate) continue;

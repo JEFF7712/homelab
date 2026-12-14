@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { setTimeout as delay } from "node:timers/promises";
 import { interpretation } from "./musicir.mjs";
 import { motionIssues } from "./motion.mjs";
+import { playable } from "./fx-show.js";
 import { compile, targets, sources, effects, axes, origins } from "./score.js";
 
 const model = "qwen3-vl-4b";
@@ -181,11 +182,12 @@ export function assemble({ timeline, brief }, response) {
 // Probe inside each cue, away from crossfades. This is a visibility and motion check,
 // not a perceptual brightness model or a reason to eliminate short blackouts.
 export function review({ timeline, score }) {
-  const show = compile(timeline, score);
+  const show = playable(timeline, score, 4);
   const dim = [];
   let peak = 0;
   for (const [i, cue] of show.scenes.entries()) {
-    const length = (show.scenes[i + 1]?.start ?? timeline.duration) - cue.start;
+    const length =
+      (cue.end ?? show.scenes[i + 1]?.start ?? timeline.duration) - cue.start;
     if (length < 5) continue;
     let high = 0;
     for (let j = 1; j <= 16; j++) {

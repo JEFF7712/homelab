@@ -228,6 +228,7 @@ class MusicStudioTests(unittest.TestCase):
         mounts = {
             "": "app.yaml",
             "/scores": "scores.yaml",
+            "/fx": "fx.yaml",
             "/visual": "visual.yaml",
             "/vendor": "vendor.yaml",
             "/seating": "seating.yaml",
@@ -242,6 +243,10 @@ class MusicStudioTests(unittest.TestCase):
                 self.assertIn(f"\n  {name}: ", generated[mounts[directory]])
         # Rehearsal is a mode of the single studio page.
         self.assertEqual(server.ASSETS["/score"], server.ASSETS["/"])
+        # Only the show renderer's worker may evaluate generated code.
+        self.assertIn(server.WORKER, server.ASSETS)
+        self.assertIn("'unsafe-eval'", server.WORKER_POLICY)
+        self.assertIn("default-src 'none'", server.WORKER_POLICY)
 
     def test_roommates_and_music_assistant_only(self) -> None:
         stack = json.loads(
