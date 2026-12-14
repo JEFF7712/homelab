@@ -1126,8 +1126,8 @@ to use duration matching.
 
 The research corpus in the [project plan](../architecture/music-to-light.md)
 needs a listener's answer key: the moments the lights must catch and the
-climax. **Mark moments** on /score proposes candidates from independent
-detectors (`moments.js`): label changes in All-In-One's sections, every
+climax. **Mark moments** in the Rehearse sidebar proposes candidates from
+independent detectors (`moments.js`): label changes in All-In-One's sections, every
 drop the song-timeline service marked however weak, stems coming in or out
 against their own range, stops (a short near-silence inside loud music) and
 overall surges and falls. Candidates within 0.6 s merge; each row lists what
