@@ -11,6 +11,7 @@ loudest passage of the song" than from an absolute dB figure.
 from __future__ import annotations
 
 import itertools
+import re
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -25,9 +26,32 @@ MAJOR = np.array(
 MINOR = np.array(
     [6.33, 2.68, 3.52, 5.38, 2.60, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
 )
-# A stem counts as playing in a bar within this many dB of its own loud level.
-PRESENT_DB = 18.0
+# A stem's level in a section against its own loud level (90th percentile
+# of its bars): full within LEAD_DB, present within PRESENT_DB, faint within
+# FAINT_DB (a soft hook or a filtered pad), else absent.
 LEAD_DB = 6.0
+PRESENT_DB = 14.0
+FAINT_DB = 24.0
+# Stem entries and exits need this gap between the on and off levels and
+# must hold for HOLD_BARS, so a part hovering at one level does not flap.
+ON_DB = 12.0
+OFF_DB = 22.0
+HOLD_BARS = 2
+# A line starting this many bars before a section belongs to it (pickup).
+PICKUP_BARS = 0.5
+# Share of sung lines that makes two sections the same part.
+SAME_LINES = 0.8
+# All-In-One labels that may stand for the same musical role.
+FAMILIES = {
+    "chorus": "hook",
+    "inst": "hook",
+    "solo": "hook",
+    "verse": "verse",
+    "intro": "edge",
+    "outro": "edge",
+    "bridge": "bridge",
+    "break": "break",
+}
 # Sections whose bar-by-bar harmony and timbre match this well repeat.
 REPEAT_SIMILARITY = 0.82
 # Moments: a stop is the mix this far below the bars before it.
@@ -154,13 +178,26 @@ class Section:
     group: str = ""
     changes: list[str] = field(default_factory=list)
     key: str = ""
+    # Normalised lyric lines sung in the section (synced lyrics).
+    lines: frozenset[str] = frozenset()
+    # Whether it sings a line the song repeats at least three times.
+    hook: bool = False
+
+
+def _line(text: str) -> str:
+    return " ".join(re.findall(r"[a-z0-9']+", text.lower()))
 
 
 def sections(
-    timeline: dict[str, Any], g: Grid, f: dict[str, np.ndarray]
+    timeline: dict[str, Any],
+    g: Grid,
+    f: dict[str, np.ndarray],
+    lyrics: dict[str, Any] | None = None,
 ) -> list[Section]:
     """Sections on whole bars, described against the song, with repetition
-    groups (A1, A2', B1 ...) and what changed since the group's first."""
+    groups (A1, A2', B1 ...) and what changed since the group's first.
+    Synced lyrics, when given, mark hooks: shared repeated lines group
+    sections whatever the analyser labelled them."""
     rows = [s for s in timeline["sections"] if s["label"] not in ("start", "end")]
     bars_rms = bar_means(f["mix_rms_db"], g)
     bars_density = bar_means(f["mix_onsets_per_beat"], g)
@@ -208,13 +245,15 @@ def sections(
         for st in STEMS:
             gap = stem_loud[st] - levels[st]
             section.stems[st] = (
-                "absent"
-                if gap > PRESENT_DB
-                else "full"
+                "full"
                 if gap <= LEAD_DB
                 else "present"
+                if gap <= PRESENT_DB
+                else "faint"
+                if gap <= FAINT_DB
+                else "absent"
             )
-        if section.stems[lead] != "absent":
+        if section.stems[lead] in ("full", "present"):
             section.stems[lead] = "lead"
         beats = slice(
             g.bars[first - 1].first_beat,
@@ -226,8 +265,24 @@ def sections(
             section.vocal_register = ("low", "middle", "high")[min(2, int(rank * 3))]
         section.key, _ = key_of(chroma[:, span].mean(axis=1))
         found.append(section)
+    sung = [(r["t"], _line(r["line"])) for r in (lyrics or {}).get("synced", [])]
+    counts: dict[str, int] = {}
+    for _, text in sung:
+        if text:
+            counts[text] = counts.get(text, 0) + 1
+    for section in found:
+        section.lines = frozenset(
+            t for at, t in sung if t and _owner(found, g, at) is section
+        )
+        section.hook = any(counts[t] >= 3 for t in section.lines)
     _group(found, chroma, mfcc, stem_bars)
     return found
+
+
+def _shared_lines(a: Section, b: Section) -> float:
+    if not a.lines or not b.lines:
+        return 0.0
+    return len(a.lines & b.lines) / min(len(a.lines), len(b.lines))
 
 
 def _similarity(a: Section, b: Section, chroma: np.ndarray, mfcc: np.ndarray) -> float:
@@ -252,7 +307,14 @@ def _similarity(a: Section, b: Section, chroma: np.ndarray, mfcc: np.ndarray) ->
             + 1e-9
         )
     )
-    return 0.7 * harmony + 0.3 * timbre
+    return 0.5 * harmony + 0.2 * timbre + 0.3 * _arrangement(a, b)
+
+
+def _arrangement(a: Section, b: Section) -> float:
+    """1 when every stem plays at the same level in both sections."""
+    order = ("absent", "faint", "present", "full", "lead")
+    steps = [abs(order.index(a.stems[s]) - order.index(b.stems[s])) for s in STEMS]
+    return 1.0 - sum(steps) / (len(STEMS) * (len(order) - 1))
 
 
 def _group(
@@ -263,7 +325,22 @@ def _group(
     for section in found:
         best, score = None, REPEAT_SIMILARITY
         for letter, first in letters:
-            s = _similarity(first, section, chroma, mfcc)
+            shared = _shared_lines(first, section)
+            # Loop-based songs repeat one progression throughout, so harmony
+            # alone would call a verse a return of the hook: a different
+            # role needs sung lines in common, and a sung hook never groups
+            # with a section that does not sing it.
+            same_role = FAMILIES.get(first.label, first.label) == FAMILIES.get(
+                section.label, section.label
+            )
+            if first.hook != section.hook or not (same_role or shared >= 0.5):
+                continue
+            # The same sung lines are the same part, however re-arranged.
+            s = (
+                1.0
+                if shared >= SAME_LINES
+                else _similarity(first, section, chroma, mfcc) + 0.3 * shared
+            )
             if s >= score:
                 best, score = (letter, first), s
         if best is None:
@@ -371,18 +448,25 @@ def moments(
             )
     stem_bars = {s: bar_means(f[f"{s}_rms_db"], g) for s in STEMS}
     for st in STEMS:
-        loud = np.percentile(stem_bars[st], 90)
-        on = stem_bars[st] > loud - PRESENT_DB
-        for b in range(1, len(on)):
-            if on[b] != on[b - 1] and (b + 1 >= len(on) or on[b + 1] == on[b]):
-                events.append(
-                    Moment(
-                        g.bars[b].start,
-                        f"{st} {'in' if on[b] else 'out'}",
-                        "",
-                        0.45 if st in ("drums", "vocals") else 0.35,
-                    )
+        levels = stem_bars[st]
+        loud = np.percentile(levels, 90)
+        playing = bool(levels[0] > loud - ON_DB)
+        for b in range(1, len(levels) - HOLD_BARS + 1):
+            ahead = levels[b : b + HOLD_BARS]
+            if not playing and (ahead > loud - ON_DB).all():
+                playing = True
+            elif playing and (ahead < loud - OFF_DB).all():
+                playing = False
+            else:
+                continue
+            events.append(
+                Moment(
+                    g.bars[b].start,
+                    f"{st} {'in' if playing else 'out'}",
+                    "",
+                    0.45 if st in ("drums", "vocals") else 0.35,
                 )
+            )
     for prev, section in itertools.pairwise(found):
         same = prev.group.rstrip("'")[0] == section.group.rstrip("'")[0]
         events.append(
@@ -393,8 +477,40 @@ def moments(
                 0.3 if same else 0.5,
             )
         )
-    events.sort(key=lambda m: (-m.salience, m.time))
-    return events
+    return _merge(events, g)
+
+
+def _merge(events: list[Moment], g: Grid) -> list[Moment]:
+    """One moment per beat: events landing together (a section change, the
+    bass coming in, a surge) are one musical moment, and stronger for it."""
+    by_beat: dict[int, list[Moment]] = {}
+    for m in events:
+        by_beat.setdefault(g.beat_index(m.time), []).append(m)
+    merged = []
+    for together in by_beat.values():
+        together.sort(key=lambda m: -m.salience)
+        lead = together[0]
+        merged.append(
+            Moment(
+                lead.time,
+                " + ".join(dict.fromkeys(m.kind for m in together)),
+                "; ".join(m.detail for m in together if m.detail),
+                min(1.0, lead.salience + 0.12 * (len(together) - 1)),
+            )
+        )
+    merged.sort(key=lambda m: (-m.salience, m.time))
+    return merged
+
+
+def _owner(found: list[Section], g: Grid, time: float) -> Section | None:
+    """The section a sung line belongs to. Lines often start as a pickup up
+    to half a bar before the section's first downbeat (Get You's first verse
+    line at 18.3 s, its bar at 18.6 s), so they count from there."""
+    bar = 60 / max(g.bpm, 1) * g.meter
+    return next(
+        (s for s in reversed(found) if s.start <= time + PICKUP_BARS * bar),
+        found[0] if found else None,
+    )
 
 
 def lyric_lines(
@@ -405,10 +521,7 @@ def lyric_lines(
     for row in (lyrics or {}).get("synced", []):
         if not row["line"]:
             continue
-        owner = next(
-            (s for s in reversed(found) if s.start <= row["t"] + 0.3),
-            found[0] if found else None,
-        )
+        owner = _owner(found, g, row["t"])
         if owner:
             by_section[owner.id].append((g.address(row["t"]), row["line"]))
     return by_section
