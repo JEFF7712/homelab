@@ -11,7 +11,6 @@ import {
   directorBrief,
   playgroundTimeline,
 } from "./score.js";
-import { createMarker } from "./marking.js";
 import { room as shared, mode } from "/stage.js";
 const $ = (s) => document.querySelector(s);
 const ctx = $("#map").getContext("2d");
@@ -112,7 +111,6 @@ function paint(t) {
     );
   }
   seek.value = t;
-  marker.paint(t);
   $("#clock").textContent = stamp(t) + " / " + stamp(show.duration);
   if (room && visible) {
     room.setBars(bars);
@@ -176,33 +174,6 @@ function jump(t) {
   if (audio) audio.currentTime = t;
   paint(t);
 }
-const marker = createMarker({
-  $,
-  time,
-  jump: (t) => jump(Math.min(Math.max(0, t), show.duration)),
-  duration: () => show?.duration ?? 0,
-  playing: () => playing,
-});
-$("#export").onclick = () =>
-  download(
-    marker.file(),
-    marker.title().replace(/[^\w.-]+/g, "_") + ".moments.json",
-  );
-$("#copy").onclick = async () => {
-  try {
-    await navigator.clipboard.writeText(marker.file());
-    status.textContent = "Moments copied.";
-  } catch {
-    status.textContent = "Copy blocked. Use Save moments.";
-  }
-};
-$("#reset").onclick = () => marker.reset();
-// ui.js owns Space and "/"; these keys mark moments while the panel is open.
-document.addEventListener("keydown", (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey || !show) return;
-  if (e.target.closest?.("input, textarea, select")) return;
-  if (marker.key(e)) e.preventDefault();
-});
 const recordings = new Map([
   ["stateside", ["Stateside", "PinkPantheress"]],
   ["reminder", ["Reminder", "The Weeknd"]],
@@ -229,7 +200,6 @@ function install(data, plan, compare = false) {
   const candidate = compile(data, plan, bars);
   if (show && !compare) stop();
   if (track !== data) {
-    marker.load(data, plan.title);
     if (show) silent();
     position = 0;
   }
@@ -479,7 +449,6 @@ function setBlind(active) {
     "#layers",
     "#r-cues",
     "#tools-open",
-    "#mark",
     "#catalog",
   ])
     $(selector).hidden = active;
