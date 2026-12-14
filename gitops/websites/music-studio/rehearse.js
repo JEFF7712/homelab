@@ -12,11 +12,15 @@ import {
   playgroundTimeline,
 } from "./score.js";
 import { createMarker } from "./marking.js";
+import { room as shared, mode } from "/stage.js";
 const $ = (s) => document.querySelector(s);
 const ctx = $("#map").getContext("2d");
-const seek = $("#seek"),
+// The room has eight couch bars; the plan and the 3D room both use them.
+const bars = 8;
+const active = () => mode() === "rehearse";
+const seek = $("#r-seek"),
   editor = $("#editor"),
-  status = $("#status");
+  status = $("#r-status");
 let track,
   show,
   score,
@@ -35,35 +39,58 @@ const stamp = (t) =>
   Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
 
 let room,
-  visible = false;
-const view = $("#view");
-view.onclick = async () => {
-  if (!show) return;
-  view.disabled = true;
-  visible = !visible;
-  $("#room").hidden = !visible;
-  $("#map").hidden = visible;
-  try {
-    if (visible && !room) {
-      view.textContent = "Loading room…";
-      const { createRoom } = await import("/room.js");
-      room = await createRoom({ walking: false, initial: "Strips" });
-    }
-    paint(time());
-  } catch (error) {
+  visible = true;
+shared.then(
+  (ready) => {
+    room = ready;
+    if (show && active()) paint(time());
+  },
+  () => {
     visible = false;
-    $("#room").hidden = true;
-    $("#map").hidden = false;
-    status.textContent = "3D unavailable. " + error.message;
-  } finally {
-    view.textContent = visible ? "Show schematic" : "View in 3D";
-    view.disabled = false;
-  }
+    view.hidden = true;
+    sync();
+  },
+);
+const view = $("#view");
+function sync() {
+  $("#map").hidden = visible || !active();
+  document.body.classList.toggle("plan", !visible);
+  view.textContent = visible ? "Schematic" : "3D room";
+  view.setAttribute("aria-pressed", String(!visible));
+}
+view.onclick = () => {
+  visible = !visible;
+  sync();
+  if (show) paint(time());
 };
+sync();
 const meters = document.querySelectorAll("#levels progress");
+// Saturation outweighs brightness, so white flashes never set the accents.
+function palette(rgb) {
+  const third = Math.ceil(rgb.length / 9) * 3,
+    found = [];
+  for (let start = 0; start < rgb.length; start += third) {
+    let best = 30,
+      pick = null;
+    for (let i = start; i < Math.min(rgb.length, start + third); i += 3) {
+      const hi = Math.max(rgb[i], rgb[i + 1], rgb[i + 2]),
+        v = hi - Math.min(rgb[i], rgb[i + 1], rgb[i + 2]) + hi / 4;
+      if (v > best) [best, pick] = [v, i];
+    }
+    if (pick !== null)
+      found.push("rgb(" + [...rgb.slice(pick, pick + 3)].join(",") + ")");
+  }
+  if (found.length)
+    dispatchEvent(
+      new CustomEvent("studio:palette", {
+        detail: [0, 1, 2].map((i) => found[i % found.length]),
+      }),
+    );
+}
 function paint(t) {
   const { rgb, index, levels } = show.frame(t);
   meters.forEach((meter, i) => (meter.value = levels[i]));
+  palette(rgb);
   if (last !== index) {
     last = index;
     $("#now").textContent =
@@ -80,7 +107,7 @@ function paint(t) {
     $("#layers").textContent = show.scenes[index].layers
       .map((l) => l.target + " · " + l.signal + " " + l.effect)
       .join("   /   ");
-    [...$("#cues").children].forEach((b, i) =>
+    [...$("#r-cues").children].forEach((b, i) =>
       b.classList.toggle("active", i === index),
     );
   }
@@ -88,7 +115,6 @@ function paint(t) {
   marker.paint(t);
   $("#clock").textContent = stamp(t) + " / " + stamp(show.duration);
   if (room && visible) {
-    const bars = +$("#bars").value;
     room.setBars(bars);
     room.illuminate(roomFrame(rgb, bars), 1);
     return;
@@ -105,7 +131,7 @@ function paint(t) {
   const rows = show.positions3d;
   const center = (a, b = a) => (rows.at(a)[0][0] + rows.at(b).at(-1)[0]) / 2;
   const pairs = [
-    ["Windows", center(0, 1), $("#bars").value + " couch bars", center(2, -3)],
+    ["Windows", center(0, 1), bars + " couch bars", center(2, -3)],
     ["Dining", center(-2), "Counter", center(-1)],
   ];
   ctx.setLineDash([2, 8]);
@@ -141,7 +167,7 @@ function stop() {
   position = Math.min(time(), show.duration);
   playing = false;
   audio?.pause();
-  $("#play").textContent = "Play";
+  $("#r-play").textContent = "Play";
   paint(position);
 }
 function jump(t) {
@@ -186,7 +212,7 @@ let pairing = 0,
   loading;
 function ready() {
   loading = null;
-  $("#play").disabled = listen.disabled = false;
+  $("#r-play").disabled = listen.disabled = false;
   listen.hidden = !recordings.has(song.value);
 }
 function silent() {
@@ -196,10 +222,11 @@ function silent() {
   stop();
   if (audio) URL.revokeObjectURL(audio.src);
   audio = null;
+  $("#silent").hidden = true;
   status.textContent = "Silent preview · Audio stays in this tab.";
 }
 function install(data, plan, compare = false) {
-  const candidate = compile(data, plan, +$("#bars").value);
+  const candidate = compile(data, plan, bars);
   if (show && !compare) stop();
   if (track !== data) {
     marker.load(data, plan.title);
@@ -215,7 +242,7 @@ function install(data, plan, compare = false) {
   $("#concept").textContent = plan.concept || "";
   $("#concept").hidden = !!trial || !plan.concept;
   editor.value = JSON.stringify(plan, null, 2);
-  $("#cues").replaceChildren(
+  $("#r-cues").replaceChildren(
     ...show.scenes.map((s) => {
       const b = document.createElement("button");
       b.textContent = stamp(s.start) + " · " + s.name.replaceAll("_", " ");
@@ -225,27 +252,34 @@ function install(data, plan, compare = false) {
   );
   paint(time());
 }
-$("#bars").onchange = () => {
-  if (!show) return;
-  show = compile(track, score, +$("#bars").value);
-  paint(time());
-};
-function tick() {
+const dark = new Uint8Array(17);
+let lastTick = performance.now();
+function tick(now) {
+  requestAnimationFrame(tick);
+  const dt = (now - lastTick) / 1000;
+  lastTick = now;
+  if (!active()) return;
   if (playing) {
     const t = time();
     if (t >= show.duration || audio?.ended) stop();
     else paint(t);
   }
-  if (visible && room) room.draw(0, null, 4);
-  requestAnimationFrame(tick);
+  if (visible && room) room.draw(dt, dark, 1);
 }
-$("#play").onclick = async () => {
+// The live room pauses while rehearsing and the other way round.
+addEventListener("studio:mode", () => {
+  sync();
+  if (!show) return;
+  if (active()) paint(time());
+  else if (playing) stop();
+});
+$("#r-play").onclick = async () => {
   if (!show) return;
   if (playing) return stop();
   if (position >= show.duration || audio?.ended) jump(0);
   origin = performance.now() - position * 1000;
   playing = true;
-  $("#play").textContent = "Pause";
+  $("#r-play").textContent = "Pause";
   const request = pairing;
   try {
     await audio?.play();
@@ -272,7 +306,7 @@ listen.onclick = async () => {
   silent();
   const request = pairing;
   loading = new AbortController();
-  $("#play").disabled = listen.disabled = true;
+  $("#r-play").disabled = listen.disabled = true;
   status.textContent = "Loading " + recording[0] + " from Music Assistant…";
   try {
     const file =
@@ -310,11 +344,12 @@ function pair(file, label, autoplay) {
     }
     stop();
     audio = player;
+    $("#silent").hidden = false;
     player.currentTime = position;
     status.textContent = label;
     if (autoplay) {
       listen.hidden = true;
-      $("#play").click();
+      $("#r-play").click();
     }
   };
   player.onerror = () => {
@@ -358,7 +393,7 @@ $("#brief").onclick = () =>
   edit(() => {
     const title = song.selectedOptions[0].text;
     download(
-      JSON.stringify(directorBrief(track, title, +$("#bars").value)),
+      JSON.stringify(directorBrief(track, title, bars)),
       "director-brief.json",
     );
   });
@@ -442,8 +477,8 @@ function setBlind(active) {
     "#blind",
     "#now",
     "#layers",
-    "#cues",
-    "#edit",
+    "#r-cues",
+    "#tools-open",
     "#mark",
     "#catalog",
   ])
@@ -562,11 +597,12 @@ $("#effect-form").onsubmit = (event) => {
   if (!song.querySelector('[value="playground"]'))
     song.add(new Option("Spatial playground", "playground"));
   select("playground");
-  if (!playing) $("#play").click();
+  tools.close();
+  if (!playing) $("#r-play").click();
 };
 const progress = $("#progress"),
   tracks = $("#tracks"),
-  more = $("#more"),
+  more = $("#r-more"),
   abort = $("#abort");
 let lookup, timer, query;
 function cancelLookup() {
@@ -581,7 +617,7 @@ async function browse(offset) {
   cancelLookup();
   if (!offset) {
     tracks.replaceChildren();
-    query = $("#query").value.trim();
+    query = $("#r-query").value.trim();
     if (!query) return;
   }
   lookup = new AbortController();
@@ -608,7 +644,7 @@ async function browse(offset) {
     if (!signal.aborted) progress.textContent = "Search failed. Try again.";
   }
 }
-$("#search").onsubmit = (e) => {
+$("#r-search").onsubmit = (e) => {
   e.preventDefault();
   browse(0);
 };
@@ -655,7 +691,7 @@ async function prepareTrack(item) {
       $("#catalog").open = false;
       status.textContent =
         (authored ? "Codex production ready" : "Section draft ready") +
-        " · Play with Music Assistant or save a director brief under Edit choreography.";
+        " · Play with Music Assistant or save a director brief from Score tools.";
     } catch (error) {
       if (signal.aborted) return;
       cancelLookup();
@@ -690,6 +726,17 @@ for (const id of ["open", "timeline"])
       else return custom(data);
       select("import");
     });
+const tools = $("#tools");
+$("#tools-open").onclick = () => tools.showModal();
+$("#tools-close").onclick = () => tools.close();
+tools.onclick = (e) => e.target === tools && tools.close();
+for (const tab of tools.querySelectorAll("[role=tab]"))
+  tab.onclick = () => {
+    for (const other of tools.querySelectorAll("[role=tab]"))
+      other.setAttribute("aria-selected", String(other === tab));
+    for (const panel of tools.querySelectorAll("section[data-tab]"))
+      panel.hidden = panel.dataset.tab !== tab.dataset.tab;
+  };
 try {
   const [data, examples] = await Promise.all(
     ["stateside", "shows"].map(async (name) =>
@@ -723,7 +770,8 @@ try {
   );
   select("stateside");
   song.disabled = version.disabled = false;
-  tick();
+  requestAnimationFrame(tick);
 } catch (error) {
   status.textContent = error.message;
 }
+

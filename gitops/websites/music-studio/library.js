@@ -24,7 +24,6 @@ export function installLibrary(enqueue) {
     status = $("#found"),
     more = $("#more"),
     kind = $("#kind"),
-    source = $("#provider"),
     q = $("#query"),
     back = $("#back"),
     all = $("#queueAll");
@@ -46,7 +45,7 @@ export function installLibrary(enqueue) {
     const signal = controller.signal;
     if (!append) {
       if (!collection)
-        query = { q: q.value.trim(), kind: kind.value, source: source.value };
+        query = { q: q.value.trim(), kind: kind.value, source: "all" };
       parent = collection;
       page = 0;
       items = [];
@@ -108,7 +107,7 @@ export function installLibrary(enqueue) {
       all.textContent = "Play " + items.length + " shown";
     } catch {
       if (!signal.aborted) {
-        status.textContent = "Couldn’t load music. Retry or change source.";
+        status.textContent = "Couldn’t load music. Retry in a moment.";
         more.hidden = false;
       }
     }
@@ -120,7 +119,7 @@ export function installLibrary(enqueue) {
     e.preventDefault();
     show();
   };
-  kind.onchange = source.onchange = () => show();
+  kind.onchange = () => show();
   more.onclick = () => show(parent, true);
   back.onclick = () => show();
   all.onclick = () => enqueue(items, true);
