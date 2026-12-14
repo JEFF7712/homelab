@@ -1,16 +1,17 @@
 # Audio lab: a time-boxed experiment with audio-language models for Music
 # Studio's song representations (docs/runbooks/inference.md, Audio lab).
 # The pod only holds homelab-05's GPU and memory; runs are started by hand
-# with kubectl exec (llama-mtmd-cli), so settings change without a deploy.
-# While it runs, song-timeline's worker Jobs wait for the GPU. Remove this
-# file when the experiment ends.
+# with kubectl exec (llama-server), so settings change without a deploy.
+# While it runs, song-timeline's worker Jobs wait for the GPU.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
   name: audio-lab
   namespace: inference
 spec:
-  replicas: 1
+  # Parked after the first Music Flamingo trial (2026-12-13) so song-timeline's
+  # nightly batch gets the T600. Set 1 to run more experiments.
+  replicas: 0
   strategy:
     type: Recreate
   selector:
@@ -42,13 +43,16 @@ spec:
             readOnlyRootFilesystem: true
             capabilities:
               drop: ["ALL"]
+          # Streaming gigabytes onto NFS at ~40 MB/s fills the page cache
+          # this container is charged for; 512 MiB was OOM-killed mid-file
+          # on homelab-05 (2026-12-13; curl resumed each time).
           resources:
             requests:
               cpu: 100m
               memory: 128Mi
             limits:
               cpu: "1"
-              memory: 512Mi
+              memory: 1536Mi
           volumeMounts:
             - name: config
               mountPath: /config
