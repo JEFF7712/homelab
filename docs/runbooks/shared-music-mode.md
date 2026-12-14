@@ -120,8 +120,8 @@ trigger through only when `area_colors`, `brightness_pct` or
   `gitops/media/navidrome-lookup/lookup.py` for the ConfigMap generator;
   `tests/test_navidrome_lookup.py` keeps them equal): read-only lookup into the Navidrome
   database at `http://navidrome-lookup.media.svc.cluster.local:4534/lookup`.
-- `gitops/secrets/lastfm-api.sops.yaml`: Last.fm API key, exposed to Home
-  Assistant as `LASTFM_API_KEY`.
+- MusicBrainz and Deezer: keyless public APIs for genres the library does
+  not know (Metadata order).
 
 ## Metadata order
 
@@ -134,12 +134,24 @@ trigger through only when `area_colors`, `brightness_pct` or
    rate limiting, `429 QUOTA_EXCEEDED`). `sensor.music_director` reports
    `spotify_status` (`ok`, `other track` or `unavailable`), and the preview
    card warns when Spotify is unavailable, since energy and tempo are then
-   estimated from the library and Last.fm.
+   estimated from the library.
 2. ReccoBeats `audio-features` by Spotify ID: tempo, energy, danceability,
    acousticness and ISRC. No key is needed.
 3. Local library by ISRC, else by artist, cleaned title and duration: genres
    and BPM.
-4. Last.fm top tags for the track, then the artist, when no genre is known.
+4. When no genre is known yet, the credited artist's MusicBrainz genres, most
+   voted first: the recording by ISRC, else a search hit scoring at least
+   90 for the same title and artist. MusicBrainz has almost no
+   recording-level genres. Calls are spaced 1.1 s apart across both zones,
+   and artist genres are remembered (up to 4,000 artists).
+5. Still none: the Deezer album's genres (`Rap/Hip Hop`, `R&B`) for the
+   track by ISRC or search. A sample of 40 playlist songs without library
+   genres on 2026-12-13 got genres for 24 from MusicBrainz and 10 more from
+   Deezer.
+
+Last.fm was the fallback until 2026-12-13. Its API answered "Pro Required"
+(error 33) for every method, so for the whole of the track cache's life no
+song took genres from it and 2,449 of 7,113 playlist songs had none.
 
 Cover art comes from Spotify's media player when it reports the same
 track (its art changes with the title), else from the speaker's player. When
@@ -180,7 +192,7 @@ skipped, so reruns only do new songs. It runs in the background, logs
 start and end (`notify: false` turns that off). The automation
 `music_director_prepare_playlists` runs it quietly at 04:30 each night,
 which also refills the cache after a colour change emptied it. A full run
-takes roughly 2.5 hours, mostly Last.fm genre lookups for songs missing from
+takes roughly 2.5 hours, mostly MusicBrainz genre lookups for songs missing from
 the local library. A cover that downloads and decodes but has no usable
 colour is stored as checked and not looked up again; only failed downloads
 are retried.
@@ -673,7 +685,7 @@ Bedroom Music Mode (`input_boolean.bedroom_music_mode`) works the same way
 for Rupan's bedroom, as the integration's `bedroom` zone (`zones.bedroom`
 under `music_director:` in `configuration.yaml`). Each zone has its own
 `Director`: player, Music Mode toggle, LedFx instance, strips, areas and
-controls. The zones share the Spotify account, the library and Last.fm
+controls. The zones share the Spotify account, the library and genre
 lookups, the configured overrides, the track cache, the playlists and the
 album pins, so a pin set in either room shows in both.
 
@@ -784,7 +796,7 @@ has `external_ledfx: true` and a `strip_looks` entry, nas-01's
 
 1. Turn on Music Mode and play a track on the soundbar. Read
    `sensor.music_director`: its state is the effect, and `metadata_sources`
-   should list `reccobeats`, `library:*` or `lastfm`.
+   should list `reccobeats`, `library:*`, `musicbrainz` or `deezer`.
 2. Read `GET /api/virtuals/living-room-led-strip` and
    `GET /api/virtuals/kitchen-counter-led-strip` on LedFx at
    `http://10.0.30.15:8888`. From an agent VM use a localhost port-forward

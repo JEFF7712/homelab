@@ -15,7 +15,7 @@ spec:
       labels:
         app: home-assistant
       annotations:
-        checksum/config: 43126e76891f1067aeea860d8516e5a6add9b8c55517709bc40c597dcc28030c
+        checksum/config: 86813d40c0a8dafa541e0f4f0a6de9fe9355dfa1c6d950c9401e6f1b53ec8d4b
         checksum/dependencies: 8eac350ea6f0dc5b311c3b363345bb99229e5efa193aa69111e630103301751e
         reloader.stakater.com/auto: 'true'
     spec:
@@ -153,13 +153,6 @@ spec:
                 secretKeyRef:
                   name: home-assistant-secrets
                   key: gemini_api_key
-                  optional: true
-            # Last.fm genre tags for music_director (gitops/secrets).
-            - name: LASTFM_API_KEY
-              valueFrom:
-                secretKeyRef:
-                  name: lastfm-api
-                  key: api-key
                   optional: true
             - name: JARVIS_SHADOW_ENABLED
               value: "0"
