@@ -7,6 +7,13 @@ import { readdir, readFile } from "node:fs/promises";
 import { timelineId } from "./room-show.mjs";
 import stateside from "./stateside.json" with { type: "json" };
 
+test("locals may shadow builtins, as in JavaScript", () => {
+  const ok = `const g = (count) => { const length = count * 2; const floor = length + 1; return WHITE * floor * 0.01; };\nclip(0, 4, g(3));`;
+  compileShow(preamble + ok, song());
+  assert.match(errorOf(`const g = (length) => WHITE * length(WHITE);\nclip(0, 4, g(1));`), /'length' is a number, not a function/);
+  assert.match(errorOf(`const length = 2;`), /already a built-in/);
+});
+
 test("compiling never evaluates code, as the studio page forbids it", async () => {
   // The page validates programs on its main thread under a CSP without eval;
   // only the worker may run the compiled module.
