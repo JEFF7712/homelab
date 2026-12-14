@@ -1,3 +1,4 @@
+import { INSTALLATION, BAR_SLOTS } from "./installation.js";
 export const targets = ["bars", "windows", "dining", "counter", "room"];
 export const sources = ["vocals", "bass", "drums", "other"];
 export const effects = [
@@ -17,49 +18,21 @@ export const effects = [
 export const axes = ["strip", "across", "depth", "height", "radial", "around"];
 // centre is the target's own centre. A fixture origin radiates from it.
 export const origins = ["centre", "windows", "bars", "dining", "counter"];
-// Metres in the Studio scan frame. Paths follow visible LED order.
-// The dining span follows Door3. Couch pitch and mounting height are estimates.
+// The installation's fixtures with the chosen number of couch bars, which
+// stand in the middle slots. Geometry lives in installation.js.
 export function stripPaths(bars = 8) {
   requireValue(bars === 4 || bars === 8, "Choose four or eight bars");
-  const rail = (id, name, n, left, right, y) => ({
-    id,
-    name,
-    n,
-    path: [
-      [left, y, -2.164],
-      [right, y, -2.164],
-    ],
-  });
-  return [
-    rail("left", "Window L", 51, -4.55, -3.71, 2.23),
-    rail("right", "Window R", 52, -2.87, -1.99, 2.23),
-    ...Array.from({ length: bars }, (_, i) => {
-      // Left to right facing +Z. Four bars occupy the middle four slots.
-      const slot = i + (8 - bars) / 2;
-      const x = -3.69 + (3.5 - slot) * 0.26;
-      return {
-        id: "bar" + slot,
-        name: "Bar " + (i + 1),
-        n: 60,
-        path: [
-          [x, 1.23 + 1 / 120, 1.63],
-          [x, 2.23 - 1 / 120, 1.63],
-        ],
-      };
-    }),
-    rail("dining", "Dining", 119, -1.2458, 0.7964, 2.2862),
-    {
-      id: "counter",
-      name: "Counter",
-      n: 179,
-      path: [
-        [1.46, 1.091, 1.106],
-        [-0.49, 1.091, 1.106],
-        [-0.55, 1.091, 1.17],
-        [-0.55, 1.091, 2.07],
-      ],
-    },
-  ];
+  const first = (BAR_SLOTS - bars) / 2;
+  let bar = 0;
+  return INSTALLATION.fixtures
+    .filter((f) => f.group !== "bars" || (f.slot >= first && f.slot < first + bars))
+    .map(({ id, name, group, pixels, path }) => ({
+      id,
+      name: name ?? "Bar " + ++bar,
+      group,
+      n: pixels,
+      path,
+    }));
 }
 
 // Match Three's CurvePath spacing, including the short bevel at the counter.
@@ -84,10 +57,10 @@ export function layout(bars) {
     { length: bars },
     (_, i) => (i - (bars - 1) / 2) / 7,
   );
-  const fixtures = paths.map(({ name, n, id }) => [
+  const fixtures = paths.map(({ name, n, group }) => [
     name,
     n,
-    Number(id.startsWith("bar")),
+    Number(group === "bars"),
   ]);
   const pixels = fixtures.flatMap(([, n, vertical], fixture) =>
     Array.from({ length: n }, (_, i) => {
@@ -95,13 +68,7 @@ export function layout(bars) {
       return {
         world: positions3d[fixture][i],
         vertical,
-        group: vertical
-          ? "bars"
-          : fixture < 2
-            ? "windows"
-            : fixture === bars + 2
-              ? "dining"
-              : "counter",
+        group: paths[fixture].group,
         u,
         tilt: vertical ? (phases[fixture - 2] * 7) / (bars - 1) : 0,
       };

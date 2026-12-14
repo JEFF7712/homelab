@@ -37,18 +37,23 @@ export function findShow(shows, timeline) {
   return score ? { id, score } : null;
 }
 
-// The room as wired: four couch bars on the bar controller.
-export const BARS = 4;
+// Shows render for the couch bars actually wired to the controllers
+// (room-layout.json); Studio previews all of the installation's slots.
+export function barsWired(layout) {
+  return layout.controllers
+    .filter((c) => c.output === "bars")
+    .reduce((n, c) => n + c.fixtures.length, 0);
+}
 // Seconds of baked frames ahead of the playhead before playback may start.
 export const LEAD = 3;
 
 // Bake an effect-language show on a worker thread. Frames fill a shared
 // buffer in song order at many times real time, so the show can play while
 // the rest bakes; ready(t) says whether song time t is baked.
-export function bakeShow(score, timeline, fps, spawn = bakeThread) {
+export function bakeShow(score, timeline, fps, spawn = bakeThread, bars = 4) {
   timeline = withSongData(timeline, score);
-  const { program } = compileShow(score.program, timeline, { bars: BARS });
-  const geo = geometry(BARS);
+  const { program } = compileShow(score.program, timeline, { bars });
+  const geo = geometry(bars);
   const total = frameCount(timeline.duration, fps);
   const shared = new SharedArrayBuffer(total * geo.count * 3);
   const show = bakedShow(
@@ -66,7 +71,7 @@ export function bakeShow(score, timeline, fps, spawn = bakeThread) {
   );
   let done = 0,
     failure;
-  const worker = spawn({ program: score.program, timeline, bars: BARS, fps, shared });
+  const worker = spawn({ program: score.program, timeline, bars, fps, shared });
   worker.on("message", (m) => {
     if (m.error) failure = m.error;
     else done = Math.max(done, m.done);
@@ -356,6 +361,7 @@ function body(req, limit = 2_000_000) {
 
 export function serve({ layout, shows, room, spawn }) {
   const compiled = new Map();
+  const bars = barsWired(layout);
   function lookup(timeline) {
     const found = findShow(shows, timeline);
     if (!found) return null;
@@ -364,8 +370,8 @@ export function serve({ layout, shows, room, spawn }) {
       if (compiled.size >= 3) compiled.delete(compiled.keys().next().value);
       const show =
         typeof found.score.program === "string"
-          ? bakeShow(found.score, timeline, layout.fps, spawn)
-          : compile(timeline, found.score, BARS);
+          ? bakeShow(found.score, timeline, layout.fps, spawn, bars)
+          : compile(timeline, found.score, bars);
       show.title = found.score.title ?? show.title;
       compiled.set(found.id, show);
     }

@@ -24,6 +24,7 @@ import {
   serve,
   isEntry,
   bakeShow,
+  barsWired,
   LEAD,
 } from "./room-show.mjs";
 import { compile } from "./score.js";
@@ -243,6 +244,7 @@ test("the player starts when launched through ConfigMap-style symlinks", async (
     "room-show.mjs",
     "room-bake.mjs",
     "score.js",
+    "installation.js",
     "fx-show.js",
     "fx-lang.js",
     "fx-lib.js",
@@ -369,4 +371,19 @@ test("a failed bake refuses playback with the reason", async () => {
   thread.emit("message", { error: "boom" });
   assert.throws(() => show.ready(0), /Show failed to render: boom/);
   assert.throws(() => bakeShow({ program: "clip(0, END, nope);" }, timeline, 40, () => thread), /unknown name 'nope'/);
+});
+
+test("the player renders the bars that are wired, all eight once assembled", () => {
+  assert.equal(barsWired(layout), 4);
+  const eight = structuredClone(layout);
+  const bars = eight.controllers.find((c) => c.output === "bars");
+  bars.pixels = 481;
+  bars.fixtures = Array.from({ length: 8 }, (_, i) => ({ fixture: 2 + i, start: i * 60, reverse: false }));
+  for (const c of eight.controllers)
+    for (const f of c.fixtures) if (c.output !== "bars" && f.fixture >= 6) f.fixture += 4;
+  assert.equal(barsWired(eight), 8);
+  // The eight-bar score covers every wired fixture once.
+  const show = compile(timeline, arrivals, 8);
+  const frames = mapper(eight, show.fixtures)(show.frame(60).rgb, 1);
+  assert.equal(frames[1].length, 481 * 3);
 });

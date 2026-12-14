@@ -23,8 +23,11 @@ only choose them. Work in `gitops/websites/music-studio` with Node 24 and set
   (`drums.low`, `drums.high`, `vocals.pitch`, `other.bright`, …); pass it
   with `--events` to every command below. Choose the moments yourself.
 - Any timeline: `node production.mjs inspect TIMELINE [--events FILE]` gives
-  the room, sections, drops, eight-beat stem means and the names the language
-  accepts. `stateside` and `reminder` name the bundled demos.
+  the installation (fixture names, groups, pixel counts, centres in metres),
+  sections, drops, eight-beat stem means and the names the language accepts.
+  `stateside` and `reminder` name the bundled demos. The fixtures come from
+  `installation.js`; never hard-code positions in a show, use `centre(...)`,
+  `rx/ry/rz` and `u` so the show adapts when bars are added.
 
 ## Learn the language
 
@@ -52,7 +55,9 @@ only choose them. Work in `gitops/websites/music-studio` with Node 24 and set
   carries it. Give the show one visual idea and develop it: a motif you
   define once, recognisable on each return and changed by what the music
   changed (more drums, a new voice, the last chorus). Keep a coherent palette
-  and change it on purpose.
+  and change it on purpose. The cover art, when the song document names it, is
+  one source for palette and imagery beside the lyrics, the meaning and the
+  sound; look at it, but let the music decide.
 - Contrast makes peaks: let verses and breaks be sparse or dark, save full
   room brightness for one climax, light builds with anticipation (`gather`,
   rising level, darkness) and hit drops on the beat.
@@ -89,8 +94,14 @@ node production.mjs publish "$work/show.json" SLUG --concept "One sentence."
 python -m scripts.websites.studio   # from the repository root
 ```
 
-This writes `shows/SLUG.fx` with a `// timeline:` header. Studio plays it as
-the recording's production and the room player uses it for that analysis.
+This writes `shows/SLUG.fx` with a `// timeline:` header, the events and
+signals it reads (`SLUG.data.json`) and the analysis the regression test
+renders (`goldens/SLUG.timeline.json`). Approve its frames with
+`UPDATE_GOLDENS=1 node --test check_golden.mjs` and check that only your
+show's entry in `goldens/frames.json` changed. Studio plays the show as the
+recording's production and the room player uses it for that analysis.
+Repeated `check`, `preview` and `clip` runs on one revision reuse a cached
+bake.
 Report the concept, how the motif develops, what review changed and the
 limits: the renderer previews colour and timing, not physical brightness,
 and the simulator shows eight couch bars while the room player renders the
