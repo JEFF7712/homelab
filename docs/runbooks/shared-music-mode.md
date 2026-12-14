@@ -844,8 +844,8 @@ the browser. Open the **Music Assistant** panel (or press `/`), search a local t
 select it to load a section draft. New analyses enter the song-timeline queue.
 Studio checks every 15 seconds. Cancel stops waiting and leaves the shared
 analysis job intact. Selecting another library result replaces the current
-library slot. Save edits first. Music Assistant audio buffers up to five
-minutes. Use local pairing for longer songs.
+library slot. Save edits first. Music Assistant audio buffers up to ten
+minutes (about 115 MB in the tab). Use local pairing for longer songs.
 
 Try **Speed Dial** by Pi’erre Bourne (2:30). Its analyzed version opens
 **Open Line**. Compare **Codex production** and **Section rules** while playing.
@@ -1116,6 +1116,30 @@ Unbound imports support loopback only. For a bound import, appending
 `--dining` to the last command uses the same commissioning checks as the
 [local player](#dining-strip-score-player). The two bundled demos continue
 to use duration matching.
+
+### Mark moments
+
+The research corpus in the [project plan](../architecture/music-to-light.md)
+needs a listener's answer key: the moments the lights must catch and the
+climax. **Mark moments** on /score proposes candidates from independent
+detectors (`moments.js`): label changes in All-In-One's sections, every
+drop the song-timeline service marked however weak, stems coming in or out
+against their own range, stops (a short near-silence inside loud music) and
+overall surges and falls. Candidates within 0.6 s merge; each row lists what
+the detectors heard and how many agreed. The ticks above the list place them
+in the song; click to seek.
+
+Load the song, pair its recording and open the panel. While listening press
+Y to accept the candidate just heard, N to reject it, M to add a moment none
+proposed, C for the climax, Z to undo, Space to play or pause. Each time
+button replays from two seconds before. Accepted rows take an optional note.
+The review stays in that browser, keyed by the timeline digest, until Start
+over. Save moments downloads `<title>.moments.json`
+(`music-studio-moments/1`): every candidate with its verdict (null when
+unreviewed), the added moments at key-press time (not corrected for reaction
+time) and the climax. Copy moments puts the same JSON on the clipboard.
+Nothing leaves the tab otherwise. Run `node --test check_moments.mjs` after
+editing the detectors.
 
 ### Direct a show with Codex
 

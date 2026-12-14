@@ -1,0 +1,102 @@
+# Audio lab: a time-boxed experiment with audio-language models for Music
+# Studio's song representations (docs/runbooks/inference.md, Audio lab).
+# The pod only holds homelab-05's GPU and memory; runs are started by hand
+# with kubectl exec (llama-mtmd-cli), so settings change without a deploy.
+# While it runs, song-timeline's worker Jobs wait for the GPU. Remove this
+# file when the experiment ends.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: audio-lab
+  namespace: inference
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: audio-lab
+  template:
+    metadata:
+      labels:
+        app: audio-lab
+    spec:
+      runtimeClassName: nvidia
+      # 32 GB of RAM, of which Kubernetes may schedule about 12.6 GiB;
+      # homelab-04 cannot hold a 7B model's CPU layers.
+      nodeSelector:
+        kubernetes.io/hostname: homelab-05
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: fetch-models
+          image: registry.rupan.dev/upstream/ghcr.io/ggml-org/llama.cpp@sha256:a8cf841eef4e9d6ea28bb4d88eea1004032a2bf0d1302bff7b8d2100e801ed16  # yamllint disable-line rule:line-length
+          command: ["/bin/sh", "/config/fetch-models.sh"]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              cpu: "1"
+              memory: 512Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
+            - name: models
+              mountPath: /models
+      containers:
+        - name: lab
+          image: registry.rupan.dev/upstream/ghcr.io/ggml-org/llama.cpp@sha256:a8cf841eef4e9d6ea28bb4d88eea1004032a2bf0d1302bff7b8d2100e801ed16  # yamllint disable-line rule:line-length
+          command: ["sleep", "infinity"]
+          env:
+            - name: NVIDIA_VISIBLE_DEVICES
+              value: all
+            - name: NVIDIA_DRIVER_CAPABILITIES
+              value: compute,utility
+            - name: HOME
+              value: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          # About 4.2 GiB of homelab-05 is unrequested: the audio encoder and
+          # a dozen decoder layers sit on the T600, the rest in this memory.
+          resources:
+            requests:
+              cpu: 400m
+              memory: 4Gi
+              nvidia.com/gpu: "1"
+            limits:
+              cpu: "6"
+              memory: 4Gi
+              nvidia.com/gpu: "1"
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: lab-config
+        # The shared, rebuildable model volume (server.yaml); lab models
+        # live in their own directories.
+        - name: models
+          persistentVolumeClaim:
+            claimName: models
+        - name: tmp
+          emptyDir:
+            sizeLimit: 2Gi
