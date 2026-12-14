@@ -1,7 +1,8 @@
 """Track metadata parsing and merging for music_director.
 
-Pure functions over the JSON bodies of the local library lookup, ReccoBeats
-and Last.fm, so the precedence rules can be tested without the network.
+Pure functions over the JSON bodies of the local library lookup, ReccoBeats,
+MusicBrainz and Deezer, so the precedence rules can be tested without the
+network.
 """
 
 from __future__ import annotations
@@ -13,14 +14,16 @@ from typing import Any
 
 from .rules import Features
 
-LASTFM_MIN_TAG_COUNT = 10
-LASTFM_MAX_TAGS = 5
+# Genre fallbacks for songs the library does not know. MusicBrainz has
+# almost no recording-level genres but rich artist genres with vote counts;
+# Deezer has one coarse genre per album ("Rap/Hip Hop"). Last.fm, used until
+# 2026-12, answers "Pro Required" for every method.
+MAX_GENRES = 5
+# A MusicBrainz search hit this sure (0-100) is taken as the song.
+MB_MIN_SCORE = 90
 SPOTIFY_TRACK_URI = re.compile(r"^spotify:track:([A-Za-z0-9]{22})$")
-# Tags that describe listening habits or eras rather than a genre.
-LASTFM_NOISE = re.compile(
-    r"^(seen live|favou?rites?|my favou?rites?|love|loved|awesome|beautiful|"
-    r"cool|best|amazing|\d{2,4}s?|under \d+ listeners)$"
-)
+# Genres that describe a season or occasion rather than a sound.
+GENRE_NOISE = re.compile(r"^(christmas music|holiday|children's music)$")
 
 
 def normalize(value: str) -> str:
@@ -143,36 +146,82 @@ def apply_library(info: TrackInfo, body: Any) -> None:
     info.sources.append(f"library:{body.get('matched_by') or 'match'}")
 
 
-def lastfm_genres(body: Any, artist: str = "") -> tuple[str, ...]:
-    tags = (
-        (body or {}).get("toptags", {}).get("tag", []) if isinstance(body, dict) else []
+def musicbrainz_artist(body: Any, title: str = "", artist: str = "") -> str | None:
+    """The first credited artist's MBID from an ISRC lookup (any recording)
+    or a recording search (the first sure hit for this title and artist)."""
+    recordings = body.get("recordings") if isinstance(body, dict) else None
+    if not isinstance(recordings, list):
+        return None
+    for recording in recordings:
+        if not isinstance(recording, dict):
+            continue
+        searched = "score" in recording
+        if searched and (
+            int(recording.get("score") or 0) < MB_MIN_SCORE
+            or not same_track(
+                title,
+                artist,
+                str(recording.get("title") or ""),
+                "".join(
+                    str(c.get("name", "")) + str(c.get("joinphrase", ""))
+                    for c in recording.get("artist-credit") or []
+                    if isinstance(c, dict)
+                ),
+            )
+        ):
+            continue
+        credits = recording.get("artist-credit") or []
+        if credits and isinstance(credits[0], dict):
+            found = (credits[0].get("artist") or {}).get("id")
+            if isinstance(found, str) and found:
+                return found
+    return None
+
+
+def musicbrainz_genres(body: Any) -> tuple[str, ...]:
+    """An artist's genres, most voted first."""
+    genres = body.get("genres") if isinstance(body, dict) else None
+    if not isinstance(genres, list):
+        return ()
+    ranked = sorted(
+        (g for g in genres if isinstance(g, dict) and g.get("name")),
+        key=lambda g: -int(g.get("count") or 0),
     )
-    if isinstance(tags, dict):
-        tags = [tags]
-    artist_key = normalize(artist)
-    genres: list[str] = []
-    for tag in tags:
-        name = str(tag.get("name", "")).strip().lower()
-        try:
-            count = int(tag.get("count", 0))
-        except (TypeError, ValueError):
-            count = 0
-        if count < LASTFM_MIN_TAG_COUNT or not name or LASTFM_NOISE.match(name):
-            continue
-        if artist_key and normalize(name) == artist_key:
-            continue
-        if name not in genres:
-            genres.append(name)
-        if len(genres) == LASTFM_MAX_TAGS:
-            break
-    return tuple(genres)
+    names = [
+        str(g["name"]).strip().lower()
+        for g in ranked
+        if not GENRE_NOISE.match(str(g["name"]).strip().lower())
+    ]
+    return tuple(dict.fromkeys(names))[:MAX_GENRES]
 
 
-def apply_lastfm(info: TrackInfo, body: Any, artist: str) -> None:
-    genres = lastfm_genres(body, artist)
+def deezer_album_id(body: Any) -> int | None:
+    """The album of a Deezer track (by ISRC) or of the first search hit."""
+    if not isinstance(body, dict) or "error" in body:
+        return None
+    track = body
+    if isinstance(body.get("data"), list):
+        track = body["data"][0] if body["data"] else {}
+    album = track.get("album") if isinstance(track, dict) else None
+    found = album.get("id") if isinstance(album, dict) else None
+    return found if isinstance(found, int) else None
+
+
+def deezer_genres(body: Any) -> tuple[str, ...]:
+    """A Deezer album's genres ("Rap/Hip Hop", "R&B")."""
+    data = (body.get("genres") or {}).get("data") if isinstance(body, dict) else None
+    if not isinstance(data, list):
+        return ()
+    return tuple(str(g["name"]) for g in data if isinstance(g, dict) and g.get("name"))[
+        :MAX_GENRES
+    ]
+
+
+def apply_genres(info: TrackInfo, genres: tuple[str, ...], source: str) -> None:
+    """Fallback genres, only when no earlier source knew any."""
     if genres and not info.genres:
         info.genres = genres
-        info.sources.append("lastfm")
+        info.sources.append(source)
 
 
 # Spotify art width closest to this is used for the next track's cover.

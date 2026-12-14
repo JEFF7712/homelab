@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import os
-
 import homeassistant.helpers.config_validation as cv
 import voluptuous as vol
 from homeassistant.const import EVENT_HOMEASSISTANT_STARTED, Platform
@@ -155,7 +153,6 @@ def _director_config(conf: ConfigType, zone: ConfigType, name: str) -> DirectorC
             entity: OtherPlayer(**profile)
             for entity, profile in zone["other_players"].items()
         },
-        lastfm_key=os.environ.get("LASTFM_API_KEY") or None,
         zone=name,
         # Only the shared spaces' strips are in the room the shows describe.
         **(

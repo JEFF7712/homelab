@@ -1031,12 +1031,10 @@ class TestMetadata(unittest.TestCase):
             info,
             {"match": {"genres": ["Rock"], "bpm": 150}, "matched_by": "isrc"},
         )
-        metadata.apply_lastfm(
-            info, {"toptags": {"tag": [{"name": "alternative", "count": 100}]}}, "X"
-        )
+        metadata.apply_genres(info, ("alternative",), "musicbrainz")
         self.assertEqual(info.isrc, "GBFFP0300052")
         self.assertEqual(info.bpm, 148.1)  # ReccoBeats tempo beats file tags.
-        self.assertEqual(info.genres, ("Rock",))  # Library genres beat Last.fm.
+        self.assertEqual(info.genres, ("Rock",))  # Library genres beat fallbacks.
         self.assertEqual(info.sources, ["reccobeats", "library:isrc"])
         self.assertEqual(info.features().energy, 0.918)
 
@@ -1045,7 +1043,10 @@ class TestMetadata(unittest.TestCase):
         metadata.apply_reccobeats(info, {"content": []})
         metadata.apply_reccobeats(info, None)
         metadata.apply_library(info, {"match": None, "matched_by": None})
-        metadata.apply_lastfm(info, {"error": 6, "message": "Track not found"}, "X")
+        metadata.apply_genres(
+            info, metadata.musicbrainz_genres({"error": "x"}), "musicbrainz"
+        )
+        metadata.apply_genres(info, metadata.deezer_genres({"error": {}}), "deezer")
         self.assertEqual(info, metadata.TrackInfo())
 
     def test_library_bpm_fills_in_without_reccobeats(self) -> None:
@@ -1056,24 +1057,68 @@ class TestMetadata(unittest.TestCase):
         self.assertEqual(info.bpm, 92)
         self.assertEqual(info.genres, ())
 
-    def test_lastfm_filters_noise_and_rare_tags(self) -> None:
-        body = {
-            "toptags": {
-                "tag": [
-                    {"name": "Hip-Hop", "count": 100},
-                    {"name": "seen live", "count": 90},
-                    {"name": "2010s", "count": 80},
-                    {"name": "Kendrick Lamar", "count": 70},
-                    {"name": "conscious", "count": 40},
-                    {"name": "obscure", "count": 3},
-                ]
-            }
+    def test_musicbrainz_artist_from_isrc_or_a_sure_search_hit(self) -> None:
+        by_isrc = {
+            "recordings": [
+                {"title": "redrum", "artist-credit": [{"artist": {"id": "a21"}}]}
+            ]
+        }
+        self.assertEqual(metadata.musicbrainz_artist(by_isrc), "a21")
+        searched = {
+            "recordings": [
+                {
+                    "score": 100,
+                    "title": "Digital Dash (Remix)",
+                    "artist-credit": [{"name": "Someone Else", "artist": {"id": "x"}}],
+                },
+                {
+                    "score": 95,
+                    "title": "Digital Dash",
+                    "artist-credit": [
+                        {"name": "Drake", "joinphrase": " & ", "artist": {"id": "d1"}},
+                        {"name": "Future", "artist": {"id": "f1"}},
+                    ],
+                },
+            ]
         }
         self.assertEqual(
-            metadata.lastfm_genres(body, "Kendrick Lamar"), ("hip-hop", "conscious")
+            metadata.musicbrainz_artist(searched, "Digital Dash", "Drake, Future"), "d1"
         )
-        single = {"toptags": {"tag": {"name": "jazz", "count": "55"}}}
-        self.assertEqual(metadata.lastfm_genres(single), ("jazz",))
+        unsure = {"recordings": [{**searched["recordings"][1], "score": 60}]}
+        self.assertIsNone(metadata.musicbrainz_artist(unsure, "Digital Dash", "Drake"))
+        self.assertIsNone(metadata.musicbrainz_artist({"error": "busy"}))
+
+    def test_musicbrainz_genres_most_voted_first_without_occasions(self) -> None:
+        body = {
+            "genres": [
+                {"name": "baroque pop", "count": 1},
+                {"name": "christmas music", "count": 5},
+                {"name": "traditional pop", "count": 9},
+                {"name": "Vocal Jazz", "count": 7},
+            ]
+        }
+        self.assertEqual(
+            metadata.musicbrainz_genres(body),
+            ("traditional pop", "vocal jazz", "baroque pop"),
+        )
+        self.assertEqual(metadata.musicbrainz_genres({}), ())
+
+    def test_deezer_album_genres_by_isrc_or_search(self) -> None:
+        self.assertEqual(
+            metadata.deezer_album_id({"id": 1, "album": {"id": 302127}}), 302127
+        )
+        self.assertEqual(
+            metadata.deezer_album_id({"data": [{"album": {"id": 7}}], "total": 1}), 7
+        )
+        self.assertIsNone(metadata.deezer_album_id({"data": []}))
+        self.assertIsNone(metadata.deezer_album_id({"error": {"code": 800}}))
+        album = {
+            "genres": {
+                "data": [{"id": 116, "name": "Rap/Hip Hop"}, {"id": 165, "name": "R&B"}]
+            }
+        }
+        self.assertEqual(metadata.deezer_genres(album), ("Rap/Hip Hop", "R&B"))
+        self.assertEqual(rules.genre_family(metadata.deezer_genres(album)), "bass")
 
 
 class TestTrackCache(unittest.TestCase):

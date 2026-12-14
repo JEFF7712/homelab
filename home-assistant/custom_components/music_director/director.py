@@ -24,6 +24,7 @@ from __future__ import annotations
 import asyncio
 import io
 import logging
+import re
 import time
 from collections import deque
 from dataclasses import dataclass, field
@@ -51,10 +52,14 @@ from .metadata import (
     QueuedTrack,
     SongOverride,
     TrackInfo,
-    apply_lastfm,
+    apply_genres,
     apply_library,
     apply_reccobeats,
+    deezer_album_id,
+    deezer_genres,
     find_override,
+    musicbrainz_artist,
+    musicbrainz_genres,
     next_in_queue,
     normalize,
     reccobeats_by_id,
@@ -123,7 +128,13 @@ MIN_BRIGHTNESS = 10
 MAX_BRIGHTNESS = 100
 DEFAULT_BRIGHTNESS = 70
 RECCOBEATS_URL = "https://api.reccobeats.com/v1/audio-features"
-LASTFM_URL = "https://ws.audioscrobbler.com/2.0/"
+MUSICBRAINZ_URL = "https://musicbrainz.org/ws/2/"
+DEEZER_URL = "https://api.deezer.com/"
+# MusicBrainz asks for one request a second and a User-Agent naming the client.
+MUSICBRAINZ_SPACING = 1.1
+API_HEADERS = {"User-Agent": "homelab-music-director/1.0"}
+# Artist genres remembered between songs (MusicBrainz is slow and shared).
+ARTIST_GENRES_KEPT = 4000
 HTTP_TIMEOUT = aiohttp.ClientTimeout(total=8)
 # Room-show calls renew a one-second heartbeat; never let one stall the next.
 ROOM_TIMEOUT = aiohttp.ClientTimeout(total=0.8)
@@ -163,7 +174,8 @@ STEM_FLOOR = 0.55
 STEM_UPDATE_SECONDS = 0.5
 STEM_STEP = 0.04
 # Playlist preparation: ReccoBeats takes up to 40 IDs a call, and a short
-# pause per song keeps Last.fm and the library well under their limits.
+# pause per song keeps the library and Deezer well under their limits
+# (MusicBrainz is spaced separately).
 PREPARE_BATCH = 40
 PREPARE_PAUSE_SECONDS = 0.2
 
@@ -225,7 +237,6 @@ class DirectorConfig:
     # room output each LedFx virtual it can drive is.
     room_show_url: str | None = None
     room_outputs: dict[str, str] = field(default_factory=dict)
-    lastfm_key: str | None = field(default=None, repr=False)
     # "" for the shared spaces; another zone's slug names its sensor,
     # controls and their dispatcher signal.
     zone: str = ""
@@ -1453,7 +1464,6 @@ class Director:
             f"Preparing {len(todo)} of {len(tracks)} songs from "
             f"{len(chosen)} playlists ({len(tracks) - len(todo)} already cached).",
         )
-        artist_tags: dict[str, Any] = {}
         done = 0
         for start in range(0, len(todo), PREPARE_BATCH):
             batch = todo[start : start + PREPARE_BATCH]
@@ -1473,7 +1483,6 @@ class Director:
                         queued.duration,
                         queued.spotify_id,
                         recco=recco.get(queued.spotify_id or "", {}),
-                        artist_tags=artist_tags,
                     ),
                     self._art_palette(queued.art_url),
                 )
@@ -1731,14 +1740,14 @@ class Director:
     async def _get_json(self, url: str, params: dict[str, str], label: str) -> Any:
         try:
             async with self._session.get(
-                url, params=params, timeout=HTTP_TIMEOUT
+                url, params=params, timeout=HTTP_TIMEOUT, headers=API_HEADERS
             ) as response:
                 if response.status != 200:
                     _LOGGER.debug("%s lookup returned HTTP %s", label, response.status)
                     return None
                 return await response.json(content_type=None)
         except (aiohttp.ClientError, TimeoutError, ValueError) as error:
-            # The exception text can carry request URLs, and Last.fm's has the key.
+            # The exception text can carry request URLs with query values.
             _LOGGER.debug("%s lookup failed: %s", label, type(error).__name__)
             return None
 
@@ -1798,10 +1807,9 @@ class Director:
         duration: Any,
         spotify_id: str | None,
         recco: Any = None,
-        artist_tags: dict[str, Any] | None = None,
     ) -> TrackInfo:
         """Look the track up. recco is an already fetched ReccoBeats body,
-        and artist_tags remembers Last.fm artist tags, for batch runs."""
+        for batch runs."""
         info = TrackInfo()
         if recco is not None:
             apply_reccobeats(info, recco)
@@ -1819,35 +1827,74 @@ class Director:
                 f"{self.config.library_url}/lookup", params, "Library"
             ),
         )
-        if not info.genres and self.config.lastfm_key:
-            for method, extra in (
-                ("track.gettoptags", {"track": title}),
-                ("artist.gettoptags", {}),
-            ):
-                if method == "artist.gettoptags" and artist_tags is not None:
-                    if artist not in artist_tags:
-                        artist_tags[artist] = await self._lastfm(method, artist, extra)
-                    body = artist_tags[artist]
-                else:
-                    body = await self._lastfm(method, artist, extra)
-                apply_lastfm(info, body, artist)
-                if info.genres:
-                    break
+        if not info.genres:
+            apply_genres(
+                info,
+                await self._musicbrainz_genres(title, artist, info.isrc),
+                "musicbrainz",
+            )
+        if not info.genres:
+            apply_genres(
+                info, await self._deezer_genres(title, artist, info.isrc), "deezer"
+            )
         return info
 
-    async def _lastfm(self, method: str, artist: str, extra: dict[str, str]) -> Any:
-        assert self.config.lastfm_key
-        return await self._get_json(
-            LASTFM_URL,
-            {
-                "method": method,
-                "artist": artist,
-                "autocorrect": "1",
-                "api_key": self.config.lastfm_key,
-                "format": "json",
-                **extra,
-            },
-            "Last.fm",
+    async def _musicbrainz(self, path: str, params: dict[str, str]) -> Any:
+        """A MusicBrainz call, at most one a second across every zone."""
+        lock = self.hass.data.setdefault(f"{DOMAIN}_musicbrainz_lock", asyncio.Lock())
+        async with lock:
+            wait = MUSICBRAINZ_SPACING - (
+                time.monotonic() - self.hass.data.get(f"{DOMAIN}_musicbrainz_at", 0.0)
+            )
+            if wait > 0:
+                await asyncio.sleep(wait)
+            self.hass.data[f"{DOMAIN}_musicbrainz_at"] = time.monotonic()
+            return await self._get_json(
+                MUSICBRAINZ_URL + path, {**params, "fmt": "json"}, "MusicBrainz"
+            )
+
+    async def _musicbrainz_genres(
+        self, title: str, artist: str, isrc: str | None
+    ) -> tuple[str, ...]:
+        """The credited artist's MusicBrainz genres: the recording by ISRC,
+        else a sure search hit for title and artist."""
+        if isrc:
+            body = await self._musicbrainz(f"isrc/{isrc}", {"inc": "artist-credits"})
+        else:
+            first = re.split(r",|&| feat\.? | x ", artist, maxsplit=1)[0].strip()
+            query = f'recording:"{title}" AND artist:"{first}"'
+            body = await self._musicbrainz("recording/", {"query": query, "limit": "5"})
+        mbid = musicbrainz_artist(body, title, artist)
+        if mbid is None:
+            return ()
+        cache: dict[str, tuple[str, ...]] = self.hass.data.setdefault(
+            f"{DOMAIN}_artist_genres", {}
+        )
+        if mbid not in cache:
+            if len(cache) >= ARTIST_GENRES_KEPT:
+                cache.pop(next(iter(cache)))
+            cache[mbid] = musicbrainz_genres(
+                await self._musicbrainz(f"artist/{mbid}", {"inc": "genres"})
+            )
+        return cache[mbid]
+
+    async def _deezer_genres(
+        self, title: str, artist: str, isrc: str | None
+    ) -> tuple[str, ...]:
+        """The Deezer album's genres, for the track by ISRC or a search."""
+        if isrc:
+            body = await self._get_json(f"{DEEZER_URL}track/isrc:{isrc}", {}, "Deezer")
+        else:
+            body = await self._get_json(
+                f"{DEEZER_URL}search",
+                {"q": f'artist:"{artist}" track:"{title}"', "limit": "1"},
+                "Deezer",
+            )
+        album = deezer_album_id(body)
+        if album is None:
+            return ()
+        return deezer_genres(
+            await self._get_json(f"{DEEZER_URL}album/{album}", {}, "Deezer")
         )
 
     async def _cover_for(self, key: str) -> Palette | None:
