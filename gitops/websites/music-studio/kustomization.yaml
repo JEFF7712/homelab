@@ -12,3 +12,5 @@ resources:
   - visual.yaml
   - seating.yaml
   - furnishings.yaml
+  - room.yaml
+  - room-show.yaml

@@ -1022,6 +1022,68 @@ and enter the measured value in the new tab before starting. Advance accepts
 whole milliseconds from -500 to 500. It shifts only the light sampling time,
 pads out-of-range samples with black and resets to zero on page load.
 
+### Room shows
+
+The [room-show player](../../gitops/websites/music-studio/room-show.mjs)
+plays authored Studio scores on all four shared strips during normal
+listening. It runs as `deployment/room-show` in `music-studio`, renders with
+the same `score.js` as the simulator and sends DDP to the windows, bar,
+dining and counter controllers. Shows come from `libraryScores` in
+`shows.json`, keyed by the SHA-256 of the song's canonical timeline, the same
+key Studio uses. A show only plays when the library's current analysis is
+the one it was written for. *Arrivals* is registered for Stateside.
+
+`music_director` decides when a show runs, via `roomshow.py` and the
+`room_show` block in `home-assistant/core/configuration.yaml`. Each second it
+checks **Music Room Shows** (`switch.music_room_shows`, off by default),
+Shared Music Mode, LedFx Manual, the followed player and its pause state,
+whether the song has a show, and whether the timeline is in sync. When all
+hold, it removes LedFx's effect from the covered strips and renews the
+player's three-second lease with song time zero on the wall clock. The
+player slews small resync corrections and jumps on seeks. On pause, a new
+track, lost sync, a switch change or a player refusal, the director stops
+the player and resends LedFx's look. Three refusals in a row leave that song
+to LedFx. The Music Mode sensor's `room_show` attribute shows `playing` or
+the reason it is not running.
+
+Before each session and about once a second, the player refuses or stops if
+LedFx streams to a covered strip, another host holds WLED realtime, a strip
+is off, or someone changes a strip's brightness or preset. It never writes
+controller settings. Output is the rendered value times `scale` (0.5) and
+the Music Mode brightness. WLED's own brightness and current limits still
+apply. Controller addresses and the egress policy come from the DHCP
+reservations when `python -m scripts.websites.studio` regenerates
+`room.yaml` and `room-show.yaml`. Wiring lives in `room-layout.json`.
+
+Commission in the room before turning the switch on. The left window rail is
+reversed and the bars use one forward span, as in LedFx's virtuals. Bar
+order and direction are unverified. With Shared Music Mode off and the
+strips on, forward the player and run the order test:
+
+```sh
+kubectl -n music-studio port-forward svc/room-show 18081:8081
+curl -s -XPOST localhost:18081/test -d '{}'
+curl -s localhost:18081/status
+```
+
+Each fixture lights in turn for three seconds in score order: window L,
+window R, Bar 1 to Bar 4 as named in Studio (each bottom to top), dining
+then counter, each with its own colour. A head should travel from the
+fixture's first score pixel. Fix `start` or `reverse` in `room-layout.json`
+for any fixture that runs the wrong way or lights out of order, regenerate
+and ship. A test can be limited with `{"outputs": ["bars"]}` and stopped with
+`curl -XPOST localhost:18081/stop -d '{}'`. The lease does not apply to a
+test; it ends after 24 seconds.
+
+Then turn on Music Room Shows and play Stateside through Music Assistant.
+After about ten seconds the sensor should read `playing`. Film the strips
+with the audio and compare the drop at 1:59.5 with the light. Set
+`advanceMs` in `room-layout.json` (positive when the light trails). Pause
+and skip should return the strips to LedFx within about three seconds.
+WLED reports the node address as the realtime source; if the status shows
+`has another realtime source` while LedFx is idle, compare `lip` in a
+controller's `/json/info` with the pod's `HOST_IP`.
+
 ### Play an imported show
 
 Use the [offline director](#generate-a-show-offline) to produce a JSON bundle

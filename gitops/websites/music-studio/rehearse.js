@@ -345,6 +345,17 @@ const song = $("#song"),
   version = $("#version");
 const library = new Map();
 let libraryScores = {};
+// Library scores are keyed by the canonical timeline, as in room-show.mjs.
+async function timelineKey(data) {
+  const { version, duration, beats, stems, sections, drops } = data;
+  const bytes = new TextEncoder().encode(
+    JSON.stringify({ version, duration, beats, stems, sections, drops }),
+  );
+  const hash = await crypto.subtle.digest("SHA-256", bytes);
+  return Array.from(new Uint8Array(hash), (x) =>
+    x.toString(16).padStart(2, "0"),
+  ).join("");
+}
 function rules(data, title) {
   const cues = [{ name: "Opening", beat: null, motif: "drift", level: 0.4 }];
   for (const s of data.sections) {
@@ -592,15 +603,8 @@ async function prepareTrack(item) {
       if (result.status !== "ready")
         throw Error("Local recording unavailable.");
       const data = result.timeline;
-      const { version, duration, beats, stems, sections, drops } = data;
-      const bytes = new TextEncoder().encode(
-        JSON.stringify({ version, duration, beats, stems, sections, drops }),
-      );
-      const hash = await crypto.subtle.digest("SHA-256", bytes);
+      const id = await timelineKey(data);
       if (signal.aborted) return;
-      const id = Array.from(new Uint8Array(hash), (x) =>
-        x.toString(16).padStart(2, "0"),
-      ).join("");
       const authored = libraryScores[id];
       register(
         "library",
@@ -666,7 +670,10 @@ try {
     const { grid, context } = examples.pairs[id];
     return { [names.grid]: grid, [names.context]: context };
   }
-  register("stateside", data, examples.spatial.stateside, "Spatial AI", {
+  // Arrivals is the library score for this exact analysis, so the room
+  // player finds the same show when Stateside plays.
+  const spatial = libraryScores[await timelineKey(data)];
+  register("stateside", data, spatial, "Spatial AI", {
     "Layered AI": examples.layered.stateside,
     ...pair("stateside"),
     Original: stateside,

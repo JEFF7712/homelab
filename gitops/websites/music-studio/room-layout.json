@@ -1,0 +1,45 @@
+{
+  "fps": 40,
+  "scale": 0.5,
+  "advanceMs": 0,
+  "leaseSeconds": 3,
+  "ledfx": "http://10.0.30.15:8888",
+  "controllers": [
+    {
+      "output": "windows",
+      "device": "living_room_wled",
+      "ledfx": "living-room-led-strip",
+      "pixels": 103,
+      "fixtures": [
+        { "fixture": 0, "start": 0, "reverse": true },
+        { "fixture": 1, "start": 51, "reverse": false }
+      ]
+    },
+    {
+      "output": "bars",
+      "device": "living_room_8_bar_wled",
+      "ledfx": "living-room-8-bar-strip",
+      "pixels": 241,
+      "fixtures": [
+        { "fixture": 2, "start": 0, "reverse": false },
+        { "fixture": 3, "start": 60, "reverse": false },
+        { "fixture": 4, "start": 120, "reverse": false },
+        { "fixture": 5, "start": 180, "reverse": false }
+      ]
+    },
+    {
+      "output": "dining",
+      "device": "dining_room_wled",
+      "ledfx": "dining-room-strip",
+      "pixels": 119,
+      "fixtures": [{ "fixture": 6, "start": 0, "reverse": false }]
+    },
+    {
+      "output": "counter",
+      "device": "kitchen_counter_wled",
+      "ledfx": "kitchen-counter-led-strip",
+      "pixels": 179,
+      "fixtures": [{ "fixture": 7, "start": 0, "reverse": false }]
+    }
+  ]
+}

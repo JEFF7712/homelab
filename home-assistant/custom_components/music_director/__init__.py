@@ -12,6 +12,7 @@ from homeassistant.exceptions import ServiceValidationError
 from homeassistant.helpers.discovery import async_load_platform
 from homeassistant.helpers.typing import ConfigType
 
+from . import roomshow
 from .director import (
     DOMAIN,
     ZONES,
@@ -115,6 +116,12 @@ CONFIG_SCHEMA = vol.Schema(
                 vol.Required("library_url"): cv.url,
                 # song-timeline service; without it Music Mode stays reactive.
                 vol.Optional("timeline_url"): cv.url,
+                # Music Studio room-show player for the shared strips
+                # (roomshow.py): its URL and each LedFx virtual's output.
+                vol.Optional("room_show"): {
+                    vol.Required("url"): cv.url,
+                    vol.Required("outputs"): {cv.string: vol.In(roomshow.OUTPUTS)},
+                },
                 vol.Optional("overrides", default=[]): vol.All(
                     cv.ensure_list, [OVERRIDE_SCHEMA]
                 ),
@@ -150,6 +157,15 @@ def _director_config(conf: ConfigType, zone: ConfigType, name: str) -> DirectorC
         },
         lastfm_key=os.environ.get("LASTFM_API_KEY") or None,
         zone=name,
+        # Only the shared spaces' strips are in the room the shows describe.
+        **(
+            {
+                "room_show_url": conf["room_show"]["url"].rstrip("/"),
+                "room_outputs": dict(conf["room_show"]["outputs"]),
+            }
+            if not name and "room_show" in conf
+            else {}
+        ),
     )
 
 

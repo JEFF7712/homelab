@@ -384,6 +384,15 @@ music_director:
   # Song timelines (docs/runbooks/song-timeline.md); while the service is
   # down or a song is missing, Music Mode reacts to the audio instead.
   timeline_url: http://song-timeline.media.svc.cluster.local:8890
+  # Authored Music Studio shows on the strips while Music Room Shows is on
+  # (docs/runbooks/shared-music-mode.md#room-shows). Keys are LedFx virtuals.
+  room_show:
+    url: http://room-show.music-studio.svc.cluster.local:8081
+    outputs:
+      living-room-led-strip: windows
+      living-room-8-bar-strip: bars
+      dining-room-strip: dining
+      kitchen-counter-led-strip: counter
   areas:
     - kitchen_ceiling
     - dining_table

@@ -575,6 +575,10 @@ views:
             name: Flash on drops
             icon: mdi:flash
             type: tile
+          - entity: switch.music_room_shows
+            name: Room Shows
+            icon: mdi:movie-open-play
+            type: tile
           - type: button
             name: Test drop flash
             icon: mdi:flash-outline
