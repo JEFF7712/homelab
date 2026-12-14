@@ -8,8 +8,9 @@ weights, librosa, the library at /media and timelines at /data/timelines.
 
 Writes <out>/<sha>.features.npz per song: one row per beat of the song's
 timeline, for the mix and each demucs stem, and <out>/<sha>.events.json:
-timestamped hits per stem (kick, snare and hat from bands of the drums
-stem; bass, vocal and other onsets; sung phrases). Only these are kept; the
+timestamped hits (bass, vocal and other onsets; sung phrases) and dense
+signals, and <out>/<sha>.drums.npz: the drums stem's onset envelope and
+band flux, which events.py turns into kick, snare and hat hits. Only these are kept; the
 stems are deleted. The representation layers that read them
 (scripts/musicir/layers.py) need numpy only.
 """
@@ -112,11 +113,10 @@ def features(
     return found
 
 
-# Drum hits: bands of the drums stem (Hz) and the shortest gap between two
-# hits of one kind (s). Band-splitting one stem cannot separate a snare from
+# Drum bands of the drums stem (Hz), saved as flux for events.py to classify
+# onsets with. Band-splitting one stem cannot separate a snare from
 # a clap or a tom; strengths say how clear each hit was.
-DRUM_BANDS = {"kick": (30, 150), "snare": (150, 3000), "hat": (6000, 11000)}
-MIN_GAP = {"kick": 0.08, "snare": 0.08, "hat": 0.04}
+DRUM_BANDS = {"kick": (30, 120), "snare": (200, 3000), "hat": (6000, 11000)}
 EVENT_HOP = 256
 # Hits weaker than this share of the stream's 95th percentile are dropped.
 MIN_STRENGTH = 0.15
@@ -160,8 +160,6 @@ def events(stems: dict[str, np.ndarray]) -> dict[str, list]:
     """Hits per kind as [seconds, strength 0-1]: drum bands, bass, vocal and
     other onsets, strong full-mix onsets (hit), sung phrase starts and ends."""
     found: dict[str, list] = {}
-    for name, flux in _drum_bands(stems["drums"]).items():
-        found[name] = _peaks(flux, MIN_GAP[name])
     for name, key in (("bass", "bass"), ("vocals", "vocal"), ("other", "other")):
         onset = librosa.onset.onset_strength(y=stems[name], sr=SR, hop_length=EVENT_HOP)
         found[key] = _peaks(onset, 0.08)
@@ -288,7 +286,7 @@ def main(corpus_path: str, out_dir: str) -> None:
         key = hashlib.sha256(relative.encode()).hexdigest()[:32]
         target = out / f"{key}.features.npz"
         hits = out / f"{key}.events.json"
-        if target.exists() and hits.exists():
+        if target.exists() and hits.exists() and (out / f"{key}.drums.npz").exists():
             print("skip", song["title"], flush=True)
             continue
         began = time.monotonic()
@@ -312,6 +310,16 @@ def main(corpus_path: str, out_dir: str) -> None:
                     beats=np.array(timeline["beats"], dtype=np.float32),
                     **{k: v.astype(np.float16) for k, v in found.items()},
                 )
+            bands = _drum_bands(stems["drums"])
+            onset = librosa.onset.onset_strength(
+                y=stems["drums"], sr=SR, hop_length=EVENT_HOP
+            )
+            np.savez_compressed(
+                out / f"{key}.drums.npz",
+                fps=np.float32(SR / EVENT_HOP),
+                onset=onset.astype(np.float16),
+                **{name: flux.astype(np.float16) for name, flux in bands.items()},
+            )
             hits.write_text(
                 json.dumps(
                     {
