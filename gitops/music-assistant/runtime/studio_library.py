@@ -7,6 +7,7 @@ import hashlib
 import hmac
 import logging
 import os
+import re
 import secrets
 import time
 from collections import OrderedDict
@@ -16,6 +17,36 @@ from typing import Any
 PAGE = 50
 SOURCES = ("filesystem_local", "spotify", "ytmusic")
 KINDS = ("track", "playlist", "album")
+SONG_TIMELINE = "http://song-timeline.media.svc.cluster.local:8890"
+# Event and signal names the effect language accepts (drums.low, vocals.pitch).
+EVENT = re.compile(r"^[a-z][a-z0-9_]*$")
+SIGNAL = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$")
+
+
+def song_events(data: Any, duration: float) -> dict:
+    """Only the event streams and dense signals of an events file that
+    matches this timeline, or nothing."""
+    if not isinstance(data, dict) or data.get("version") != 1:
+        return {}
+    length = data.get("duration")
+    if not isinstance(length, (int, float)) or abs(length - duration) > 0.5:
+        return {}
+    events = {
+        name: points
+        for name, points in (data.get("events") or {}).items()
+        if EVENT.match(name) and isinstance(points, list)
+    }
+    raw = data.get("signals") or {}
+    signals = {
+        name: value
+        for name, value in raw.items()
+        if SIGNAL.match(name) and isinstance(value, str)
+    }
+    if signals and isinstance(raw.get("fps"), (int, float)):
+        signals["fps"] = raw["fps"]
+    else:
+        signals = {}
+    return {"events": events, "signals": signals} if events or signals else {}
 
 
 class Catalog:
@@ -137,28 +168,38 @@ class Catalog:
             source = self.mass.get_provider(mapping.provider_instance)
             if not source or source.domain != "filesystem_local":
                 continue
-            async with (
-                ClientSession() as client,
-                client.get(
-                    "http://song-timeline.media.svc.cluster.local:8890/timeline",
+            async with ClientSession() as client:
+                async with client.get(
+                    SONG_TIMELINE + "/timeline",
                     params={"path": mapping.item_id},
                     allow_redirects=False,
-                ) as response,
-            ):
-                if response.status == 202:
-                    return {"status": "queued"}
-                if response.status in (400, 404):
-                    continue
-                if response.status != 200:
-                    raise RuntimeError("Timeline unavailable")
-                data = await response.json()
-            if data["path"] != mapping.item_id:
-                raise ValueError
+                ) as response:
+                    if response.status == 202:
+                        return {"status": "queued"}
+                    if response.status in (400, 404):
+                        continue
+                    if response.status != 200:
+                        raise RuntimeError("Timeline unavailable")
+                    data = await response.json()
+                if data["path"] != mapping.item_id:
+                    raise ValueError
+                # Event streams come with the timeline when analysed; a 202
+                # queues the song and the timeline returns without them.
+                async with client.get(
+                    SONG_TIMELINE + "/events",
+                    params={"path": mapping.item_id},
+                    allow_redirects=False,
+                ) as response:
+                    extra = (
+                        song_events(await response.json(), data["duration"])
+                        if response.status == 200
+                        else {}
+                    )
             # Never forward library paths, provider identifiers or raw audio.
             fields = ("version", "duration", "beats", "sections", "drops", "stems")
             return {
                 "status": "ready",
-                "timeline": {name: data[name] for name in fields},
+                "timeline": {name: data[name] for name in fields} | extra,
                 "audio": self.remember(
                     kind, mapping.provider_instance, mapping.item_id, duration
                 ),

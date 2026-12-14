@@ -1,9 +1,20 @@
 // Offline tools for an agent or a human author. No model or device connection.
-import { readFile, rm, writeFile } from "node:fs/promises";
+import { mkdir, readdir, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { createHash } from "node:crypto";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { crc32, deflateSync } from "node:zlib";
-import { compile, inspect, range } from "./score.js";
-import { compileShow, playable } from "./fx-show.js";
+import { compile, inspect, range, stripPaths } from "./score.js";
+import {
+  bakedShow,
+  compileShow,
+  geometry,
+  LIMITS,
+  playable,
+  remember,
+  withSongData,
+} from "./fx-show.js";
 import { reference } from "./fx-lang.js";
 import { LIBRARY } from "./fx-lib.js";
 import { timelineId } from "./room-show.mjs";
@@ -28,11 +39,15 @@ async function timelineFor(path, events) {
   } else timeline = await json(path);
   const { version, duration, beats, stems, sections, drops } = timeline;
   const out = { version, duration, beats, stems, sections, drops };
+  // A timeline saved from Studio may already carry the served event streams.
+  if (timeline.events) out.events = timeline.events;
+  if (timeline.signals) out.signals = timeline.signals;
   if (events) {
     const extra = await json(events);
     if (Math.abs(extra.duration - duration) > 0.5)
       throw Error("The events file is for a recording of another length");
-    Object.assign(out, { events: extra.events, signals: extra.signals });
+    out.events = { ...out.events, ...extra.events };
+    out.signals = { ...out.signals, ...extra.signals };
   }
   return out;
 }
@@ -79,6 +94,54 @@ const demoTimeline = () => ({
   drops: [],
 });
 
+// Bakes shared across tool runs: check, preview and clip of one revision
+// render once. The key covers the engine sources, the program, its song
+// data, the timeline, the bar count and the output limits, so a hit returns
+// exactly the frames a fresh bake would.
+const BAKES = join(tmpdir(), "music-studio-bakes");
+const ENGINE = ["fx-lang.js", "fx-lib.js", "fx-show.js", "score.js", "installation.js"];
+export async function warm(bundle, bars) {
+  const { timeline, score } = bundle;
+  if (typeof score?.program !== "string") return;
+  const hash = createHash("sha256");
+  for (const file of ENGINE) hash.update(await readFile(new URL(file, import.meta.url)));
+  hash.update(JSON.stringify([score.program, score.events, score.signals, timeline, bars, LIMITS]));
+  const key = hash.digest("hex").slice(0, 32);
+  const meta = join(BAKES, key + ".json"),
+    frames = join(BAKES, key + ".bin");
+  try {
+    const show = bakedShow(JSON.parse(await readFile(meta, "utf8")), new Uint8Array(await readFile(frames)), withSongData(timeline, score));
+    remember(timeline, score, bars, show);
+    return;
+  } catch {
+    // Not cached yet.
+  }
+  const show = playable(timeline, score, bars);
+  const { frames: data, frame, ...rest } = show;
+  await mkdir(BAKES, { recursive: true });
+  await writeFile(frames, data);
+  await writeFile(meta, JSON.stringify(rest));
+  // Keep the eight newest bakes (about 25 MB each).
+  const entries = await Promise.all(
+    (await readdir(BAKES)).filter((f) => f.endsWith(".bin")).map(async (f) => [f, (await stat(join(BAKES, f))).mtimeMs]),
+  );
+  for (const [f] of entries.sort((a, b) => b[1] - a[1]).slice(8))
+    await Promise.all([rm(join(BAKES, f), { force: true }), rm(join(BAKES, f.replace(".bin", ".json")), { force: true })]);
+}
+
+// Fixtures with their language names, groups, pixel counts and centres.
+export function installation(bars = 8) {
+  const geo = geometry(bars),
+    paths = stripPaths(bars);
+  const round = (v) => v.map((x) => Math.round(x * 100) / 100);
+  return geo.fixtureNames.map((name, k) => ({
+    name,
+    group: paths[k].group,
+    pixels: paths[k].n,
+    centre: round(geo.centres[name]),
+  }));
+}
+
 // Render one effect expression over a passage as a room clip. defs are
 // program text (functions, palettes) placed before it.
 export function attempt(timeline, expression, from, to, { on = "room", defs = "", frames = 12, bars = 8 } = {}) {
@@ -119,6 +182,13 @@ export async function publish(bundle, slug, concept) {
       JSON.stringify({ ...(Object.keys(events).length ? { events } : {}), ...(Object.keys(signals).length ? { signals } : {}) }) + "\n",
     );
   else await rm(data, { force: true });
+  // Keep the analysis (no audio or lyrics) so the frame regression test can
+  // render this show: run UPDATE_GOLDENS=1 node --test check_golden.mjs next.
+  const { version, duration, beats, stems, sections, drops } = bundle.timeline;
+  await writeFile(
+    new URL(`goldens/${slug}.timeline.json`, import.meta.url),
+    JSON.stringify({ version, duration, beats, stems, sections, drops }) + "\n",
+  );
   return { path: path.pathname, timeline: timelineId(bundle.timeline), events: Object.keys(events), signals: Object.keys(signals) };
 }
 
@@ -318,8 +388,10 @@ async function main([action, file, ...args]) {
     const timeline = await timelineFor(file, events);
     return {
       ...inspect(timeline, ...args),
+      // The installation as the language sees it (Studio's eight bars).
+      installation: installation(),
       language: {
-        groups: ["room", "windows", "bars", "dining", "counter", "window-left", "window-right", "bar1…bar8"],
+        groups: Object.keys(geometry(8).groups),
         events: ["beat", "bar", "section", "drop", "build", ...Object.keys(timeline.events ?? {})],
         signals: ["vocals", "bass", "drums", "other", "all", ...Object.keys(timeline.signals ?? {}).filter((k) => k !== "fps")],
       },
@@ -334,10 +406,19 @@ async function main([action, file, ...args]) {
     return validate({ timeline, score });
   }
   if (action === "revise") return revise(await json(file), await json(args[0]));
-  if (action === "preview") return preview(await json(file), ...args);
-  if (action === "clip") return clip(await json(file), ...args);
+  if (action === "preview") {
+    const bundle = await json(file);
+    await warm(bundle, Number(args[2] ?? 4));
+    return preview(bundle, ...args);
+  }
+  if (action === "clip") {
+    const bundle = await json(file);
+    await warm(bundle, Number(args[3] ?? 4));
+    return clip(bundle, ...args);
+  }
   if (action === "check") {
     const bundle = validate(await json(file));
+    await warm(bundle, 4);
     const show = playable(bundle.timeline, bundle.score, 4);
     return {
       warnings: review(bundle),
