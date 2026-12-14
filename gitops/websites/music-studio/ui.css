@@ -1662,3 +1662,52 @@ body.score #status {
     display: none;
   }
 }
+/* Mark moments (marking.js): candidate ticks and the review list. */
+#marks {
+  width: 100%;
+  height: 36px;
+  display: block;
+  border-radius: 6px;
+  cursor: pointer;
+}
+#moments {
+  max-height: 26em;
+  overflow: auto;
+  display: grid;
+  gap: 4px;
+  margin-top: 10px;
+}
+#moments > div {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--raise);
+  color: var(--soft);
+}
+#moments > .accept {
+  background: color-mix(in srgb, var(--ok) 14%, var(--raise));
+  color: var(--text);
+}
+#moments > .reject {
+  opacity: 0.45;
+}
+#moments > .near {
+  outline: 1px solid var(--line-hi);
+}
+#moments button {
+  padding: 3px 9px;
+  font-size: 13px;
+}
+#moments input {
+  flex: 1;
+  min-width: 8em;
+  font-size: 13px;
+}
+#tally {
+  display: block;
+  margin: 0 0 10px;
+  color: var(--soft);
+}

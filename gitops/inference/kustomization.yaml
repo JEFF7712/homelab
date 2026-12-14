@@ -4,7 +4,12 @@ namespace: inference
 resources:
   - server.yaml
   - network-policy.yaml
+  - lab.yaml
 configMapGenerator:
+  - name: lab-config
+    files:
+      - models.txt=lab-models.txt
+      - fetch-models.sh
   - name: llm-config
     files:
       - models.ini

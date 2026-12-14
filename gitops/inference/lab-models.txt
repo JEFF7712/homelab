@@ -1,0 +1,5 @@
+# directory  repository  revision  file  sha256
+# Music Flamingo (NVIDIA, non-commercial licence), the pre-2601 release that
+# stock llama.cpp loads (docs/runbooks/inference.md, Audio lab).
+music-flamingo henry1477/music-flamingo-gguf a059053433697011c6928b1962110040f4bcb4d0 music-flamingo-Q4_0.gguf 3aa97c7964ed57dd97daf8c2ad4f43b5e6c05c86b519d3078983d0877dae3ed3
+music-flamingo henry1477/music-flamingo-gguf a059053433697011c6928b1962110040f4bcb4d0 mmproj-music-flamingo-bf16.gguf d4be69ed65f25dae97062febd44f9f41c0f6b14178f1cfb530fd894d595a4f94

@@ -25,6 +25,8 @@ ASSETS = {
     "/score": ("/scores/score.html", "text/html; charset=utf-8"),
     "/score.js": ("/scores/score.js", "text/javascript"),
     "/rehearse.js": ("/scores/rehearse.js", "text/javascript"),
+    "/marking.js": ("/scores/marking.js", "text/javascript"),
+    "/moments.js": ("/scores/moments.js", "text/javascript"),
     "/stateside.json": ("/scores/stateside.json", "application/json"),
     "/shows.json": ("/scores/shows.json", "application/json"),
     "/": ("index.html", "text/html; charset=utf-8"),

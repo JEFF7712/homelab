@@ -177,6 +177,10 @@ export function decodeBlock(ctx, pcm) {
 }
 
 // Rehearsal keeps one short recording seekable across score changes.
+// The tab buffers the whole recording: 48 kHz stereo s16le is about 115 MB
+// for ten minutes, enough for long album cuts (Runaway is 9:08).
+const MAX_SECONDS = 600;
+
 // Wrap the bridge's stereo s16le samples without another lossy encode.
 function wavHeader(size) {
   const bytes = new Uint8Array(44);
@@ -199,7 +203,7 @@ function wavHeader(size) {
 }
 
 export async function rehearsalAudio(name, artist, duration, signal) {
-  if (!(duration > 0 && duration <= 300))
+  if (!(duration > 0 && duration <= MAX_SECONDS))
     throw new Error("Unsupported rehearsal duration");
   const response = await request(
     { action: "browse", q: name, kind: "track", source: "library", offset: 0 },
@@ -238,8 +242,8 @@ export async function trackTimeline(id, signal) {
 }
 
 export async function recordingAudio(id, duration, signal) {
-  if (!(duration > 0 && duration <= 300))
-    throw new Error("Music Assistant rehearsal supports up to five minutes");
+  if (!(duration > 0 && duration <= MAX_SECONDS))
+    throw new Error("Music Assistant rehearsal supports up to ten minutes");
   const blocks = [];
   let size = 0;
   for await (const pcm of audioBlocks(id, 0, signal)) {
