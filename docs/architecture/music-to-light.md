@@ -109,7 +109,45 @@ Remaining steps, in order:
    ConfigMap, so roughly eight more fit; serving event files from the
    song-timeline service would lift that limit and give Studio events for
    every analysed song.
-6. Serve MusicIR event files with timelines from the song-timeline service.
+6. Serve MusicIR event files with timelines from the song-timeline service
+   (GET /events, in progress in the song-timeline service); then Studio merges
+   them into library timelines and published shows keep only lyric events.
+
+Engineering round (2026-12-14):
+
+- **Frame regression.** `check_golden.mjs` (run by `tests.test_music_studio`)
+  renders every published show with an analysis in `goldens/`, Stateside on
+  four bars and a sampler of all library effects, and compares a fingerprint
+  (mean colour per fixture quarter every 0.37 s, off any beat grid) with
+  `goldens/frames.json` within one level. A 2% change to one library default
+  fails it. After an intended change, `UPDATE_GOLDENS=1 node --test
+  check_golden.mjs` and review the diff.
+- **Layout as data.** Fixtures live in
+  [installation.js](../../gitops/websites/music-studio/installation.js), eight
+  bar slots included; Studio always shows eight. The room player renders the
+  bars wired in `room-layout.json` (four today), so assembling all eight is a
+  wiring edit there and in `config/wled/controllers.json`. `production.mjs
+  inspect` reports the installation to agents.
+- **Revisions.** `check`, `preview` and `clip` share a disk cache of bakes keyed
+  by the engine sources, program, song data, timeline, bar count and limits,
+  so a revision bakes once (a Flashing Lights loop of the three commands went
+  from three bakes to one; repeats take about 2 s). A hit returns identical
+  frames by construction, which a test checks. Profiling Flashing Lights:
+  noise 17%, garbage collection of vector temporaries 13%, per-pixel
+  recomputation of values that only vary per frame (camera-flash positions)
+  12%. Next, only if bakes still slow revisions: hoist frame-level work out of
+  the pixel loop per call site. Clip-level partial re-bakes are deferred: an
+  edit propagates through `prev()`, overlapping clips, `self()` memories and
+  the stateful limiter, so it needs dependency tracking and checkpoints, and
+  must reproduce a full bake exactly.
+
+xLights (reviewed 2026-12-14): keep this engine and do not integrate xLights
+now. It is GPL-3.0; upstream documents `xLights --headless`, an
+`xlights_core` static library, ISF shaders with audio and timing inputs and an
+experimental MCP/HTTP automation API. Borrow concepts, not code: the
+pure/stateful effect split, regression renders, coordinate transforms and
+noise primitives. FSEQ import/export is the cheap interoperability step and
+enables a blind comparison against an xLights-authored show.
 
 The nightly local model only arranges library effects and sets parameters;
 frontier agents on the user's subscriptions get the full language. Next

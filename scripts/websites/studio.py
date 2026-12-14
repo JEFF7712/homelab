@@ -123,6 +123,7 @@ def manifests() -> dict[str, str]:
         "studio-scores",
         (
             "score.js",
+            "installation.js",
             "rehearse.js",
             "stateside.json",
             "shows.json",
@@ -169,6 +170,7 @@ def manifests() -> dict[str, str]:
             "room-show.mjs",
             "room-bake.mjs",
             "score.js",
+            "installation.js",
             "fx-lang.js",
             "fx-lib.js",
             "fx-show.js",

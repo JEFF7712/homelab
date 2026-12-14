@@ -25,6 +25,7 @@ ASSETS = {
     "/joinery.glb": ("/furnishings/joinery.glb.gz", "model/gltf-binary"),
     "/score": ("index.html", "text/html; charset=utf-8"),
     "/score.js": ("/scores/score.js", "text/javascript"),
+    "/installation.js": ("/scores/installation.js", "text/javascript"),
     "/rehearse.js": ("/scores/rehearse.js", "text/javascript"),
     "/fx-lang.js": ("/fx/fx-lang.js", "text/javascript"),
     "/fx-lib.js": ("/fx/fx-lib.js", "text/javascript"),

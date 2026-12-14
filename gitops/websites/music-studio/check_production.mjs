@@ -1,7 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
-import { inspect, validate, revise, preview, clip } from "./production.mjs";
+import { inspect, validate, revise, preview, clip, warm } from "./production.mjs";
+import { createShow, playable } from "./fx-show.js";
 import { motion, motionIssues } from "./motion.mjs";
 import { compile, playgroundTimeline } from "./score.js";
 import { review } from "./director.mjs";
@@ -173,4 +174,19 @@ test("clip frames show the room plan at the rendered values and mark cue starts"
   assert.equal(edge(first - 1), 14);
   assert.throws(() => clip(bundle, 186, 190, 1), /frames/);
   assert.throws(() => clip(bundle, 186, 190, 49), /frames/);
+});
+
+test("the bake cache returns exactly the frames of a fresh bake", async () => {
+  const program = `clip(0, END, smoke(sparkle(WHITE, "beat")) + twinkle(cyclic("#ff0000", "#0000ff")));`;
+  const timeline = playgroundTimeline(16);
+  // A fresh score object each time, so the second warm reads the disk cache.
+  await warm({ timeline, score: { program } }, 4);
+  const score = { program };
+  await warm({ timeline, score }, 4);
+  const cached = playable(timeline, score, 4);
+  assert.deepEqual(cached.frames, createShow(program, timeline, { bars: 4 }).frames);
+  // Changing anything that shapes the frames misses the cache.
+  const other = { program: program.replace("#ff0000", "#00ff00") };
+  await warm({ timeline, score: other }, 4);
+  assert.notDeepEqual(playable(timeline, other, 4).frames, cached.frames);
 });

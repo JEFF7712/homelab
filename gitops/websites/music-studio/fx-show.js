@@ -344,11 +344,17 @@ const playables = new WeakMap();
 export function playable(timeline, score, bars = 8) {
   if (typeof score?.program !== "string") return compile(timeline, score, bars);
 
-  const cached = playables.get(score);
-  if (cached?.timeline === timeline && cached.bars === bars) return cached.show;
+  const cached = playables.get(score)?.get(bars);
+  if (cached?.timeline === timeline) return cached.show;
   const show = createShow(score.program, withSongData(timeline, score), { bars });
-  playables.set(score, { timeline, bars, show });
+  remember(timeline, score, bars, show);
   return show;
+}
+
+// Record a show baked elsewhere (a worker or a disk cache) for playable().
+export function remember(timeline, score, bars, show) {
+  if (!playables.has(score)) playables.set(score, new Map());
+  playables.get(score).set(bars, { timeline, show });
 }
 
 // The playable show from baked frames, also used where a worker baked them.

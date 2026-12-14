@@ -212,7 +212,13 @@ class MusicStudioTests(unittest.TestCase):
         if node is None:
             self.skipTest("node is not installed")
         result = subprocess.run(
-            [node, "--test", "check_fx.mjs"],
+            [
+                node,
+                "--test",
+                "check_fx.mjs",
+                "check_golden.mjs",
+                "check_production.mjs",
+            ],
             cwd=SITE,
             capture_output=True,
             text=True,
