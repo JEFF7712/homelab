@@ -108,7 +108,11 @@ RELEASES = {
             repository="apps/song-timeline",
             identity="publisher-song-timeline",
             record="first-party-apps-song-timeline",
-            consumers=("gitops/media/song-timeline.yaml",),
+            # The MusicIR lab runs the same image; a release moves both pins.
+            consumers=(
+                "gitops/media/song-timeline.yaml",
+                "gitops/media/musicir-lab.yaml",
+            ),
             entrypoint=("python", "/app/server.py"),
             user="1000:1000",
             tests=("test_timeline.py", "test_jobs.py", "test_eventstreams.py"),

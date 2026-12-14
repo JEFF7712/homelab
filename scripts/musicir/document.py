@@ -15,6 +15,7 @@ The overview stays around 3-6k tokens; the views answer follow-ups.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import sys
 from pathlib import Path
@@ -33,6 +34,7 @@ def load(data: Path, title: str) -> dict[str, Any]:
     timeline = json.loads((data / f"{slug}.timeline.json").read_text())
     npz = np.load(data / f"{slug}.features.npz")
     features = {k: npz[k].astype(np.float32) for k in npz.files}
+    check_features(timeline, features, data / f"{slug}.manifest.json")
     enrichment_path = data / f"{slug}.enrichment.json"
     enrichment = (
         json.loads(enrichment_path.read_text()) if enrichment_path.exists() else {}
@@ -47,9 +49,37 @@ def load(data: Path, title: str) -> dict[str, Any]:
         "enrichment": enrichment,
         "grid": g,
         "sections": found,
-        "moments": layers.moments(timeline, g, features, found),
+        "atomic": (atomic := layers.atomic_moments(timeline, g, features, found)),
+        "moments": layers.merge_moments(atomic, g),
         "lyrics": layers.lyric_lines(enrichment.get("lyrics"), g, found),
     }
+
+
+def check_features(
+    timeline: dict[str, Any], features: dict[str, np.ndarray], manifest: Path
+) -> None:
+    """Refuse features extracted against another beat grid or timeline: the
+    store is keyed by library path, so a re-analysed song or new audio at the
+    same path would otherwise pass silently."""
+    beats = np.asarray(timeline["beats"], dtype=np.float32)
+    stored = features.get("beats")
+    if (
+        stored is None
+        or stored.shape != beats.shape
+        or not np.allclose(stored, beats, atol=0.01)
+    ):
+        raise ValueError(
+            "features were extracted against another beat grid; re-extract"
+        )
+    if manifest.exists():
+        recorded = json.loads(manifest.read_text()).get("timeline_sha256")
+        actual = hashlib.sha256(
+            json.dumps(timeline, sort_keys=True).encode()
+        ).hexdigest()
+        if recorded != actual:
+            raise ValueError(
+                "features were extracted from another timeline; re-extract"
+            )
 
 
 def clock(seconds: float) -> str:
@@ -95,10 +125,7 @@ def overview(song: dict[str, Any]) -> str:
     out.append("## Identity and context (public sources)")
     if song.get("cover"):
         album = (e.get("cover") or {}).get("album") or meta.get("album", "")
-        out.append(
-            f"- Cover art ({album}): {song['cover']} — look at it; its colours "
-            "and imagery are the song's visual identity unless the music argues otherwise."
-        )
+        out.append(f"- Cover art ({album}): {song['cover']}")
     named = (dis.get("styles") or []) + (mb.get("genres") or [])[:4]
     styles = list({s.lower(): s for s in named}.values())
     if styles:

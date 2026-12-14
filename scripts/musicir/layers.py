@@ -30,6 +30,11 @@ MINOR = np.array(
 # of its bars): full within LEAD_DB, present within PRESENT_DB, faint within
 # FAINT_DB (a soft hook or a filtered pad), else absent.
 LEAD_DB = 6.0
+# Whatever its own range, a stem is absent this far under the mix or below
+# this absolute level (dBFS): demucs bleed in an instrumental is loud only
+# against itself.
+UNDER_MIX_DB = 30.0
+FLOOR_DBFS = -55.0
 PRESENT_DB = 14.0
 FAINT_DB = 24.0
 # Stem entries and exits need this gap between the on and off levels and
@@ -178,6 +183,13 @@ class Section:
     group: str = ""
     changes: list[str] = field(default_factory=list)
     key: str = ""
+    # The analyser's boundaries (seconds) before snapping to bars.
+    detected_start: float = 0.0
+    detected_end: float = 0.0
+    # Each stem's level against its own loud level (dB, 0 = loud) and
+    # against the mix (dB): what "full" or "faint" is measured from.
+    prominence: dict[str, float] = field(default_factory=dict)
+    to_mix: dict[str, float] = field(default_factory=dict)
     # Normalised lyric lines sung in the section (synced lyrics).
     lines: frozenset[str] = frozenset()
     # Whether it sings a line the song repeats at least three times.
@@ -209,16 +221,21 @@ def sections(
     voiced = f0[f0 > 0]
     chroma = bar_means(f["chroma"], g)
     mfcc = bar_means(f["mfcc"], g)
-    found: list[Section] = []
+    # Boundaries first: snap each detected section to whole bars and settle
+    # overlaps, so no statistic is computed on bars a later section takes.
+    spans: list[list[Any]] = []
     for s in rows:
         first = g.bar_at(float(s["start"])).number
         last = max(
             first, g.bar_at(max(float(s["start"]), float(s["end"]) - 0.1)).number
         )
-        if found and first <= found[-1].last_bar:
-            if first == found[-1].first_bar:
+        if spans and first <= spans[-1][1]:
+            if first == spans[-1][0]:
                 continue
-            found[-1].last_bar = first - 1
+            spans[-1][1] = first - 1
+        spans.append([first, last, s])
+    found: list[Section] = []
+    for first, last, s in spans:
         span = slice(first - 1, last)
         section = Section(
             id=f"S{len(found) + 1}",
@@ -227,6 +244,8 @@ def sections(
             last_bar=last,
             start=g.bars[first - 1].start,
             end=g.bars[last - 1].end,
+            detected_start=float(s["start"]),
+            detected_end=float(s["end"]),
         )
         for kind, values in (
             ("energy", bars_rms),
@@ -237,30 +256,39 @@ def sections(
             rank = percentile_rank(values, float(values[span].mean()))
             section.ranks[kind] = round(rank, 2)
             section.words[kind] = word(kind, rank)
+        mix = float(bars_rms[span].mean())
         levels = {st: float(stem_bars[st][span].mean()) for st in STEMS}
-        lead = max(
-            levels,
-            key=lambda st: levels[st] - stem_loud[st] + (6 if st == "vocals" else 0),
-        )
         for st in STEMS:
+            section.prominence[st] = round(levels[st] - stem_loud[st], 1)
+            section.to_mix[st] = round(levels[st] - mix, 1)
             gap = stem_loud[st] - levels[st]
-            section.stems[st] = (
-                "full"
-                if gap <= LEAD_DB
-                else "present"
-                if gap <= PRESENT_DB
-                else "faint"
-                if gap <= FAINT_DB
-                else "absent"
+            # Relative to the stem's own range, unless it is barely there at
+            # all: separation bleed is loud only against itself.
+            if levels[st] - mix < -UNDER_MIX_DB or levels[st] < FLOOR_DBFS:
+                section.stems[st] = "absent"
+            else:
+                section.stems[st] = (
+                    "full"
+                    if gap <= LEAD_DB
+                    else "present"
+                    if gap <= PRESENT_DB
+                    else "faint"
+                    if gap <= FAINT_DB
+                    else "absent"
+                )
+        audible = [st for st in STEMS if section.stems[st] in ("full", "present")]
+        if audible:
+            lead = max(
+                audible,
+                key=lambda st: section.to_mix[st] + (6 if st == "vocals" else 0),
             )
-        if section.stems[lead] in ("full", "present"):
             section.stems[lead] = "lead"
         beats = slice(
             g.bars[first - 1].first_beat,
             g.bars[last - 1].first_beat + g.bars[last - 1].beats,
         )
         sung = f0[beats][f0[beats] > 0]
-        if sung.size >= 4 and voiced.size:
+        if sung.size >= 4 and voiced.size and section.stems["vocals"] != "absent":
             rank = percentile_rank(voiced, float(np.median(sung)))
             section.vocal_register = ("low", "middle", "high")[min(2, int(rank * 3))]
         section.key, _ = key_of(chroma[:, span].mean(axis=1))
@@ -392,8 +420,16 @@ class Moment:
 def moments(
     timeline: dict[str, Any], g: Grid, f: dict[str, np.ndarray], found: list[Section]
 ) -> list[Moment]:
-    """Points a light should consider, most salient first: drops, stops,
-    surges and falls, stems entering or leaving, section changes."""
+    """Points a light should consider, most salient first: atomic_moments
+    merged per beat (a derived view; the atomic events stay the record)."""
+    return merge_moments(atomic_moments(timeline, g, f, found), g)
+
+
+def atomic_moments(
+    timeline: dict[str, Any], g: Grid, f: dict[str, np.ndarray], found: list[Section]
+) -> list[Moment]:
+    """Each detected event on its own: drops, stops, surges and falls,
+    stems entering or leaving, section changes, in time order."""
     events: list[Moment] = []
     for d in timeline.get("drops") or []:
         if d["strength"] >= 0.2:
@@ -482,10 +518,10 @@ def moments(
                 0.3 if same else 0.5,
             )
         )
-    return _merge(events, g)
+    return sorted(events, key=lambda m: (m.time, m.kind))
 
 
-def _merge(events: list[Moment], g: Grid) -> list[Moment]:
+def merge_moments(events: list[Moment], g: Grid) -> list[Moment]:
     """One moment per beat: events landing together (a section change, the
     bass coming in, a surge) are one musical moment, and stronger for it."""
     by_beat: dict[int, list[Moment]] = {}
