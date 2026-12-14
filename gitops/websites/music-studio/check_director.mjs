@@ -132,7 +132,11 @@ test("Arrivals uses the physical room, passes review and keeps one climax", asyn
     with: { type: "json" },
   });
   const { review } = await import("./director.mjs");
-  const show = { timeline, score: examples.spatial.stateside };
+  const { timelineId } = await import("./room-show.mjs");
+  const show = {
+    timeline,
+    score: examples.libraryScores[timelineId(timeline)],
+  };
   assert.deepEqual(review(show), []);
   const layers = show.score.cues.flatMap((c) => c.layers);
   for (const axis of ["depth", "radial", "around"])

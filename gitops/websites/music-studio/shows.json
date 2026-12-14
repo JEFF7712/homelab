@@ -1727,6 +1727,345 @@
           ]
         }
       ]
+    },
+    "58b44af2cb3e72037dbfde922530b63b181bf23968abaaf65aad1b6472f89d6c": {
+      "title": "Stateside · PinkPantheress",
+      "concept": "Arrivals: the windows are the sky. Light flies in from them toward the couch bars where she waits, the kitchen pair answers, each drop bursts out of the windows and the outro carries it back out.",
+      "model": "Claude",
+      "palette": ["#3d4bff", "#ff5fa2", "#9af7ff"],
+      "cues": [
+        {
+          "beat": null,
+          "name": "Cold air",
+          "motif": "drift",
+          "level": 0.42,
+          "layers": [
+            {
+              "target": "windows",
+              "signal": "vocals",
+              "effect": "wave",
+              "axis": "across",
+              "beats": 16,
+              "width": 2,
+              "gain": 0.6,
+              "color": 2
+            }
+          ]
+        },
+        {
+          "beat": 0,
+          "name": "Watching the sky",
+          "motif": "voice",
+          "level": 0.52,
+          "layers": [
+            {
+              "target": "room",
+              "signal": "drums",
+              "effect": "comet",
+              "axis": "depth",
+              "beats": 8,
+              "width": 1.5,
+              "gain": 0.75,
+              "color": 2
+            }
+          ]
+        },
+        {
+          "beat": 16,
+          "name": "Second look",
+          "motif": "voice",
+          "level": 0.56,
+          "layers": [
+            {
+              "target": "room",
+              "signal": "drums",
+              "effect": "comet",
+              "axis": "depth",
+              "beats": 8,
+              "width": 1.5,
+              "gain": 0.75,
+              "color": 2
+            },
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "curtain",
+              "beats": 8,
+              "gain": 0.5,
+              "color": 1
+            }
+          ]
+        },
+        {
+          "beat": 32,
+          "name": "Approach",
+          "motif": "gather",
+          "level": 0.62,
+          "layers": [
+            {
+              "target": "room",
+              "signal": "drums",
+              "effect": "comet",
+              "axis": "radial",
+              "origin": "bars",
+              "reverse": true,
+              "beats": 2,
+              "gain": 0.8,
+              "color": 2
+            }
+          ]
+        },
+        {
+          "beat": 36,
+          "name": "Touchdown",
+          "motif": "bloom",
+          "level": 0.66,
+          "layers": [
+            {
+              "target": "room",
+              "signal": "bass",
+              "effect": "comet",
+              "axis": "radial",
+              "origin": "windows",
+              "beats": 4,
+              "width": 1.5,
+              "gain": 0.85,
+              "color": 2
+            },
+            {
+              "target": "dining",
+              "signal": "drums",
+              "effect": "wave",
+              "axis": "across",
+              "beats": 2,
+              "gain": 0.6,
+              "color": 1
+            },
+            {
+              "target": "counter",
+              "signal": "drums",
+              "effect": "wave",
+              "axis": "across",
+              "beats": 2,
+              "offset": 0.5,
+              "reverse": true,
+              "gain": 0.6,
+              "color": 1
+            }
+          ]
+        },
+        {
+          "beat": 68,
+          "name": "Doubt",
+          "motif": "voice",
+          "level": 0.55,
+          "layers": [
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.7,
+              "color": 1
+            },
+            {
+              "target": "room",
+              "signal": "drums",
+              "effect": "wave",
+              "axis": "depth",
+              "beats": 8,
+              "width": 2,
+              "gain": 0.45,
+              "color": 2
+            }
+          ]
+        },
+        {
+          "beat": 100,
+          "name": "Crosswind",
+          "motif": "tide",
+          "level": 0.74,
+          "layers": [
+            {
+              "target": "room",
+              "signal": "bass",
+              "effect": "comet",
+              "axis": "depth",
+              "beats": 4,
+              "gain": 0.85,
+              "color": 2
+            },
+            {
+              "target": "room",
+              "signal": "vocals",
+              "effect": "comet",
+              "axis": "depth",
+              "beats": 4,
+              "offset": 0.5,
+              "reverse": true,
+              "gain": 0.7,
+              "color": 1
+            }
+          ]
+        },
+        {
+          "beat": 128,
+          "name": "Circling",
+          "motif": "bloom",
+          "level": 0.7,
+          "layers": [
+            {
+              "target": "room",
+              "signal": "drums",
+              "effect": "comet",
+              "axis": "around",
+              "beats": 8,
+              "width": 1.5,
+              "gain": 0.8,
+              "color": 2
+            },
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "ribbon",
+              "beats": 4,
+              "gain": 0.6,
+              "color": 1
+            }
+          ]
+        },
+        {
+          "beat": 164,
+          "name": "Stranded",
+          "motif": "drift",
+          "level": 0.42,
+          "layers": [
+            {
+              "target": "room",
+              "signal": "other",
+              "effect": "wave",
+              "axis": "around",
+              "beats": 16,
+              "width": 3,
+              "gain": 0.65,
+              "color": 2
+            },
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "wave",
+              "axis": "height",
+              "beats": 16,
+              "gain": 0.5,
+              "color": 1
+            }
+          ]
+        },
+        {
+          "beat": 212,
+          "name": "Holding breath",
+          "motif": "gather",
+          "level": 0.56,
+          "layers": [
+            {
+              "target": "room",
+              "signal": "other",
+              "effect": "comet",
+              "axis": "radial",
+              "origin": "bars",
+              "reverse": true,
+              "beats": 2,
+              "gain": 0.7,
+              "color": 2
+            }
+          ]
+        },
+        {
+          "beat": 216,
+          "name": "Arrival",
+          "motif": "bloom",
+          "level": 1,
+          "layers": [
+            {
+              "target": "room",
+              "signal": "bass",
+              "effect": "comet",
+              "axis": "radial",
+              "origin": "windows",
+              "beats": 4,
+              "width": 2,
+              "gain": 1,
+              "color": 2
+            },
+            {
+              "target": "room",
+              "signal": "drums",
+              "effect": "comet",
+              "axis": "depth",
+              "beats": 2,
+              "offset": 0.5,
+              "reverse": true,
+              "gain": 0.7,
+              "color": 1
+            }
+          ]
+        },
+        {
+          "beat": 248,
+          "name": "Afterglow",
+          "motif": "tide",
+          "level": 0.82,
+          "layers": [
+            {
+              "target": "dining",
+              "signal": "drums",
+              "effect": "wave",
+              "axis": "across",
+              "beats": 4,
+              "gain": 0.65,
+              "color": 2
+            },
+            {
+              "target": "counter",
+              "signal": "drums",
+              "effect": "wave",
+              "axis": "across",
+              "beats": 4,
+              "offset": 0.5,
+              "reverse": true,
+              "gain": 0.65,
+              "color": 2
+            },
+            {
+              "target": "bars",
+              "signal": "vocals",
+              "effect": "echo",
+              "beats": 8,
+              "gain": 0.6,
+              "color": 1
+            }
+          ]
+        },
+        {
+          "beat": 280,
+          "name": "Gone again",
+          "motif": "voice",
+          "level": 0.46,
+          "layers": [
+            {
+              "target": "room",
+              "signal": "other",
+              "effect": "comet",
+              "axis": "depth",
+              "reverse": true,
+              "beats": 16,
+              "width": 2,
+              "gain": 0.65,
+              "color": 2
+            }
+          ]
+        }
+      ]
     }
   },
   "agent": {
@@ -2396,347 +2735,6 @@
               "beats": 16,
               "gain": 1,
               "color": 1
-            }
-          ]
-        }
-      ]
-    }
-  },
-  "spatial": {
-    "stateside": {
-      "title": "Stateside · PinkPantheress",
-      "concept": "Arrivals: the windows are the sky. Light flies in from them toward the couch bars where she waits, the kitchen pair answers, each drop bursts out of the windows and the outro carries it back out.",
-      "model": "Claude",
-      "palette": ["#3d4bff", "#ff5fa2", "#9af7ff"],
-      "cues": [
-        {
-          "beat": null,
-          "name": "Cold air",
-          "motif": "drift",
-          "level": 0.42,
-          "layers": [
-            {
-              "target": "windows",
-              "signal": "vocals",
-              "effect": "wave",
-              "axis": "across",
-              "beats": 16,
-              "width": 2,
-              "gain": 0.6,
-              "color": 2
-            }
-          ]
-        },
-        {
-          "beat": 0,
-          "name": "Watching the sky",
-          "motif": "voice",
-          "level": 0.52,
-          "layers": [
-            {
-              "target": "room",
-              "signal": "drums",
-              "effect": "comet",
-              "axis": "depth",
-              "beats": 8,
-              "width": 1.5,
-              "gain": 0.75,
-              "color": 2
-            }
-          ]
-        },
-        {
-          "beat": 16,
-          "name": "Second look",
-          "motif": "voice",
-          "level": 0.56,
-          "layers": [
-            {
-              "target": "room",
-              "signal": "drums",
-              "effect": "comet",
-              "axis": "depth",
-              "beats": 8,
-              "width": 1.5,
-              "gain": 0.75,
-              "color": 2
-            },
-            {
-              "target": "bars",
-              "signal": "vocals",
-              "effect": "curtain",
-              "beats": 8,
-              "gain": 0.5,
-              "color": 1
-            }
-          ]
-        },
-        {
-          "beat": 32,
-          "name": "Approach",
-          "motif": "gather",
-          "level": 0.62,
-          "layers": [
-            {
-              "target": "room",
-              "signal": "drums",
-              "effect": "comet",
-              "axis": "radial",
-              "origin": "bars",
-              "reverse": true,
-              "beats": 2,
-              "gain": 0.8,
-              "color": 2
-            }
-          ]
-        },
-        {
-          "beat": 36,
-          "name": "Touchdown",
-          "motif": "bloom",
-          "level": 0.66,
-          "layers": [
-            {
-              "target": "room",
-              "signal": "bass",
-              "effect": "comet",
-              "axis": "radial",
-              "origin": "windows",
-              "beats": 4,
-              "width": 1.5,
-              "gain": 0.85,
-              "color": 2
-            },
-            {
-              "target": "dining",
-              "signal": "drums",
-              "effect": "wave",
-              "axis": "across",
-              "beats": 2,
-              "gain": 0.6,
-              "color": 1
-            },
-            {
-              "target": "counter",
-              "signal": "drums",
-              "effect": "wave",
-              "axis": "across",
-              "beats": 2,
-              "offset": 0.5,
-              "reverse": true,
-              "gain": 0.6,
-              "color": 1
-            }
-          ]
-        },
-        {
-          "beat": 68,
-          "name": "Doubt",
-          "motif": "voice",
-          "level": 0.55,
-          "layers": [
-            {
-              "target": "bars",
-              "signal": "vocals",
-              "effect": "echo",
-              "beats": 8,
-              "gain": 0.7,
-              "color": 1
-            },
-            {
-              "target": "room",
-              "signal": "drums",
-              "effect": "wave",
-              "axis": "depth",
-              "beats": 8,
-              "width": 2,
-              "gain": 0.45,
-              "color": 2
-            }
-          ]
-        },
-        {
-          "beat": 100,
-          "name": "Crosswind",
-          "motif": "tide",
-          "level": 0.74,
-          "layers": [
-            {
-              "target": "room",
-              "signal": "bass",
-              "effect": "comet",
-              "axis": "depth",
-              "beats": 4,
-              "gain": 0.85,
-              "color": 2
-            },
-            {
-              "target": "room",
-              "signal": "vocals",
-              "effect": "comet",
-              "axis": "depth",
-              "beats": 4,
-              "offset": 0.5,
-              "reverse": true,
-              "gain": 0.7,
-              "color": 1
-            }
-          ]
-        },
-        {
-          "beat": 128,
-          "name": "Circling",
-          "motif": "bloom",
-          "level": 0.7,
-          "layers": [
-            {
-              "target": "room",
-              "signal": "drums",
-              "effect": "comet",
-              "axis": "around",
-              "beats": 8,
-              "width": 1.5,
-              "gain": 0.8,
-              "color": 2
-            },
-            {
-              "target": "bars",
-              "signal": "vocals",
-              "effect": "ribbon",
-              "beats": 4,
-              "gain": 0.6,
-              "color": 1
-            }
-          ]
-        },
-        {
-          "beat": 164,
-          "name": "Stranded",
-          "motif": "drift",
-          "level": 0.42,
-          "layers": [
-            {
-              "target": "room",
-              "signal": "other",
-              "effect": "wave",
-              "axis": "around",
-              "beats": 16,
-              "width": 3,
-              "gain": 0.65,
-              "color": 2
-            },
-            {
-              "target": "bars",
-              "signal": "vocals",
-              "effect": "wave",
-              "axis": "height",
-              "beats": 16,
-              "gain": 0.5,
-              "color": 1
-            }
-          ]
-        },
-        {
-          "beat": 212,
-          "name": "Holding breath",
-          "motif": "gather",
-          "level": 0.56,
-          "layers": [
-            {
-              "target": "room",
-              "signal": "other",
-              "effect": "comet",
-              "axis": "radial",
-              "origin": "bars",
-              "reverse": true,
-              "beats": 2,
-              "gain": 0.7,
-              "color": 2
-            }
-          ]
-        },
-        {
-          "beat": 216,
-          "name": "Arrival",
-          "motif": "bloom",
-          "level": 1,
-          "layers": [
-            {
-              "target": "room",
-              "signal": "bass",
-              "effect": "comet",
-              "axis": "radial",
-              "origin": "windows",
-              "beats": 4,
-              "width": 2,
-              "gain": 1,
-              "color": 2
-            },
-            {
-              "target": "room",
-              "signal": "drums",
-              "effect": "comet",
-              "axis": "depth",
-              "beats": 2,
-              "offset": 0.5,
-              "reverse": true,
-              "gain": 0.7,
-              "color": 1
-            }
-          ]
-        },
-        {
-          "beat": 248,
-          "name": "Afterglow",
-          "motif": "tide",
-          "level": 0.82,
-          "layers": [
-            {
-              "target": "dining",
-              "signal": "drums",
-              "effect": "wave",
-              "axis": "across",
-              "beats": 4,
-              "gain": 0.65,
-              "color": 2
-            },
-            {
-              "target": "counter",
-              "signal": "drums",
-              "effect": "wave",
-              "axis": "across",
-              "beats": 4,
-              "offset": 0.5,
-              "reverse": true,
-              "gain": 0.65,
-              "color": 2
-            },
-            {
-              "target": "bars",
-              "signal": "vocals",
-              "effect": "echo",
-              "beats": 8,
-              "gain": 0.6,
-              "color": 1
-            }
-          ]
-        },
-        {
-          "beat": 280,
-          "name": "Gone again",
-          "motif": "voice",
-          "level": 0.46,
-          "layers": [
-            {
-              "target": "room",
-              "signal": "other",
-              "effect": "comet",
-              "axis": "depth",
-              "reverse": true,
-              "beats": 16,
-              "width": 2,
-              "gain": 0.65,
-              "color": 2
             }
           ]
         }

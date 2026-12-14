@@ -1,0 +1,122 @@
+# Room show player: streams Music Studio scores to the room's WLED strips
+# while Home Assistant's music_director holds its lease. Code and scores
+# come from generated ConfigMaps (python -m scripts.websites.studio).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: room-show
+  namespace: music-studio
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: room-show
+  template:
+    metadata:
+      annotations:
+        studio.rupan.dev/room: 7ff21eb18b21e0f8a8de1826b73fad860bce35496418b75d7f3c9da52952ac45
+      labels:
+        app: room-show
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: player
+          image: registry.rupan.dev/upstream/docker.io/library/node@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54  # yamllint disable-line rule:line-length
+          command: ["node", "/app/room-show.mjs"]
+          env:
+            # WLED reports the node address as the realtime source.
+            - name: HOST_IP
+              valueFrom:
+                fieldRef:
+                  fieldPath: status.hostIP
+            - name: PORT
+              value: "8081"
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8081
+          livenessProbe:
+            httpGet:
+              path: /status
+              port: http
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /status
+              port: http
+            periodSeconds: 10
+          resources:
+            limits:
+              cpu: 500m
+              memory: 256Mi
+            requests:
+              cpu: 50m
+              memory: 64Mi
+          volumeMounts:
+            - name: app
+              mountPath: /app
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+      volumes:
+        # The generator copies score.js and shows.json into this ConfigMap,
+        # so the player and Studio always update from the same source.
+        - name: app
+          configMap:
+            name: studio-room
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: room-show
+  namespace: music-studio
+spec:
+  selector:
+    app: room-show
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+---
+# Home Assistant and LedFx run with hostNetwork, so Cilium sees them as node
+# identities. The strips sit outside the cluster on the clients VLAN.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: room-show
+  namespace: music-studio
+spec:
+  endpointSelector:
+    matchLabels:
+      app: room-show
+  ingress:
+    - fromEntities: [host, remote-node]
+      toPorts:
+        - ports:
+            - {port: "8081", protocol: TCP}
+  egress:
+    - toEntities: [host, remote-node]
+      toPorts:
+        - ports:
+            - {port: "8888", protocol: TCP}
+    - toCIDR:
+        - 10.0.20.181/32
+        - 10.0.20.138/32
+        - 10.0.20.102/32
+        - 10.0.20.113/32
+      toPorts:
+        - ports:
+            - {port: "80", protocol: TCP}
+            - {port: "4048", protocol: UDP}

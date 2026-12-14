@@ -74,9 +74,15 @@ Revisit custom shaders when a specific design cannot be expressed.
    Touchdown and Circling were lowered to leave one climax. Next, repeat on
    more tracks and compare revisions with their originals by ear. These
    render heuristics cannot certify flash safety or judge physical brightness.
-5. **Later — scale what works.** Calibrate the rest of the room, compare
-   against live LedFx and section rules, and consider cached RGB or FSEQ
-   export if playback measurements justify it.
+5. **Built, awaiting commissioning — room shows.** The
+   [room-show player](../runbooks/shared-music-mode.md#room-shows) streams an
+   authored score to all four shared strips while music_director holds its
+   lease from the synced timeline, and hands the strips back to LedFx on
+   pause, track change or lost sync. *Arrivals* is registered for the live
+   Stateside analysis. Music Room Shows stays off until an in-room order test
+   confirms bar order and direction and a filmed drop sets the light advance.
+   Next, compare a room show against live LedFx on the same song, then
+   register more shows.
 
 ## Frontier direction
 
