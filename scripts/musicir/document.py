@@ -1,0 +1,295 @@
+"""The song document a frontier lighting director reads first, and the
+drill-down views behind it.
+
+    python -m scripts.musicir.document DATA TITLE            # overview
+    python -m scripts.musicir.document DATA TITLE bars 17 32  # per-bar table
+    python -m scripts.musicir.document DATA TITLE section S5  # one section
+    python -m scripts.musicir.document DATA TITLE compare S3 S8
+    python -m scripts.musicir.document DATA TITLE moments [MIN_SALIENCE]
+    python -m scripts.musicir.document DATA TITLE lyrics [S5]
+
+DATA holds <slug>.timeline.json, <slug>.features.npz and
+<slug>.enrichment.json per corpus song (python -m scripts.musicir.fetch_data).
+The overview stays around 3-6k tokens; the views answer follow-ups.
+"""
+
+from __future__ import annotations
+
+import json
+import sys
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from scripts.musicir import layers, sources
+
+MAX_MOMENTS = 30
+TEXT_CHARS = 700
+
+
+def load(data: Path, title: str) -> dict[str, Any]:
+    slug = "-".join(sources.normalize(title).split())
+    timeline = json.loads((data / f"{slug}.timeline.json").read_text())
+    npz = np.load(data / f"{slug}.features.npz")
+    features = {k: npz[k].astype(np.float32) for k in npz.files}
+    enrichment_path = data / f"{slug}.enrichment.json"
+    enrichment = (
+        json.loads(enrichment_path.read_text()) if enrichment_path.exists() else {}
+    )
+    g = layers.grid(timeline)
+    found = layers.sections(timeline, g, features)
+    return {
+        "timeline": timeline,
+        "features": features,
+        "enrichment": enrichment,
+        "grid": g,
+        "sections": found,
+        "moments": layers.moments(timeline, g, features, found),
+        "lyrics": layers.lyric_lines(enrichment.get("lyrics"), g, found),
+    }
+
+
+def clock(seconds: float) -> str:
+    return f"{int(seconds // 60)}:{seconds % 60:04.1f}"
+
+
+def trim(text: str, limit: int = TEXT_CHARS) -> str:
+    text = " ".join(text.split())
+    return text if len(text) <= limit else text[: limit - 1].rsplit(" ", 1)[0] + "…"
+
+
+def overview(song: dict[str, Any]) -> str:
+    e, g, found = song["enrichment"], song["grid"], song["sections"]
+    meta = e.get("song", {})
+    mb, gen, dis, wiki = (
+        e.get(k) or {} for k in ("musicbrainz", "genius", "discogs", "wikipedia")
+    )
+    key, sure = layers.key_of(song["features"]["chroma"].mean(axis=1))
+    out = [f"# {meta.get('title', '?')} — {meta.get('artist', '?')}", ""]
+    out.append(
+        f"{meta.get('album', '')} · {clock(song['timeline']['duration'])} · "
+        f"{g.bpm:.0f} BPM{' (beat tracker doubled a half-time count)' if song['timeline'].get('tempo_doubled') else ''}"
+        f" · {g.meter} beats/bar · {len(g.bars)} bars · key {key}"
+        + (" (uncertain)" if sure < 0.05 else "")
+    )
+    if g.pickup_beats:
+        out.append(f"Beat 0 is {g.pickup_beats} beats before bar 1.")
+    if g.irregular:
+        out.append(
+            f"Bars with an unusual beat count: {', '.join(map(str, g.irregular[:12]))}."
+        )
+    out += [
+        "",
+        "Addresses: bar.beat (1-based). Score cue `beat` = the zero-based beat index in brackets.",
+        "",
+    ]
+
+    out.append("## Identity and context (public sources)")
+    styles = sorted(set((dis.get("styles") or []) + (mb.get("genres") or [])[:4]))
+    if styles:
+        out.append(f"- Styles: {', '.join(styles)}")
+    performers = [
+        c
+        for c in mb.get("credits", [])
+        if c["role"] in ("instrument", "vocal", "performer")
+    ]
+    if performers:
+        played = {}
+        for c in performers:
+            what = (
+                ", ".join(
+                    a for a in c["attributes"] if a not in ("additional", "guest")
+                )
+                or c["role"]
+            )
+            played.setdefault(what, []).append(c["name"])
+        out.append(
+            "- Performed (MusicBrainz): "
+            + "; ".join(
+                f"{what}: {', '.join(sorted(set(names))[:3])}"
+                for what, names in sorted(played.items())
+            )
+        )
+    producers = sorted(
+        {c["name"] for c in mb.get("credits", []) if c["role"] == "producer"}
+        | set(gen.get("producers", []))
+    )
+    if producers:
+        out.append(f"- Producers: {', '.join(producers[:8])}")
+    borrowed = [
+        f"{r['type']} {', '.join(r['songs'][:3])}" for r in gen.get("relationships", [])
+    ]
+    if borrowed:
+        out.append(f"- Borrows: {'; '.join(borrowed)}")
+    if gen.get("description"):
+        out.append(f"- Meaning (Genius, editorial): {trim(gen['description'])}")
+    for name, text in (wiki.get("sections") or {}).items():
+        if any(
+            w in name.lower()
+            for w in ("composition", "music", "production", "recording")
+        ):
+            out.append(f"- Wikipedia, {name}: {trim(text, 500)}")
+
+    out += ["", "## Form", ""]
+    out.append(" ".join(f"{s.group}" for s in found))
+    out.append("")
+    out.append(
+        f"Loudness arc per 4 bars (0-9, this song's range): `{layers.arc(g, song['features'])}`"
+    )
+    out += ["", "## Sections", ""]
+    out.append(
+        "| id | group | label | bars | time | beat | energy | density | brightness | width | vocals | drums | bass | other | first lyric |"
+    )
+    out.append("|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|")
+    for s in found:
+        lines = song["lyrics"].get(s.id) or []
+        vocals = s.stems["vocals"] + (
+            f" ({s.vocal_register})"
+            if s.vocal_register and s.stems["vocals"] != "absent"
+            else ""
+        )
+        out.append(
+            f"| {s.id} | {s.group} | {s.label} | {s.first_bar}-{s.last_bar} | {clock(s.start)} | "
+            f"[{g.bars[s.first_bar - 1].first_beat}] | {s.words['energy']} | {s.words['density']} | "
+            f"{s.words['brightness']} | {s.words['width']} | {vocals} | {s.stems['drums']} | "
+            f"{s.stems['bass']} | {s.stems['other']} | {trim(lines[0][1], 60) if lines else ''} |"
+        )
+    returns = [s for s in found if s.changes]
+    if returns:
+        out += ["", "## How returns differ from their first appearance", ""]
+        for s in returns:
+            first = next(
+                x
+                for x in found
+                if x.group.rstrip("'")[0] == s.group[0] and x.group.endswith("1")
+            )
+            out.append(f"- {s.id} {s.group} vs {first.id}: {'; '.join(s.changes)}")
+    out += ["", f"## Moments (top {MAX_MOMENTS} by salience, then time)", ""]
+    top = sorted(song["moments"][:MAX_MOMENTS], key=lambda m: m.time)
+    for m in top:
+        out.append(
+            f"- {g.address(m.time)} [{g.beat_index(m.time)}] {clock(m.time)} · {m.kind}"
+            + (f" · {m.detail}" if m.detail else "")
+            + f" · {m.salience:.2f}"
+        )
+    annotations = gen.get("annotations") or []
+    if annotations:
+        out += ["", "## Selected lyric annotations (Genius, community)", ""]
+        for a in annotations[:6]:
+            out.append(f'- "{trim(a["fragment"], 90)}": {trim(a["note"], 260)}')
+    out += [
+        "",
+        "## Drill down",
+        "",
+        (
+            "`bars A B`, `section Sn`, `compare Sa Sb`, `moments [min]`, `lyrics [Sn]` "
+            "(python -m scripts.musicir.document DATA TITLE ...)."
+        ),
+    ]
+    return "\n".join(out)
+
+
+def bars_view(song: dict[str, Any], first: int, last: int) -> str:
+    g, f = song["grid"], song["features"]
+    rms = {s: layers.bar_means(f[f"{s}_rms_db"], g) for s in (*layers.STEMS, "mix")}
+    dens = layers.bar_means(f["mix_onsets_per_beat"], g)
+    bright = layers.bar_means(f["mix_centroid_hz"], g)
+    width = layers.bar_means(f["mix_width"], g)
+    chroma = layers.bar_means(f["chroma"], g)
+    out = [
+        "| bar | time | beat | mix dB | vocals | drums | bass | other | onsets/beat | centroid Hz | width | strongest pitch classes |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
+    ]
+    for b in range(max(1, first), min(len(g.bars), last) + 1):
+        i = b - 1
+        top = [layers.PITCHES[p] for p in np.argsort(chroma[:, i])[::-1][:3]]
+        out.append(
+            f"| {b} | {clock(g.bars[i].start)} | [{g.bars[i].first_beat}] | {rms['mix'][i]:.0f} | "
+            + " | ".join(f"{rms[s][i]:.0f}" for s in layers.STEMS)
+            + f" | {dens[i]:.1f} | {bright[i]:.0f} | {width[i]:.2f} | {' '.join(top)} |"
+        )
+    return "\n".join(out)
+
+
+def section_view(song: dict[str, Any], sid: str) -> str:
+    s = next(x for x in song["sections"] if x.id == sid)
+    out = [
+        f"## {s.id} {s.group} {s.label}, bars {s.first_bar}-{s.last_bar}, {clock(s.start)}-{clock(s.end)}, key {s.key}",
+        "Ranks within the song (0-1): "
+        + ", ".join(f"{k} {v}" for k, v in s.ranks.items()),
+        "Stems: " + ", ".join(f"{k} {v}" for k, v in s.stems.items()),
+    ]
+    if s.changes:
+        out.append("Changes from first appearance: " + "; ".join(s.changes))
+    out.append("")
+    out.append(bars_view(song, s.first_bar, s.last_bar))
+    lines = song["lyrics"].get(s.id) or []
+    if lines:
+        out += ["", "Lyrics:"] + [f"- {a} {line}" for a, line in lines]
+    inside = [m for m in song["moments"] if s.start <= m.time < s.end]
+    if inside:
+        out += ["", "Moments:"] + [
+            f"- {song['grid'].address(m.time)} {m.kind} {m.detail} ({m.salience:.2f})"
+            for m in sorted(inside, key=lambda m: m.time)
+        ]
+    return "\n".join(out)
+
+
+def compare_view(song: dict[str, Any], a: str, b: str) -> str:
+    x = next(s for s in song["sections"] if s.id == a)
+    y = next(s for s in song["sections"] if s.id == b)
+    out = [
+        f"## {a} ({x.group} {x.label}) vs {b} ({y.group} {y.label})",
+        "| | " + a + " | " + b + " |",
+        "|---|---|---|",
+    ]
+    for k in ("energy", "density", "brightness", "width"):
+        out.append(
+            f"| {k} | {x.words[k]} ({x.ranks[k]}) | {y.words[k]} ({y.ranks[k]}) |"
+        )
+    for st in layers.STEMS:
+        out.append(f"| {st} | {x.stems[st]} | {y.stems[st]} |")
+    out.append(
+        f"| bars | {x.last_bar - x.first_bar + 1} | {y.last_bar - y.first_bar + 1} |"
+    )
+    out.append(f"| key | {x.key} | {y.key} |")
+    out.append(
+        f"| vocal register | {x.vocal_register or '-'} | {y.vocal_register or '-'} |"
+    )
+    return "\n".join(out)
+
+
+def main(argv: list[str]) -> int:
+    data, title, *rest = argv
+    song = load(Path(data), title)
+    if not rest:
+        print(overview(song))
+    elif rest[0] == "bars":
+        print(bars_view(song, int(rest[1]), int(rest[2])))
+    elif rest[0] == "section":
+        print(section_view(song, rest[1]))
+    elif rest[0] == "compare":
+        print(compare_view(song, rest[1], rest[2]))
+    elif rest[0] == "moments":
+        floor = float(rest[1]) if len(rest) > 1 else 0.0
+        g = song["grid"]
+        for m in sorted(
+            (m for m in song["moments"] if m.salience >= floor), key=lambda m: m.time
+        ):
+            print(
+                f"{g.address(m.time)} [{g.beat_index(m.time)}] {clock(m.time)} {m.kind} {m.detail} {m.salience:.2f}"
+            )
+    elif rest[0] == "lyrics":
+        for sid, lines in song["lyrics"].items():
+            if len(rest) > 1 and sid != rest[1]:
+                continue
+            for address, line in lines:
+                print(f"{sid} {address} {line}")
+    else:
+        raise SystemExit(__doc__)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
