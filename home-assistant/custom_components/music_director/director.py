@@ -151,6 +151,9 @@ PREPARE_DELAY_SECONDS = 15.0
 # this often, at most this many times (it runs asked-for songs first).
 TIMELINE_RETRY_SECONDS = 30.0
 TIMELINE_ATTEMPTS = 12
+# The service checks every queued path on the NAS before it answers: about
+# 5,000 playlist songs take longer than HTTP_TIMEOUT.
+QUEUE_TIMEOUT = aiohttp.ClientTimeout(total=120)
 # Stem swells: each strip's LedFx brightness follows its stems between
 # STEM_FLOOR (silent stems) and full, updated at most every
 # STEM_UPDATE_SECONDS and only when it moves by STEM_STEP.
@@ -1470,7 +1473,7 @@ class Director:
             async with self._session.post(
                 f"{self.config.timeline_url}/queue",
                 json={"paths": paths},
-                timeout=HTTP_TIMEOUT,
+                timeout=QUEUE_TIMEOUT,
             ) as response:
                 body = await response.json(content_type=None)
             _LOGGER.info(
