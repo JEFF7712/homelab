@@ -33,6 +33,58 @@ has a spatial playground for auditioning that vocabulary without a song.
 *Arrivals*, the first show composed for it, is the default Stateside version.
 Revisit custom shaders when a specific design cannot be expressed.
 
+## Effect language (from 2026-12-14)
+
+The motif-and-layer scores above gave every show the same few gestures:
+three colours a song, one constant level a cue, eight layer shapes on fixed
+beat cycles and no reaction to individual hits. The replacement gives the
+frontier agent a programmable medium instead of a menu. Humans never edit
+shows; the syntax serves agents. Earlier scores need not keep working.
+
+- **Language** ([fx-lang.js](../../gitops/websites/music-studio/fx-lang.js)):
+  a typed subset of JavaScript — `const`, arrow functions, ternaries,
+  `if`/`return`, numbers, three-component vectors and gradients. A show is
+  top-level definitions plus `clip(from, to, effect, { on, blend, fade, gain })`
+  placed on beat numbers, `sec()`, `start(i)`, `drop(i)` and `END`. Effects
+  read the pixel (metres, room-normalised and along-fixture positions), the
+  frame (beat, bar and section phase), the clip (time, beats, progress) and the
+  song (`env`, `since`, `until`, `count`, `strength`, `label`). `prev(k)` and
+  `self(k)` read the previous frame of the room or of the clip, `k` pixels along
+  the fixture, for trails, smoke and fire. Names are checked against
+  allow-lists, there are no loops, assignment or globals, and errors give the
+  line, column and a suggested fix.
+- **Library** ([fx-lib.js](../../gitops/websites/music-studio/fx-lib.js)):
+  22 effects written in the same language. An agent reads any definition and
+  copies it under a new name to change it. Shows define their own motifs the
+  same way and develop them on each return.
+- **Baked frames** ([fx-show.js](../../gitops/websites/music-studio/fx-show.js)):
+  every frame of the song is rendered once in order at the strips' 40 fps (about
+  4 s and 23 MB for a typical four-minute show). Mean power is capped at 0.6 and
+  room-wide luminance swings are held to three flashes a second on the finished
+  frames, so the limits never constrain the vocabulary. The same frames feed the
+  simulator and the room player.
+- **Signals.** Today the four 10 Hz stem envelopes, the beat grid, sections and
+  drops. The MusicIR event files (`scripts/musicir/events.py`) add 100 Hz
+  envelopes (`drums.low`, `vocals.pitch`, …) and events (`kick`, `snare`,
+  `hat`, `phrase`, `lyric`, `hit`, …) as optional `timeline.signals` and
+  `timeline.events`; they do not change the room player's timeline key.
+
+Remaining steps, in order:
+
+1. **Done:** language, compiler, baking engine, output limits and
+   `node --test check_fx.mjs` (run by `tests.test_music_studio`).
+2. Studio and room player play baked frames. The page's CSP forbids `eval`, so
+   the browser bakes in a Web Worker served with its own policy.
+3. Grow the library with a rendered thumbnail per effect.
+4. Agent tools (`lib`, `try`, `check`, `render`, `clip`, `revise`) and the
+   director skill rewritten for the language; then a new show for a corpus song.
+5. Load the MusicIR event files into Studio timelines.
+
+The nightly local model only arranges library effects and sets parameters;
+frontier agents on the user's subscriptions get the full language. Next
+optimisation if bakes grow slow: cache values that vary per frame but not per
+pixel at each call site.
+
 ## Milestones and acceptance tests
 
 1. **Next — commission the dining strip.** The [player](../../scripts/music_score/player.mjs)
@@ -257,8 +309,8 @@ demos to debug the test, then repeat on unfamiliar songs and alternate edits
 before claiming an improvement.
 
 **If the briefs help**, compare track tags alone with a sourced brief and
-measure the extra benefit of research. Try [Last.fm track tags](https://www.last.fm/api/show/track.getTopTags)
-first. Consider Genius annotations and a bounded read-only search for
+measure the extra benefit of research. Last.fm tags are unavailable (the key
+answers "Pro Required"); use MusicBrainz and Deezer genres. Consider Genius annotations and a bounded read-only search for
 interviews, reviews and listener accounts when evidence is sparse. Treat
 retrieved text as untrusted data. Distinguish artist or album fallback from
 track evidence. Cache permitted summaries independently of generated shows,
