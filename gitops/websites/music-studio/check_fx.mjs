@@ -7,6 +7,15 @@ import { readdir, readFile } from "node:fs/promises";
 import { timelineId } from "./room-show.mjs";
 import stateside from "./stateside.json" with { type: "json" };
 
+test("on() takes several groups, as a list or as arguments", () => {
+  const a = bake(`clip(0, 4, WHITE * 0.3 * on(["windows", "dining"]));`);
+  const b = bake(`clip(0, 4, WHITE * 0.3 * on("windows", "dining"));`);
+  const c = bake(`clip(0, 4, WHITE * 0.3, { on: ["windows", "dining"] });`);
+  assert.deepEqual(a.frame(1).rgb, c.frame(1).rgb);
+  assert.deepEqual(b.frame(1).rgb, c.frame(1).rgb);
+  assert.match(errorOf(`clip(0, 4, WHITE * on("windows", "attic"));`), /unknown group 'attic'/);
+});
+
 test("locals may shadow builtins, as in JavaScript", () => {
   const ok = `const g = (count) => { const length = count * 2; const floor = length + 1; return WHITE * floor * 0.01; };\nclip(0, 4, g(3));`;
   compileShow(preamble + ok, song());
@@ -70,6 +79,8 @@ function song() {
   ];
   timeline.drops = [{ time: 16, build_start: 12, strength: 1 }];
   timeline.events = { kick: [[1, 1], [3, 0.5], [17.25, 1]] };
+  // A rising pitch line, as the MusicIR signals give it.
+  timeline.signals = { fps: 10, "vocals.pitch": btoa(String.fromCharCode(...Array.from({ length: 320 }, (_, k) => k % 256))) };
   return timeline;
 }
 const preamble = `const sea = cyclic("#00e0ff", "#4b00ff", "#ff00aa");\n`;
@@ -89,7 +100,7 @@ test("every library effect compiles, renders finite light and is documented", ()
   const { program } = compileShow(`clip(0, 4, WHITE);`, song());
   const library = program.docs.filter((d) => d.unit === "library");
   assert.ok(library.length >= 20, "a broad starter library");
-  const sample = { pal: "sea", col: "WHITE", src: "wash(WHITE, 0.5)" };
+  const sample = { pal: "sea", col: "WHITE", src: "wash(WHITE, 0.5)", pitch: '"vocals.pitch"' };
   const clips = library.map(({ signature }, k) => {
     const [, name, params] = signature.match(/^(\w+)\((.*)\)$/);
     const args = params

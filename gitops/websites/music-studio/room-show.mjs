@@ -33,7 +33,9 @@ export function timelineId(timeline) {
 
 export function findShow(shows, timeline) {
   const id = timelineId(timeline);
-  const score = shows.libraryScores?.[id];
+  let score = shows.libraryScores?.[id];
+  // Another copy of a published recording plays the show on its own analysis.
+  if (score?.alias) score = shows.libraryScores[score.alias];
   return score ? { id, score } : null;
 }
 
@@ -368,10 +370,11 @@ export function serve({ layout, shows, room, spawn }) {
     if (!compiled.has(found.id)) {
       // Baked shows hold every frame; keep three.
       if (compiled.size >= 3) compiled.delete(compiled.keys().next().value);
+      const base = found.score.timeline ?? timeline;
       const show =
         typeof found.score.program === "string"
-          ? bakeShow(found.score, timeline, layout.fps, spawn, bars)
-          : compile(timeline, found.score, bars);
+          ? bakeShow(found.score, base, layout.fps, spawn, bars)
+          : compile(base, found.score, bars);
       show.title = found.score.title ?? show.title;
       compiled.set(found.id, show);
     }

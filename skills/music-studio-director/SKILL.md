@@ -51,24 +51,49 @@ only choose them. Work in `gitops/websites/music-studio` with Node 24 and set
 
 ## Compose
 
-- Start from the music: what the song is about, where it turns, which part
-  carries it. Give the show one visual idea and develop it: a motif you
-  define once, recognisable on each return and changed by what the music
-  changed (more drums, a new voice, the last chorus). Keep a coherent palette
-  and change it on purpose. The cover art, when the song document names it, is
-  one source for palette and imagery beside the lyrics, the meaning and the
-  sound; look at it, but let the music decide.
-- Contrast makes peaks: let verses and breaks be sparse or dark, save full
-  room brightness for one climax, light builds with anticipation (`gather`,
-  rising level, darkness) and hit drops on the beat.
+The listener should see every instrument they hear. Shows that put a slow
+atmospheric field in front and instrument accents behind looked like the same
+thing over and over (rupan's verdict on the first Nights and Flashing Lights).
+
+1. **Instruments first: build the rig.** For each section, list what plays
+   (the document's stem columns and events: kick, snare, hat, bass, vocal,
+   other, plus guitar, piano and note events when present). Give every audible
+   instrument a home and a gesture that is always visible while it plays and
+   scaled by its own loudness or hit strength, for example:
+   - kick: `punch` on the counter and dining strip (the floor)
+   - snare or clap: `slap` on the bars
+   - hats: `sparkle` on the windows
+   - bass: `bassline` along the counter
+   - guitar, keys, synth riffs: `riff` (or `melody` with a pitch signal) on
+     the window and dining rails, `trail(...)` for tails
+   - voice: `band(col, "vocals.pitch")` on the bars, narrow and moving
+   These layers carry the brightness. When the arrangement changes (an
+   instrument enters, drops out, switches pattern) the rig changes with it,
+   and that is where most of the variety comes from.
+2. **Genre sets the energy and vocabulary.** Read the styles and BPM. Party,
+   dance and EDM records want full-room movement, saturated colour, strobe-like
+   hits (the limiter keeps them safe), fast chases and big drops; hip hop wants
+   hard drum punches and bass weight; R&B, soul and ballads want smoother,
+   slower motion and softer hits; psychedelic wants colour drift and swirl.
+   Let it decide decay times, speeds, saturation and how much of the room moves.
+3. **Narrative is background.** Song meaning, cover art and the long arc set
+   the palette, slow colour shifts across sections and one or two big moments
+   (a beat switch, the last chorus). Keep atmospheric fields dim (a base level
+   of about 0.2 to 0.35) so they never mask the rig. Look at the cover; let
+   the music decide.
+4. **Contrast and peaks.** Sparse sections stay sparse because their
+   instruments are; save full-room brightness for the climax; mark builds and
+   hit drops on the beat. Not every beat needs a flash: follow what is
+   actually played.
+
+Details that matter:
+
 - Use space. Bars, windows, dining and counter face each other across the
   room; `rx/ry/rz`, `dist(centre(...))` and `u` move light through it.
-  Give instruments places (voice on the bars, drums travelling, bass broad).
-- React to the right events: individual hits for accents, `env` for swells,
-  phrase and lyric times for the voice. Not every beat needs a flash.
 - Keep the voice a moving band, not a wash: a broad, steady glow turns the
-  bars into one slab for the whole song. Narrow it (`bell(... * 4)` or more),
-  ride `env("vocals.pitch")` and pulse it on `vocal` or `phrase` events.
+  bars into one slab for the whole song.
+- Gate weak onsets (`strength(...)` already scales them) and prefer events
+  over envelopes for anything percussive; envelopes are for swells.
 - Place clips on the beat numbers in the song document. `drop(i)` and
   `build(i)` come from the timeline's drop detector, which can disagree with
   the document: in Nights it finds an extra drop at 2:54, so `drop(0)` is not

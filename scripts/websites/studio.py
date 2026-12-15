@@ -74,6 +74,15 @@ def programs() -> bytes:
             "program": text,
             **(json.loads(data.read_text()) if data.exists() else {}),
         }
+        # Other copies of the recording play this show on its own analysis.
+        copies = re.findall(r"^// also: ([0-9a-f]{64})$", text, re.M)
+        if copies:
+            analysis = SITE / "goldens" / f"{path.stem}.timeline.json"
+            out[timeline[1]]["timeline"] = json.loads(analysis.read_text())
+        for copy in copies:
+            if copy in out:
+                raise ValueError(f"{path.name} names {copy} twice")
+            out[copy] = {"alias": timeline[1]}
     text = json.dumps(out, separators=(",", ":"), ensure_ascii=False).encode()
     return gzip.compress(text, mtime=0)
 
