@@ -115,7 +115,12 @@ RELEASES = {
             ),
             entrypoint=("python", "/app/server.py"),
             user="1000:1000",
-            tests=("test_timeline.py", "test_jobs.py", "test_eventstreams.py"),
+            tests=(
+                "test_timeline.py",
+                "test_jobs.py",
+                "test_eventstreams.py",
+                "test_groove.py",
+            ),
             build_network=True,
             bootstrap="services/song-timeline/deploy/song-timeline.yaml",
         ),

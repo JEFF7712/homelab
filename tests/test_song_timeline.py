@@ -19,6 +19,7 @@ from test_eventstreams import (  # noqa: E402
     TestPhrases,
     TestStructure,
 )
+from test_groove import TestGroove, TestStoredGrooves  # noqa: E402
 from test_jobs import (  # noqa: E402
     TestClaims,
     TestEvents,
@@ -36,6 +37,7 @@ __all__ = [
     "TestDrumPieces",
     "TestInstruments",
     "TestEvents",
+    "TestGroove",
     "TestPhrases",
     "TestStructure",
     "TestDrops",
@@ -43,6 +45,7 @@ __all__ = [
     "TestRich",
     "TestStems",
     "TestStore",
+    "TestStoredGrooves",
     "TestTempo",
     "TestTimeline",
     "TestVersions",

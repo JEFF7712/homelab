@@ -80,7 +80,7 @@ COPY --from=builder /separation/BS-Roformer-SW.ckpt /models/separation/
 COPY --from=builder /separation/MDX23C-DrumSep-aufr33-jarredou.ckpt /models/separation/
 COPY --from=builder /separation/*.yaml /models/separation/
 WORKDIR /app
-COPY timeline.py jobs.py eventstreams.py natten_compat.py analyzer.py separate.py server.py /app/
+COPY timeline.py jobs.py eventstreams.py groove.py natten_compat.py analyzer.py separate.py server.py /app/
 COPY uvr /app/uvr
 ENV PYTHONUNBUFFERED=1 \
     HOME=/tmp \

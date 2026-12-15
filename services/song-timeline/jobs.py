@@ -8,7 +8,10 @@ has a timeline and an events file (eventstreams.py); batch songs that only
 lack events wait in a backfill queue behind songs with no timeline. A
 song asked for rich (the rich tier: songs a director is working on) is done
 only when its events come from the slower RoFormer separation
-(eventstreams.RICH_SIX). Pure logic plus small JSON files; no torch.
+(eventstreams.RICH_SIX). Events files carry their drum grooves
+(groove.py), added when saved and, for files written before the current
+GROOVE_VERSION, on their first read. Pure logic plus small JSON files; no
+torch.
 """
 
 from __future__ import annotations
@@ -21,6 +24,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
+import groove
 from eventstreams import EVENTS_VERSION, RICH_SIX
 from timeline import SCHEMA_VERSION
 
@@ -144,9 +148,17 @@ class Store:
 
     def events(self, relative: str) -> dict[str, Any] | None:
         try:
-            return json.loads((self.directory / events_name(relative)).read_text())
+            found = json.loads((self.directory / events_name(relative)).read_text())
         except (OSError, ValueError):
             return None
+        if found.get("groove") != groove.GROOVE_VERSION:
+            timeline = self.timeline(relative)
+            if timeline is not None:
+                found = groove.add(found, timeline)
+                with self._lock:
+                    if self.has_events(relative):
+                        self._save(events_name(relative), found)
+        return found
 
     def has_events(self, relative: str) -> bool:
         return (self.directory / events_name(relative)).is_file()
@@ -187,6 +199,9 @@ class Store:
                     if old.name != store_name(relative) and ".events." not in old.name:
                         old.unlink(missing_ok=True)
             if events is not None:
+                known = timeline if timeline is not None else self.timeline(relative)
+                if known is not None:
+                    events = groove.add(events, known)
                 if not self.has_events(relative):
                     self._events_done += 1
                 self._save(events_name(relative), events)
