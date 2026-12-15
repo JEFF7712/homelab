@@ -446,7 +446,7 @@ const DOCS = {
   'count("event")': "events since the clip started",
   'strength("event")': "strength 0..1 of the last event",
   'label("chorus")': "1 when the current section has this label",
-  'on("group")': "1 when the pixel belongs to a group or fixture",
+  'on("group", ...)': "1 when the pixel belongs to any of these groups or fixtures (also on([...]))",
   'centre("group")': "centre of a group or fixture in metres",
   "prev(k = 0)": "this pixel's colour in the previous frame of the whole room; k reads k pixels along the fixture (fractional values interpolate)",
   "self(k = 0)": "like prev but this clip's own previous output, for trails and feedback",
@@ -1039,13 +1039,19 @@ const BUILTINS = {
     const name = this.stringArg(node, scope, args, 0, "label's section label");
     return this.frameValue(node, scope, "label", name);
   },
+  // on("bars"), on("windows", "dining") or on(["windows", "dining"]), as
+  // clip options take them: 1 when the pixel is in any of the groups.
   on(node, args, scope) {
-    this.arity(node, args, 1, 1, "on");
-    const name = this.lookupGroup(args[0], this.stringArg(node, scope, args, 0, "on's group"));
+    if (args.length === 1 && args[0].type === "vec") args = args[0].items;
+    if (!args.length) this.error(node, 'on needs a group, like on("bars")');
     if (scope?.constOnly) this.error(node, "on(...) depends on the pixel, so it cannot be constant");
+    const indexes = args.map((arg, k) => {
+      const name = this.lookupGroup(arg, this.stringArg(node, scope, args, k, "on's group"));
+      return Object.keys(this.groups).indexOf(name);
+    });
     this.used.add("j");
-    const index = Object.keys(this.groups).indexOf(name);
-    return { type: NUM, js: `$G[${index}][c_j]`, constant: false };
+    const test = indexes.map((index) => `$G[${index}][c_j]`).join("||");
+    return { type: NUM, js: `(${test}?1:0)`, constant: false };
   },
   centre(node, args, scope) {
     this.arity(node, args, 1, 1, "centre");

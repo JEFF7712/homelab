@@ -47,11 +47,13 @@ async function sampler() {
     { start: 40, end: 80, label: "chorus" },
   ];
   timeline.drops = [{ time: 40, build_start: 36, strength: 1 }];
+  timeline.signals = { fps: 10, "vocals.pitch": btoa(String.fromCharCode(...Array.from({ length: 800 }, (_, k) => (k * 3) % 256))) };
   const { LIBRARY } = await import("./fx-lib.js");
-  const names = [...LIBRARY.matchAll(/^const (\w+) = \((\w+)/gm)];
-  const sample = { pal: 'cyclic("#ff2d95", "#ffe14d", "#2dd4ff")', col: 'hex("#ffb36b")', src: "WHITE * 0.4" };
+  const names = [...LIBRARY.matchAll(/^const (\w+) = \(([^)]*)\)/gm)];
+  const sample = { pal: 'cyclic("#ff2d95", "#ffe14d", "#2dd4ff")', col: 'hex("#ffb36b")', src: "WHITE * 0.4", pitch: '"vocals.pitch"' };
+  const required = (params) => params.split(",").map((p) => p.trim()).filter((p) => p && !p.includes("="));
   const program = names
-    .map(([, name, first], k) => `clip(${k * 4}, ${k * 4 + 4}, ${name}(${sample[first]}), { name: "${name}" });`)
+    .map(([, name, params], k) => `clip(${k * 4}, ${k * 4 + 4}, ${name}(${required(params).map((p) => sample[p]).join(", ")}), { name: "${name}" });`)
     .join("\n");
   return { timeline, score: { program } };
 }

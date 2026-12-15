@@ -1,4 +1,5 @@
 // timeline: 862e26dc60a6c9155cbe71c81913d823a3d32cd321afe5d3ac93c18ce119a1db
+// also: f23cb2a5d59fac0403c3587a0207eed99a44930be5c329b495c32c4cf001a840
 // concept: Black light: the cover's glowing crown fans out from the couch across every wall with the slap bass, the falsetto rides the bars by pitch, a shadow creeps round the room in the hooks and the stops blink everything out.
 title("Redbone");
 // Black light. The cover's glowing crown of rods becomes rays fanning out

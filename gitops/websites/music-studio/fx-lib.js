@@ -165,4 +165,48 @@ const glitch = (pal, event = "beat", size = 8, density = 0.25, decay = 9) => {
   const seg = floor(i / size);
   return pal(hash(f, seg, k + 1)) * step(1 - density, hash(seg, f, k)) * exp(-decay * since(event));
 };
+/// Instrument rig: a punch for a drum hit (pass "kick"). The whole fixture
+/// flashes and light bursts outward from its middle; strength scales it.
+const punch = (col, event = "beat", decay = 9, spread = 3) => {
+  const a = since(event);
+  const ring = bell((abs(2 * u - 1) - a * spread) / 0.25);
+  return col * strength(event) * exp(-decay * a) * (0.55 + 0.45 * ring);
+};
+
+/// Instrument rig: a slap for a snare or clap (pass "snare"). A fast top-to-bottom flash with a white core.
+const slap = (col, event = "beat", decay = 14) => {
+  const a = since(event);
+  const sweep = bell((1 - u - a * 8) / 0.35);
+  return (col + WHITE * 0.5 * sweep) * strength(event) * exp(-decay * a) * (0.4 + 0.6 * sweep);
+};
+
+/// Instrument rig: a riff (pass "other", "guitar", ...). Every note launches a
+/// bright dot along each fixture, alternating direction; wrap in trail(...) for tails.
+const riff = (pal, event = "beat", width = 0.05) => {
+  const k = count(event);
+  const a = since(event);
+  const at = fract(k * 0.5) < 0.25 ? a * 2.5 : 1 - a * 2.5;
+  return pal(fract(k * 0.137)) * bell((u - at) / width) * strength(event) * exp(-2.5 * a);
+};
+
+/// Instrument rig: a melody. Every note lights a dot at the note's pitch along
+/// each fixture (pass its pitch signal and note event, e.g. "vocals.pitch", "vocal").
+const melody = (pal, pitch, event = "beat", width = 0.05) => {
+  const a = since(event);
+  return pal(fract(count(event) * 0.137)) * bell((u - (0.1 + 0.8 * env(pitch))) / width) * strength(event) * exp(-3 * a);
+};
+
+/// Instrument rig: a bassline. A broad glow that swells with the bass and moves
+/// to a new place on each bass note (pass "bass" as the event), so it follows the line's rhythm.
+const bassline = (pal, signal = "bass", event = "beat", width = 0.3) => {
+  const v = env(signal);
+  const at = 0.15 + 0.7 * hash(count(event), 5);
+  return pal(clamp(0.3 + 0.7 * v)) * v * v * bell((u - at) / width) * (0.6 + 0.6 * exp(-5 * since(event)));
+};
+
+/// Instrument rig: a narrow band that follows any voice or instrument's pitch
+/// signal (e.g. "vocals.pitch") and loudness.
+const band = (col, pitch, signal = "vocals", width = 0.12) =>
+  col * env(signal) * bell((u - (0.1 + 0.8 * env(pitch))) / width);
+
 `;

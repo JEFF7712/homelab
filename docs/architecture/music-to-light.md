@@ -132,6 +132,25 @@ drop detector's `drop(i)` can miss real drops or count extra ones, so shows use
 the document's beat numbers. Five published shows fill about 165 KB of the
 256 KiB programs ConfigMap.
 
+Instruments first (2026-12-15): rupan found the first shows repetitive and
+loosely tied to the music (Nights' first half, Flashing Lights): slow
+atmospheric fields carried the brightness and instruments were small accents.
+The skill now builds every show from an instrument rig (kick `punch` on the
+floor strips, snare `slap` on the bars, hats on the windows, `bassline` on the
+counter moving note by note, `riff`/`melody` for guitar, keys and synth, a
+pitch `band` for the voice), lets genre set energy and vocabulary, and keeps
+narrative as dim background and a few big moments. Nights and Flashing
+Lights were redone this way. The limit is instrument data: four stems lump
+guitar, keys, strings and synth into `other`; a 6-stem separation and note
+transcription (bass, guitar, piano, other pitch) were requested from the
+MusicIR side. `on()` now takes several groups. Rehearsal plays recordings on
+the Web Audio clock at the position leaving the speakers (output latency
+included) with a frame-rate readout, instead of the media element's coarse
+clock. A published show can cover other copies of the same recording
+(`publish --also`), which play it on the show's own analysis; Redbone's album
+copy uses this. The programs ConfigMap is at about 214 KB of 256 KiB: the next
+event-heavy show needs programs split across ConfigMaps.
+
 Engineering round (2026-12-14):
 
 - **Frame regression.** `check_golden.mjs` (run by `tests.test_music_studio`)

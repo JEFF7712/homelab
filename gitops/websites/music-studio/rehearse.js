@@ -156,7 +156,12 @@ function paint(t) {
     );
   }
   seek.value = t;
-  $("#clock").textContent = stamp(t) + " / " + stamp(show.duration);
+  // The frame rate tells rendering lag apart from audio sync.
+  $("#clock").textContent =
+    stamp(t) +
+    " / " +
+    stamp(show.duration) +
+    (playing ? " · " + Math.round(fps) + " fps" : "");
   if (room && visible) {
     room.setBars(bars);
     room.illuminate(roomFrame(rgb, bars), 1);
@@ -236,7 +241,7 @@ function silent() {
   loading?.abort();
   ready();
   stop();
-  if (audio) URL.revokeObjectURL(audio.src);
+  audio?.close();
   audio = null;
   $("#silent").hidden = true;
   status.textContent = "Silent preview · Audio stays in this tab.";
@@ -286,11 +291,13 @@ async function install(data, plan, compare = false) {
   paint(time());
 }
 const dark = new Uint8Array(17);
-let lastTick = performance.now();
+let lastTick = performance.now(),
+  fps = 60;
 function tick(now) {
   requestAnimationFrame(tick);
   const dt = (now - lastTick) / 1000;
   lastTick = now;
+  if (dt > 0) fps += (1 / dt - fps) * 0.05;
   if (!active()) return;
   if (playing) {
     const t = time();
@@ -358,39 +365,99 @@ listen.onclick = async () => {
     status.textContent = error.message + ". Retry or pair local audio.";
   }
 };
-function pair(file, label, autoplay) {
-  const request = pairing;
-  const player = new Audio(URL.createObjectURL(file));
-  player.onloadedmetadata = () => {
-    if (request !== pairing) return URL.revokeObjectURL(player.src);
-    ready();
-    if (
-      !Number.isFinite(player.duration) ||
-      Math.abs(player.duration - show.duration) > 0.75
-    ) {
-      URL.revokeObjectURL(player.src);
-      status.textContent =
-        "Duration mismatch. Choose a recording of " +
-        show.duration +
-        " seconds.";
-      return;
-    }
-    stop();
-    audio = player;
-    $("#silent").hidden = false;
-    player.currentTime = position;
-    status.textContent = label;
-    if (autoplay) {
-      listen.hidden = true;
-      $("#r-play").click();
-    }
+// Plays a decoded recording on the Web Audio clock. currentTime is the
+// position being heard now, output latency included, so the lights follow
+// the speakers smoothly instead of the media element's coarse clock.
+async function decodedPlayer(file) {
+  const ctx = new AudioContext();
+  let buffer;
+  try {
+    buffer = await ctx.decodeAudioData(await file.arrayBuffer());
+  } catch (error) {
+    ctx.close();
+    throw error;
+  }
+  let source = null,
+    offset = 0,
+    startedAt = 0,
+    running = false;
+  // The context time leaving the speakers now.
+  const heard = () => {
+    const stamp = ctx.getOutputTimestamp?.();
+    if (stamp?.contextTime > 0)
+      return stamp.contextTime + (performance.now() - stamp.performanceTime) / 1000;
+    return ctx.currentTime - (ctx.outputLatency || ctx.baseLatency || 0);
   };
-  player.onerror = () => {
-    URL.revokeObjectURL(player.src);
+  const position = () =>
+    running
+      ? Math.min(buffer.duration, offset + Math.max(0, heard() - startedAt))
+      : offset;
+  return {
+    duration: buffer.duration,
+    get currentTime() {
+      return position();
+    },
+    set currentTime(t) {
+      const was = running;
+      if (was) this.pause();
+      offset = Math.max(0, Math.min(t, buffer.duration));
+      if (was) this.play();
+    },
+    get ended() {
+      return position() >= buffer.duration;
+    },
+    async play() {
+      await ctx.resume();
+      if (running) return;
+      source = ctx.createBufferSource();
+      source.buffer = buffer;
+      source.connect(ctx.destination);
+      startedAt = ctx.currentTime;
+      source.start(startedAt, offset);
+      running = true;
+    },
+    pause() {
+      if (!running) return;
+      offset = position();
+      source.stop();
+      source.disconnect();
+      source = null;
+      running = false;
+    },
+    close() {
+      this.pause();
+      ctx.close();
+    },
+  };
+}
+async function pair(file, label, autoplay) {
+  const request = pairing;
+  let player;
+  try {
+    player = await decodedPlayer(file);
+  } catch {
     if (request !== pairing) return;
     silent();
     status.textContent = "Cannot decode recording.";
-  };
+    return;
+  }
+  if (request !== pairing) return player.close();
+  ready();
+  if (Math.abs(player.duration - show.duration) > 0.75) {
+    player.close();
+    status.textContent =
+      "Duration mismatch. Choose a recording of " + show.duration + " seconds.";
+    return;
+  }
+  stop();
+  audio = player;
+  $("#silent").hidden = false;
+  player.currentTime = position;
+  status.textContent = label;
+  if (autoplay) {
+    listen.hidden = true;
+    $("#r-play").click();
+  }
 }
 async function edit(action) {
   try {
@@ -723,11 +790,14 @@ async function prepareTrack(item) {
       const data = result.timeline;
       const id = await timelineKey(data);
       if (signal.aborted) return;
-      const authored = libraryScores[id];
+      let authored = libraryScores[id];
+      // Another copy of a published recording plays the show on its own analysis.
+      if (authored?.alias) authored = libraryScores[authored.alias];
+      const base = authored?.timeline ?? data;
       register(
         "library",
-        data,
-        rules(data, title),
+        base,
+        rules(base, title),
         "Section rules",
         authored ? { "Agent production": authored } : {},
       );
