@@ -38,7 +38,7 @@ spec:
         - name: lab
           # A song-timeline release moves this pin with the server's
           # (scripts/ci/service_release.py consumers).
-          image: registry.rupan.dev/apps/song-timeline@sha256:4b1cbef77d2e4fd09d463169b5b3edebdad39ac3f5c5cec93fdfed588b7d988e  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/apps/song-timeline@sha256:9aaf1d88b20235dd575f8b6fb0e2b10434a2dc93f9b1135f1006924816563063  # yamllint disable-line rule:line-length
           command: ["sleep", "infinity"]
           env:
             - name: NVIDIA_VISIBLE_DEVICES
