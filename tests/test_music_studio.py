@@ -1,8 +1,10 @@
 """Offline contract for the Roommates-only simulator."""
 
+import base64
 import gzip
 import importlib.util
 import json
+import re
 import shutil
 import struct
 import subprocess
@@ -13,7 +15,24 @@ from pathlib import Path
 import yaml
 
 from scripts.verifier.websites import MAX_FILE_BYTES
-from scripts.websites.studio import ROOT, SITE, manifests, package, room_outputs
+from scripts.websites.studio import (
+    ROOT,
+    SITE,
+    manifests,
+    package,
+    programs,
+    room_outputs,
+)
+
+
+def programs_maps() -> list[dict]:
+    """The generated programs ConfigMaps in order: programs.yaml, programs-2..."""
+    generated = manifests()
+    names = sorted(
+        (n for n in generated if re.fullmatch(r"programs(-\d+)?\.yaml", n)),
+        key=lambda n: int(re.sub(r"\D", "", n) or 1),
+    )
+    return [yaml.safe_load(generated[n]) for n in names]
 
 
 class MusicStudioTests(unittest.TestCase):
@@ -129,11 +148,11 @@ class MusicStudioTests(unittest.TestCase):
         self.assertFalse(pod.get("hostNetwork", False))
         # Plain ConfigMap volumes: the merge policy vets no projected sources.
         self.assertEqual(
-            pod["volumes"],
-            [
-                {"name": "app", "configMap": {"name": "studio-room"}},
-                {"name": "programs", "configMap": {"name": "studio-programs"}},
-            ],
+            pod["volumes"][0], {"name": "app", "configMap": {"name": "studio-room"}}
+        )
+        self.assertEqual(
+            [v["configMap"]["name"] for v in pod["volumes"][1:]],
+            [doc["metadata"]["name"] for doc in programs_maps()],
         )
         self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
         self.assertEqual(container["securityContext"]["capabilities"]["drop"], ["ALL"])
@@ -207,6 +226,24 @@ class MusicStudioTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 server.preview(*args)
 
+    def test_published_shows_split_across_programs_maps(self) -> None:
+        maps = programs_maps()
+        merged: dict = {}
+        for doc in maps:
+            data = base64.b64decode(doc["binaryData"]["programs.json.gz"])
+            part = json.loads(gzip.decompress(data))
+            self.assertFalse(set(part) & set(merged), "a show sits in two maps")
+            merged.update(part)
+            # Copies of a recording travel with the show they point at.
+            for entry in part.values():
+                if "alias" in entry:
+                    self.assertIn(entry["alias"], part)
+        self.assertEqual(set(merged), set(programs()))
+        kustomization = (SITE / "kustomization.yaml").read_text()
+        for k in range(len(maps)):
+            name = "programs.yaml" if k == 0 else f"programs-{k + 1}.yaml"
+            self.assertIn(f"  - {name}\n", kustomization)
+
     def test_effect_language(self) -> None:
         node = shutil.which("node")
         if node is None:
@@ -239,7 +276,6 @@ class MusicStudioTests(unittest.TestCase):
             "": "app.yaml",
             "/scores": "scores.yaml",
             "/fx": "fx.yaml",
-            "/programs": "programs.yaml",
             "/visual": "visual.yaml",
             "/vendor": "vendor.yaml",
             "/seating": "seating.yaml",

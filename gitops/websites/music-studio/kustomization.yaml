@@ -10,6 +10,7 @@ resources:
   - scores.yaml
   - fx.yaml
   - programs.yaml
+  - programs-2.yaml
   - vendor.yaml
   - visual.yaml
   - seating.yaml

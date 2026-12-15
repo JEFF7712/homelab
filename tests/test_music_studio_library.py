@@ -191,3 +191,12 @@ class StudioLibraryTests(unittest.IsolatedAsyncioTestCase):
             events["duration"] = 175
             replies["/events"] = (200, events)
             self.assertNotIn("events", (await catalog.timeline(key))["timeline"])
+            # Version 2 (six stems and notes) is accepted; unknown versions are not.
+            events["duration"] = 180.2
+            events["version"] = 2
+            events["events"]["guitar_note"] = [[2.0, 0.7]]
+            replies["/events"] = (200, events)
+            result = (await catalog.timeline(key))["timeline"]
+            self.assertIn("guitar_note", result["events"])
+            events["version"] = 3
+            self.assertNotIn("events", (await catalog.timeline(key))["timeline"])

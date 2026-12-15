@@ -255,9 +255,13 @@ test("the player starts when launched through ConfigMap-style symlinks", async (
   const outputs = structuredClone(layout);
   for (const c of outputs.controllers) c.address = "127.0.0.1";
   await writeFile(join(data, "room-outputs.json"), JSON.stringify(outputs));
-  // Published programs arrive gzipped from their own ConfigMap.
-  const programs = join(dir, "programs.json.gz");
-  await writeFile(programs, gzipSync("{}"));
+  // Published programs arrive gzipped from several ConfigMaps, mounted at
+  // <PROGRAMS>/1, <PROGRAMS>/2, ...
+  const programs = join(dir, "programs");
+  for (const part of ["1", "2"]) {
+    await mkdir(join(programs, part), { recursive: true });
+    await writeFile(join(programs, part, "programs.json.gz"), gzipSync("{}"));
+  }
   for (const name of [...files, "room-outputs.json"])
     await symlink(join("..data", name), join(dir, name));
   const child = spawn(process.execPath, [join(dir, "room-show.mjs")], {

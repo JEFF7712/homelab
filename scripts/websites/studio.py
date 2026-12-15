@@ -54,19 +54,19 @@ def room_outputs() -> dict[str, Any]:
     return layout
 
 
-def programs() -> bytes:
+def programs() -> dict[str, dict[str, Any]]:
     """Published effect-language shows, keyed by the timeline each names in
     its header (node production.mjs publish writes them)."""
-    out: dict[str, dict[str, str]] = {}
+    out: dict[str, dict[str, Any]] = {}
     for path in sorted((SITE / "shows").glob("*.fx")):
         text = path.read_text()
-        timeline = re.search(r"^// timeline: ([0-9a-f]{64})$", text, re.M)
+        timeline = re.search(r"^// timeline: ([0-9a-f]{64})$", text, re.MULTILINE)
         if timeline is None:
             raise ValueError(f"{path.name} has no '// timeline: <id>' header")
         if timeline[1] in out:
             raise ValueError(f"{path.name} repeats the show for {timeline[1]}")
-        title = re.search(r'^title\("([^"\\]*)"\);', text, re.M)
-        concept = re.search(r"^// concept: (.+)$", text, re.M)
+        title = re.search(r'^title\("([^"\\]*)"\);', text, re.MULTILINE)
+        concept = re.search(r"^// concept: (.+)$", text, re.MULTILINE)
         data = path.with_suffix(".data.json")
         out[timeline[1]] = {
             "title": title[1] if title else path.stem,
@@ -75,7 +75,7 @@ def programs() -> bytes:
             **(json.loads(data.read_text()) if data.exists() else {}),
         }
         # Other copies of the recording play this show on its own analysis.
-        copies = re.findall(r"^// also: ([0-9a-f]{64})$", text, re.M)
+        copies = re.findall(r"^// also: ([0-9a-f]{64})$", text, re.MULTILINE)
         if copies:
             analysis = SITE / "goldens" / f"{path.stem}.timeline.json"
             out[timeline[1]]["timeline"] = json.loads(analysis.read_text())
@@ -83,8 +83,92 @@ def programs() -> bytes:
             if copy in out:
                 raise ValueError(f"{path.name} names {copy} twice")
             out[copy] = {"alias": timeline[1]}
-    text = json.dumps(out, separators=(",", ":"), ensure_ascii=False).encode()
-    return gzip.compress(text, mtime=0)
+    return out
+
+
+# Published shows fill ConfigMaps of at most this many bytes each (the
+# verifier caps a file at MAX_FILE_BYTES), mounted at /programs/1, /2, ...
+PROGRAMS_BUDGET = 200_000
+
+
+def program_maps() -> list[str]:
+    """ConfigMaps studio-programs, studio-programs-2, ...: each holds a
+    programs.json.gz of whole shows; a show and its copies stay together."""
+    shows = programs()
+    groups: list[dict[str, Any]] = []
+    for key, entry in shows.items():
+        if "alias" in entry:
+            continue
+        group = {key: entry}
+        group.update({k: v for k, v in shows.items() if v.get("alias") == key})
+        groups.append(group)
+
+    def pack(bins: list[dict[str, Any]]) -> list[str]:
+        return [
+            config_map(
+                "studio-programs" + ("" if k == 0 else f"-{k + 1}"),
+                (),
+                {
+                    "programs.json.gz": gzip.compress(
+                        json.dumps(
+                            b, separators=(",", ":"), ensure_ascii=False
+                        ).encode(),
+                        mtime=0,
+                    )
+                },
+            )
+            for k, b in enumerate(bins)
+        ]
+
+    bins: list[dict[str, Any]] = [{}]
+    for group in groups:
+        trial = {**bins[-1], **group}
+        if bins[-1] and len(pack([trial])[0]) > PROGRAMS_BUDGET:
+            bins.append(dict(group))
+        else:
+            bins[-1] = trial
+    return pack(bins)
+
+
+def program_files(count: int) -> list[str]:
+    return [
+        "programs.yaml" if k == 0 else f"programs-{k + 1}.yaml" for k in range(count)
+    ]
+
+
+def program_volumes(text: str, count: int) -> str:
+    """A manifest with one programs volume and mount per ConfigMap."""
+    names = ["programs" if k == 0 else f"programs-{k + 1}" for k in range(count)]
+    mounts = "".join(
+        f"            - name: {n}\n"
+        f"              mountPath: /programs/{k + 1}\n"
+        "              readOnly: true\n"
+        for k, n in enumerate(names)
+    )
+    volumes = "".join(
+        f"        - name: {n}\n          configMap:\n            name: studio-{n}\n"
+        for n in names
+    )
+    text = re.sub(
+        r"(?:            - name: programs(?:-\d+)?\n"
+        r"              mountPath: /programs(?:/\d+)?\n"
+        r"              readOnly: true\n)+",
+        lambda _: mounts,
+        text,
+    )
+    return re.sub(
+        r"(?:        - name: programs(?:-\d+)?\n"
+        r"          configMap:\n"
+        r"            name: studio-programs(?:-\d+)?\n)+",
+        lambda _: volumes,
+        text,
+    )
+
+
+def kustomization(count: int) -> str:
+    text = (SITE / "kustomization.yaml").read_text()
+    listed = "".join(f"  - {name}\n" for name in program_files(count))
+    return re.sub(r"(?:  - programs(?:-\d+)?\.yaml\n)+", lambda _: listed, text)
 
 
 def room_shows() -> bytes:
@@ -95,9 +179,10 @@ def room_shows() -> bytes:
     return json.dumps(subset, separators=(",", ":")).encode()
 
 
-def room_manifest(digest: str, layout: dict[str, Any]) -> str:
-    """room-show.yaml with the rollout digest and controller egress."""
-    text = (SITE / "room-show.yaml").read_text()
+def room_manifest(digest: str, layout: dict[str, Any], maps: int = 1) -> str:
+    """room-show.yaml with the rollout digest, programs volumes and
+    controller egress."""
+    text = program_volumes((SITE / "room-show.yaml").read_text(), maps)
     text = re.sub(
         r"studio\.rupan\.dev/room: .*", f"studio.rupan.dev/room: {digest}", text
     )
@@ -143,7 +228,8 @@ def manifests() -> dict[str, str]:
         "studio-fx",
         ("fx-lang.js", "fx-lib.js", "fx-show.js", "fx-worker.js"),
     )
-    published = config_map("studio-programs", (), {"programs.json.gz": programs()})
+    published_maps = program_maps()
+    published = "".join(published_maps)
     visual = config_map(
         "studio-visual",
         (
@@ -170,7 +256,7 @@ def manifests() -> dict[str, str]:
     deployment = re.sub(
         r"studio\.rupan\.dev/assets: .*",
         f"studio.rupan.dev/assets: {digest}",
-        (SITE / "deployment.yaml").read_text(),
+        program_volumes((SITE / "deployment.yaml").read_text(), len(published_maps)),
     )
     layout = room_outputs()
     room = config_map(
@@ -192,12 +278,13 @@ def manifests() -> dict[str, str]:
     room_digest = hashlib.sha256((room + published).encode()).hexdigest()
     return {
         "room.yaml": room,
-        "room-show.yaml": room_manifest(room_digest, layout),
+        "room-show.yaml": room_manifest(room_digest, layout, len(published_maps)),
         "app.yaml": app,
         "vendor.yaml": vendor,
         "scores.yaml": scores,
         "fx.yaml": fx,
-        "programs.yaml": published,
+        **dict(zip(program_files(len(published_maps)), published_maps, strict=True)),
+        "kustomization.yaml": kustomization(len(published_maps)),
         "visual.yaml": visual,
         "seating.yaml": seating,
         "furnishings.yaml": furnishings,
@@ -207,5 +294,10 @@ def manifests() -> dict[str, str]:
 
 if __name__ == "__main__":
     package(SITE / "director.zip")
-    for filename, contents in manifests().items():
+    generated = manifests()
+    for filename, contents in generated.items():
         (SITE / filename).write_text(contents)
+    # Drop programs maps a smaller set of shows no longer needs.
+    for stale in SITE.glob("programs-*.yaml"):
+        if stale.name not in generated:
+            stale.unlink()

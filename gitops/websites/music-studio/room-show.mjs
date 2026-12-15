@@ -5,7 +5,8 @@
 import { createServer } from "node:http";
 import { createSocket } from "node:dgram";
 import { createHash } from "node:crypto";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
+import { join } from "node:path";
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import { Worker } from "node:worker_threads";
@@ -439,17 +440,21 @@ export function serve({ layout, shows, room, spawn }) {
 
 async function main() {
   const dir = new URL(".", import.meta.url);
-  // Published programs come from their own ConfigMap (PROGRAMS).
-  const [layout, shows, programs] = await Promise.all(
-    [
-      new URL("room-outputs.json", dir),
-      new URL("shows.json", dir),
-      process.env.PROGRAMS ?? new URL("programs.json", dir),
-    ].map(async (path) => {
-      const bytes = await readFile(path);
-      return JSON.parse(String(path).endsWith(".gz") ? gunzipSync(bytes) : bytes);
-    }),
+  const read = async (path) => {
+    const bytes = await readFile(path);
+    return JSON.parse(String(path).endsWith(".gz") ? gunzipSync(bytes) : bytes);
+  };
+  const [layout, shows] = await Promise.all(
+    ["room-outputs.json", "shows.json"].map((name) => read(new URL(name, dir))),
   );
+  // Published programs: a file, or a directory of programs ConfigMaps
+  // mounted at <dir>/1, <dir>/2, ... (PROGRAMS).
+  const published = process.env.PROGRAMS ?? new URL("programs.json", dir);
+  let programs = {};
+  if (/\.(json|gz)$/.test(String(published))) programs = await read(published);
+  else
+    for (const part of (await readdir(published)).sort())
+      Object.assign(programs, await read(join(published, part, "programs.json.gz")));
   // Published programs replace cue scores for the same recording.
   shows.libraryScores = { ...shows.libraryScores, ...programs };
   const socket = createSocket("udp4");
