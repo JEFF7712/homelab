@@ -419,6 +419,26 @@ usefulness (blind whole-show preference). Agreement between two models is
 weak evidence on its own. The drum events are band-split transients; if a
 drum-transcription model arrives, name its streams apart from these.
 
+## Grooves, measurement and genre guides (2026-12-15)
+
+Adopted from a comparison with Luma (an AGPL agent lighting app; ideas only,
+no code or model weights): shows had flashed on hits that were not there,
+because the drum events (now DrumSep, but still leaky) were used raw.
+`scripts/musicir/groove.py` learns each part's recurring sixteenth-note
+pattern per section and writes `kick_groove`, `snare_groove`, `hat_groove`,
+`ride_groove` (fitting hits snapped to the grid) and the breaks:
+`kick_missing`, `snare_missing`, `fill` and `drum_break`. They go into the
+research events files and the song document's Groove breaks list. The
+service could adopt the same rules so Studio's library songs get them too.
+
+`node production.mjs measure SHOW FROM TO [--without CLIP]` reports per
+fixture group brightness, lit share, colour families and where the light
+travels, and what a layer adds when left out. The director skill now loads
+genre guides (`skills/music-studio-director/genres/`) by the song's styles.
+Still open from the comparison: motif search with embeddings under a
+licence that allows commercial use, chord recognition, and modulation and
+filter-sweep analysis.
+
 ## Human interpretation experiment
 
 The first briefs summarize named critical readings. They contain no artist

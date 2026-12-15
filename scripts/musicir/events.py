@@ -13,7 +13,8 @@ Writes DATA/<slug>.events.json for each corpus song with data:
 The song-timeline service writes the events and signals
 (services/song-timeline/eventstreams.py, GET /events; fetch_data copies them
 as <slug>.service-events.json). This adds what the service cannot know: lyric
-line starts and section strengths from repetition groups (layers.py).
+line starts and section strengths from repetition groups (layers.py), and
+each section's drum groove and its breaks (groove.py).
 """
 
 from __future__ import annotations
@@ -57,6 +58,7 @@ def build(song: dict[str, Any], service: dict[str, Any]) -> dict[str, Any]:
     """The service's events file with the research layers on top."""
     events = dict(service.get("events", {}))
     events.update(research(song["sections"], song["enrichment"].get("lyrics")))
+    events.update(song.get("groove", {}))
     return eventstreams.document(
         song["timeline"]["duration"], events, service.get("signals", {})
     )

@@ -1,0 +1,87 @@
+"""Drum grooves and their breaks, on synthetic streams."""
+
+from __future__ import annotations
+
+import unittest
+
+from scripts.musicir import groove, layers
+
+BEAT = 0.5  # 120 BPM, four beats a bar
+
+
+def grid(bars: int) -> layers.Grid:
+    beats = [i * BEAT for i in range(bars * 4)]
+    return layers.Grid(
+        bpm=120.0,
+        beats=beats,
+        bars=[
+            layers.Bar(
+                number=b + 1,
+                start=b * 2.0,
+                end=b * 2.0 + 2.0,
+                first_beat=b * 4,
+                beats=4,
+            )
+            for b in range(bars)
+        ],
+        meter=4,
+        pickup_beats=0,
+        irregular=[],
+    )
+
+
+def section(bars: int) -> layers.Section:
+    return layers.Section(
+        id="S1", label="verse", first_bar=1, last_bar=bars, start=0.0, end=bars * 2.0
+    )
+
+
+def every_beat(
+    bars: int, skip: set[float] = frozenset(), jitter: float = 0.03
+) -> list[list[float]]:
+    return [
+        [i * BEAT + (jitter if i % 2 else -jitter), 0.8]
+        for i in range(bars * 4)
+        if i * BEAT not in skip
+    ]
+
+
+class GrooveTest(unittest.TestCase):
+    def test_groove_hits_snap_to_the_grid_and_skips_are_found(self) -> None:
+        events = {"kick": every_beat(8, skip={9.0})}
+        found = groove.streams([section(8)], grid(8), events)
+        times = [t for t, _ in found["kick_groove"]]
+        self.assertEqual(len(times), 31)
+        self.assertTrue(all(abs(t / BEAT - round(t / BEAT)) < 1e-6 for t in times))
+        self.assertEqual([t for t, _ in found["kick_missing"]], [9.0])
+        self.assertIn((9.0, "kick skipped"), groove.deviations(found))
+
+    def test_leaked_off_beat_hits_stay_out_of_the_groove(self) -> None:
+        stabs = [[t, 1.0] for t in (4.18, 4.29, 4.38)]
+        events = {"kick": every_beat(8) + stabs}
+        found = groove.streams([section(8)], grid(8), events)
+        self.assertNotIn(4.18, [t for t, _ in found["kick_groove"]])
+        self.assertEqual(len(found["kick_groove"]), 32)
+        # Kick bleed is not a fill: fills come from snares and toms.
+        self.assertEqual(found["fill"], [])
+
+    def test_a_snare_roll_off_the_backbeat_is_a_fill(self) -> None:
+        backbeat = [[b * 2.0 + o, 0.9] for b in range(8) for o in (0.5, 1.5)]
+        roll = [[14.0 + k * 0.125, 0.7] for k in range(1, 4)] + [
+            [15.25, 0.7],
+            [15.375, 0.7],
+        ]
+        found = groove.streams([section(8)], grid(8), {"snare": backbeat + roll})
+        self.assertEqual([t for t, _ in found["fill"]], [14.125])
+
+    def test_a_silent_beat_inside_the_groove_is_a_drum_break(self) -> None:
+        events = {
+            "kick": every_beat(8, skip={10.0, 10.5}, jitter=0.0),
+            "hat": [[i * 0.25, 0.4] for i in range(64) if not 10.0 <= i * 0.25 < 11.0],
+        }
+        found = groove.streams([section(8)], grid(8), events)
+        self.assertEqual([t for t, _ in found["drum_break"]], [10.0])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -246,9 +246,13 @@ export function compileShow(source, timeline, { bars = 8 } = {}) {
 export const frameCount = (duration, fps = 40) => Math.floor(duration * fps) + 1;
 
 // frames may be a preallocated buffer; progress(done) reports baked frames.
-export function createShow(source, timeline, { bars = 8, fps = 40, limits = LIMITS, frames: target, progress } = {}) {
+// without lists clip names to leave out (to measure what a layer adds).
+export function createShow(source, timeline, { bars = 8, fps = 40, limits = LIMITS, frames: target, progress, without = [] } = {}) {
   const started = Date.now();
   const { geo, song, program } = compileShow(source, timeline, { bars });
+  const names = new Set(program.clips.map((c) => c.name));
+  for (const name of without)
+    if (!names.has(name)) throw Error(`No clip named '${name}'; clips: ${[...names].join(", ")}`);
   const memories = program.memories.map(() => ({ read: new Memory(geo), write: new Memory(geo) }));
   const module = new Function("R", "GEO", "MEM", program.source)(RUNTIME, geo.arrays, memories);
   const clips = program.clips.map((c, k) => {
@@ -267,7 +271,7 @@ export function createShow(source, timeline, { bars = 8, fps = 40, limits = LIMI
       memories: memories.filter((_, m) => program.memories[m] === k),
       active: false,
     };
-  });
+  }).filter((c) => !without.includes(c.name));
   const total = frameCount(song.duration, fps),
     size = geo.count * 3;
   const frames = target ?? new Uint8Array(total * size);

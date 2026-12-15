@@ -9,6 +9,7 @@ import { compile, inspect, range, stripPaths } from "./score.js";
 import {
   bakedShow,
   compileShow,
+  createShow,
   geometry,
   LIMITS,
   playable,
@@ -23,6 +24,7 @@ import { review } from "./director.mjs";
 import { interpretation } from "./musicir.mjs";
 import { motion } from "./motion.mjs";
 import { craftIssues } from "./craft.mjs";
+import { contribution, measure } from "./measure.mjs";
 
 async function json(path) {
   return JSON.parse(await readFile(path, "utf8"));
@@ -432,6 +434,26 @@ async function main([action, file, ...args]) {
     await warm(bundle, Number(args[3] ?? 4));
     return clip(bundle, ...args);
   }
+  // Numbers for a passage on Studio's eight bars: per group brightness, lit
+  // share, colour families and travel; --without "Clip name[,Clip name]"
+  // also bakes the show without those clips and reports what they add.
+  if (action === "measure") {
+    const without = option(args, "without");
+    const bundle = validate(await json(file));
+    const [from, to] = [Number(args[0]), Number(args[1])];
+    if (!(to > from)) throw Error("measure needs FROM and TO seconds");
+    await warm(bundle, 8);
+    const show = playable(bundle.timeline, bundle.score, 8);
+    const geo = geometry(8);
+    const clips = show.scenes.filter((c) => c.start < to && (c.end ?? show.duration) > from).map((c) => c.name);
+    const result = { from, to, clips, groups: measure(show, geo, from, to) };
+    if (without) {
+      const names = without.split(",");
+      const rest = createShow(bundle.score.program, withSongData(bundle.timeline, bundle.score), { bars: 8, without: names });
+      result.without = { clips: names, adds: contribution(show, rest, geo, from, to), groups: measure(rest, geo, from, to) };
+    }
+    return result;
+  }
   if (action === "check") {
     const bundle = validate(await json(file));
     await warm(bundle, 4);
@@ -463,7 +485,7 @@ async function main([action, file, ...args]) {
       }),
     };
   }
-  throw Error("Choose ref, lib, inspect, id, try, build, check, preview, clip, publish or revise");
+  throw Error("Choose ref, lib, inspect, id, try, build, check, measure, preview, clip, publish or revise");
 }
 if (
   process.argv[1] &&
