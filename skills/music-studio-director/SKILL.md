@@ -93,10 +93,26 @@ thing over and over (rupan's verdict on the first Nights and Flashing Lights).
    (a beat switch, the last chorus). Keep atmospheric fields dim (a base level
    of about 0.2 to 0.35) so they never mask the rig. Look at the cover; let
    the music decide.
-4. **Contrast and peaks.** Sparse sections stay sparse because their
-   instruments are; save full-room brightness for the climax; mark builds and
-   hit drops on the beat. Not every beat needs a flash: follow what is
-   actually played.
+4. **Contrast and peaks.** Lighting designers' habits that rupan agreed on
+   (2026-12-15):
+   - Darkness is the strongest tool. Before the biggest moment (a drop, a beat
+     switch, the last chorus) cut the room to near black for a beat or a bar
+     (`clip(a, b, BLACK, { blend: "replace" })`), then hit.
+   - Scale energy across the song. Keep good light in every section, but hold
+     verses lower than choruses and the last chorus highest, so big moments
+     feel bigger. Sparse sections stay sparse because their instruments are.
+   - Two or three colour families per section, and change palette at section
+     boundaries so a new section reads as new. Saturated colour carries the
+     mood; keep white for hits and peaks.
+   - Builds and drops: `buildup` over the build (every other hit at partial
+     level, every hit in the last quarter), a dark beat, then `slam` on the
+     drop's first beat settling lower. Strobe speed follows the song: slow in
+     builds, fast only at climaxes; not every drop needs a strobe.
+   - On the eight bars, timing offsets make a look new cheaply (`cascade`
+     fires them one after another); sometimes a plain colour on the bars is
+     stronger than a pixel pattern.
+   - Layer instruments freely (several gestures at once is fine in this
+     room), but vary the looks from section to section.
 
 Details that matter:
 
@@ -122,8 +138,9 @@ node production.mjs preview "$work/show.json" > "$work/overview.png"
 node production.mjs clip "$work/show.json" FROM_S TO_S 12 8 > "$work/drop.png"
 ```
 
-`check` bakes the show and reports warnings (dim passages, a low peak, more
-than three room-wide flashes a second, frozen passages), `output` (frames
+`check` bakes the show and reports warnings (dim passages, a low peak, no dark
+moment, peaks barely brighter than the rest, too much white, more than three
+colour families in a section, more than three room-wide flashes a second, frozen passages), `output` (frames
 limited for power or flashes) and per-clip peak and mean. Treat warnings and
 any limiting as revision targets. In `preview`, time runs left to right and
 rows are the fixtures (windows, bars, dining, counter). `clip` draws room-plan
