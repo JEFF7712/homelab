@@ -295,11 +295,41 @@ and cannot say which consumer grew. `flake/modules/persist-capacity.nix`
   commits.
 - `nix.settings.min-free`/`max-free` (32/64 GiB) make the Nix daemon collect
   unreachable paths during a build when free space is nearly gone.
+- `docker-pressure-prune.timer` checks the Docker data root every five
+  minutes and, below 110 GiB free (`dockerPruneBelowFreeGiB`), prunes images
+  and build cache unused for two hours. The daily `docker-prune` keeps 48
+  hours of CI cache, which swung by up to 70 GiB a day and pushed `/persist`
+  past the 90% `MoneroPersistSpaceCritical` line in December 2026. The
+  journal line `docker-pressure-prune: N GiB free before, M GiB after`
+  records each prune.
 
 Growth per consumer over a day:
 
 ```promql
 topk(15, delta(homelab_path_disk_usage_bytes{job="homelab-04-node"}[1d]))
+```
+
+The walks cover `/persist` at depth 2 plus the k3s containerd store
+(`/persist/var/lib/rancher:4`) and Docker (`/persist/docker:3`). btrfs also
+allocates space that `du -x` cannot see, so the same unit publishes it:
+
+- `homelab_path_extent_disk_bytes` minus
+  `homelab_path_extent_referenced_bytes` (compsize, `extentPaths`, default
+  `/persist/monero`): extents kept after in-place rewrites, such as LMDB pages
+  on a copy-on-write directory.
+- `homelab_deleted_open_bytes{process}`: deleted files on `/persist`'s device
+  still held open.
+- `homelab_btrfs_subvolumes` and `homelab_btrfs_subvolume_info{subvolume}`:
+  nested subvolumes, which `du -x` treats as another filesystem.
+
+Allocation the walks and these series still leave unexplained:
+
+```promql
+(node_filesystem_size_bytes{job="homelab-04-node",mountpoint="/persist"}
+  - node_filesystem_avail_bytes{job="homelab-04-node",mountpoint="/persist"})
+- on() (homelab_path_disk_usage_bytes{path="/persist"}
+  + on() homelab_path_disk_usage_bytes{path="/nix/store"}
+  + on() homelab_path_disk_usage_bytes{path="/var/log"})
 ```
 
 Kubelet image garbage collection (`homelab.k3s.imageGc`) starts at 95% and

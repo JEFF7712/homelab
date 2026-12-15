@@ -8,6 +8,9 @@ let
   cfg = config.homelab.persistCapacity;
   gib = 1024 * 1024 * 1024;
   textfileDirectory = "/var/lib/persist-usage-metrics";
+  docker = config.virtualisation.docker;
+  dockerRoot = docker.daemon.settings.data-root or "/var/lib/docker";
+  pressurePrune = docker.enable && cfg.dockerPruneBelowFreeGiB != null;
 in
 {
   options.homelab.persistCapacity = {
@@ -48,12 +51,37 @@ in
       type = lib.types.listOf lib.types.str;
       default = [
         "/persist:2"
+        "/persist/var/lib/rancher:4"
+        "/persist/docker:3"
         "/nix/store:0"
         "/var/log:0"
       ];
       description = ''
         PATH:DEPTH walks for homelab_path_disk_usage_bytes. Direct children are
         always published; deeper directories only from 1 GiB.
+      '';
+    };
+
+    extentPaths = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ "/persist/monero" ];
+      description = ''
+        btrfs paths whose allocated and referenced extent bytes are published
+        (compsize). Files rewritten in place, such as an LMDB database on a
+        copy-on-write filesystem, can keep extents allocated that no file
+        references any more.
+      '';
+    };
+
+    dockerPruneBelowFreeGiB = lib.mkOption {
+      type = lib.types.nullOr lib.types.ints.positive;
+      default = 110;
+      description = ''
+        When the Docker data root has less free space than this, prune images
+        and build cache unused for two hours. CI build cache swung by up to
+        70 GiB a day on homelab-04 against a daily prune of anything older than
+        48 hours, and pushed /persist past the 90% Monero alert. Null disables
+        the check.
       '';
     };
   };
@@ -93,7 +121,11 @@ in
     systemd.services.persist-usage-metrics = {
       description = "Publish per-directory /persist disk usage";
       after = [ "local-fs.target" ];
-      path = [ pkgs.coreutils ];
+      path = [
+        pkgs.btrfs-progs
+        pkgs.compsize
+        pkgs.coreutils
+      ];
       serviceConfig = {
         Type = "oneshot";
         ExecStart = lib.escapeShellArgs (
@@ -102,7 +134,13 @@ in
             "${./persist_usage.py}"
             "--output"
             textfileDirectory
+            "--filesystem"
+            "/persist"
           ]
+          ++ lib.concatMap (path: [
+            "--extents"
+            path
+          ]) cfg.extentPaths
           ++ lib.concatMap (tree: [
             "--tree"
             tree
@@ -120,6 +158,40 @@ in
         OnBootSec = "10min";
         OnCalendar = "*-*-* 00/2:17:00";
         Persistent = true;
+      };
+    };
+
+    # Only under pressure, so CI otherwise keeps two days of cache. Images and
+    # cache touched in the last two hours stay: a release builds, tests and
+    # then pushes the same image. Not `system prune`, which also deletes the
+    # idle CI deploy network.
+    systemd.services.docker-pressure-prune = lib.mkIf pressurePrune {
+      description = "Prune idle Docker images and build cache when disk space is low";
+      after = [ "docker.service" ];
+      path = [
+        docker.package
+        pkgs.coreutils
+      ];
+      serviceConfig.Type = "oneshot";
+      # Prune failures are logged, not raised, like nix-gc: a failed unit makes
+      # the next switch exit 4 and blocks deployment.
+      script = ''
+        avail() { df --output=avail -B1 ${lib.escapeShellArg dockerRoot} | tail -n 1; }
+        before=$(avail)
+        if [ "$before" -ge ${toString (cfg.dockerPruneBelowFreeGiB * gib)} ]; then
+          exit 0
+        fi
+        docker image prune --all --force --filter until=2h || true
+        docker builder prune --all --force --filter until=2h || true
+        echo "docker-pressure-prune: $((before >> 30)) GiB free before, $(($(avail) >> 30)) GiB after"
+      '';
+    };
+    systemd.timers.docker-pressure-prune = lib.mkIf pressurePrune {
+      description = "Check Docker disk pressure every five minutes";
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "5min";
+        OnUnitActiveSec = "5min";
       };
     };
   };
