@@ -70,6 +70,17 @@ thing over and over (rupan's verdict on the first Nights and Flashing Lights).
    These layers carry the brightness. When the arrangement changes (an
    instrument enters, drops out, switches pattern) the rig changes with it,
    and that is where most of the variety comes from.
+   Events version 2 separate guitar, piano and `remainder` (strings, synths,
+   pads) from `other`, and add note starts (`bass_note`, `guitar_note`,
+   `piano_note`, `other_note`) and pitch signals (`bass.pitch`,
+   `guitar.pitch`, `piano.pitch`, `other.pitch`, `vocals.pitch`; MIDI 24 to 96
+   as 0 to 1, 0 when silent). The song document's Instrumentation section says
+   who plays what in each section, with rhythms and note ranges. Draw melodic
+   parts at their pitch: map the instrument's own range across a fixture,
+   `clamp(((env("guitar.pitch") * 72 + 24) - lo) / (hi - lo))`, and light each
+   note there (`*_note` strength and `since`), with `trail(..., 0, 0.8)` so the
+   riff's shape stays visible. Dense note streams (`other_note`) are accents;
+   follow the pitch signal for the line.
 2. **Genre sets the energy and vocabulary.** Read the styles and BPM. Party,
    dance and EDM records want full-room movement, saturated colour, strobe-like
    hits (the limiter keeps them safe), fast chases and big drops; hip hop wants
