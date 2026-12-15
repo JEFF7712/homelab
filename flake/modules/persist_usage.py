@@ -4,12 +4,22 @@ Runs as root from persist-usage-metrics.service and writes one Prometheus
 textfile. Every path is walked once with ``du -x``, which stays on the path's
 filesystem: overlay root filesystems of running containers and NFS volumes
 under the kubelet directory are skipped instead of being counted twice.
+
+In December 2026 homelab-04's btrfs allocated about 80 GiB more than its walks
+summed. ``du -x`` cannot see three kinds of allocation, so they are published
+separately:
+
+- extents still allocated after in-place rewrites (``compsize`` on the
+  ``--extents`` paths: disk usage above referenced bytes is that waste);
+- files deleted while a process still holds them open;
+- nested subvolumes, which ``du -x`` treats as another filesystem.
 """
 
 from __future__ import annotations
 
 import argparse
 import os
+import stat
 import subprocess
 import sys
 import tempfile
@@ -69,6 +79,90 @@ def select(
     )
 
 
+@dataclass(frozen=True)
+class Extents:
+    path: str
+    disk: int
+    referenced: int
+
+
+def parse_compsize(output: str) -> tuple[int, int] | None:
+    """(disk usage, referenced) bytes from the TOTAL row of ``compsize -b``."""
+    for line in output.splitlines():
+        fields = line.split()
+        if len(fields) >= 5 and fields[0] == "TOTAL":
+            return int(fields[2]), int(fields[4])
+    return None
+
+
+def parse_subvolumes(output: str) -> list[str]:
+    """Paths from ``btrfs subvolume list``, relative to the filesystem top level."""
+    return sorted(
+        line.split(" path ", 1)[1] for line in output.splitlines() if " path " in line
+    )
+
+
+def mount_sources(mountinfo: str) -> dict[str, str]:
+    """Mount ID to mount source, from a /proc/<pid>/mountinfo body."""
+    sources = {}
+    for line in mountinfo.splitlines():
+        fields = line.split()
+        if " - " not in line or not fields:
+            continue
+        sources[fields[0]] = line.split(" - ", 1)[1].split()[1]
+    return sources
+
+
+def deleted_open_bytes(proc: Path, source: str) -> dict[str, int]:
+    """Bytes of deleted regular files on source held open, keyed by process name.
+
+    The mount source identifies the device across btrfs subvolumes and mount
+    namespaces, where st_dev and paths both differ.
+    """
+    namespaces: dict[str, dict[str, str]] = {}
+    seen: set[tuple[int, int]] = set()
+    totals: dict[str, int] = {}
+    for process in proc.iterdir():
+        if not process.name.isdigit():
+            continue
+        try:
+            namespace = os.readlink(process / "ns" / "mnt")
+            if namespace not in namespaces:
+                namespaces[namespace] = mount_sources(
+                    (process / "mountinfo").read_text()
+                )
+            name = (process / "comm").read_text().strip()
+            descriptors = list((process / "fd").iterdir())
+        except OSError:
+            continue
+        for descriptor in descriptors:
+            try:
+                if not os.readlink(descriptor).endswith(" (deleted)"):
+                    continue
+                status = os.stat(descriptor)
+                info = (process / "fdinfo" / descriptor.name).read_text()
+            except OSError:
+                continue
+            mount = next(
+                (
+                    line.split()[1]
+                    for line in info.splitlines()
+                    if line.startswith("mnt_id:")
+                ),
+                None,
+            )
+            key = (status.st_dev, status.st_ino)
+            if (
+                not stat.S_ISREG(status.st_mode)
+                or namespaces[namespace].get(mount or "") != source
+                or key in seen
+            ):
+                continue
+            seen.add(key)
+            totals[name] = totals.get(name, 0) + status.st_blocks * 512
+    return totals
+
+
 def escape(value: str) -> str:
     return value.replace("\\", "\\\\").replace("\n", "\\n").replace('"', '\\"')
 
@@ -79,6 +173,9 @@ def render(
     failures: int,
     duration: float,
     now: float,
+    extents: list[Extents] | None = None,
+    deleted: dict[str, int] | None = None,
+    subvolumes: list[str] | None = None,
 ) -> str:
     lines = [
         "# HELP homelab_path_disk_usage_bytes Bytes allocated under a host path (du -x).",
@@ -93,6 +190,42 @@ def render(
             "# HELP homelab_nix_system_generations NixOS system profile generations on disk.",
             "# TYPE homelab_nix_system_generations gauge",
             f"homelab_nix_system_generations {generations}",
+        ]
+    if extents:
+        lines += [
+            "# HELP homelab_path_extent_disk_bytes Bytes of btrfs extents allocated for a path (compsize).",
+            "# TYPE homelab_path_extent_disk_bytes gauge",
+            *(
+                f'homelab_path_extent_disk_bytes{{path="{escape(e.path)}"}} {e.disk}'
+                for e in extents
+            ),
+            "# HELP homelab_path_extent_referenced_bytes Bytes of those extents that files still reference.",
+            "# TYPE homelab_path_extent_referenced_bytes gauge",
+            *(
+                f'homelab_path_extent_referenced_bytes{{path="{escape(e.path)}"}} {e.referenced}'
+                for e in extents
+            ),
+        ]
+    if deleted is not None:
+        lines += [
+            "# HELP homelab_deleted_open_bytes Bytes of deleted files still held open, by process.",
+            "# TYPE homelab_deleted_open_bytes gauge",
+            *(
+                f'homelab_deleted_open_bytes{{process="{escape(name)}"}} {size}'
+                for name, size in sorted(deleted.items())
+            ),
+        ]
+    if subvolumes is not None:
+        lines += [
+            "# HELP homelab_btrfs_subvolumes Subvolumes on the walked btrfs filesystem.",
+            "# TYPE homelab_btrfs_subvolumes gauge",
+            f"homelab_btrfs_subvolumes {len(subvolumes)}",
+            "# HELP homelab_btrfs_subvolume_info A subvolume path, relative to the top level (first 50).",
+            "# TYPE homelab_btrfs_subvolume_info gauge",
+            *(
+                f'homelab_btrfs_subvolume_info{{subvolume="{escape(path)}"}} 1'
+                for path in subvolumes[:50]
+            ),
         ]
     lines += [
         "# HELP homelab_path_disk_usage_failures Walks in the last run that printed nothing usable.",
@@ -129,6 +262,46 @@ def measure(tree: Tree, min_bytes: int) -> list[tuple[str, int]] | None:
     return select(parse_du(result.stdout), tree.path, min_bytes)
 
 
+def measure_extents(path: str) -> Extents | None:
+    if not os.path.exists(path):
+        return None
+    result = subprocess.run(
+        ["compsize", "-x", "-b", path], capture_output=True, text=True, check=False
+    )
+    totals = parse_compsize(result.stdout) if result.returncode == 0 else None
+    if totals is None:
+        print(
+            f"compsize {path} failed ({result.returncode}): {result.stderr.strip()[-2000:]}",
+            file=sys.stderr,
+        )
+        return None
+    return Extents(path, *totals)
+
+
+def list_subvolumes(path: str) -> list[str] | None:
+    result = subprocess.run(
+        ["btrfs", "subvolume", "list", path],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode != 0:
+        print(
+            f"btrfs subvolume list {path} failed: {result.stderr.strip()[-2000:]}",
+            file=sys.stderr,
+        )
+        return None
+    return parse_subvolumes(result.stdout)
+
+
+def source_of(mountinfo: str, mountpoint: str) -> str | None:
+    for line in mountinfo.splitlines():
+        fields = line.split()
+        if " - " in line and len(fields) > 4 and fields[4] == mountpoint:
+            return line.split(" - ", 1)[1].split()[1]
+    return None
+
+
 def count_generations(profiles: Path) -> int | None:
     if not profiles.is_dir():
         return None
@@ -160,6 +333,17 @@ def main(argv: list[str] | None = None) -> None:
     parser.add_argument("--min-bytes", type=int, default=GIB)
     parser.add_argument("--profiles", type=Path, default=Path("/nix/var/nix/profiles"))
     parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument(
+        "--extents",
+        action="append",
+        default=[],
+        help="btrfs path whose allocated and referenced extent bytes to publish",
+    )
+    parser.add_argument(
+        "--filesystem",
+        help="btrfs mountpoint whose subvolumes and deleted open files to publish",
+    )
+    parser.add_argument("--proc", type=Path, default=Path("/proc"))
     args = parser.parse_args(argv)
 
     # A failed walk is reported, not raised: a failed unit on a NixOS host
@@ -173,12 +357,33 @@ def main(argv: list[str] | None = None) -> None:
             failures += 1
         else:
             usage += rows
+    extents = []
+    for path in args.extents:
+        measured = measure_extents(path)
+        if measured is None:
+            failures += os.path.exists(path)
+        else:
+            extents.append(measured)
+    deleted = subvolumes = None
+    if args.filesystem:
+        source = source_of(
+            (args.proc / "self" / "mountinfo").read_text(), args.filesystem
+        )
+        if source is None:
+            failures += 1
+        else:
+            deleted = deleted_open_bytes(args.proc, source)
+            subvolumes = list_subvolumes(args.filesystem)
+            failures += subvolumes is None
     body = render(
         usage,
         count_generations(args.profiles),
         failures,
         time.monotonic() - started,
         time.time(),
+        extents,
+        deleted,
+        subvolumes,
     )
     write_atomic(args.output, body)
 

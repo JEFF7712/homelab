@@ -68,6 +68,89 @@ class SelectionTest(unittest.TestCase):
         self.assertNotIn("homelab_nix_system_generations", body)
 
 
+class HiddenAllocationTest(unittest.TestCase):
+    def test_compsize_total_row_gives_disk_and_referenced_bytes(self) -> None:
+        output = (
+            "Processed 2 files, 9 regular extents (9 refs), 0 inline.\n"
+            "Type       Perc     Disk Usage   Uncompressed Referenced  \n"
+            "TOTAL      100%     300000       300000       250000      \n"
+            "none       100%     300000       300000       250000      \n"
+        )
+        self.assertEqual(persist_usage.parse_compsize(output), (300000, 250000))
+        self.assertIsNone(persist_usage.parse_compsize("ERROR: no btrfs\n"))
+
+    def test_subvolume_paths_are_parsed(self) -> None:
+        output = (
+            "ID 256 gen 9 top level 5 path persist\n"
+            "ID 258 gen 9 top level 5 path nix\n"
+            "ID 300 gen 9 top level 256 path persist/docker/btrfs/subvolumes/a b\n"
+        )
+        self.assertEqual(
+            persist_usage.parse_subvolumes(output),
+            ["nix", "persist", "persist/docker/btrfs/subvolumes/a b"],
+        )
+
+    def test_mount_source_by_mountpoint(self) -> None:
+        mountinfo = (
+            "23 1 0:21 / / rw - tmpfs none rw\n"
+            "41 23 0:35 /persist /persist rw,relatime shared:2 - btrfs /dev/nvme0n1p2 rw\n"
+        )
+        self.assertEqual(
+            persist_usage.source_of(mountinfo, "/persist"), "/dev/nvme0n1p2"
+        )
+        self.assertEqual(
+            persist_usage.mount_sources(mountinfo),
+            {"23": "none", "41": "/dev/nvme0n1p2"},
+        )
+        self.assertIsNone(persist_usage.source_of(mountinfo, "/nix"))
+
+    @unittest.skipUnless(Path("/proc/self/fdinfo").is_dir(), "Linux /proc required")
+    def test_counts_deleted_files_held_open_on_the_source(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary, "held")
+            path.write_bytes(os.urandom(256 * 1024))
+            with path.open("rb") as handle:
+                path.unlink()
+                fdinfo = Path(f"/proc/self/fdinfo/{handle.fileno()}").read_text()
+                mount = next(
+                    line.split()[1]
+                    for line in fdinfo.splitlines()
+                    if line.startswith("mnt_id:")
+                )
+                source = persist_usage.mount_sources(
+                    Path("/proc/self/mountinfo").read_text()
+                )[mount]
+                name = Path("/proc/self/comm").read_text().strip()
+
+                held = persist_usage.deleted_open_bytes(Path("/proc"), source)
+                elsewhere = persist_usage.deleted_open_bytes(
+                    Path("/proc"), "no-such-source"
+                )
+        self.assertGreaterEqual(held.get(name, 0), 256 * 1024)
+        self.assertEqual(elsewhere, {})
+
+    def test_render_publishes_hidden_allocation(self) -> None:
+        body = persist_usage.render(
+            [],
+            None,
+            0,
+            1.0,
+            10,
+            [persist_usage.Extents("/persist/monero", 300, 250)],
+            {"monerod": 4096},
+            ["nix", "persist"],
+        )
+        self.assertIn(
+            'homelab_path_extent_disk_bytes{path="/persist/monero"} 300\n', body
+        )
+        self.assertIn(
+            'homelab_path_extent_referenced_bytes{path="/persist/monero"} 250\n', body
+        )
+        self.assertIn('homelab_deleted_open_bytes{process="monerod"} 4096\n', body)
+        self.assertIn("homelab_btrfs_subvolumes 2\n", body)
+        self.assertIn('homelab_btrfs_subvolume_info{subvolume="persist"} 1\n', body)
+
+
 class CollectorTest(unittest.TestCase):
     def test_writes_usage_generations_and_failures(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -163,6 +246,9 @@ class HomelabFourRetentionTest(unittest.TestCase):
             collectors = config.services.prometheus.exporters.node.enabledCollectors;
             usageExec = usage.serviceConfig.ExecStart;
             usageTimer = config.systemd.timers.persist-usage-metrics.timerConfig.OnCalendar;
+            pruneScript = config.systemd.services.docker-pressure-prune.script;
+            pruneTimer = config.systemd.timers.docker-pressure-prune.timerConfig;
+            otherPrune = other.systemd.services ? docker-pressure-prune;
             otherStartAt = other.systemd.services.nix-gc.startAt;
             otherPreStart = other.systemd.services.nix-gc.preStart or "";
           }
@@ -199,6 +285,20 @@ class HomelabFourRetentionTest(unittest.TestCase):
         self.assertIn("persist_usage.py", self.config["usageExec"])
         self.assertIn("--tree /persist:2 ", self.config["usageExec"])
         self.assertEqual(self.config["usageTimer"], "*-*-* 00/2:17:00")
+        self.assertIn("--filesystem /persist ", self.config["usageExec"])
+        self.assertIn("--extents /persist/monero", self.config["usageExec"])
+        self.assertIn("--tree /persist/docker:3 ", self.config["usageExec"])
+
+    def test_docker_prunes_idle_cache_only_under_pressure(self) -> None:
+        script = self.config["pruneScript"]
+        self.assertIn("df --output=avail -B1 /persist/docker", script)
+        self.assertIn(f"-ge {110 * GIB} ", script)
+        self.assertIn("docker image prune --all --force --filter until=2h", script)
+        self.assertIn("docker builder prune --all --force --filter until=2h", script)
+        # system prune would delete the idle CI deploy network.
+        self.assertNotIn("system prune", script)
+        self.assertEqual(self.config["pruneTimer"]["OnUnitActiveSec"], "5min")
+        self.assertFalse(self.config["otherPrune"])
 
     def test_other_hosts_keep_the_fleet_policy(self) -> None:
         self.assertEqual(self.config["otherStartAt"], ["weekly"])
