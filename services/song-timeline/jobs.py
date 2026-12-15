@@ -103,7 +103,9 @@ class Store:
         self.directory = directory
         directory.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
-        self._now: deque[str] = deque()
+        # Kept on disk like the batch queues: a server restart (the node's
+        # nightly deploy) dropped eleven queued rich songs on 2026-12-15.
+        self._now: deque[str] = deque(self._load("now.json", []))
         self._batch: deque[str] = deque(self._load("queue.json", []))
         self._backfill: deque[str] = deque(self._load("backfill.json", []))
         self._failures: dict[str, int] = self._load("failures.json", {})
@@ -241,6 +243,7 @@ class Store:
             self._failures.pop(relative, None)
             if relative != self.current and relative not in self._now:
                 self._now.append(relative)
+                self._save("now.json", list(self._now))
 
     def ask_batch(self, paths: list[str], rich: bool = False) -> int:
         """Queue songs for the batch window: those without a timeline first,
@@ -271,6 +274,7 @@ class Store:
         with self._lock:
             while self._now:
                 relative = self._now.popleft()
+                self._save("now.json", list(self._now))
                 if not self.done(relative):
                     self.current = relative
                     return relative
