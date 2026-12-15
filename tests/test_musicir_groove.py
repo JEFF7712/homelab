@@ -74,6 +74,30 @@ class GrooveTest(unittest.TestCase):
         found = groove.streams([section(8)], grid(8), {"snare": backbeat + roll})
         self.assertEqual([t for t, _ in found["fill"]], [14.125])
 
+    def test_a_late_leaky_hit_near_the_slot_is_not_a_skip(self) -> None:
+        # Beat 9.0 has no hit on the slot, only a stab 0.11 s late.
+        events = {"kick": every_beat(8, skip={9.0}) + [[9.11, 1.0]]}
+        found = groove.streams([section(8)], grid(8), events)
+        self.assertEqual(found["kick_missing"], [])
+
+    def test_a_pattern_dense_with_bleed_reports_no_skips(self) -> None:
+        bleed = [
+            [b * 2.0 + k * 0.125, 0.6]
+            for b in range(8)
+            for k in range(16)
+            if k not in (5, 6) and not (b == 4 and k == 0)
+        ]
+        found = groove.streams([section(8)], grid(8), {"kick": bleed})
+        self.assertEqual(found["kick_missing"], [])
+
+    def test_drum_machine_toms_on_the_grid_are_not_fills(self) -> None:
+        toms = [[b * 2.0 + k * 0.125, 0.7] for b in range(8) for k in (12, 13, 14, 15)]
+        found = groove.streams([section(8)], grid(8), {"tom": toms})
+        self.assertEqual(found["fill"], [])
+        # The same run once, off any groove, is a fill.
+        found = groove.streams([section(8)], grid(8), {"tom": toms[-4:]})
+        self.assertEqual([t for t, _ in found["fill"]], [15.5])
+
     def test_a_silent_beat_inside_the_groove_is_a_drum_break(self) -> None:
         events = {
             "kick": every_beat(8, skip={10.0, 10.5}, jitter=0.0),
