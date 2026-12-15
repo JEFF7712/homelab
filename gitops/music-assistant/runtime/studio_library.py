@@ -26,7 +26,8 @@ SIGNAL = re.compile(r"^[a-z][a-z0-9_]*(\.[a-z][a-z0-9_]*)?$")
 def song_events(data: Any, duration: float) -> dict:
     """Only the event streams and dense signals of an events file that
     matches this timeline, or nothing."""
-    if not isinstance(data, dict) or data.get("version") != 1:
+    # Version 2 adds six-stem and note streams; the format is unchanged.
+    if not isinstance(data, dict) or data.get("version") not in (1, 2):
         return {}
     length = data.get("duration")
     if not isinstance(length, (int, float)) or abs(length - duration) > 0.5:

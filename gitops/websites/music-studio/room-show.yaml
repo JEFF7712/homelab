@@ -16,7 +16,7 @@ spec:
   template:
     metadata:
       annotations:
-        studio.rupan.dev/room: b0944ebd45338aa381581ad899b92b04f73124c3ee493f2ce6ceb26e094d9be7
+        studio.rupan.dev/room: d18f3cfd08ff713dae7499cfbe1e879979f2e69433114489ffb622f41cfe2601
       labels:
         app: room-show
     spec:
@@ -38,7 +38,7 @@ spec:
             - name: PORT
               value: "8081"
             - name: PROGRAMS
-              value: /programs/programs.json.gz
+              value: /programs
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
@@ -65,7 +65,10 @@ spec:
               mountPath: /app
               readOnly: true
             - name: programs
-              mountPath: /programs
+              mountPath: /programs/1
+              readOnly: true
+            - name: programs-2
+              mountPath: /programs/2
               readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
@@ -85,6 +88,9 @@ spec:
         - name: programs
           configMap:
             name: studio-programs
+        - name: programs-2
+          configMap:
+            name: studio-programs-2
 ---
 apiVersion: v1
 kind: Service
