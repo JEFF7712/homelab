@@ -198,5 +198,15 @@ class StudioLibraryTests(unittest.IsolatedAsyncioTestCase):
             replies["/events"] = (200, events)
             result = (await catalog.timeline(key))["timeline"]
             self.assertIn("guitar_note", result["events"])
+            # Version 3 (drum kit, separation metadata) is accepted too; its
+            # extra top-level fields are not forwarded.
             events["version"] = 3
+            events["separation"] = {"six": "bs_roformer_sw"}
+            events["events"]["crash"] = [[3.0, 1.0]]
+            events["signals"]["drums.kick"] = "AAE="
+            result = (await catalog.timeline(key))["timeline"]
+            self.assertIn("crash", result["events"])
+            self.assertIn("drums.kick", result["signals"])
+            self.assertNotIn("separation", result)
+            events["version"] = 4
             self.assertNotIn("events", (await catalog.timeline(key))["timeline"])
