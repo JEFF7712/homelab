@@ -23,7 +23,7 @@ from typing import Any
 
 import numpy as np
 
-from scripts.musicir import layers, sources
+from scripts.musicir import instruments, layers, sources
 
 MAX_MOMENTS = 30
 TEXT_CHARS = 700
@@ -42,7 +42,10 @@ def load(data: Path, title: str) -> dict[str, Any]:
     g = layers.grid(timeline)
     found = layers.sections(timeline, g, features, enrichment.get("lyrics"))
     image = data / f"{slug}.cover.jpg"
+    service_path = data / f"{slug}.service-events.json"
+    service = json.loads(service_path.read_text()) if service_path.exists() else {}
     return {
+        "service": service,
         "cover": image.resolve() if image.exists() else None,
         "timeline": timeline,
         "features": features,
@@ -197,6 +200,17 @@ def overview(song: dict[str, Any]) -> str:
             f"{s.words['brightness']} | {s.words['width']} | {vocals} | {s.stems['drums']} | "
             f"{s.stems['bass']} | {s.stems['other']} |"
         )
+    if song.get("service", {}).get("version", 0) >= 2:
+        out += [
+            "",
+            "## Instrumentation (event streams; rhythm on a 16th grid, notes 5th-95th percentile)",
+            "",
+        ]
+        for s in found:
+            parts = instruments.describe(s, g, song["service"])
+            out.append(
+                f"- {s.id} {s.group} {s.label}: {' · '.join(parts) or 'nothing clear'}"
+            )
     returns = [s for s in found if s.changes]
     if returns:
         out += ["", "## How returns differ from their first appearance", ""]
@@ -271,6 +285,11 @@ def section_view(song: dict[str, Any], sid: str) -> str:
         + ", ".join(f"{k} {v}" for k, v in s.ranks.items()),
         "Stems: " + ", ".join(f"{k} {v}" for k, v in s.stems.items()),
     ]
+    if song.get("service", {}).get("version", 0) >= 2:
+        out.append(
+            "Instrumentation: "
+            + " · ".join(instruments.describe(s, song["grid"], song["service"]))
+        )
     if s.changes:
         out.append("Changes from first appearance: " + "; ".join(s.changes))
     out.append("")
