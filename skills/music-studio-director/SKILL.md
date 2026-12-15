@@ -59,14 +59,18 @@ thing over and over (rupan's verdict on the first Nights and Flashing Lights).
    (the document's stem columns and events: kick, snare, hat, bass, vocal,
    other, plus guitar, piano and note events when present). Give every audible
    instrument a home and a gesture that is always visible while it plays and
-   scaled by its own loudness or hit strength, for example:
+   scaled by its own loudness or hit strength. One possible mapping (do not
+   default to it; see 5):
    - kick: `punch` on the counter and dining strip (the floor)
    - snare or clap: `slap` on the bars
    - hats: `sparkle` on the windows
    - bass: `bassline` along the counter
    - guitar, keys, synth riffs: `riff` (or `melody` with a pitch signal) on
      the window and dining rails, `trail(...)` for tails
-   - voice: `band(col, "vocals.pitch")` on the bars, narrow and moving
+   - voice: `contour(col, "vocals.pitch", lo, hi)` across the bars: the
+     last second or so of melody drawn bar by bar, newest on the right, over
+     the singer's range in MIDI (the Instrumentation section lists it per
+     section)
    These layers carry the brightness. When the arrangement changes (an
    instrument enters, drops out, switches pattern) the rig changes with it,
    and that is where most of the variety comes from.
@@ -88,11 +92,17 @@ thing over and over (rupan's verdict on the first Nights and Flashing Lights).
    hard drum punches and bass weight; R&B, soul and ballads want smoother,
    slower motion and softer hits; psychedelic wants colour drift and swirl.
    Let it decide decay times, speeds, saturation and how much of the room moves.
-3. **Narrative is background.** Song meaning, cover art and the long arc set
-   the palette, slow colour shifts across sections and one or two big moments
-   (a beat switch, the last chorus). Keep atmospheric fields dim (a base level
-   of about 0.2 to 0.35) so they never mask the rig. Look at the cover; let
-   the music decide.
+3. **The palette comes from the cover.** The document's Cover colours line
+   gives the cover's colours (deep, main and bright shades) and how many to
+   use, by the same rules as the room's lights: a one-colour cover makes a
+   show in that colour's shades (plus white for hits); related colours give
+   those; a colourful cover gives each of its colours, one or two per
+   section; a cover with little colour gives a nearly monochrome show (whites
+   and one accent). Look at the cover image too. Do not add colours the cover
+   does not have; a song's own big moment (a beat switch) may change colour.
+   Song meaning and the long arc set one or two big moments (a beat switch,
+   the last chorus). Keep atmospheric fields dim (a base level of about 0.2
+   to 0.35) so they never mask the rig.
 4. **Contrast and peaks.** Lighting designers' habits that rupan agreed on
    (2026-12-15):
    - Darkness is the strongest tool. Before the biggest moment (a drop, a beat
@@ -113,13 +123,24 @@ thing over and over (rupan's verdict on the first Nights and Flashing Lights).
      stronger than a pixel pattern.
    - Layer instruments freely (several gestures at once is fine in this
      room), but vary the looks from section to section.
+   - Sweeps through the whole room (`pass` for one band crossing every
+     fixture, `wipe`, `burst`, `lighthouse`) are striking; use them sparingly,
+     at arrivals, and more in psychedelic songs.
+5. **Make each show its own.** The effect space is huge and shows that reuse
+   one rig look alike (rupan's verdict on the first eight). Before composing,
+   read the published shows' headers (`head -3 shows/*.fx`) and choose a
+   different signature: which fixture each instrument lives on, which motion
+   language (strobing blocks, flowing lines, rings, sweeps, stillness), which
+   textures, and how much of the room is lit at once. Name the signature in
+   the concept.
 
 Details that matter:
 
 - Use space. Bars, windows, dining and counter face each other across the
   room; `rx/ry/rz`, `dist(centre(...))` and `u` move light through it.
-- Keep the voice a moving band, not a wash: a broad, steady glow turns the
-  bars into one slab for the whole song.
+- Keep the voice a shape, not a wash: a broad, steady glow turns the bars
+  into one slab for the whole song. `env(signal, ago)` reads a signal some
+  seconds earlier, per pixel, for drawing any line's recent history.
 - Gate weak onsets (`strength(...)` already scales them) and prefer events
   over envelopes for anything percussive; envelopes are for swells.
 - Place clips on the beat numbers in the song document. `drop(i)` and

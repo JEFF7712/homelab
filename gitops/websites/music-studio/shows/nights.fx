@@ -44,11 +44,13 @@ const snare = (col, level) => slap(col, "snare", 12) * on("bars") * level;
 const hats = (level) => sparkle(WHITE, "hat", 0.06, 14) * level;
 // The bass line (C1 to D2) by pitch along the counter, glowing with its loudness.
 const bass = (pal, level) => (line(pal, "bass.pitch", "bass_note", 22, 40, 0.12) + bassline(pal, "bass", "bass_note", 0.25) * 0.3) * on("counter") * level;
-const singer = (col, level) => band(col, "vocals.pitch", "vocals", 0.09) * on("bars") * level;
+// Frank's last second and a half of melody drawn across the bars, newest
+// on the right, over his range (higher in the day half, lower at night).
+const singer = (col, level, lo = 52, hi = 70) => contour(col, "vocals.pitch", lo, hi) * level;
 
 // Rigs for the day and the night.
 const day1 = (level) => guitar(1) * on("windows", "dining") + drums(day, level) + snare(amber, 0.8 * level) + bass(day, 0.9) + singer(amber, 1);
-const night1 = (level) => env("remainder") * synth(fract(bar / 8) + 0.2 * rx) * 0.6 * on("windows", "dining") + (line(night, "bass.pitch", "bass_note", 26, 40, 0.15) * 1.4 + bassline(night, "bass", "bass_note", 0.3) * 0.8) * on("counter", "dining") + drums(night, 0.9 * level) + snare(green, 0.6 * level) + singer(ice, 1);
+const night1 = (level) => env("remainder") * synth(fract(bar / 8) + 0.2 * rx) * 0.6 * on("windows", "dining") + (line(night, "bass.pitch", "bass_note", 26, 40, 0.15) * 1.4 + bassline(night, "bass", "bass_note", 0.3) * 0.8) * on("counter", "dining") + drums(night, 0.9 * level) + snare(green, 0.6 * level) + singer(ice, 1, 45, 60);
 
 // Part one: day. Each section adds its own texture to the instrument rig.
 clip(sec(0), 38, glow(day, 0.18) + guitar(1) * on("windows", "dining") + singer(amber, 0.6), { fade: [6, 0], name: "Guitar alone" });
@@ -73,4 +75,4 @@ clip(638, 718, glow(night, 0.22) + night1(1) + tide(1) * 0.6 + ripple(night, "ki
 clip(638, 644, burst(night, centre("bars"), 4, 1) * 1.3, { blend: "add" });
 clip(718, 758, glow(night, 0.25) + night1(1) + orbit(cyclic("#5cf2a2", "#7fb8ff"), centre("room"), 4, 8, 0.04) * 0.7, { name: "Chorus: orbiting lights" });
 clip(758, 822, glow(night, 0.2) + night1(0.8) + lighthouse(ice, centre("room"), 12, 0.05) * 0.5, { name: "Chorus: cyan beam" });
-clip(822, END, glow(night, 0.15) + singer(ice, 0.9), { fade: [0, 4], name: "Last word" });
+clip(822, END, glow(night, 0.15) + singer(ice, 0.9, 45, 60), { fade: [0, 4], name: "Last word" });

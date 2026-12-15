@@ -19,6 +19,20 @@ test("pitch signals hold through unvoiced gaps and glide between notes", async (
   assert.ok(out[13] > 100 && out[13] <= out[12], "a trailing gap keeps gliding toward the held pitch");
 });
 
+test("env(name, ago) reads a signal's earlier value, per pixel", () => {
+  // The drums envelope sampled now and one second ago across the bars.
+  const now = bake(`clip(0, END, WHITE * env("drums"));`);
+  const late = bake(`clip(0, END, WHITE * env("drums", 1));`);
+  const t = 10;
+  assert.deepEqual(Array.from(late.frame(t).rgb), Array.from(now.frame(t - 1).rgb));
+  // A per-pixel delay compiles, and a negative one reads the present.
+  const fan = bake(`clip(0, END, WHITE * env("drums", u * 2));`);
+  assert.equal(fan.stats.nonFinite, 0);
+  assert.ok(compileShow(`clip(0, END, WHITE * env("drums", u));`, song()).program.slots.some((s) => s.kind === "env" && s.arg === "drums"), "a delayed read still lists its signal");
+  const clamped = bake(`clip(0, END, WHITE * env("drums", -3));`);
+  assert.deepEqual(Array.from(clamped.frame(t).rgb), Array.from(now.frame(t).rgb));
+});
+
 test("on() takes several groups, as a list or as arguments", () => {
   const a = bake(`clip(0, 4, WHITE * 0.3 * on(["windows", "dining"]));`);
   const b = bake(`clip(0, 4, WHITE * 0.3 * on("windows", "dining"));`);
