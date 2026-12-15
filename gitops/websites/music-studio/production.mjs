@@ -23,7 +23,7 @@ export { inspect };
 import { review } from "./director.mjs";
 import { interpretation } from "./musicir.mjs";
 import { motion } from "./motion.mjs";
-import { craftIssues } from "./craft.mjs";
+import { craftIssues, timingIssues } from "./craft.mjs";
 import { contribution, measure } from "./measure.mjs";
 
 async function json(path) {
@@ -258,12 +258,27 @@ function chunk(type, body) {
 }
 
 // One column per timestamp, one row per actual LED. White ticks mark cue starts.
+// Under the fixtures, the music on the same time axis: the room's mean
+// brightness, then the drums, bass, vocals and other stems' loudness. Cue
+// starts are white ticks at the top; arrivals (where the music lands) are
+// red ticks with a faint red line through the music rows, so a change in
+// the light that misses the music shows as an edge away from the line.
+const MUSIC_ROWS = [
+  ["room", [255, 255, 255]],
+  ["drums", [235, 235, 235]],
+  ["bass", [255, 150, 60]],
+  ["vocals", [255, 110, 180]],
+  ["other", [90, 200, 255]],
+];
+const MUSIC_ROW = 10;
+
 export function preview(bundle, start, end, bars = 4) {
   const show = playable(bundle.timeline, bundle.score, Number(bars));
   const [a, b] = range(show.duration, start, end);
   const width = 1024,
     stride = 1 + 3 * width;
-  const height = 12 + show.fixtures.reduce((n, f) => n + f[1] + 3, 0);
+  const lights = 12 + show.fixtures.reduce((n, f) => n + f[1] + 3, 0);
+  const height = lights + MUSIC_ROWS.length * (MUSIC_ROW + 2);
   const raw = Buffer.alloc(height * stride);
   const line = (x, y, r, g, b) => {
     const k = y * stride + 1 + 3 * x;
@@ -272,19 +287,35 @@ export function preview(bundle, start, end, bars = 4) {
     raw[k + 2] = b;
   };
   for (let x = 0; x < width; x++) {
-    const { rgb } = show.frame(a + ((b - a) * x) / width);
+    const { rgb, levels } = show.frame(a + ((b - a) * x) / width);
     let y = 12,
-      j = 0;
+      j = 0,
+      total = 0;
+    for (const value of rgb) total += value;
     for (const [, count] of show.fixtures) {
       for (let n = 0; n < count; n++)
         line(x, y++, rgb[j++], rgb[j++], rgb[j++]);
       for (let n = 0; n < 3; n++) line(x, y++, 35, 38, 45);
     }
+    // The room at a mean of 0.6 (the power cap) reads full.
+    const values = [Math.min(1, total / rgb.length / 255 / 0.6), ...(levels ?? [0, 0, 0, 0])];
+    MUSIC_ROWS.forEach(([, [r, g, bl]], k) => {
+      const v = Math.min(1, Math.max(0, values[k] ?? 0));
+      for (let n = 0; n < MUSIC_ROW; n++) line(x, y + n, r * v, g * v, bl * v);
+      for (let n = MUSIC_ROW; n < MUSIC_ROW + 2; n++) line(x, y + n, 35, 38, 45);
+      y += MUSIC_ROW + 2;
+    });
   }
   for (const s of show.scenes) {
     if (s.start < a || s.start >= b) continue;
     const x = Math.floor((width * (s.start - a)) / (b - a));
     for (let y = 0; y < 10; y++) line(x, y, 255, 255, 255);
+  }
+  for (const [t] of bundle.timeline.events?.arrival ?? []) {
+    if (t < a || t >= b) continue;
+    const x = Math.floor((width * (t - a)) / (b - a));
+    for (let y = 0; y < 10; y++) line(x, y, 255, 40, 40);
+    for (let y = lights; y < height; y += 2) line(x, y, 200, 30, 30);
   }
   return png(width, height, raw);
 }
@@ -371,6 +402,13 @@ function png(width, height, raw) {
 }
 
 // Pull "--name value" options out of an argument list.
+// A bar's length in seconds: the median gap between downbeats.
+function barSeconds(timeline) {
+  const down = (timeline.downbeats ?? []).map(Number);
+  const gaps = down.slice(1).map((d, k) => d - down[k]).sort((a, b) => a - b);
+  return gaps.length ? gaps[gaps.length >> 1] : 2;
+}
+
 function option(args, name) {
   const at = args.indexOf("--" + name);
   return at >= 0 ? args.splice(at, 2)[1] : undefined;
@@ -459,7 +497,7 @@ async function main([action, file, ...args]) {
     await warm(bundle, 4);
     const show = playable(bundle.timeline, bundle.score, 4);
     return {
-      warnings: [...review(bundle), ...craftIssues(show)],
+      warnings: [...review(bundle), ...craftIssues(show), ...timingIssues(show, bundle.timeline.events?.arrival ?? [], barSeconds(bundle.timeline))],
       motion: motion(bundle),
       ...(show.stats ? { output: show.stats } : {}),
       cues: show.scenes.map(({ name, beat, start, end: stop }, i) => {

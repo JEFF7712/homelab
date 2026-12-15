@@ -437,6 +437,17 @@ them, recomputed on read when `GROOVE_VERSION` changes.
 fixture group brightness, lit share, colour families and where the light
 travels, and what a layer adds when left out. The director skill now loads
 genre guides (`skills/music-studio-director/genres/`) by the song's styles.
+Two timing complaints (We Found Love's drop a bar early, STARGAZING red three
+seconds before its beat switch) had one root cause: big moments were placed
+on detected section starts, which can sit a bar or more before the music
+lands, and nothing checked timing against the audio. `scripts/musicir/arrivals.py`
+now marks arrivals (the drop detector, drums or bass coming in, a 15 dB
+jump in the low end) as `arrival` events and notes section starts near
+them in the song document; `check` warns when a brightening or colour
+change gives an arrival away or comes late; `preview` draws the stems and
+arrivals under the fixtures; and the skill anchors drops, slams, dark beats
+and palette changes on arrivals.
+
 Still open from the comparison: motif search with embeddings under a
 licence that allows commercial use, chord recognition, and modulation and
 filter-sweep analysis.

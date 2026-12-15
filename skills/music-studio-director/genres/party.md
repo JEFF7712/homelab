@@ -8,7 +8,8 @@ Example: `shows/we-found-love.fx`.
   floor kicks follow the beat grid (`ph * seconds per beat`) or
   `kick_groove`; raw `kick` misses the first kicks after a drop and picks up
   synth stabs.
-- **Drops are the show.** Every drop gets the same set-up so the room learns
+- **Drops are the show,** placed on the arrival (the bass or kick coming
+  in), not the section start. Every drop gets the same set-up so the room learns
   it: drain the room toward black over the build (multiply the build's layers
   by `1 - 0.8 * cp`), `buildup` on the beat or clap, light climbing the bars
   faster and faster, then half a beat of black (`BLACK`, `blend: "replace"`).

@@ -121,15 +121,26 @@ thing over and over (rupan's verdict on the first Nights and Flashing Lights).
    to 0.35) so they never mask the rig.
 4. **Contrast and peaks.** Lighting designers' habits that rupan agreed on
    (2026-12-15):
+   - **Big moments land on arrivals, not section starts.** The document's
+     Arrivals list (event `arrival`) gives the downbeats where the music
+     lands: the drop detector, drums or bass coming in, the low end jumping.
+     A detected section often starts a bar or more before it (We Found
+     Love's first drop section starts four beats before the bass; STARGAZING's
+     beat switch section starts where the voice leaves, three seconds before
+     the drums). Put the drop, the slam, the dark beat before it and the
+     palette change on the arrival; the bars between the section start and
+     the arrival keep the old look and may only build. Both of rupan's timing
+     complaints came from anchoring on section starts.
    - Darkness is the strongest tool. Before the biggest moment (a drop, a beat
      switch, the last chorus) cut the room to near black for a beat or a bar
      (`clip(a, b, BLACK, { blend: "replace" })`), then hit.
    - Scale energy across the song. Keep good light in every section, but hold
      verses lower than choruses and the last chorus highest, so big moments
      feel bigger. Sparse sections stay sparse because their instruments are.
-   - Two or three colour families per section, and change palette at section
-     boundaries so a new section reads as new. Saturated colour carries the
-     mood; keep white for hits and peaks.
+   - Two or three colour families per section, and change palette where the
+     music lands (the arrival, or the section start when no arrival is near)
+     so a new part reads as new. Saturated colour carries the mood; keep
+     white for hits and peaks.
    - Builds and drops: `buildup` over the build (every other hit at partial
      level, every hit in the last quarter), a dark beat, then `slam` on the
      drop's first beat settling lower. Strobe speed follows the song: slow in
@@ -168,10 +179,11 @@ Details that matter:
   absent; trust a part's range only where its loudness says it plays, and
   treat notes near the bottom of the range (around MIDI 24 to 40 for voices)
   as artefacts.
-- Place clips on the beat numbers in the song document. `drop(i)` and
-  `build(i)` come from the timeline's drop detector, which can disagree with
-  the document: in Nights it finds an extra drop at 2:54, so `drop(0)` is not
-  the 3:56 switch; in We Found Love it finds none.
+- Place clips on the beat numbers in the song document, big moments on its
+  arrivals. `drop(i)` and `build(i)` come from the timeline's drop detector
+  alone, which can disagree with the document: in Nights it finds an extra
+  drop at 2:54, so `drop(0)` is not the 3:56 switch; in We Found Love it
+  finds none. The arrivals combine it with stems entering.
 - Mean power and room-wide flashes are limited automatically on the final
   frames, so write freely; `check` reports when the limiter had to act.
 
@@ -187,11 +199,17 @@ node production.mjs measure "$work/show.json" FROM_S TO_S [--without "Clip name"
 
 `check` bakes the show and reports warnings (dim passages, a low peak, no dark
 moment, peaks barely brighter than the rest, too much white, more than three
-colour families in a section, more than three room-wide flashes a second, frozen passages), `output` (frames
+colour families in a section, more than three room-wide flashes a second, frozen passages, and
+timing: a brightening or colour change that gives an arrival away before it
+lands, or follows late when the arrival itself passed unmarked), `output` (frames
 limited for power or flashes, with `limitedAt` runs of [from, to, kind] in
 seconds) and per-clip peak and mean. Treat warnings and
 any limiting as revision targets. In `preview`, time runs left to right and
-rows are the fixtures (windows, bars, dining, counter). `clip` draws room-plan
+rows are the fixtures (windows, bars, dining, counter); under them, on the
+same axis, the room's brightness and the drums, bass, vocals and other
+stems' loudness. White ticks mark clip starts, red ticks and the red line
+through the music rows mark arrivals: a change in the light should sit on a
+red line, where the music rows change too. `clip` draws room-plan
 frames, lounge left and kitchen right, bars rising at the bottom left; clip
 every drop, build and spatial gesture. `measure` gives numbers for a passage
 per fixture group: mean and peak brightness, the lit share, colour families,
