@@ -96,8 +96,9 @@ clip(335.5, 336, BLACK, { blend: "replace", name: "Dark" });
 // S8: the 808 under the falsetto, a slow tide across the room.
 clip(336, 392, swirl(haze, 0.15) + slam(haze(0.7), 0.2, 2) * 0.5 + eight(haze, 24, 44, 1.1) + synths(haze, 1) + guitar(haze, 1) + piano(hex("#cfe8ff"), 1) + travis(haze(0.8), 1.1, 57, 77) + sweep(haze, ACROSS, 16, 0.3) * 0.3 * env("bass"), { name: "Break: 808 tide" });
 // S9: the beat switch. The voice drops out, the new beat's bass creeps in
-// under a dark red room; black for half a beat, then the drums slam.
-clip(392, 399.5, crimson(0.2) * 0.15 + eight(crimson, 24, 40, 1) + synths(crimson, 0.8) + wipe(crimson(0.5), ACROSS) * 0.3, { name: "The switch" });
+// under the break's deep blue; black for half a beat, then the drums slam
+// and the room turns red with the drop.
+clip(392, 399.5, haze(0.2) * 0.15 + eight(haze, 24, 40, 1) + synths(haze, 0.8) + wipe(haze(0.5), ACROSS) * 0.3, { name: "The switch" });
 clip(399.5, 400, BLACK, { blend: "replace", name: "Dark" });
 clip(400, 456, swirl(crimson, 0.2) + slam(WHITE * 0.6, 0, 3) + rig(crimson, 1, 51, 58) + snareRun(crimson(1), 0.6), { name: "New beat: crimson" });
 // S10: the second verse, crimson with red snares.

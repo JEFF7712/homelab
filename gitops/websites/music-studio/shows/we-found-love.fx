@@ -51,11 +51,12 @@ clip(sec(0), 48, bed(0.25) + rihanna(WHITE, 1, 61, 78), { fade: [8, 0], name: "Y
 clip(48, 80, bed(0.3) + claps(0.9) + hats(0.8) + rihanna(WHITE, 1) + lead(0.5), { name: "Claps" });
 clip(80, 112, bed(0.3) + claps(1) + hats(0.9) + rihanna(WHITE, 1) + lead(0.7) + climb(0.8), { name: "Hook" });
 // S4: the synth lead alone; the room drains into the first drop.
-clip(112, 140, (bed(0.3) + lead(1.2) + hats(1)) * drain() + climb(1), { name: "Lead" });
-clip(132, 139.5, setup(1), { blend: "add" });
-clip(139.5, 140, BLACK, { blend: "replace", name: "Dark" });
-// S5: drop one.
-clip(140, 176, bed(0.3) + strobe(8) + burst(lips, centre("bars"), 5, 1.2) + pump(1.4) + bass(1.2) + lead(1.1) + hats(0.8), { name: "Drop one" });
+clip(112, 144, (bed(0.3) + lead(1.2) + hats(1)) * drain() + climb(1), { name: "Lead" });
+clip(136, 143.5, setup(1), { blend: "add" });
+clip(143.5, 144, BLACK, { blend: "replace", name: "Dark" });
+// S5: drop one, where the bass comes in (beat 144, 1:07.6; the section
+// boundary detected at beat 140 is four beats early).
+clip(144, 176, bed(0.3) + strobe(8) + burst(lips, centre("bars"), 5, 1.2) + pump(1.4) + bass(1.2) + lead(1.1) + hats(0.8), { name: "Drop one" });
 // S6-S8: verses over the beat, then the hook with drums.
 clip(176, 208, bed(0.25) + pump(0.5) + bass(0.9) + lead(0.6) + hats(0.6) + rihanna(red, 1), { name: "Verse" });
 clip(208, 236, bed(0.25) + pump(0.6) + bass(0.9) + lead(0.7) + hats(0.6) + rihanna(WHITE, 1), { name: "Verse two" });
@@ -67,11 +68,11 @@ clip(316, 352, (bed(0.3) + claps(1.1) + hats(0.9) + rihanna(WHITE, 1)) * drain()
 clip(344, 351.5, setup(1), { blend: "add" });
 clip(351.5, 352, BLACK, { blend: "replace", name: "Dark" });
 // S11: the lead again, draining into drop two.
-clip(352, 380, (bed(0.3) + slam(red, 0.2, 3) * 0.5 + lead(1.3) + hats(1.2)) * drain() + climb(1.2), { name: "Lead again" });
-clip(372, 379.5, setup(1.1), { blend: "add" });
-clip(379.5, 380, BLACK, { blend: "replace", name: "Dark" });
-// S12: drop two.
-clip(380, 411.5, bed(0.3) + strobe(8) + burst(lips, centre("bars"), 5, 1.2) + pump(1.5) + bass(1.3) + lead(1.3) + hats(1), { name: "Drop two" });
+clip(352, 384, (bed(0.3) + slam(red, 0.2, 3) * 0.5 + lead(1.3) + hats(1.2)) * drain() + climb(1.2), { name: "Lead again" });
+clip(376, 383.5, setup(1.1), { blend: "add" });
+clip(383.5, 384, BLACK, { blend: "replace", name: "Dark" });
+// S12: drop two, where the bass comes in (beat 384, 3:00.1).
+clip(384, 411.5, bed(0.3) + strobe(8) + burst(lips, centre("bars"), 5, 1.2) + pump(1.5) + bass(1.3) + lead(1.3) + hats(1), { name: "Drop two" });
 clip(411.5, 412, BLACK, { blend: "replace", name: "Dark" });
 // S13: the peak: white strobes for two bars, then the whole room in the last chorus.
 clip(412, 448, bed(0.4) + strobe(16) + burst(lips, centre("bars"), 5, 1) + pump(1.7) + bass(1.3) + lead(1.4) + hats(1) + claps(0.4) + rihanna(WHITE, 1), { name: "Last chorus" });
