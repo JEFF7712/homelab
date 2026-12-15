@@ -98,6 +98,19 @@ class GrooveTest(unittest.TestCase):
         found = groove.streams([section(8)], grid(8), {"tom": toms[-4:]})
         self.assertEqual([t for t, _ in found["fill"]], [15.5])
 
+    def test_a_fill_across_a_beat_boundary_is_found(self) -> None:
+        backbeat = [[b * 2.0 + o, 0.9] for b in range(8) for o in (0.5, 1.5)]
+        roll = [[t, 0.7] for t in (13.81, 13.94, 14.06)]
+        found = groove.streams([section(8)], grid(8), {"snare": backbeat + roll})
+        self.assertEqual([t for t, _ in found["fill"]], [13.81])
+
+    def test_a_stab_in_both_kick_and_snare_is_not_a_fill(self) -> None:
+        backbeat = [[b * 2.0 + o, 0.9] for b in range(8) for o in (0.5, 1.5)]
+        stab = [[t, 1.0] for t in (8.07, 8.18, 8.28)]
+        events = {"snare": backbeat + stab, "kick": every_beat(8) + stab}
+        found = groove.streams([section(8)], grid(8), events)
+        self.assertEqual(found["fill"], [])
+
     def test_a_silent_beat_inside_the_groove_is_a_drum_break(self) -> None:
         events = {
             "kick": every_beat(8, skip={10.0, 10.5}, jitter=0.0),

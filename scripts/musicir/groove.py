@@ -14,8 +14,9 @@ sixteenth-note grid instructions.rhythm uses. From it come
         uncertain, not a skip), nor when the part's pattern fills more than
         half the bar (bleed or a roll, not a groove to skip from).
     fill
-        three or more off-groove snare or tom hits within a beat; toms that
-        recur on the grid (a drum machine's) are a groove, not a fill
+        three or more off-groove snare or tom hits within any one beat's span;
+        toms that recur on the grid (a drum machine's) are a groove, and hits
+        landing with a kick (a stab leaking into every drum stem) are not fills
     drum_break
         a beat where the groove expects hits and no drum plays at all
 
@@ -37,6 +38,8 @@ MISSING_PARTS = ("kick", "snare")
 FILL_PARTS = ("snare", "tom")
 DRUM_PARTS = ("kick", "snare", "hat", "tom", "ride", "crash")
 FILL_HITS = 3
+# A fill hit this close to a kick is one sound leaking into both stems.
+SAME_HIT = 0.03
 # A skip counts only at slots at least this share of the section's bars hit.
 MISSING_SHARE = 0.75
 
@@ -137,16 +140,32 @@ def streams(
         # Fills and breaks, beat by beat.
         expected = {s for p in GROOVE_PARTS for s in grooves[p]}
         every = sorted(t for p in DRUM_PARTS for t, _ in inside[p])
-        fill_hits = sorted(t for p in FILL_PARTS for t in off[p])
+        kicks = [t for t, _ in inside["kick"]]
+        fill_hits = sorted(
+            t
+            for p in FILL_PARTS
+            for t in off[p]
+            if not any(abs(t - k) <= SAME_HIT for k in kicks)
+        )
+        # A run of fill hits within one beat's span, wherever it starts.
+        i = 0
+        while i < len(fill_hits):
+            bar = g.bar_at(fill_hits[i])
+            span = (bar.end - bar.start) / g.meter
+            j = i
+            while j + 1 < len(fill_hits) and fill_hits[j + 1] < fill_hits[i] + span:
+                j += 1
+            if j - i + 1 >= FILL_HITS:
+                out["fill"].append([round(fill_hits[i], 3), min(1.0, (j - i + 1) / 4)])
+                i = j + 1
+            else:
+                i += 1
         sounded_before = False
         for bar in bars:
             length = (bar.end - bar.start) / g.meter
             for beat in range(g.meter):
                 start = bar.start + beat * length
                 end = start + length
-                near = [t for t in fill_hits if start - 0.02 <= t < end - 0.02]
-                if len(near) >= FILL_HITS:
-                    out["fill"].append([round(near[0], 3), min(1.0, len(near) / 4)])
                 wanted = any(beat * 4 <= s < beat * 4 + 4 for s in expected)
                 sounded = any(start - 0.05 <= t < end - 0.05 for t in every)
                 if wanted and not sounded and sounded_before:
