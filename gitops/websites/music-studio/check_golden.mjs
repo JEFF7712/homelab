@@ -39,15 +39,15 @@ export function fingerprint(show) {
   return Uint8Array.from(out);
 }
 
-// The library sampler: every effect for two beats on a synthetic song.
+// The library sampler: every effect for four beats on a synthetic song.
 async function sampler() {
-  const timeline = playgroundTimeline(80);
+  const timeline = playgroundTimeline(100);
   timeline.sections = [
     { start: 0, end: 40, label: "verse" },
     { start: 40, end: 80, label: "chorus" },
   ];
   timeline.drops = [{ time: 40, build_start: 36, strength: 1 }];
-  timeline.signals = { fps: 10, "vocals.pitch": btoa(String.fromCharCode(...Array.from({ length: 800 }, (_, k) => (k * 3) % 256))) };
+  timeline.signals = { fps: 10, "vocals.pitch": btoa(String.fromCharCode(...Array.from({ length: 1000 }, (_, k) => (k * 3) % 256))) };
   const { LIBRARY } = await import("./fx-lib.js");
   const names = [...LIBRARY.matchAll(/^const (\w+) = \(([^)]*)\)/gm)];
   const sample = { pal: 'cyclic("#ff2d95", "#ffe14d", "#2dd4ff")', col: 'hex("#ffb36b")', src: "WHITE * 0.4", pitch: '"vocals.pitch"' };
