@@ -1,7 +1,7 @@
 # Runtime dependencies. Regenerate requirements.txt with:
 #   uv pip compile requirements.in --generate-hashes --python-version 3.12 \
 #     --python-platform x86_64-manylinux_2_28 --index-strategy unsafe-best-match \
-#     --no-strip-markers -o requirements.txt
+#     --no-strip-markers --override overrides.txt -o requirements.txt
 # madmom is built from a pinned source tarball in the Dockerfile.
 --extra-index-url https://download.pytorch.org/whl/cu126
 --find-links https://whl.natten.org
@@ -13,3 +13,8 @@ numpy>=2,<2.3
 scipy
 mido
 soundfile
+# Note transcription for the event streams: basic-pitch runs its bundled
+# ONNX model; overrides.txt drops its TensorFlow requirement, and the
+# Dockerfile installs it without dependencies.
+basic-pitch==0.4.0
+onnxruntime

@@ -2,15 +2,21 @@
 (gitops/websites/music-studio/fx-*.js: since(name), until(name),
 count(name), strength(name)), beside each song's timeline.
 
-    {"version": 1, "duration": s,
+    {"version": 2, "duration": s,
      "events": {name: [[seconds, strength 0-1], ...]},
      "signals": {"fps": 100, name: "<base64 uint8>"}}
 
 Event names: kick, snare, hat (drum onsets labelled by band), bass, vocal,
-other (onsets), hit (strong full-mix onsets), phrase, phrase_end (sung
-phrases), bar, section, drop, build, stop, surge (structure). Times are
-seconds, sorted, with points of one name closer than MERGE_SECONDS joined;
-no text. Lyric lines are not here: the service has no lyrics.
+other (onsets of the four-stem separation; other is everything but drums,
+bass and vocals), guitar, piano, remainder (onsets of the six-stem
+separation; remainder is what is left after guitar and piano, such as
+strings, synths and pads), bass_note, guitar_note, piano_note, other_note
+(transcribed note starts), hit (strong full-mix onsets), phrase,
+phrase_end (sung phrases), bar, section, drop, build, stop, surge
+(structure). Times are seconds, sorted, with points of one name closer than
+MERGE_SECONDS joined; no text. Lyric lines are not here: the service has no
+lyrics. Version 2 added the six-stem and note streams and moved
+vocals.pitch to the shared PITCH_RANGE.
 
 Pure numpy: analyzer.py supplies the envelopes from the demucs stems, so
 these rules run in tests without audio or a GPU.
@@ -23,7 +29,7 @@ from typing import Any
 
 import numpy as np
 
-EVENTS_VERSION = 1
+EVENTS_VERSION = 2
 MERGE_SECONDS = 0.03
 NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 # Drum onsets: a local maximum of the drums stem's onset envelope (within
@@ -123,15 +129,80 @@ def drum_hits(
 
 
 # Sung phrases: a frame is sung when the vocal stem is within PHRASE_DB of
-# its own loud level, no more than VOCAL_UNDER_MIX_DB under the mix and
-# above VOCAL_FLOOR_DB (dBFS); the last two keep separation bleed in an
-# instrumental, which is relative-loud only to itself, from making phrases.
+# its own loud level and audible (below).
 # Gaps shorter than PHRASE_GAP join; phrases shorter than PHRASE_MIN drop.
 PHRASE_DB = 20.0
-VOCAL_UNDER_MIX_DB = 25.0
-VOCAL_FLOOR_DB = -50.0
 PHRASE_GAP = 0.35
 PHRASE_MIN = 0.4
+
+
+# A stem is audible where it is no more than UNDER_MIX_DB under the mix and
+# above FLOOR_DB (dBFS). Separation bleed (a guitar stem in a song with no
+# guitar, a vocal stem in an instrumental) is loud only against itself;
+# onsets, notes and phrases outside audible frames are dropped.
+UNDER_MIX_DB = 25.0
+FLOOR_DB = -50.0
+# Transcribed notes (basic-pitch: start, end, MIDI pitch, amplitude 0-1)
+# quieter than NOTE_MIN drop. A stem audible for less than TRANSCRIBE_MIN of
+# the song is not transcribed at all. Pitch signals map MIDI PITCH_RANGE to
+# 1-255 and are 0 where nothing sounds; bass follows its lowest note, other
+# stems their highest (the line a listener follows).
+NOTE_MIN = 0.25
+TRANSCRIBE_MIN = 0.02
+PITCH_RANGE = (24.0, 96.0)
+
+Note = tuple[float, float, int, float]
+
+
+def audible(stem_db: np.ndarray, mix_db: np.ndarray) -> np.ndarray:
+    """Per frame: the stem is really playing, not bleeding (see FLOOR_DB)."""
+    level = np.asarray(stem_db, dtype=np.float64)
+    mix = np.asarray(mix_db, dtype=np.float64)
+    n = min(len(level), len(mix))
+    return (level[:n] > mix[:n] - UNDER_MIX_DB) & (level[:n] > FLOOR_DB)
+
+
+def _heard(time: float, mask: np.ndarray, fps: float) -> bool:
+    return bool(mask.size) and bool(mask[min(len(mask) - 1, int(time * fps))])
+
+
+def heard(points: list[list[float]], mask: np.ndarray, fps: float) -> list[list[float]]:
+    """The points (onsets) that fall in audible frames."""
+    return [p for p in points if _heard(p[0], mask, fps)]
+
+
+def heard_notes(notes: list[Note], mask: np.ndarray, fps: float) -> list[Note]:
+    """Notes loud enough (NOTE_MIN) that start in audible frames."""
+    return [n for n in notes if n[3] >= NOTE_MIN and _heard(n[0], mask, fps)]
+
+
+def note_starts(notes: list[Note]) -> list[list[float]]:
+    """[start, amplitude] per note; a chord's notes merge into one event."""
+    return [[n[0], min(1.0, n[3])] for n in notes]
+
+
+def pitch_scale(midi: np.ndarray) -> np.ndarray:
+    """MIDI (NaN where silent) to 1-255 over PITCH_RANGE, 0 where silent."""
+    low, high = PITCH_RANGE
+    return np.where(
+        np.isfinite(midi), 1 + (np.clip(midi, low, high) - low) / (high - low) * 254, 0
+    )
+
+
+def pitch_track(
+    notes: list[Note], duration: float, fps: float, lowest: bool
+) -> np.ndarray:
+    """The sounding line per frame (lowest note for bass, else highest),
+    scaled by pitch_scale."""
+    frames = int(duration * fps)
+    line = np.full(frames, np.nan)
+    for start, end, pitch, _ in notes:
+        a = max(0, int(start * fps))
+        b = min(frames, max(a + 1, int(end * fps)))
+        held = line[a:b]
+        better = np.isnan(held) | ((pitch < held) if lowest else (pitch > held))
+        held[better] = pitch
+    return pitch_scale(line)
 
 
 def phrases(
@@ -144,11 +215,7 @@ def phrases(
     level = level[: len(mix)]
     if level.size == 0:
         return [], []
-    sung = (
-        (level > np.percentile(level, 90) - PHRASE_DB)
-        & (level > mix - VOCAL_UNDER_MIX_DB)
-        & (level > VOCAL_FLOOR_DB)
-    )
+    sung = (level > np.percentile(level, 90) - PHRASE_DB) & audible(level, mix)
     spans: list[list[float]] = []
     start = None
     for i, on in enumerate(sung):

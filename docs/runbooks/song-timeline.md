@@ -43,29 +43,42 @@ streams (below).
 
 ## Event streams
 
-Beside each timeline the worker writes `<hash>.events.v1.json`
+Beside each timeline the worker writes `<hash>.events.v2.json`
 (`eventstreams.py`, the audio parts in `analyzer.event_streams`) for Music
-Studio's effect language (`gitops/websites/music-studio/fx-*.js`):
+Studio's effect language (`gitops/websites/music-studio/fx-*.js`).
+Version 2 (2026-12-14) added the instrument streams; every song re-runs as
+a backfill, and the version 1 file is removed when its replacement lands:
 
-    {"version": 1, "duration": s,
+    {"version": 2, "duration": s,
      "events": {name: [[seconds, strength 0-1], ...]},
      "signals": {"fps": 100, name: "<base64 uint8>"}}
 
 | Events | From |
 | --- | --- |
 | kick, snare, hat | onsets of the drums stem, each labelled by the bands (30-120 Hz, 200-3000 Hz, 6-11 kHz) that rise at it against the band's typical hit; a snare must rise more than the kick band |
-| bass, vocal, other | onsets of those stems |
+| bass, vocal, other | onsets of those four-stem demucs stems (other is everything but drums, bass and vocals) |
+| guitar, piano, remainder | onsets of a second, six-stem separation (htdemucs_6s); remainder is its other (strings, synths, pads) |
+| bass_note, guitar_note, piano_note, other_note | note starts transcribed by basic-pitch; a chord is one event at its loudest note's amplitude |
 | hit | full-mix onsets at least half the song's strong ones |
 | phrase, phrase_end | where singing starts and stops; strength is the phrase's loudness |
 | bar, section | downbeats (1.0 where a section starts) and section starts (0.6 when the label was heard before) |
 | drop, build | drops of strength 0.2 or more and the bar that builds into them |
 | stop, surge | a beat far quieter than the beats before it; a jump of 5 dB over four bars |
 
-Signals at 100 frames a second: `vocals`, `bass`, `drums`, `other` share
-one loudness scale (0 is 60 dB below the loudest stem's 99th percentile, 255
-that level); `drums.low`, `drums.mid`, `drums.high` and `other.bright` are
-each scaled to their own 99th percentile; `vocals.pitch` maps MIDI 36-96 to
-1-255 and is 0 when unvoiced. Times are seconds, sorted, merged within
+Signals at 100 frames a second: `vocals`, `bass`, `drums`, `other`,
+`guitar`, `piano`, `remainder` share one loudness scale (0 is 60 dB below
+the loudest four-stem stem's 99th percentile, 255 that level);
+`drums.low`, `drums.mid`, `drums.high` and `other.bright` are each scaled
+to their own 99th percentile; `vocals.pitch`, `bass.pitch`, `guitar.pitch`,
+`piano.pitch` and `other.pitch` map MIDI 24-96 to 1-255 and are 0 when
+nothing sounds (bass follows its lowest note, the others their highest).
+
+Six-stem onsets, notes and phrases count only where the stem is audible: no
+more than 25 dB under the mix and above -50 dBFS. A guitar stem in a song
+without guitar is separation bleed, loud only against itself. A stem audible
+for under 2% of the song is not transcribed. The second separation takes
+about 25 s on the T600 and transcription about 10 s of CPU per stem, so a
+backfill takes 80-110 s a song. Times are seconds, sorted, merged within
 30 ms; there is no text. A file is about 350 KB.
 
 A song is done with both files. A new song gets both from one demucs pass.
@@ -73,8 +86,8 @@ A song that has a timeline but no events (everything analysed before
 2026-12-14) is a backfill: the worker runs demucs alone and keys the events
 to the stored timeline, which `/claim` hands it. The nightly playlist run
 queues those in a separate backfill queue (`backfill.json`) that runs
-after songs with no timeline, about 45 s each, so the playlists' roughly
-5,000 songs take about eight nights of the batch window. Songs asked for on
+after songs with no timeline, 80-110 s each, so the playlists' roughly
+5,000 songs take about two weeks of the batch window. Songs asked for on
 demand still go first. `/status` reports `queued_backfill` and
 `events_done`. The events version is separate from the timeline schema, so
 a new event format backfills without re-running All-In-One. On the 13-song
@@ -134,7 +147,11 @@ pinned:
   Python, so it is built from pinned commits of `CPJKU/madmom` and its
   `madmom_models` submodule; git checks both commit hashes.
 - `fetch_weights.py` downloads the eight `harmonix` folds from a fixed
-  Hugging Face revision and demucs' `htdemucs` and checks each SHA-256. The
+  Hugging Face revision and demucs' `htdemucs` and `htdemucs_6s` and checks
+  each SHA-256. basic-pitch's ONNX model ships in its wheel; it declares
+  TensorFlow, which `overrides.txt` drops from the lock, so the Dockerfile
+  installs it without dependencies and checks at build time that it and
+  `htdemucs_6s` load offline. The
   pod runs with `HF_HUB_OFFLINE=1` and loads only these files.
 
 The release runs `test_timeline.py` and `test_jobs.py` inside the image with

@@ -1,0 +1,3 @@
+# basic-pitch requires TensorFlow on Linux with Python 3.12 but runs its ONNX
+# model with onnxruntime alone; a marker that never matches drops it.
+tensorflow ; sys_platform == 'never'
