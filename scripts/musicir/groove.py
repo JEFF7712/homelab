@@ -9,9 +9,13 @@ sixteenth-note grid instructions.rhythm uses. From it come
         the part's hits that fit its groove, snapped to the grid slot
     kick_missing, snare_missing
         a groove slot the part skipped while still playing (strength: how
-        regularly the section hits that slot)
+        regularly the section hits that slot). Not when a hit of the part
+        lands within a sixteenth of the slot (a late or leaky hit is
+        uncertain, not a skip), nor when the part's pattern fills more than
+        half the bar (bleed or a roll, not a groove to skip from).
     fill
-        three or more off-groove snare or tom hits within a beat
+        three or more off-groove snare or tom hits within a beat; toms that
+        recur on the grid (a drum machine's) are a groove, not a fill
     drum_break
         a beat where the groove expects hits and no drum plays at all
 
@@ -33,6 +37,8 @@ MISSING_PARTS = ("kick", "snare")
 FILL_PARTS = ("snare", "tom")
 DRUM_PARTS = ("kick", "snare", "hat", "tom", "ride", "crash")
 FILL_HITS = 3
+# A skip counts only at slots at least this share of the section's bars hit.
+MISSING_SHARE = 0.75
 
 
 def slot_times(bar: layers.Bar, slots: int) -> list[float]:
@@ -80,7 +86,7 @@ def streams(
         }
         grooves = {
             p: instruments.pattern([t for t, _ in inside[p]], bars, g.meter)
-            for p in GROOVE_PARTS
+            for p in (*GROOVE_PARTS, "tom")
         }
         shares = {
             p: instruments.slot_shares([t for t, _ in inside[p]], bars, g.meter)
@@ -104,9 +110,11 @@ def streams(
             if not groove:
                 continue
             times = [t for t, _ in inside[p]]
+            steady = len(groove) <= slots // 2
             played_last = False
             for bar in bars:
                 width = snap(bar, slots)
+                sixteenth = (bar.end - bar.start) / slots
                 at = slot_times(bar, slots)
                 played = False
                 for s in sorted(groove):
@@ -117,8 +125,10 @@ def streams(
                 for s in sorted(groove):
                     if (
                         p in MISSING_PARTS
+                        and steady
                         and (played or played_last)
-                        and nearest(times, at[s], width) is None
+                        and shares[p][s] >= MISSING_SHARE
+                        and nearest(times, at[s], sixteenth) is None
                     ):
                         out[f"{p}_missing"].append(
                             [round(at[s], 3), round(float(shares[p][s]), 2)]
@@ -152,9 +162,5 @@ def deviations(found: dict[str, list[list[float]]]) -> list[tuple[float, str]]:
     rows = [(t, "drum break") for t, _ in found.get("drum_break", [])]
     rows += [(t, "fill") for t, _ in found.get("fill", [])]
     for part in MISSING_PARTS:
-        rows += [
-            (t, f"{part} skipped")
-            for t, share in found.get(f"{part}_missing", [])
-            if share >= 0.75
-        ]
+        rows += [(t, f"{part} skipped") for t, _ in found.get(f"{part}_missing", [])]
     return sorted(rows)
