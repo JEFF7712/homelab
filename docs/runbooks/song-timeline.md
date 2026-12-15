@@ -101,6 +101,18 @@ their original host is gone, so fetch_weights.py pins the copy in
 python-audio-separator's model release by SHA-256. Times are seconds, sorted, merged within
 30 ms; there is no text. A file is about 350 KB.
 
+Every events file also carries its drum grooves (`groove.py`, the rules
+`scripts/musicir` uses): `kick_groove`, `snare_groove`, `hat_groove`,
+`ride_groove` (hits that fit each part's recurring sixteenth-note pattern
+per section, snapped to the grid), `kick_missing`, `snare_missing` (a
+regular slot skipped), `fill` (three or more off-groove snare or tom hits
+within a beat) and `drum_break` (a beat the groove expects with no drums).
+They come from the stored events and the timeline alone, so the store adds
+them when it saves events and, for files written under an older
+`GROOVE_VERSION`, on their first read (about 0.3 s, then written back): a
+rule change needs no GPU pass. Known false fills: a drop's synth stab
+leaking into the snare stem in its first second (We Found Love).
+
 A song is done with both files. A new song gets both from one demucs pass.
 A song that has a timeline but no events (everything analysed before
 2026-12-14) is a backfill: the worker runs demucs alone and keys the events

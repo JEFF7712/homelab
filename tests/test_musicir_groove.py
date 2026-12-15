@@ -120,5 +120,34 @@ class GrooveTest(unittest.TestCase):
         self.assertEqual([t for t, _ in found["drum_break"]], [10.0])
 
 
+class TestServiceParity(unittest.TestCase):
+    """The service derives bars and sections from the timeline alone; they
+    must match the research layers the song documents use."""
+
+    def test_bars_and_section_spans_match_the_research_layers(self) -> None:
+        import sys
+        from pathlib import Path
+
+        sys.path.insert(
+            0, str(Path(__file__).resolve().parents[1] / "services/song-timeline")
+        )
+        import groove as service
+
+        from tests.test_musicir_layers import song
+
+        timeline, features = song()
+        timeline["sections"][0]["end"] = 20.0  # overlapping, as the analyser does
+        g = layers.grid(timeline)
+        mine = service.grid(timeline)
+        self.assertEqual(mine.meter, g.meter)
+        self.assertEqual(
+            [(b.start, b.end) for b in mine.bars], [(b.start, b.end) for b in g.bars]
+        )
+        self.assertEqual(
+            [(s.first_bar, s.last_bar) for s in service.spans(timeline, mine)],
+            [(s.first_bar, s.last_bar) for s in layers.sections(timeline, g, features)],
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

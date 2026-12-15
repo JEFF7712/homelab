@@ -18,9 +18,13 @@ from typing import Any
 
 import numpy as np
 
-from scripts.musicir import layers
+from scripts.musicir import groove, layers
 
-PATTERN_SHARE = 0.5
+# One rule for where a part's onsets recur: the service's (groove.py).
+PATTERN_SHARE = groove.PATTERN_SHARE
+pattern = groove.pattern
+slot_shares = groove.slot_shares
+
 # A part plays in a section with this many onsets a bar, or (pitched parts)
 # sounding this share of the section. Crashes are rarer than that: a section
 # lists them by count (CRASH_PARTS).
@@ -76,30 +80,6 @@ def note_name(number: float) -> str:
 
 def slot_name(slot: int) -> str:
     return f"{slot // 4 + 1}{('', 'e', '&', 'a')[slot % 4]}"
-
-
-def slot_shares(times: list[float], bars: list[layers.Bar], meter: int) -> np.ndarray:
-    """The share of the bars with an onset at each sixteenth of the bar."""
-    slots = meter * 4
-    hits = np.zeros(slots)
-    for bar in bars:
-        length = bar.end - bar.start
-        if length <= 0:
-            continue
-        inside = {
-            round((t - bar.start) / length * slots) % slots
-            for t in times
-            if bar.start - length / (2 * slots) <= t < bar.end - length / (2 * slots)
-        }
-        for slot in inside:
-            hits[slot] += 1
-    return hits / max(1, len(bars))
-
-
-def pattern(times: list[float], bars: list[layers.Bar], meter: int) -> set[int]:
-    """The sixteenths at least PATTERN_SHARE of the bars hit."""
-    shares = slot_shares(times, bars, meter)
-    return {int(s) for s in np.flatnonzero(shares >= PATTERN_SHARE)}
 
 
 def rhythm(times: list[float], bars: list[layers.Bar], meter: int) -> str:
