@@ -391,6 +391,17 @@ data:
       # Song timelines (docs/runbooks/song-timeline.md); while the service is
       # down or a song is missing, Music Mode reacts to the audio instead.
       timeline_url: http://song-timeline.media.svc.cluster.local:8890
+      # Their songs also get the service's rich tier (a slower, cleaner
+      # separation for directed shows; docs/runbooks/song-timeline.md). Exact
+      # playlist names, emoji included.
+      rich_playlists:
+        - Pee
+        - Pee 2
+        - Pee 3
+        - Pee 4
+        - S
+        - "8"
+        - hp
       # Authored Music Studio shows on the strips while Music Room Shows is on
       # (docs/runbooks/shared-music-mode.md#room-shows). Keys are LedFx virtuals.
       room_show:
@@ -2852,6 +2863,11 @@ data:
                     vol.Required("library_url"): cv.url,
                     # song-timeline service; without it Music Mode stays reactive.
                     vol.Optional("timeline_url"): cv.url,
+                    # Playlists (exact names) whose songs get the timeline
+                    # service's rich tier, for shows a director works on.
+                    vol.Optional("rich_playlists", default=[]): vol.All(
+                        cv.ensure_list, [cv.string]
+                    ),
                     # Music Studio room-show player for the shared strips
                     # (roomshow.py): its URL and each LedFx virtual's output.
                     vol.Optional("room_show"): {
@@ -2878,6 +2894,7 @@ data:
             ledfx_url=zone["ledfx_url"].rstrip("/"),
             library_url=conf["library_url"].rstrip("/"),
             timeline_url=(conf.get("timeline_url") or "").rstrip("/") or None,
+            rich_playlists=tuple(conf.get("rich_playlists", ())),
             areas=tuple(zone["areas"]),
             effect_select=zone["effect_select"],
             profiles={
@@ -3444,6 +3461,7 @@ data:
         PlaylistSong,
         PlaylistStore,
         TrackCacheStore,
+        flagged_songs,
         track_key,
     )
 
@@ -3564,6 +3582,9 @@ data:
         other_players: dict[str, OtherPlayer] = field(default_factory=dict)
         # The song-timeline service (docs/runbooks/song-timeline.md), or None.
         timeline_url: str | None = None
+        # Playlists whose songs get the service's rich tier (a slower, cleaner
+        # separation) for directed shows, by exact name.
+        rich_playlists: tuple[str, ...] = ()
         # The Music Studio room-show player (roomshow.py), or None, and which
         # room output each LedFx virtual it can drive is.
         room_show_url: str | None = None
@@ -4831,10 +4852,20 @@ data:
                 for song in self.playlists.playlists.get(name, ())
             }
             await self._queue_timelines(list(tracks.keys() | stored))
+            if self.config.rich_playlists:
+                rich, missing = flagged_songs(
+                    self.playlists.playlists, self.config.rich_playlists
+                )
+                if missing:
+                    _LOGGER.warning(
+                        "rich_playlists names no stored playlist: %s", ", ".join(missing)
+                    )
+                await self._queue_timelines(rich, rich=True)
 
-        async def _queue_timelines(self, keys: list[str]) -> None:
+        async def _queue_timelines(self, keys: list[str], rich: bool = False) -> None:
             """Hand the library songs among keys to the timeline service's
-            nightly batch (it skips songs it has already analysed)."""
+            nightly batch (it skips songs it has already analysed); rich asks
+            for the rich tier."""
             if self.config.timeline_url is None:
                 return
             paths = [
@@ -4848,14 +4879,15 @@ data:
             try:
                 async with self._session.post(
                     f"{self.config.timeline_url}/queue",
-                    json={"paths": paths},
+                    json={"paths": paths, "rich": rich},
                     timeout=QUEUE_TIMEOUT,
                 ) as response:
                     body = await response.json(content_type=None)
                 _LOGGER.info(
-                    "Queued %s of %d library songs for timelines",
+                    "Queued %s of %d library songs for %s",
                     (body or {}).get("queued"),
                     len(paths),
+                    "rich events" if rich else "timelines",
                 )
             except (aiohttp.ClientError, TimeoutError, ValueError) as error:
                 _LOGGER.warning("Timeline queue failed: %s", type(error).__name__)
@@ -8648,6 +8680,25 @@ data:
     class PlaylistSong:
         key: str
         art: str | None
+
+
+    def flagged_songs(
+        playlists: dict[str, list[PlaylistSong]], flagged: tuple[str, ...]
+    ) -> tuple[list[str], list[str]]:
+        """The songs of the flagged playlists (in order, once each) and the
+        flagged names no stored playlist has. Names match exactly, apart from
+        surrounding spaces: normalize() drops emoji, and "R&B🪻🌂🧞" and
+        "R&B☀️🌪️🍇" are different playlists."""
+        by_name = {name.strip(): songs for name, songs in playlists.items()}
+        keys: dict[str, None] = {}
+        missing = []
+        for name in flagged:
+            songs = by_name.get(name.strip())
+            if songs is None:
+                missing.append(name)
+                continue
+            keys.update(dict.fromkeys(song.key for song in songs))
+        return list(keys), missing
 
 
     class PlaylistStore:

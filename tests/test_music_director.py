@@ -1285,6 +1285,24 @@ class TestPlaylistStore(unittest.TestCase):
         )
 
 
+class TestRichPlaylists(unittest.TestCase):
+    """Flagged playlists pick the songs that get rich events."""
+
+    def test_exact_names_pick_their_songs_once_and_report_unknown_ones(self) -> None:
+        song = trackcache.PlaylistSong
+        playlists = {
+            "R&B🪻🌂🧞": [song("a", None), song("b", None)],
+            "R&B☀️🌪️🍇": [song("c", None)],
+            "Chill rap ": [song("b", None), song("d", None)],
+        }
+        keys, missing = trackcache.flagged_songs(
+            playlists, ("R&B🪻🌂🧞", "Chill rap", "Typo")
+        )
+        # Emoji tell R&B playlists apart; a trailing space does not matter.
+        self.assertEqual(keys, ["a", "b", "d"])
+        self.assertEqual(missing, ["Typo"])
+
+
 class TestReccoBeatsBatch(unittest.TestCase):
     def test_batch_body_splits_per_spotify_id(self) -> None:
         body = {

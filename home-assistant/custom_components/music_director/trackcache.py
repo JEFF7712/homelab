@@ -194,6 +194,25 @@ class PlaylistSong:
     art: str | None
 
 
+def flagged_songs(
+    playlists: dict[str, list[PlaylistSong]], flagged: tuple[str, ...]
+) -> tuple[list[str], list[str]]:
+    """The songs of the flagged playlists (in order, once each) and the
+    flagged names no stored playlist has. Names match exactly, apart from
+    surrounding spaces: normalize() drops emoji, and "R&B🪻🌂🧞" and
+    "R&B☀️🌪️🍇" are different playlists."""
+    by_name = {name.strip(): songs for name, songs in playlists.items()}
+    keys: dict[str, None] = {}
+    missing = []
+    for name in flagged:
+        songs = by_name.get(name.strip())
+        if songs is None:
+            missing.append(name)
+            continue
+        keys.update(dict.fromkeys(song.key for song in songs))
+    return list(keys), missing
+
+
 class PlaylistStore:
     """Which songs each prepared playlist holds, for the colour review panel."""
 
