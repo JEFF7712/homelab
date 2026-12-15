@@ -1,6 +1,7 @@
 """Room preview and isolated, in-memory LedFx sessions."""
 
 import asyncio
+import gzip
 import hashlib
 import json
 import hmac
@@ -33,7 +34,6 @@ ASSETS = {
     "/fx-worker.js": ("/fx/fx-worker.js", "text/javascript"),
     "/stateside.json": ("/scores/stateside.json", "application/json"),
     "/shows.json": ("/scores/shows.json", "application/json"),
-    "/programs.json": ("/programs/programs.json.gz", "application/json"),
     "/": ("index.html", "text/html; charset=utf-8"),
     "/ui.css": ("/visual/ui.css", "text/css; charset=utf-8"),
     "/ui.js": ("/visual/ui.js", "text/javascript"),
@@ -291,6 +291,26 @@ def application():
             cache[path] = (body, '"' + hashlib.sha256(body).hexdigest()[:32] + '"')
         return cache[path]
 
+    # Published shows arrive in several ConfigMaps; merge them once.
+    merged: list[bytes] = []
+
+    async def published(request):
+        if not merged:
+            shows: dict = {}
+            for path in sorted(Path("/programs").glob("*/programs.json.gz")):
+                shows.update(json.loads(gzip.decompress(path.read_bytes())))
+            body = json.dumps(shows, separators=(",", ":")).encode()
+            merged.append(gzip.compress(body, mtime=0))
+        return web.Response(
+            body=merged[0],
+            headers={
+                "Cache-Control": "private, no-cache",
+                "X-Content-Type-Options": "nosniff",
+                "Content-Encoding": "gzip",
+                "Content-Type": "application/json",
+            },
+        )
+
     async def get(request):
         headers = {
             "Cache-Control": "private, no-store",
@@ -328,6 +348,7 @@ def application():
     for path in (*ASSETS, "/director"):
         app.router.add_get(path, get)
     app.router.add_get("/frames", stream)
+    app.router.add_get("/programs.json", published)
     app.router.add_post("/library", library)
     return app
 
