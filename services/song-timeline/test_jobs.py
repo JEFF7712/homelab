@@ -118,6 +118,14 @@ class TestRich(unittest.TestCase):
         restarted = jobs.Store(self.path)
         self.assertTrue(restarted.rich("a") and restarted.done("a"))
 
+    def test_on_demand_songs_survive_a_server_restart(self) -> None:
+        self.store.ask_now("a", rich=True)
+        self.store.ask_now("c")
+        restarted = jobs.Store(self.path)
+        self.assertEqual(restarted.status().queued_now, 2)
+        self.assertEqual(restarted.next(batch_open=False), "a")
+        self.assertEqual(jobs.Store(self.path).status().queued_now, 1)
+
     def test_rich_batches_backfill_songs_that_have_cheap_events(self) -> None:
         self.assertEqual(self.store.ask_batch(["a", "b"]), 0)
         self.assertEqual(self.store.ask_batch(["a"], rich=True), 1)
