@@ -22,6 +22,7 @@ export { inspect };
 import { review } from "./director.mjs";
 import { interpretation } from "./musicir.mjs";
 import { motion } from "./motion.mjs";
+import { craftIssues } from "./craft.mjs";
 
 async function json(path) {
   return JSON.parse(await readFile(path, "utf8"));
@@ -436,7 +437,7 @@ async function main([action, file, ...args]) {
     await warm(bundle, 4);
     const show = playable(bundle.timeline, bundle.score, 4);
     return {
-      warnings: review(bundle),
+      warnings: [...review(bundle), ...craftIssues(show)],
       motion: motion(bundle),
       ...(show.stats ? { output: show.stats } : {}),
       cues: show.scenes.map(({ name, beat, start, end: stop }, i) => {

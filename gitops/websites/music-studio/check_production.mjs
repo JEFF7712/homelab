@@ -4,6 +4,7 @@ import { inflateSync } from "node:zlib";
 import { inspect, validate, revise, preview, clip, warm } from "./production.mjs";
 import { createShow, playable } from "./fx-show.js";
 import { motion, motionIssues } from "./motion.mjs";
+import { craftIssues } from "./craft.mjs";
 import { compile, playgroundTimeline } from "./score.js";
 import { review } from "./director.mjs";
 import shows from "./shows.json" with { type: "json" };
@@ -189,4 +190,36 @@ test("the bake cache returns exactly the frames of a fresh bake", async () => {
   const other = { program: program.replace("#ff0000", "#00ff00") };
   await warm({ timeline, score: other }, 4);
   assert.notDeepEqual(playable(timeline, other, 4).frames, cached.frames);
+});
+
+// A stand-in show of 100 pixels whose colour is a function of time.
+function flat(duration, colour, scenes) {
+  return {
+    duration,
+    scenes,
+    frame(t) {
+      const [r, g, b] = colour(t);
+      return { rgb: Uint8Array.from({ length: 300 }, (_, j) => [r, g, b][j % 3]) };
+    },
+  };
+}
+
+test("craft review asks for darkness, scale, colour and little white", () => {
+  const scenes = [0, 20, 40, 60].map((start, k) => ({ name: "S" + k, start, end: start + 20 }));
+  const issues = craftIssues(flat(80, () => [230, 230, 230], scenes)).join(" ");
+  assert.match(issues, /No dark moment/);
+  assert.match(issues, /barely above a typical one/);
+  assert.match(issues, /Near-white is 100%/);
+  // A rainbow section uses too many colour families.
+  const hues = [[255, 0, 0], [255, 200, 0], [0, 255, 0], [0, 200, 255], [0, 0, 255], [255, 0, 200]];
+  const rainbow = craftIssues(flat(80, (t) => hues[Math.floor(t * 3) % 6], scenes)).join(" ");
+  assert.match(rainbow, /More than three colour families in S0 \(6\)/);
+});
+
+test("a show with a dark bar, a brighter peak and few colours passes the craft review", () => {
+  const scenes = [0, 20, 40, 60].map((start, k) => ({ name: "S" + k, start, end: start + 20 }));
+  const show = flat(80, (t) =>
+    t >= 59 && t < 60 ? [0, 0, 0] : t >= 60 ? [255, 60, 20] : t % 2 < 1 ? [60, 20, 120] : [20, 40, 140],
+  scenes);
+  assert.deepEqual(craftIssues(show), []);
 });

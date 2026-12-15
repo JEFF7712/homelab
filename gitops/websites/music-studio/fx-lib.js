@@ -165,6 +165,27 @@ const glitch = (pal, event = "beat", size = 8, density = 0.25, decay = 9) => {
   const seg = floor(i / size);
   return pal(hash(f, seg, k + 1)) * step(1 - density, hash(seg, f, k)) * exp(-decay * since(event));
 };
+/// The bars fire one after another on each event, each bar a little later
+/// (delay in seconds per bar). Keep delay * 8 shorter than the gap between events.
+const cascade = (col, event = "beat", delay = 0.03, decay = 8, reverse = 0) => {
+  const slot = (centre("bars").x - x) / 0.26 + 3.5;
+  const a = since(event) - (reverse ? 7 - slot : slot) * delay;
+  return col * strength(event) * (a < 0 ? 0 : exp(-decay * a)) * on("bars");
+};
+
+/// A build-up over the clip: flashes on every other event at partial level,
+/// on every event in the last quarter, rising from lo to hi (pass "snare" when
+/// the song has it). Follow it with slam.
+const buildup = (col, event = "beat", lo = 0.25, hi = 0.6, decay = 10) => {
+  const every = cp < 0.75 ? 2 : 1;
+  const k = count(event);
+  return col * mix(lo, hi, cp) * step(fract(k / every), 0.01) * exp(-decay * since(event));
+};
+
+/// The hit at the start of a clip: full at its first frame, settling to a
+/// lower floor. Place it on a drop's first beat, after a buildup or a dark bar.
+const slam = (col, floor = 0.3, decay = 3) => col * (floor + (1 - floor) * exp(-decay * ct));
+
 /// Instrument rig: a punch for a drum hit (pass "kick"). The whole fixture
 /// flashes and light bursts outward from its middle; strength scales it.
 const punch = (col, event = "beat", decay = 9, spread = 3) => {
