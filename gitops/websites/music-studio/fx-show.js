@@ -279,7 +279,7 @@ export function createShow(source, timeline, { bars = 8, fps = 40, limits = LIMI
   const acc = new Float32Array(size);
   const prev = new Memory(geo);
   module.setPrev(prev);
-  const stats = { frames: total, powerCapped: 0, flashLimited: 0, peak: 0, mean: 0, nonFinite: 0 };
+  const stats = { frames: total, powerCapped: 0, flashLimited: 0, limitedAt: [], peak: 0, mean: 0, nonFinite: 0 };
   const flash = { extreme: 0, direction: 0, changes: [], last: new Float32Array(size), lastLuma: 0 };
   const frame = frameState(song, fps);
   let lumaTotal = 0;
@@ -473,6 +473,14 @@ const luma = (b) => {
   return s / b.length;
 };
 
+// Where the limiter acted, as [from, to, "power" | "flash"] runs (frames
+// within a quarter second join), so a director can find them.
+function mark(stats, kind, t) {
+  const run = stats.limitedAt.findLast((r) => r[2] === kind);
+  if (run && t - run[1] <= 0.25) run[1] = Math.round(t * 100) / 100;
+  else if (stats.limitedAt.length < 100) stats.limitedAt.push([Math.round(t * 100) / 100, Math.round(t * 100) / 100, kind]);
+}
+
 // Cap mean power, then hold back room-wide luminance swings that would make
 // more than flashesPerSecond flashes in any second. A flash is a pair of
 // opposite swings of at least `flash` in mean luminance.
@@ -481,7 +489,7 @@ function limit(acc, out, state, t, limits, stats) {
   for (let v = 0; v < acc.length; v++) mean += acc[v];
   mean /= acc.length;
   const scale = mean > limits.power ? limits.power / mean : 1;
-  if (scale < 1) stats.powerCapped++;
+  if (scale < 1) (stats.powerCapped++, mark(stats, "power", t));
   const frame = state.scratch ?? (state.scratch = new Float32Array(acc.length));
   for (let v = 0; v < acc.length; v++) frame[v] = acc[v] * scale;
   let L = luma(frame);
@@ -497,6 +505,7 @@ function limit(acc, out, state, t, limits, stats) {
       for (let v = 0; v < frame.length; v++) frame[v] = state.last[v] + (frame[v] - state.last[v]) * a;
       L = luma(frame);
       stats.flashLimited++;
+      mark(stats, "flash", t);
     } else {
       state.changes.push(t);
       state.direction = Math.sign(swing);

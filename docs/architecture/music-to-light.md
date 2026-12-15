@@ -428,8 +428,10 @@ because the drum events (now DrumSep, but still leaky) were used raw.
 pattern per section and writes `kick_groove`, `snare_groove`, `hat_groove`,
 `ride_groove` (fitting hits snapped to the grid) and the breaks:
 `kick_missing`, `snare_missing`, `fill` and `drum_break`. They go into the
-research events files and the song document's Groove breaks list. The
-service could adopt the same rules so Studio's library songs get them too.
+research events files and the song document's Groove breaks list. rupan
+approved serving them: the rules now live in `services/song-timeline/groove.py`
+(the research module re-exports them) and every song's served events carry
+them, recomputed on read when `GROOVE_VERSION` changes.
 
 `node production.mjs measure SHOW FROM TO [--without CLIP]` reports per
 fixture group brightness, lit share, colour families and where the light

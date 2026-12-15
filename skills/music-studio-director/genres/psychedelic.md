@@ -10,7 +10,7 @@ any section that sounds like a trip. Example: `shows/stargazing.fx`.
   gestures: `pass` (one band through every fixture), `wipe`, `burst` from a
   fixture, slow `lighthouse` beams, `orbit`. Use them at arrivals and section
   changes, and let one or two run slowly under a break. Check them with
-  `measure`: a sweep should show `across` or `up` with a high `oneWay`.
+  `measure` (a sweep across the room shows `across` with a high `oneWay`) and `clip` for vertical ones.
 - **Feedback and memory.** `trail`, `smoke` and `self()` let shapes linger
   and melt; long trails suit sustained synths and reverb tails.
 - **Haze over hits.** Drums still have homes, but softer and partly hidden

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { FxError, reference } from "./fx-lang.js";
-import { compileShow, createShow, LIMITS, playable, withSongData } from "./fx-show.js";
+import { compileShow, createShow, geometry, LIMITS, playable, withSongData } from "./fx-show.js";
 import { playgroundTimeline } from "./score.js";
 import { readdir, readFile } from "node:fs/promises";
 import { timelineId } from "./room-show.mjs";
@@ -31,6 +31,32 @@ test("env(name, ago) reads a signal's earlier value, per pixel", () => {
   assert.ok(compileShow(`clip(0, END, WHITE * env("drums", u));`, song()).program.slots.some((s) => s.kind === "env" && s.arg === "drums"), "a delayed read still lists its signal");
   const clamped = bake(`clip(0, END, WHITE * env("drums", -3));`);
   assert.deepEqual(Array.from(clamped.frame(t).rgb), Array.from(now.frame(t).rgb));
+});
+
+test("pass runs the other way with a negative direction", () => {
+  const up = bake(`clip(0, 8, pass(WHITE, UP, 0.1));`);
+  const down = bake(`clip(0, 8, pass(WHITE, -UP, 0.1));`);
+  // Early in the clip the rising band is low in the room and the falling one high.
+  const { ry } = geometry(8).arrays;
+  const height = (show, t) => {
+    const { rgb } = show.frame(t);
+    let w = 0,
+      y = 0;
+    for (let j = 0; j < rgb.length / 3; j++) {
+      w += rgb[j * 3];
+      y += rgb[j * 3] * ry[j];
+    }
+    return y / w;
+  };
+  assert.ok(height(up, 1.2) < height(down, 1.2));
+});
+
+test("the limiter reports where it acted", () => {
+  const show = bake(`clip(0, 4, WHITE);`);
+  assert.ok(show.stats.powerCapped > 0);
+  const [from, to, kind] = show.stats.limitedAt[0];
+  assert.equal(kind, "power");
+  assert.ok(from < 0.1 && to > from);
 });
 
 test("on() takes several groups, as a list or as arguments", () => {

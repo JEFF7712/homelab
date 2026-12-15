@@ -11,6 +11,7 @@ resources:
   - fx.yaml
   - programs.yaml
   - programs-2.yaml
+  - programs-3.yaml
   - vendor.yaml
   - visual.yaml
   - seating.yaml

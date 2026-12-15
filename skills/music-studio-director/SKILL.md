@@ -36,7 +36,11 @@ only choose them. Work in `gitops/websites/music-studio` with Node 24 and set
   `clip` signature.
 - `node production.mjs lib [words]` lists library effects; `lib show NAME`
   prints one's source. Copy a definition into your show under a new name to
-  change it.
+  change it. Library names (`voice`, `fire`, `rise`, `pass`, ...) and built-ins
+  are taken at the top level: check `lib` before naming a definition (locals
+  and parameters may shadow them).
+- `clip(...)` is top-level only; a motif placed many times is one function
+  for its look, with one `clip` line per placement.
 - Essentials: vectors `[r, g, b]` and `hex("#rrggbb")`; operators broadcast;
   `gradient(...)`/`cyclic(...)` give palettes called like `pal(x)`;
   `since/until/count/strength("event")`, `env("signal")`, `label("chorus")`;
@@ -155,6 +159,15 @@ Details that matter:
   seconds earlier, per pixel, for drawing any line's recent history.
 - Gate weak onsets (`strength(...)` already scales them) and prefer events
   over envelopes for anything percussive; envelopes are for swells.
+- When the document says the beat tracker doubled a half-time count (eight
+  beats a bar), a beat number is an eighth note: "a beat" of darkness is two
+  of them, and backbeats sit on beats 3 and 7. Drop and build markers may be
+  absent; find the arrivals in the sections and moments instead.
+- `*.pitch` signals read 0 (MIDI 24 in the mapping) before a part first
+  sounds, and stem bleed can show a part as "sung" or pitched where it is
+  absent; trust a part's range only where its loudness says it plays, and
+  treat notes near the bottom of the range (around MIDI 24 to 40 for voices)
+  as artefacts.
 - Place clips on the beat numbers in the song document. `drop(i)` and
   `build(i)` come from the timeline's drop detector, which can disagree with
   the document: in Nights it finds an extra drop at 2:54, so `drop(0)` is not
@@ -175,14 +188,17 @@ node production.mjs measure "$work/show.json" FROM_S TO_S [--without "Clip name"
 `check` bakes the show and reports warnings (dim passages, a low peak, no dark
 moment, peaks barely brighter than the rest, too much white, more than three
 colour families in a section, more than three room-wide flashes a second, frozen passages), `output` (frames
-limited for power or flashes) and per-clip peak and mean. Treat warnings and
+limited for power or flashes, with `limitedAt` runs of [from, to, kind] in
+seconds) and per-clip peak and mean. Treat warnings and
 any limiting as revision targets. In `preview`, time runs left to right and
 rows are the fixtures (windows, bars, dining, counter). `clip` draws room-plan
 frames, lounge left and kitchen right, bars rising at the bottom left; clip
 every drop, build and spatial gesture. `measure` gives numbers for a passage
 per fixture group: mean and peak brightness, the lit share, colour families,
 and how the light's centre travels (`across` lounge to kitchen and `up`:
-speed, and `oneWay` near 1 or -1 when it keeps one direction). With
+speed, and `oneWay` near 1 or -1 when it keeps one direction). The windows,
+dining rail and counter each sit at one height, so motion up or down the
+room reads clearly only on the bars; judge a vertical gesture with `clip`. With
 `--without` it bakes the show without the named clips (every clip with that
 name) and reports what they add per group: brightness added and the share of
 pixel-frames they visibly change. Use it to check that a drop is brighter
