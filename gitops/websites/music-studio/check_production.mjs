@@ -223,3 +223,33 @@ test("a show with a dark bar, a brighter peak and few colours passes the craft r
   scenes);
   assert.deepEqual(craftIssues(show), []);
 });
+
+test("measure reports each group and what a left-out clip adds", async () => {
+  const { measure, contribution } = await import("./measure.mjs");
+  const { geometry } = await import("./fx-show.js");
+  const song = playgroundTimeline(16);
+  const program = `clip(0, END, hex("#ff0000") * 0.5 * on("bars"), { name: "Red bars" });
+clip(0, END, WHITE * on("counter"), { name: "White counter" });`;
+  const full = createShow(program, song);
+  const rest = createShow(program, song, { without: ["White counter"] });
+  const geo = geometry(8);
+  const groups = measure(full, geo, 2, 6);
+  assert.equal(groups.windows.lit, 0);
+  assert.equal(groups.bars.lit, 1);
+  assert.deepEqual(groups.bars.colours, ["red 100%"]);
+  const adds = contribution(full, rest, geo, 2, 6);
+  assert.equal(adds.counter.changed, 1);
+  assert.equal(adds.bars.changed, 0);
+  assert.ok(adds.counter.added > 100);
+  assert.throws(() => createShow(program, song, { without: ["Nope"] }), /No clip named 'Nope'; clips: Red bars, White counter/);
+});
+
+test("a light moving one way reads as travel in that direction", async () => {
+  const { measure } = await import("./measure.mjs");
+  const { geometry } = await import("./fx-show.js");
+  const song = playgroundTimeline(16);
+  const show = createShow(`clip(0, END, WHITE * bell((rx - fract(t / 8)) / 0.05), { name: "Sweep" });`, song);
+  const { room } = measure(show, geometry(8), 1, 7);
+  assert.ok(room.across.oneWay > 0.8, JSON.stringify(room.across));
+  assert.ok(room.across.speed > 0.05);
+});

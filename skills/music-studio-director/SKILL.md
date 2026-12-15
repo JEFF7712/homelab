@@ -86,12 +86,24 @@ thing over and over (rupan's verdict on the first Nights and Flashing Lights).
    note there (`*_note` strength and `since`), with `trail(..., 0, 0.8)` so the
    riff's shape stays visible. Dense note streams (`other_note`) are accents;
    follow the pitch signal for the line.
-2. **Genre sets the energy and vocabulary.** Read the styles and BPM. Party,
-   dance and EDM records want full-room movement, saturated colour, strobe-like
-   hits (the limiter keeps them safe), fast chases and big drops; hip hop wants
-   hard drum punches and bass weight; R&B, soul and ballads want smoother,
-   slower motion and softer hits; psychedelic wants colour drift and swirl.
-   Let it decide decay times, speeds, saturation and how much of the room moves.
+   Drums: the detectors behind `kick`, `snare` and `hat` miss hits and invent
+   others (a synth stab in the kick, consonants in the snare). Prefer
+   `kick_groove`, `snare_groove`, `hat_groove` and `ride_groove`: the hits
+   that fit the section's recurring pattern, snapped to the grid. Where the
+   groove breaks is often the best moment in a section: `kick_missing` and
+   `snare_missing` (an expected hit skipped), `fill` (a snare or tom run) and
+   `drum_break` (the drums stop for a beat). The document lists them under
+   Groove breaks. Crashes (`crash`) mark accents and section starts.
+2. **Genre sets the energy and vocabulary.** Read the styles and BPM, then
+   read only the matching guides beside this file (`genres/`), more than one
+   when a song mixes them:
+   - `genres/party.md`: dance, EDM, house, electropop, club pop, disco
+   - `genres/hip-hop.md`: hip hop, trap, rap, drill
+   - `genres/rnb-soul.md`: R&B, soul, funk, ballads
+   - `genres/psychedelic.md`: psychedelic, dream pop, shoegaze, ambient, or
+     a section that sounds like a trip
+   Genre decides decay times, speeds, saturation and how much of the room
+   moves. Other genres: reason from the closest guide.
 3. **The palette comes from the cover.** The document's Cover colours line
    gives the cover's colours (deep, main and bright shades) and how many to
    use, by the same rules as the room's lights: a one-colour cover makes a
@@ -157,6 +169,7 @@ node production.mjs build TIMELINE "$work/show.fx" [--events FILE] > "$work/show
 node production.mjs check "$work/show.json"
 node production.mjs preview "$work/show.json" > "$work/overview.png"
 node production.mjs clip "$work/show.json" FROM_S TO_S 12 8 > "$work/drop.png"
+node production.mjs measure "$work/show.json" FROM_S TO_S [--without "Clip name"]
 ```
 
 `check` bakes the show and reports warnings (dim passages, a low peak, no dark
@@ -166,8 +179,16 @@ limited for power or flashes) and per-clip peak and mean. Treat warnings and
 any limiting as revision targets. In `preview`, time runs left to right and
 rows are the fixtures (windows, bars, dining, counter). `clip` draws room-plan
 frames, lounge left and kitchen right, bars rising at the bottom left; clip
-every drop, build and spatial gesture. Edit the `.fx` and rebuild until the
-passages read as intended.
+every drop, build and spatial gesture. `measure` gives numbers for a passage
+per fixture group: mean and peak brightness, the lit share, colour families,
+and how the light's centre travels (`across` lounge to kitchen and `up`:
+speed, and `oneWay` near 1 or -1 when it keeps one direction). With
+`--without` it bakes the show without the named clips (every clip with that
+name) and reports what they add per group: brightness added and the share of
+pixel-frames they visibly change. Use it to check that a drop is brighter
+than its build, that a sweep travels, and that every layer earns its place:
+a layer that changes almost nothing is hidden under another. Edit the `.fx`
+and rebuild until the passages read as intended.
 
 Publish the chosen show, regenerate the manifests and ship:
 

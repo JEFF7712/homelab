@@ -78,8 +78,8 @@ def slot_name(slot: int) -> str:
     return f"{slot // 4 + 1}{('', 'e', '&', 'a')[slot % 4]}"
 
 
-def rhythm(times: list[float], bars: list[layers.Bar], meter: int) -> str:
-    """Where onsets fall in the bar: named shapes, else the positions."""
+def slot_shares(times: list[float], bars: list[layers.Bar], meter: int) -> np.ndarray:
+    """The share of the bars with an onset at each sixteenth of the bar."""
     slots = meter * 4
     hits = np.zeros(slots)
     for bar in bars:
@@ -93,24 +93,36 @@ def rhythm(times: list[float], bars: list[layers.Bar], meter: int) -> str:
         }
         for slot in inside:
             hits[slot] += 1
-    pattern = {int(s) for s in np.flatnonzero(hits >= PATTERN_SHARE * len(bars))}
+    return hits / max(1, len(bars))
+
+
+def pattern(times: list[float], bars: list[layers.Bar], meter: int) -> set[int]:
+    """The sixteenths at least PATTERN_SHARE of the bars hit."""
+    shares = slot_shares(times, bars, meter)
+    return {int(s) for s in np.flatnonzero(shares >= PATTERN_SHARE)}
+
+
+def rhythm(times: list[float], bars: list[layers.Bar], meter: int) -> str:
+    """Where onsets fall in the bar: named shapes, else the positions."""
+    slots = meter * 4
+    pattern_slots = pattern(times, bars, meter)
     beats = set(range(0, slots, 4))
     eighths = set(range(0, slots, 2))
-    if not pattern:
+    if not pattern_slots:
         return "loose"
-    if len(pattern) >= slots * 3 // 4:
+    if len(pattern_slots) >= slots * 3 // 4:
         return "16ths"
-    if pattern == eighths:
+    if pattern_slots == eighths:
         return "8ths"
-    if pattern == beats:
+    if pattern_slots == beats:
         return "every beat"
-    if meter == 4 and pattern == {0, 8}:
+    if meter == 4 and pattern_slots == {0, 8}:
         return "1 and 3"
-    if meter == 4 and pattern == {4, 12}:
+    if meter == 4 and pattern_slots == {4, 12}:
         return "2 and 4"
-    if len(pattern) > 6:
-        return f"{len(pattern)} of {slots} sixteenths"
-    return ", ".join(slot_name(s) for s in sorted(pattern))
+    if len(pattern_slots) > 6:
+        return f"{len(pattern_slots)} of {slots} sixteenths"
+    return ", ".join(slot_name(s) for s in sorted(pattern_slots))
 
 
 def describe(

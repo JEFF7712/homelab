@@ -23,9 +23,10 @@ from typing import Any
 
 import numpy as np
 
-from scripts.musicir import cover, instruments, layers, sources
+from scripts.musicir import cover, groove, instruments, layers, sources
 
 MAX_MOMENTS = 30
+MAX_BREAKS = 30
 TEXT_CHARS = 700
 
 
@@ -55,6 +56,7 @@ def load(data: Path, title: str) -> dict[str, Any]:
         "atomic": (atomic := layers.atomic_moments(timeline, g, features, found)),
         "moments": layers.merge_moments(atomic, g),
         "lyrics": layers.lyric_lines(enrichment.get("lyrics"), g, found),
+        "groove": groove.streams(found, g, service.get("events", {})),
     }
 
 
@@ -211,6 +213,27 @@ def overview(song: dict[str, Any]) -> str:
             parts = instruments.describe(s, g, song["service"])
             out.append(
                 f"- {s.id} {s.group} {s.label}: {' · '.join(parts) or 'nothing clear'}"
+            )
+        breaks = groove.deviations(song["groove"])
+        if breaks:
+            out += [
+                "",
+                (
+                    "## Groove breaks (events kick_groove, snare_groove, hat_groove,"
+                    " ride_groove, kick_missing, snare_missing, fill, drum_break)"
+                ),
+                "",
+            ]
+            shown = breaks[:MAX_BREAKS]
+            out.append(
+                " · ".join(
+                    f"{g.address(t)} [{g.beat_index(t)}] {kind}" for t, kind in shown
+                )
+                + (
+                    f" · and {len(breaks) - len(shown)} more"
+                    if len(breaks) > len(shown)
+                    else ""
+                )
             )
     returns = [s for s in found if s.changes]
     if returns:

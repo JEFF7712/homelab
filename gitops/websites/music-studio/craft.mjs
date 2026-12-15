@@ -7,7 +7,7 @@ const rate = 10;
 
 // Hue family of one pixel (eight 45-degree families), or -1 when it is dark,
 // near white or too pale to read as a colour.
-function family(r, g, b) {
+export function family(r, g, b) {
   const hi = Math.max(r, g, b),
     lo = Math.min(r, g, b);
   if (hi < 40 || hi - lo < 0.35 * hi) return -1;

@@ -16,7 +16,7 @@ spec:
   template:
     metadata:
       annotations:
-        studio.rupan.dev/room: c7b711d5e60217c1005e11babb61a8f4852074f0e8c44d2abfabb67df76793f7
+        studio.rupan.dev/room: 694d0a39c08d76f6a9fdb7729d52fa06343d334962b99e23078384e080cc37dd
       labels:
         app: room-show
     spec:
