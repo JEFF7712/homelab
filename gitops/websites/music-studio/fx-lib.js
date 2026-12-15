@@ -242,8 +242,12 @@ const contour = (col, pitch, lo = 48, hi = 76, signal = "vocals", seconds = 1.4,
 
 /// A single band of light passing through the whole room once over the clip,
 /// along a direction (ACROSS, UP, DEPTH or any vector): give it a short clip.
-const pass = (col, dir = ACROSS, width = 0.12) =>
-  col * bell((dot([rx, ry, rz], normalize(dir)) - (cp * 1.6 - 0.3)) / width);
+/// A negative direction reverses it (-UP falls from the ceiling to the floor).
+const pass = (col, dir = ACROSS, width = 0.12) => {
+  const d = normalize(dir);
+  const at = dot([rx, ry, rz], d) / max(0.0001, abs(d.x) + abs(d.y) + abs(d.z)) + (d.x + d.y + d.z < 0 ? 1 : 0);
+  return col * bell((at - (cp * 1.6 - 0.3)) / width);
+};
 
 /// Instrument rig: a narrow band that follows any voice or instrument's pitch
 /// signal (e.g. "vocals.pitch") and loudness.

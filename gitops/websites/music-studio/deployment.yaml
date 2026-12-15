@@ -11,7 +11,7 @@ spec:
   template:
     metadata:
       annotations:
-        studio.rupan.dev/assets: 1f04a86e2882b9af4d26c0707c9f83586fd0563deba4e95a96a8e1a00979da98
+        studio.rupan.dev/assets: 2017f18edebfa6c95e52ce85adb6a5bf8e9713e0abd1dceeccd82fa0cf3b365f
       labels:
         app: music-studio-web
     spec:
@@ -72,6 +72,9 @@ spec:
             - name: programs-2
               mountPath: /programs/2
               readOnly: true
+            - name: programs-3
+              mountPath: /programs/3
+              readOnly: true
             - name: seating
               mountPath: /seating
               readOnly: true
@@ -115,6 +118,9 @@ spec:
         - name: programs-2
           configMap:
             name: studio-programs-2
+        - name: programs-3
+          configMap:
+            name: studio-programs-3
         - name: seating
           configMap:
             name: studio-seating
