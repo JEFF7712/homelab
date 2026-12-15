@@ -68,8 +68,12 @@ RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
   pip install --no-cache-dir --no-index --no-deps /wheels/triton-*.whl
 RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
   pip install --no-cache-dir --no-index --no-deps /wheels/torch-*.whl
+# basic-pitch declares TensorFlow, which overrides.txt leaves out (it runs
+# its ONNX model), so it installs without dependency resolution.
 RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
-  pip install --no-cache-dir --no-index --find-links /wheels /wheels/*.whl
+  pip install --no-cache-dir --no-index --find-links /wheels \
+    $(ls /wheels/*.whl | grep -v '/basic_pitch-') \
+  && pip install --no-cache-dir --no-index --no-deps /wheels/basic_pitch-*.whl
 COPY --from=builder /models /models
 WORKDIR /app
 COPY timeline.py jobs.py eventstreams.py natten_compat.py analyzer.py server.py /app/
@@ -80,5 +84,8 @@ ENV PYTHONUNBUFFERED=1 \
     MPLCONFIGDIR=/tmp/matplotlib \
     NUMBA_CACHE_DIR=/tmp/numba
 USER 1000:1000
+# Both event-stream models load offline from the baked files.
+RUN python -c "import basic_pitch.inference, onnxruntime; \
+from demucs.pretrained import get_model; get_model('htdemucs_6s')"
 EXPOSE 8890
 ENTRYPOINT ["python", "/app/server.py"]

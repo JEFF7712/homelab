@@ -2,7 +2,8 @@
 
 Runs in the Dockerfile only (the build has network; the pod does not).
 All-In-One's harmonix folds come from a fixed Hugging Face revision;
-demucs' htdemucs goes where torch.hub looks for it under TORCH_HOME.
+demucs' htdemucs (four stems, for allin1) and htdemucs_6s (guitar and piano
+for the event streams) go where torch.hub looks for them under TORCH_HOME.
 """
 
 from __future__ import annotations
@@ -24,8 +25,14 @@ ALLINONE = {
     "harmonix-fold7-qwwskhg6.pth": "b888b7fba95efa3d5a37ca013fe7efe2741621ea9ca335e6b2723e4fd0fade57",
 }
 HTDEMUCS = (
-    "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th",
-    "8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4",
+    (
+        "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/955717e8-8726e21a.th",
+        "8726e21a993978c7ba086d3872e7608d7d5bfca646ca4aca459ffda844faa8b4",
+    ),
+    (
+        "https://dl.fbaipublicfiles.com/demucs/hybrid_transformer/5c90dfd2-34c22ccb.th",
+        "34c22ccb381c6f9fdbf324f04e1e2fe21aaaf293f5ded163a162697ff9a02ddd",
+    ),
 )
 
 
@@ -45,8 +52,9 @@ def main() -> None:
     base = f"https://huggingface.co/taejunkim/allinone/resolve/{ALLINONE_REVISION}"
     for name, digest in ALLINONE.items():
         fetch(f"{base}/{name}", digest, models / "allinone" / name)
-    url, digest = HTDEMUCS
-    fetch(url, digest, models / "torch" / "hub" / "checkpoints" / url.rsplit("/", 1)[1])
+    for url, digest in HTDEMUCS:
+        target = models / "torch" / "hub" / "checkpoints" / url.rsplit("/", 1)[1]
+        fetch(url, digest, target)
 
 
 if __name__ == "__main__":

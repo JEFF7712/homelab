@@ -121,5 +121,57 @@ class TestStructure(unittest.TestCase):
         self.assertEqual(made["version"], eventstreams.EVENTS_VERSION)
 
 
+class TestInstruments(unittest.TestCase):
+    """Six-stem onsets and transcribed notes, kept only where the stem is
+    really playing."""
+
+    FPS = 100.0
+
+    def test_bleed_far_under_the_mix_or_below_the_floor_is_not_audible(self) -> None:
+        mix = np.full(4, -10.0)
+        stem = np.array([-15.0, -40.0, -60.0, -20.0])
+        self.assertEqual(
+            eventstreams.audible(stem, mix).tolist(), [True, False, False, True]
+        )
+        # Quiet song: the stem is near the mix but under the absolute floor.
+        self.assertFalse(eventstreams.audible(np.array([-55.0]), np.array([-52.0]))[0])
+
+    def test_onsets_and_notes_outside_audible_frames_drop(self) -> None:
+        mask = np.zeros(300, dtype=bool)
+        mask[100:200] = True
+        self.assertEqual(
+            eventstreams.heard([[0.5, 1.0], [1.5, 0.8], [2.5, 0.9]], mask, self.FPS),
+            [[1.5, 0.8]],
+        )
+        notes = [
+            (0.5, 0.9, 40, 0.9),  # bleed before the guitar comes in
+            (1.2, 1.5, 52, 0.8),
+            (1.2, 1.5, 59, 0.6),  # same chord
+            (1.6, 1.8, 55, 0.1),  # too quiet
+        ]
+        kept = eventstreams.heard_notes(notes, mask, self.FPS)
+        self.assertEqual([n[2] for n in kept], [52, 59])
+        # A chord is one event, at its loudest note.
+        made = eventstreams.document(
+            3.0, {"guitar_note": eventstreams.note_starts(kept)}, {}
+        )
+        self.assertEqual(made["events"]["guitar_note"], [[1.2, 0.8]])
+
+    def test_pitch_follows_the_line_a_listener_hears(self) -> None:
+        notes = [(0.0, 1.0, 60, 0.9), (0.5, 1.0, 67, 0.5), (0.5, 1.0, 36, 0.5)]
+        top = eventstreams.pitch_track(notes, 2.0, self.FPS, lowest=False)
+        bottom = eventstreams.pitch_track(notes, 2.0, self.FPS, lowest=True)
+        scale = eventstreams.pitch_scale
+        self.assertEqual(len(top), 200)
+        self.assertEqual(top[10], scale(np.array([60.0]))[0])
+        self.assertEqual(top[60], scale(np.array([67.0]))[0])
+        self.assertEqual(bottom[60], scale(np.array([36.0]))[0])
+        self.assertEqual(top[150], 0)  # silence
+        # One range for every pitch signal, 0 kept for silence.
+        self.assertEqual(
+            scale(np.array([24.0, 96.0, 10.0, np.nan])).tolist(), [1, 255, 1, 0]
+        )
+
+
 if __name__ == "__main__":
     unittest.main()

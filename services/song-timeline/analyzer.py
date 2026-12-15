@@ -1,7 +1,8 @@
 """Analyse one library file into a timeline (timeline.build).
 
 All-In-One (allin1) separates the stems with demucs, then gives beats,
-downbeats and labelled segments. The drums and bass stems give each beat's
+downbeats and labelled segments. The event streams add a six-stem demucs
+pass (guitar, piano and the rest) and basic-pitch note transcription. The drums and bass stems give each beat's
 low-band energy for drop detection, and the mix gives the onset envelope
 Home Assistant syncs against. Weights are baked into the image (see the
 Dockerfile); nothing is downloaded at runtime.
@@ -10,6 +11,7 @@ Dockerfile); nothing is downloaded at runtime.
 from __future__ import annotations
 
 import base64
+import gc
 import os
 import shutil
 from pathlib import Path
@@ -27,6 +29,10 @@ import librosa
 import numpy as np
 import soundfile
 import timeline
+import torch
+from demucs.apply import apply_model
+from demucs.audio import AudioFile
+from demucs.pretrained import get_model
 
 WEIGHTS = Path(os.environ.get("ALLIN1_WEIGHTS", "/models/allinone"))
 MODEL = os.environ.get("ALLIN1_MODEL", "harmonix-all")
@@ -100,18 +106,93 @@ def onset_strength_at(audio: np.ndarray, sr: int, times: list[float]) -> list[fl
 # Event streams (eventstreams.py): envelopes at EVENT_SR / EVENT_HOP frames
 # a second, signals resampled to SIGNAL_FPS as uint8. Loudness signals share
 # one scale (LOUDNESS_FLOOR_DB below the loudest stem's 99th percentile up to
-# it), so stems compare; vocal pitch maps MIDI PITCH_RANGE to 1-255, 0 when
-# unvoiced.
+# it), so stems compare; pitch signals use eventstreams.pitch_scale.
 EVENT_SR = 22050
 EVENT_HOP = 256
 DRUM_BANDS = {"kick": (30, 120), "snare": (200, 3000), "hat": (6000, 11000)}
 SIGNAL_FPS = 100
 LOUDNESS_FLOOR_DB = 60.0
-PITCH_RANGE = (36.0, 96.0)
 # Onsets of bass, vocals and other weaker than this share of the stream's
 # 95th percentile are dropped; full-mix onsets this strong are "hit".
 MIN_STRENGTH = 0.15
 HIT_STRENGTH = 0.5
+
+
+# The six-stem pass: htdemucs_6s (baked by fetch_weights.py) adds guitar
+# and piano; its "other" is published as remainder, so the four-stem names
+# keep their meaning. basic-pitch (ONNX, CPU) transcribes these stems,
+# capped at the container's two CPUs.
+SIX_STEMS = (("guitar", "guitar"), ("piano", "piano"), ("remainder", "other"))
+TRANSCRIBED = (("bass", True), ("guitar", False), ("piano", False), ("other", False))
+TRANSCRIBE_THREADS = 2
+_models: dict[str, Any] = {}
+
+
+def six_stems(path: Path, device: str) -> dict[str, np.ndarray]:
+    """guitar, piano and remainder as mono at EVENT_SR."""
+    if "six" not in _models:
+        _models["six"] = get_model("htdemucs_6s").eval()
+    model = _models["six"]
+    wav = AudioFile(path).read(
+        streams=0, samplerate=model.samplerate, channels=model.audio_channels
+    )
+    ref = wav.mean(0)
+    wav = (wav - ref.mean()) / (ref.std() + 1e-8)
+    with torch.no_grad():
+        out = apply_model(
+            model, wav[None], device=device, split=True, overlap=0.25, progress=False
+        )[0]
+    mono = (out * (ref.std() + 1e-8) + ref.mean()).mean(1)
+    del out, wav
+    named = dict(zip(model.sources, mono, strict=True))
+    return {
+        label: librosa.resample(
+            named[source].cpu().numpy().astype(np.float32),
+            orig_sr=model.samplerate,
+            target_sr=EVENT_SR,
+        )
+        for label, source in SIX_STEMS
+    }
+
+
+def transcribe(audio: np.ndarray, work: Path) -> list[eventstreams.Note]:
+    """basic-pitch notes (start, end, MIDI pitch, amplitude) of a mono stem
+    at EVENT_SR (basic-pitch's own rate, so it does not resample)."""
+    if "pitch" not in _models:
+        import basic_pitch
+        import onnxruntime
+        from basic_pitch.inference import Model
+
+        onnx = Path(basic_pitch.__file__).parent / "saved_models/icassp_2022/nmp.onnx"
+        model = Model(onnx)
+        options = onnxruntime.SessionOptions()
+        options.intra_op_num_threads = TRANSCRIBE_THREADS
+        options.inter_op_num_threads = 1
+        model.model = onnxruntime.InferenceSession(
+            str(onnx), options, providers=["CPUExecutionProvider"]
+        )
+        _models["pitch"] = model
+    from basic_pitch.inference import predict
+
+    target = work / "transcribe.wav"
+    soundfile.write(target, audio, EVENT_SR)
+    _, _, notes = predict(
+        target,
+        _models["pitch"],
+        onset_threshold=0.5,
+        frame_threshold=0.3,
+        minimum_note_length=58,
+    )
+    target.unlink(missing_ok=True)
+    return sorted(
+        (float(a), float(b), int(pitch), float(amp)) for a, b, pitch, amp, _ in notes
+    )
+
+
+def _db(audio: np.ndarray) -> np.ndarray:
+    return librosa.amplitude_to_db(
+        librosa.feature.rms(y=audio, hop_length=EVENT_HOP)[0] + 1e-6
+    )
 
 
 def _frames_per_second() -> float:
@@ -148,10 +229,14 @@ def _uint8(values: np.ndarray) -> str:
 
 
 def event_streams(
-    tracks: dict[str, np.ndarray], sr: int, song: dict[str, Any]
+    tracks: dict[str, np.ndarray],
+    sr: int,
+    song: dict[str, Any],
+    six: dict[str, np.ndarray],
+    work: Path,
 ) -> dict[str, Any]:
-    """The events file (eventstreams.document) for a song's demucs stems and
-    its timeline."""
+    """The events file (eventstreams.document) for a song's four demucs
+    stems, its six-stem extras (six_stems) and its timeline."""
     stems = {
         name: librosa.resample(audio.astype(np.float32), orig_sr=sr, target_sr=EVENT_SR)
         for name, audio in tracks.items()
@@ -180,23 +265,41 @@ def event_streams(
     mix = sum(stems.values())
     mix_onset = librosa.onset.onset_strength(y=mix, sr=EVENT_SR, hop_length=EVENT_HOP)
     events["hit"] = [e for e in _onsets(mix_onset, 0.15) if e[1] >= HIT_STRENGTH]
-    mix_db = librosa.amplitude_to_db(
-        librosa.feature.rms(y=mix, hop_length=EVENT_HOP)[0] + 1e-6
-    )
-    vocal_db = librosa.amplitude_to_db(
-        librosa.feature.rms(y=stems["vocals"], hop_length=EVENT_HOP)[0] + 1e-6
-    )
+    mix_db = _db(mix)
+    vocal_db = _db(stems["vocals"])
     events["phrase"], events["phrase_end"] = eventstreams.phrases(vocal_db, mix_db, fps)
     events.update(eventstreams.structure(song, mix_db, fps))
 
     signals: dict[str, Any] = {"fps": SIGNAL_FPS}
-    levels = {
-        name: librosa.amplitude_to_db(
-            librosa.feature.rms(y=audio, hop_length=EVENT_HOP)[0] + 1e-6
-        )
-        for name, audio in stems.items()
-    }
+    levels = {name: _db(audio) for name, audio in stems.items()}
+    # The scale's top comes from the four stems, so their signals do not
+    # move with the six-stem extras.
     top = max(float(np.percentile(v, 99)) for v in levels.values())
+    for name, audio in six.items():
+        levels[name] = _db(audio)
+        events[name] = eventstreams.heard(
+            _onsets(
+                librosa.onset.onset_strength(
+                    y=audio, sr=EVENT_SR, hop_length=EVENT_HOP
+                ),
+                0.08,
+            ),
+            eventstreams.audible(levels[name], mix_db),
+            fps,
+        )
+    duration = len(mix) / EVENT_SR
+    for name, lowest in TRANSCRIBED:
+        mask = eventstreams.audible(levels[name], mix_db)
+        found = (
+            transcribe((stems | six)[name], work)
+            if mask.size and mask.mean() >= eventstreams.TRANSCRIBE_MIN
+            else []
+        )
+        notes = eventstreams.heard_notes(found, mask, fps)
+        events[f"{name}_note"] = eventstreams.note_starts(notes)
+        signals[f"{name}.pitch"] = _uint8(
+            eventstreams.pitch_track(notes, duration, SIGNAL_FPS, lowest)
+        )
     for name, level in levels.items():
         signals[name] = _uint8(
             _at_signal_fps((level - top + LOUDNESS_FLOOR_DB) / LOUDNESS_FLOOR_DB * 255)
@@ -224,11 +327,7 @@ def event_streams(
         hop_length=EVENT_HOP,
         frame_length=2048,
     )
-    low, high = PITCH_RANGE
-    midi = librosa.hz_to_midi(np.where(voiced, f0, np.nan))
-    scaled = np.where(
-        np.isfinite(midi), 1 + (np.clip(midi, low, high) - low) / (high - low) * 254, 0
-    )
+    scaled = eventstreams.pitch_scale(librosa.hz_to_midi(np.where(voiced, f0, np.nan)))
     # Nearest frame, so unvoiced stays 0 rather than blending with a note.
     source = np.arange(len(scaled)) / fps
     grid = np.arange(0, source[-1], 1 / SIGNAL_FPS)
@@ -273,13 +372,21 @@ def analyze(
         shutil.rmtree(work)
     work.mkdir(parents=True)
     try:
+        # The six-stem pass first, while nothing else is held: its full-length
+        # output (about 1 GiB for a nine-minute song) stacked on All-In-One's
+        # peak reached the worker's 6 GiB limit. Only three mono stems stay.
+        six = six_stems(path, device)
+        gc.collect()
         if known is not None:
             stem_dir = demix([path], work / "demix", device)[0]
             _, _, tracks, sr = read_stems(stem_dir)
-            return {"timeline": None, "events": event_streams(tracks, sr, known)}
+            return {
+                "timeline": None,
+                "events": event_streams(tracks, sr, known, six, work),
+            }
         song = _timeline(path, relative, work, device)
         _, _, tracks, sr = read_stems(work / "demix" / "htdemucs" / path.stem)
-        return {"timeline": song, "events": event_streams(tracks, sr, song)}
+        return {"timeline": song, "events": event_streams(tracks, sr, song, six, work)}
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

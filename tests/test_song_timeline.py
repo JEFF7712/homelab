@@ -12,7 +12,12 @@ from pathlib import Path
 SERVICE = Path(__file__).resolve().parents[1] / "services" / "song-timeline"
 sys.path.insert(0, str(SERVICE))
 
-from test_eventstreams import TestDrumHits, TestPhrases, TestStructure  # noqa: E402
+from test_eventstreams import (  # noqa: E402
+    TestDrumHits,
+    TestInstruments,
+    TestPhrases,
+    TestStructure,
+)
 from test_jobs import (  # noqa: E402
     TestClaims,
     TestEvents,
@@ -26,6 +31,7 @@ from test_timeline import TestDrops, TestStems, TestTempo, TestTimeline  # noqa:
 __all__ = [
     "TestClaims",
     "TestDrumHits",
+    "TestInstruments",
     "TestEvents",
     "TestPhrases",
     "TestStructure",
