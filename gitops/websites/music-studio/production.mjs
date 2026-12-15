@@ -155,12 +155,22 @@ export function attempt(timeline, expression, from, to, { on = "room", defs = ""
 // Install a program bundle as the library show for its recording: a .fx
 // file in shows/ whose header names the timeline. Studio and the room
 // player pick it up after python -m scripts.websites.studio.
-export async function publish(bundle, slug, concept) {
+// also lists timelines of other copies of the same recording (another file
+// of the same audio, analysed separately); they play this show on its own
+// analysis.
+export async function publish(bundle, slug, concept, also = []) {
   if (typeof bundle.score?.program !== "string") throw Error("Publish takes a program bundle from build");
   if (!/^[a-z0-9]+(-[a-z0-9]+)*$/.test(slug)) throw Error("Name the show file with lowercase words joined by '-'");
   validate(bundle);
-  const body = bundle.score.program.replace(/^\/\/ (timeline|concept): .*\n/gm, "");
-  const header = [`// timeline: ${timelineId(bundle.timeline)}`, ...(concept ? [`// concept: ${concept.replace(/\s+/g, " ")}`] : [])];
+  for (const other of also)
+    if (Math.abs(other.duration - bundle.timeline.duration) > 0.05)
+      throw Error("An --also copy must be the same recording (its duration differs)");
+  const body = bundle.score.program.replace(/^\/\/ (timeline|concept|also): .*\n/gm, "");
+  const header = [
+    `// timeline: ${timelineId(bundle.timeline)}`,
+    ...also.map((other) => `// also: ${timelineId(other)}`),
+    ...(concept ? [`// concept: ${concept.replace(/\s+/g, " ")}`] : []),
+  ];
   const path = new URL(`shows/${slug}.fx`, import.meta.url);
   await writeFile(path, header.join("\n") + "\n" + body);
   // Keep only the imported events and signals the program reads, rounded.
@@ -382,7 +392,12 @@ async function main([action, file, ...args]) {
       frames: frames ? Number(frames) : 12,
     });
   }
-  if (action === "publish") return publish(await json(file), args[0], option(args, "concept"));
+  if (action === "publish") {
+    const concept = option(args, "concept");
+    const also = option(args, "also");
+    const copies = also ? await Promise.all(also.split(",").map((path) => timelineFor(path))) : [];
+    return publish(await json(file), args[0], concept, copies);
+  }
   if (action === "inspect") {
     const events = option(args, "events");
     const timeline = await timelineFor(file, events);

@@ -387,3 +387,35 @@ test("the player renders the bars that are wired, all eight once assembled", () 
   const frames = mapper(eight, show.fixtures)(show.frame(60).rgb, 1);
   assert.equal(frames[1].length, 481 * 3);
 });
+
+test("another copy of a published recording plays the show on its analysis", async () => {
+  const { EventEmitter } = await import("node:events");
+  const copy = { ...timeline, beats: timeline.beats.map((b) => b + 0.01) };
+  const primary = timelineId(timeline);
+  const library = {
+    ...shows,
+    libraryScores: {
+      [primary]: { title: "Program", program: "clip(0, END, WHITE * 0.2);", timeline },
+      [timelineId(copy)]: { alias: primary },
+    },
+  };
+  const baked = [];
+  const spawn = (data) => {
+    baked.push(data.timeline);
+    return new EventEmitter();
+  };
+  const server = serve({ layout, shows: library, room: harness().room, spawn });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  try {
+    const r = await fetch("http://127.0.0.1:" + server.address().port + "/show", {
+      method: "POST",
+      body: JSON.stringify({ timeline: copy }),
+    });
+    assert.equal(r.status, 200);
+    assert.equal((await r.json()).title, "Program");
+    assert.deepEqual(baked[0].beats, timeline.beats);
+  } finally {
+    server.close();
+  }
+});
