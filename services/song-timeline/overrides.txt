@@ -1,3 +1,7 @@
 # basic-pitch requires TensorFlow on Linux with Python 3.12 but runs its ONNX
 # model with onnxruntime alone; a marker that never matches drops it.
 tensorflow ; sys_platform == 'never'
+# basic-pitch caps resampy below 0.4.3, but 0.4.2 imports pkg_resources,
+# which the image does not have; 0.4.3 runs basic-pitch (checked in the
+# MusicIR lab) and the Dockerfile's build check imports it.
+resampy==0.4.3
