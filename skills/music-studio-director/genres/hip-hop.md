@@ -18,7 +18,8 @@ For hip hop, trap, pop rap, drill and boom bap. Examples:
   five to eight semitones) or the line is flat; sung hooks get the wider range.
 - **Lyrics carry moments.** A title line or a repeated phrase can fire its own
   gesture (`lyric` events, `count("lyric")` for which line).
-- **Beat switches** are the big moment: a full black beat, then a new palette,
+- **Beat switches** are the big moment, on the arrival of the new beat (the
+  drums coming in), not where the old part stops: a full black beat, then a new palette,
   a new rig and a sweep through the room. Never ease into them.
 - **Breaks:** `kick_missing` and `snare_missing` before a section change are
   tension; cut a fixture group to black there. `fill` can run a cascade

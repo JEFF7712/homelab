@@ -14,7 +14,8 @@ The song-timeline service writes the events and signals
 (services/song-timeline/eventstreams.py, GET /events; fetch_data copies them
 as <slug>.service-events.json). This adds what the service cannot know: lyric
 line starts and section strengths from repetition groups (layers.py), and
-each section's drum groove and its breaks (groove.py).
+each section's drum groove and its breaks (groove.py), and the arrivals
+where the music lands (arrivals.py).
 """
 
 from __future__ import annotations
@@ -59,6 +60,7 @@ def build(song: dict[str, Any], service: dict[str, Any]) -> dict[str, Any]:
     events = dict(service.get("events", {}))
     events.update(research(song["sections"], song["enrichment"].get("lyrics")))
     events.update(song.get("groove", {}))
+    events["arrival"] = [[a.time, a.strength] for a in song.get("arrivals", [])]
     return eventstreams.document(
         song["timeline"]["duration"], events, service.get("signals", {})
     )

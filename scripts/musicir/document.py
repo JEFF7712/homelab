@@ -23,7 +23,7 @@ from typing import Any
 
 import numpy as np
 
-from scripts.musicir import cover, groove, instruments, layers, sources
+from scripts.musicir import arrivals, cover, groove, instruments, layers, sources
 
 MAX_MOMENTS = 30
 MAX_BREAKS = 30
@@ -57,6 +57,7 @@ def load(data: Path, title: str) -> dict[str, Any]:
         "moments": layers.merge_moments(atomic, g),
         "lyrics": layers.lyric_lines(enrichment.get("lyrics"), g, found),
         "groove": groove.streams(found, g, service.get("events", {})),
+        "arrivals": arrivals.find(atomic, g, features),
     }
 
 
@@ -235,6 +236,26 @@ def overview(song: dict[str, Any]) -> str:
                     else ""
                 )
             )
+    landed = song.get("arrivals") or []
+    if landed:
+        out += [
+            "",
+            "## Arrivals (event arrival): where the music lands",
+            "",
+            (
+                "Put drops, slams, dark beats and palette changes here, not on"
+                " section starts; the bars before an arrival keep the old look."
+            ),
+            "",
+        ]
+        out.append(
+            " · ".join(
+                f"{a.bar}.1 [{g.bars[a.bar - 1].first_beat}] {clock(a.time)} {a.what}"
+                for a in landed
+            )
+        )
+        for note in arrivals.section_notes(landed, found, g):
+            out.append(f"- {note}")
     returns = [s for s in found if s.changes]
     if returns:
         out += ["", "## How returns differ from their first appearance", ""]

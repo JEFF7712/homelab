@@ -4,7 +4,7 @@ import { inflateSync } from "node:zlib";
 import { inspect, validate, revise, preview, clip, warm } from "./production.mjs";
 import { createShow, playable } from "./fx-show.js";
 import { motion, motionIssues } from "./motion.mjs";
-import { craftIssues } from "./craft.mjs";
+import { craftIssues, timingIssues } from "./craft.mjs";
 import { compile, playgroundTimeline } from "./score.js";
 import { review } from "./director.mjs";
 import shows from "./shows.json" with { type: "json" };
@@ -222,6 +222,28 @@ test("a show with a dark bar, a brighter peak and few colours passes the craft r
     t >= 59 && t < 60 ? [0, 0, 0] : t >= 60 ? [255, 60, 20] : t % 2 < 1 ? [60, 20, 120] : [20, 40, 140],
   scenes);
   assert.deepEqual(craftIssues(show), []);
+});
+
+test("big changes that give an arrival away are flagged, ones on it are not", () => {
+  const scenes = [{ name: "All", start: 0, end: 40 }];
+  const dim = [40, 10, 90],
+    drop = [255, 80, 40],
+    blue = [20, 60, 200];
+  const arrival = [[20, 1]];
+  // The drop lands 2 s early.
+  const early = flat(40, (t) => (t >= 18 ? drop : dim), scenes);
+  assert.match(timingIssues(early, arrival, 2).join(" "), /room brightens at 0:18.0, 2.0 s before the music lands at 0:20.0, giving it away/);
+  // On the arrival: fine.
+  const onTime = flat(40, (t) => (t >= 20 ? drop : dim), scenes);
+  assert.deepEqual(timingIssues(onTime, arrival, 2), []);
+  // A build rising toward a brighter drop is fine.
+  const build = flat(40, (t) => (t >= 20 ? drop : t >= 17 ? [70, 18, 160] : dim), scenes);
+  assert.deepEqual(timingIssues(build, arrival, 2), []);
+  // The drop's colour arriving 3 s early gives it away, though the brightness waits.
+  const colour = flat(40, (t) => (t >= 20 ? drop : t >= 17 ? [90, 25, 12] : blue), scenes);
+  assert.match(timingIssues(colour, arrival, 2).join(" "), /colours change at 0:17.0, 3.0 s before/);
+  // Without arrivals there is nothing to check.
+  assert.deepEqual(timingIssues(early, [], 2), []);
 });
 
 test("measure reports each group and what a left-out clip adds", async () => {
