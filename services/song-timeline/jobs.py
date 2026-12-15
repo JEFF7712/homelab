@@ -5,8 +5,10 @@ queue and run at any hour. Batch songs (posted nightly from the prepared
 playlists) wait for the batch window, so the GPU, CPU and NFS reads stay
 off the evening and the 00:00-02:00 backup window. A song is done when it
 has a timeline and an events file (eventstreams.py); batch songs that only
-lack events wait in a backfill queue behind songs with no timeline. Pure
-logic plus small JSON files; no torch.
+lack events wait in a backfill queue behind songs with no timeline. A
+song asked for rich (the rich tier: songs a director is working on) is done
+only when its events come from the slower RoFormer separation
+(eventstreams.RICH_SIX). Pure logic plus small JSON files; no torch.
 """
 
 from __future__ import annotations
@@ -19,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 from typing import Any
 
-from eventstreams import EVENTS_VERSION
+from eventstreams import EVENTS_VERSION, RICH_SIX
 from timeline import SCHEMA_VERSION
 
 # A song that failed this many times is not tried again until it is asked
@@ -27,8 +29,9 @@ from timeline import SCHEMA_VERSION
 MAX_FAILURES = 2
 # A claimed song whose worker never reports back (the Job died mid-song)
 # counts as a failure after this long, so a song that kills the worker
-# cannot claim the GPU forever. A song takes 30-60 s.
-CLAIM_LEASE_SECONDS = 15 * 60
+# cannot claim the GPU forever. A song takes 2-3 minutes; a long song in the
+# rich tier (BS-RoFormer at 1.2x its length) about 16.
+CLAIM_LEASE_SECONDS = 45 * 60
 
 
 def parse_window(spec: str) -> tuple[int, int]:
@@ -104,6 +107,9 @@ class Store:
         self._batch: deque[str] = deque(self._load("queue.json", []))
         self._backfill: deque[str] = deque(self._load("backfill.json", []))
         self._failures: dict[str, int] = self._load("failures.json", {})
+        # Songs asked for rich, and those whose stored events are rich.
+        self._rich: set[str] = set(self._load("rich.json", []))
+        self._rich_done: set[str] = set(self._load("rich_done.json", []))
         self.current: str | None = None
         self._claimed_at = 0.0
         # Counted once: globbing thousands of files over NFS on every
@@ -144,7 +150,21 @@ class Store:
         return (self.directory / events_name(relative)).is_file()
 
     def done(self, relative: str) -> bool:
-        return self.has(relative) and self.has_events(relative)
+        return (
+            self.has(relative)
+            and self.has_events(relative)
+            and (relative not in self._rich or relative in self._rich_done)
+        )
+
+    def rich(self, relative: str) -> bool:
+        """Whether the song's events should use the rich separation."""
+        with self._lock:
+            return relative in self._rich
+
+    def _want_rich(self, relative: str) -> None:
+        if relative not in self._rich:
+            self._rich.add(relative)
+            self._save("rich.json", sorted(self._rich))
 
     def save(
         self,
@@ -168,6 +188,13 @@ class Store:
                 if not self.has_events(relative):
                     self._events_done += 1
                 self._save(events_name(relative), events)
+                made_rich = (events.get("separation") or {}).get("six") == RICH_SIX
+                if made_rich != (relative in self._rich_done):
+                    if made_rich:
+                        self._rich_done.add(relative)
+                    else:
+                        self._rich_done.discard(relative)
+                    self._save("rich_done.json", sorted(self._rich_done))
                 for old in self.directory.glob(f"{_key(relative)}.events.v*.json"):
                     if old.name != events_name(relative):
                         old.unlink(missing_ok=True)
@@ -206,17 +233,22 @@ class Store:
                 or (batch_open and (self._batch or self._backfill))
             )
 
-    def ask_now(self, relative: str) -> None:
+    def ask_now(self, relative: str, rich: bool = False) -> None:
         """Queue a song first, whatever the hour; on-demand clears failures."""
         with self._lock:
+            if rich:
+                self._want_rich(relative)
             self._failures.pop(relative, None)
             if relative != self.current and relative not in self._now:
                 self._now.append(relative)
 
-    def ask_batch(self, paths: list[str]) -> int:
+    def ask_batch(self, paths: list[str], rich: bool = False) -> int:
         """Queue songs for the batch window: those without a timeline first,
-        then (backfill) those that only lack events."""
+        then (backfill) those that only lack events, or rich events."""
         with self._lock:
+            if rich:
+                for p in paths:
+                    self._want_rich(p)
             known = set(self._batch) | set(self._now) | set(self._backfill)
             added = 0
             for p in dict.fromkeys(paths):
@@ -224,7 +256,7 @@ class Store:
                     continue
                 if not self.has(p):
                     self._batch.append(p)
-                elif not self.has_events(p):
+                elif not self.done(p):
                     self._backfill.append(p)
                 else:
                     continue

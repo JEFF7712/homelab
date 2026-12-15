@@ -43,21 +43,25 @@ streams (below).
 
 ## Event streams
 
-Beside each timeline the worker writes `<hash>.events.v2.json`
-(`eventstreams.py`, the audio parts in `analyzer.event_streams`) for Music
-Studio's effect language (`gitops/websites/music-studio/fx-*.js`).
-Version 2 (2026-12-14) added the instrument streams; every song re-runs as
-a backfill, and the version 1 file is removed when its replacement lands:
+Beside each timeline the worker writes `<hash>.events.v3.json`
+(`eventstreams.py`, the audio parts in `analyzer.event_streams`, the
+separations in `separate.py`) for Music Studio's effect language
+(`gitops/websites/music-studio/fx-*.js`). Version 2 (2026-12-14) added the
+instrument streams and version 3 the drum split and the rich tier; each
+version re-runs every song as a backfill, and the older file is removed
+when its replacement lands:
 
-    {"version": 2, "duration": s,
+    {"version": 3, "duration": s,
+     "separation": {"six": "htdemucs_6s" | "bs_roformer_sw",
+                    "drums": "mdx23c_drumsep"},
      "events": {name: [[seconds, strength 0-1], ...]},
      "signals": {"fps": 100, name: "<base64 uint8>"}}
 
 | Events | From |
 | --- | --- |
-| kick, snare, hat | onsets of the drums stem, each labelled by the bands (30-120 Hz, 200-3000 Hz, 6-11 kHz) that rise at it against the band's typical hit; a snare must rise more than the kick band |
+| kick, snare, hat, tom, ride, crash | onsets of MDX23C DrumSep's pieces of the drums stem, where each piece is within 25 dB of the drums |
 | bass, vocal, other | onsets of those four-stem demucs stems (other is everything but drums, bass and vocals) |
-| guitar, piano, remainder | onsets of a second, six-stem separation (htdemucs_6s); remainder is its other (strings, synths, pads) |
+| guitar, piano, remainder | onsets of a second, six-stem separation (htdemucs_6s; BS-RoFormer SW for the rich tier); remainder is its other (strings, synths, pads) |
 | bass_note, guitar_note, piano_note, other_note | note starts transcribed by basic-pitch; a chord is one event at its loudest note's amplitude |
 | hit | full-mix onsets at least half the song's strong ones |
 | phrase, phrase_end | where singing starts and stops; strength is the phrase's loudness |
@@ -68,7 +72,10 @@ a backfill, and the version 1 file is removed when its replacement lands:
 Signals at 100 frames a second: `vocals`, `bass`, `drums`, `other`,
 `guitar`, `piano`, `remainder` share one loudness scale (0 is 60 dB below
 the loudest four-stem stem's 99th percentile, 255 that level);
-`drums.low`, `drums.mid`, `drums.high` and `other.bright` are each scaled
+`drums.kick`, `drums.snare`, `drums.tom`, `drums.hat`, `drums.ride` and
+`drums.crash` are DrumSep's pieces on the same scale; `drums.low`,
+`drums.mid`, `drums.high` (band flux of the drums stem) and `other.bright`
+are each scaled
 to their own 99th percentile; `vocals.pitch`, `bass.pitch`, `guitar.pitch`,
 `piano.pitch` and `other.pitch` map MIDI 24-96 to 1-255 and are 0 when
 nothing sounds (bass follows its lowest note, the others their highest).
@@ -76,9 +83,22 @@ nothing sounds (bass follows its lowest note, the others their highest).
 Six-stem onsets, notes and phrases count only where the stem is audible: no
 more than 25 dB under the mix and above -50 dBFS. A guitar stem in a song
 without guitar is separation bleed, loud only against itself. A stem audible
-for under 2% of the song is not transcribed. The second separation takes
-about 25 s on the T600 and transcription about 10 s of CPU per stem, so a
-backfill takes 80-110 s a song. Times are seconds, sorted, merged within
+for under 2% of the song is not transcribed. On the T600 the six-stem
+separation takes about 0.1x the song's length, DrumSep (at half its default
+overlap) 0.25x, and transcription about 10 s of CPU per stem, so a backfill
+takes about 2.5 minutes a song.
+
+The rich tier swaps htdemucs_6s for BS-RoFormer SW: far less bleed (in
+Flashing Lights, guitar and piano fall from -30 dB bleed to silence) at
+about 1.2x the song's length. It runs only for songs asked for rich:
+`GET /events?path=...&rich=1` (202 until rich events exist) or
+`POST /queue {"paths": [...], "rich": true}`, for songs a director is
+working on. `rich.json` lists them and `rich_done.json` those whose events
+are rich. fp16 autocast made RoFormer three times slower on the T600 and
+DrumSep non-finite, so both run in fp32. BS-RoFormer SW's weights carry no
+clear licence (third parties cite CC BY-NC-SA 4.0): private use only, and
+their original host is gone, so fetch_weights.py pins the copy in
+python-audio-separator's model release by SHA-256. Times are seconds, sorted, merged within
 30 ms; there is no text. A file is about 350 KB.
 
 A song is done with both files. A new song gets both from one demucs pass.
@@ -86,14 +106,15 @@ A song that has a timeline but no events (everything analysed before
 2026-12-14) is a backfill: the worker runs demucs alone and keys the events
 to the stored timeline, which `/claim` hands it. The nightly playlist run
 queues those in a separate backfill queue (`backfill.json`) that runs
-after songs with no timeline, 80-110 s each, so the playlists' roughly
-5,000 songs take about two weeks of the batch window. Songs asked for on
+after songs with no timeline, about 2.5 minutes each, so the playlists'
+roughly 5,000 songs take about four weeks of the batch window. Songs asked for on
 demand still go first. `/status` reports `queued_backfill` and
 `events_done`. The events version is separate from the timeline schema, so
 a new event format backfills without re-running All-In-One. On the 13-song
-research corpus the drum rule put snares on the backbeat in seven songs
-(scripts/musicir, docs/architecture/music-to-light.md); claps and toms can
-still land in snare and kick.
+research corpus the old band rule put snares on the backbeat in seven
+songs; DrumSep's snare is a clean backbeat in Flashing Lights (beat
+strengths 0.13, 0.99, 0.27, 1.0). The band rule (`drum_hits`) remains for
+the drums.low/mid/high signals.
 
 ### Server and GPU worker Job
 

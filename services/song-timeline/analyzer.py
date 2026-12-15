@@ -1,8 +1,10 @@
 """Analyse one library file into a timeline (timeline.build).
 
 All-In-One (allin1) separates the stems with demucs, then gives beats,
-downbeats and labelled segments. The event streams add a six-stem demucs
-pass (guitar, piano and the rest) and basic-pitch note transcription. The drums and bass stems give each beat's
+downbeats and labelled segments. The event streams add a six-stem pass
+(guitar, piano and the rest: htdemucs_6s, or BS-RoFormer SW for the rich
+tier), DrumSep on the drums stem (separate.py) and basic-pitch note
+transcription. The drums and bass stems give each beat's
 low-band energy for drop detection, and the mix gives the onset envelope
 Home Assistant syncs against. Weights are baked into the image (see the
 Dockerfile); nothing is downloaded at runtime.
@@ -27,6 +29,7 @@ from allin1.demix import demix
 import eventstreams
 import librosa
 import numpy as np
+import separate
 import soundfile
 import timeline
 import torch
@@ -118,21 +121,47 @@ MIN_STRENGTH = 0.15
 HIT_STRENGTH = 0.5
 
 
-# The six-stem pass: htdemucs_6s (baked by fetch_weights.py) adds guitar
-# and piano; its "other" is published as remainder, so the four-stem names
-# keep their meaning. basic-pitch (ONNX, CPU) transcribes these stems,
-# capped at the container's two CPUs.
+# The six-stem pass: htdemucs_6s, or BS-RoFormer SW for rich songs (about
+# 1.2x the song's length on the T600, against 0.1x), adds guitar and piano;
+# its "other" is published as remainder, so the four-stem names keep their
+# meaning. DrumSep splits the four-stem drums at DRUM_OVERLAP (half its
+# default: 0.25x the song's length, and on the 2026-12 corpus a clean
+# backbeat). basic-pitch (ONNX, CPU) transcribes the melodic stems, capped
+# at the container's two CPUs.
 SIX_STEMS = (("guitar", "guitar"), ("piano", "piano"), ("remainder", "other"))
 TRANSCRIBED = (("bass", True), ("guitar", False), ("piano", False), ("other", False))
 TRANSCRIBE_THREADS = 2
+DRUM_OVERLAP = 2
 _models: dict[str, Any] = {}
 
 
-def six_stems(path: Path, device: str) -> dict[str, np.ndarray]:
+def _mono_at_event_rate(audio: np.ndarray, rate: int) -> np.ndarray:
+    return librosa.resample(
+        np.asarray(audio, dtype=np.float32).mean(0), orig_sr=rate, target_sr=EVENT_SR
+    )
+
+
+def _release(device: str) -> None:
+    gc.collect()
+    if device != "cpu":
+        torch.cuda.empty_cache()
+
+
+def six_stems(path: Path, device: str, rich: bool = False) -> dict[str, np.ndarray]:
     """guitar, piano and remainder as mono at EVENT_SR."""
-    if "six" not in _models:
-        _models["six"] = get_model("htdemucs_6s").eval()
-    model = _models["six"]
+    if rich:
+        roformer = separate.Separator.roformer(device)
+        mix = AudioFile(path).read(
+            streams=0, samplerate=separate.SAMPLE_RATE, channels=2
+        )
+        found = roformer(mix.numpy(), keep=tuple(source for _, source in SIX_STEMS))
+        del roformer, mix
+        _release(device)
+        return {
+            label: _mono_at_event_rate(found[source], separate.SAMPLE_RATE)
+            for label, source in SIX_STEMS
+        }
+    model = get_model("htdemucs_6s").eval()
     wav = AudioFile(path).read(
         streams=0, samplerate=model.samplerate, channels=model.audio_channels
     )
@@ -145,13 +174,34 @@ def six_stems(path: Path, device: str) -> dict[str, np.ndarray]:
     mono = (out * (ref.std() + 1e-8) + ref.mean()).mean(1)
     del out, wav
     named = dict(zip(model.sources, mono, strict=True))
-    return {
+    found = {
         label: librosa.resample(
             named[source].cpu().numpy().astype(np.float32),
             orig_sr=model.samplerate,
             target_sr=EVENT_SR,
         )
         for label, source in SIX_STEMS
+    }
+    del model, named, mono
+    _release(device)
+    return found
+
+
+def drum_pieces(stems: Path, device: str) -> dict[str, np.ndarray]:
+    """DrumSep's pieces of demucs' stereo drums stem, mono at EVENT_SR, keyed
+    by their event names (eventstreams.DRUM_PIECES)."""
+    drums, rate = soundfile.read(stems / "drums.wav", always_2d=True, dtype="float32")
+    if rate != separate.SAMPLE_RATE:
+        drums = librosa.resample(
+            drums.T, orig_sr=rate, target_sr=separate.SAMPLE_RATE
+        ).T
+    drumsep = separate.Separator.drumsep(device, overlap=DRUM_OVERLAP)
+    found = drumsep(drums.T)
+    del drumsep, drums
+    _release(device)
+    return {
+        eventstreams.DRUM_PIECES[name]: _mono_at_event_rate(audio, separate.SAMPLE_RATE)
+        for name, audio in found.items()
     }
 
 
@@ -234,12 +284,22 @@ def event_streams(
     song: dict[str, Any],
     six: dict[str, np.ndarray],
     work: Path,
+    pieces: dict[str, np.ndarray] | None = None,
+    rich: bool = False,
 ) -> dict[str, Any]:
     """The events file (eventstreams.document) for a song's four demucs
-    stems, its six-stem extras (six_stems) and its timeline."""
+    stems, its six-stem extras (six_stems), its drum pieces (drum_pieces;
+    without them the band labels of drum_hits) and its timeline. Empties
+    tracks."""
+    # Popped as they are resampled: the full-rate stems of a nine-minute song
+    # held to the end pushed the worker to 5.2 of its 6 GiB (lab, Runaway).
     stems = {
-        name: librosa.resample(audio.astype(np.float32), orig_sr=sr, target_sr=EVENT_SR)
-        for name, audio in tracks.items()
+        name: librosa.resample(
+            np.asarray(tracks.pop(name), dtype=np.float32),
+            orig_sr=sr,
+            target_sr=EVENT_SR,
+        )
+        for name in list(tracks)
     }
     fps = _frames_per_second()
     spectrum = np.abs(librosa.stft(stems["drums"], n_fft=1024, hop_length=EVENT_HOP))
@@ -255,6 +315,15 @@ def event_streams(
         y=stems["drums"], sr=EVENT_SR, hop_length=EVENT_HOP
     )
     events = eventstreams.drum_hits(drum_onset, bands, fps)
+    drums_db = _db(stems["drums"])
+    piece_levels = {}
+    for name, audio in (pieces or {}).items():
+        piece_levels[name] = _db(audio)
+        events[name] = eventstreams.stem_hits(
+            librosa.onset.onset_strength(y=audio, sr=EVENT_SR, hop_length=EVENT_HOP),
+            eventstreams.audible(piece_levels[name], drums_db),
+            fps,
+        )
     for name, key in (("bass", "bass"), ("vocals", "vocal"), ("other", "other")):
         events[key] = _onsets(
             librosa.onset.onset_strength(
@@ -300,6 +369,7 @@ def event_streams(
         signals[f"{name}.pitch"] = _uint8(
             eventstreams.pitch_track(notes, duration, SIGNAL_FPS, lowest)
         )
+    levels.update({f"drums.{name}": level for name, level in piece_levels.items()})
     for name, level in levels.items():
         signals[name] = _uint8(
             _at_signal_fps((level - top + LOUDNESS_FLOOR_DB) / LOUDNESS_FLOOR_DB * 255)
@@ -334,7 +404,10 @@ def event_streams(
     signals["vocals.pitch"] = _uint8(
         scaled[np.clip(np.searchsorted(source, grid), 0, len(scaled) - 1)]
     )
-    return eventstreams.document(song["duration"], events, signals)
+    separation = {"six": eventstreams.RICH_SIX if rich else eventstreams.BASE_SIX}
+    if pieces:
+        separation["drums"] = eventstreams.DRUMS
+    return eventstreams.document(song["duration"], events, signals, separation)
 
 
 def read_stems(
@@ -347,7 +420,9 @@ def read_stems(
     tracks = {}
     rates = set()
     for name in STEMS:
-        data, sr = soundfile.read(stems / f"{name}.wav", always_2d=True)
+        data, sr = soundfile.read(
+            stems / f"{name}.wav", always_2d=True, dtype="float32"
+        )
         tracks[name] = data.mean(axis=1)
         rates.add(sr)
     if len(rates) != 1:
@@ -365,9 +440,11 @@ def analyze(
     work: Path,
     device: str,
     known: dict[str, Any] | None = None,
+    rich: bool = False,
 ) -> dict[str, Any]:
     """{"timeline", "events"} for the file at path (relative is its library
-    path). With a known timeline (an events backfill) only demucs runs."""
+    path). With a known timeline (an events backfill) only the separations
+    run. rich uses the rich tier's six-stem separation."""
     if work.exists():
         shutil.rmtree(work)
     work.mkdir(parents=True)
@@ -375,18 +452,20 @@ def analyze(
         # The six-stem pass first, while nothing else is held: its full-length
         # output (about 1 GiB for a nine-minute song) stacked on All-In-One's
         # peak reached the worker's 6 GiB limit. Only three mono stems stay.
-        six = six_stems(path, device)
-        gc.collect()
+        six = six_stems(path, device, rich)
         if known is not None:
+            song = known
             stem_dir = demix([path], work / "demix", device)[0]
-            _, _, tracks, sr = read_stems(stem_dir)
-            return {
-                "timeline": None,
-                "events": event_streams(tracks, sr, known, six, work),
-            }
-        song = _timeline(path, relative, work, device)
-        _, _, tracks, sr = read_stems(work / "demix" / "htdemucs" / path.stem)
-        return {"timeline": song, "events": event_streams(tracks, sr, song, six, work)}
+        else:
+            song = _timeline(path, relative, work, device)
+            stem_dir = work / "demix" / "htdemucs" / path.stem
+        _release(device)
+        pieces = drum_pieces(stem_dir, device)
+        _, _, tracks, sr = read_stems(stem_dir)
+        return {
+            "timeline": None if known is not None else song,
+            "events": event_streams(tracks, sr, song, six, work, pieces, rich),
+        }
     finally:
         shutil.rmtree(work, ignore_errors=True)
 

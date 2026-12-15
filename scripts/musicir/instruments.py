@@ -22,9 +22,11 @@ from scripts.musicir import layers
 
 PATTERN_SHARE = 0.5
 # A part plays in a section with this many onsets a bar, or (pitched parts)
-# sounding this share of the section.
+# sounding this share of the section. Crashes are rarer than that: a section
+# lists them by count (CRASH_PARTS).
 MIN_PER_BAR = 0.5
 MIN_SOUNDING = 0.3
+CRASH_PARTS = ("crash",)
 # Sustained: sounding most of the time with at most this many onsets a beat.
 SUSTAIN_SOUNDING = 0.6
 SUSTAIN_PER_BEAT = 1.0
@@ -42,6 +44,9 @@ PARTS = (
     Part("kick", "kick"),
     Part("snare", "snare"),
     Part("hats", "hat"),
+    Part("toms", "tom"),
+    Part("ride", "ride"),
+    Part("crash", "crash"),
     Part("bass", "bass_note", "bass.pitch"),
     Part("guitar", "guitar", "guitar.pitch"),
     Part("piano", "piano", "piano.pitch"),
@@ -131,6 +136,10 @@ def describe(
         window = signal[a:b] if signal is not None else np.zeros(0, dtype=np.uint8)
         sounding = float((window > 0).mean()) if window.size else 0.0
         per_bar = len(times) / len(bars)
+        if part.label in CRASH_PARTS:
+            if times:
+                out.append(f"{part.label} x{len(times)}")
+            continue
         if per_bar < MIN_PER_BAR and sounding < MIN_SOUNDING:
             continue
         if part.label == "vocals":
