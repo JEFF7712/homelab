@@ -84,6 +84,25 @@ export function geometry(bars = 8) {
 
 const decode = (b64) => Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
 
+// A pitch signal is 0 wherever the part is silent or unvoiced (breaths,
+// consonants, gaps between notes), which would throw anything placed by
+// pitch to the bottom and back. Hold the last sounded pitch through those
+// gaps and glide between notes over about 60 ms; loudness says when the
+// part is actually sounding.
+export function glide(data, fps, seconds = 0.06) {
+  const out = new Uint8Array(data.length);
+  const k = 1 - Math.exp(-1 / (fps * seconds));
+  let held = 0,
+    value = 0;
+  for (let q = 0; q < data.length; q++) {
+    if (data[q]) held = data[q];
+    if (!held) continue;
+    value = value ? value + (held - value) * k : held;
+    out[q] = Math.max(1, Math.round(value));
+  }
+  return out;
+}
+
 // Envelopes, events and the beat grid of one recording.
 export function songSignals(timeline) {
   const { duration, beats, stems, sections = [], drops = [] } = timeline;
@@ -105,7 +124,11 @@ export function songSignals(timeline) {
   const dense = timeline.signals;
   if (dense)
     for (const [name, value] of Object.entries(dense))
-      if (name !== "fps" && typeof value === "string") envs[name] = { fps: dense.fps, data: decode(value) };
+      if (name !== "fps" && typeof value === "string")
+        envs[name] = {
+          fps: dense.fps,
+          data: name.endsWith(".pitch") ? glide(decode(value), dense.fps) : decode(value),
+        };
   const event = (pairs) => {
     const sorted = pairs.filter(([t]) => Number.isFinite(t)).sort((a, b) => a[0] - b[0]);
     return { times: Float64Array.from(sorted, (p) => p[0]), strengths: Float64Array.from(sorted, (p) => p[1] ?? 1) };

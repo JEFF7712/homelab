@@ -74,7 +74,8 @@ thing over and over (rupan's verdict on the first Nights and Flashing Lights).
    pads) from `other`, and add note starts (`bass_note`, `guitar_note`,
    `piano_note`, `other_note`) and pitch signals (`bass.pitch`,
    `guitar.pitch`, `piano.pitch`, `other.pitch`, `vocals.pitch`; MIDI 24 to 96
-   as 0 to 1, 0 when silent). The song document's Instrumentation section says
+   as 0 to 1; the engine holds the last sounded pitch through silences and
+   glides between notes, so use the part's loudness or note events for when it sounds). The song document's Instrumentation section says
    who plays what in each section, with rhythms and note ranges. Draw melodic
    parts at their pitch: map the instrument's own range across a fixture,
    `clamp(((env("guitar.pitch") * 72 + 24) - lo) / (hi - lo))`, and light each

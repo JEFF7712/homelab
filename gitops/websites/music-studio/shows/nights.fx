@@ -1,5 +1,5 @@
 // timeline: 0ce22f211c2dd45c40a2844dd826ed94da9daf2ba24879d0273240a4648a72ff
-// concept: Instruments first: the guitar riff is drawn note by note at its pitch along the window wall, the bass line by pitch along the counter, kick punches, snare slaps the bars and the voice rides its pitch; day gold turns to sunset and indigo night around them.
+// concept: Instruments first with a new texture every section: the guitar riff drawn at its pitch, kick, snare, bass and a smooth voice band; then a hard black beat switch and a blue flood into the night of aurora, tide and orbiting lights.
 title("Nights");
 // Instruments first. Part one: every guitar strum launches a light along the
 // window and dining rails, the kick punches the counter, the snare slaps the
@@ -30,6 +30,10 @@ const line = (pal, pitch, event, lo, hi, width) => {
 };
 // Dim background light from the window wall; never brighter than the rig.
 const glow = (pal, level) => pal(0.35 + 0.3 * fbm([rx * 3 + t * 0.03, ry * 2, rz * 3], 3)) * (1 - 0.7 * rz) * level;
+// The setting sun: light from the window wall sinking as height falls.
+const sun_ = (pal, level, height) => pal(clamp(0.3 + 0.5 * fbm([rx * 4, ry * 3, rz * 4 + t * 0.03], 3))) * (1 - 0.7 * rz) * smoothstep(height + 0.25, height - 0.35, ry) * level;
+// The bass tide: a broad crest crossing the room every two bars.
+const tide = (level) => night(0.8) * bell((rx - (fract(bar / 2) * 1.6 - 0.3)) / 0.22) * (0.4 + env("bass")) * level;
 // The stops blink the room out for their beat.
 const blink = () => WHITE * (1 - 0.94 * step(since("stop"), 0.36));
 // Part one's rig, at a given drum intensity.
@@ -42,21 +46,31 @@ const hats = (level) => sparkle(WHITE, "hat", 0.06, 14) * level;
 const bass = (pal, level) => (line(pal, "bass.pitch", "bass_note", 22, 40, 0.12) + bassline(pal, "bass", "bass_note", 0.25) * 0.3) * on("counter") * level;
 const singer = (col, level) => band(col, "vocals.pitch", "vocals", 0.09) * on("bars") * level;
 
-// Guitar alone.
-clip(sec(0), 38, glow(day, 0.2) + guitar(1) * on(["windows", "dining"]) + singer(amber, 0.6), { fade: [6, 0], name: "Guitar alone" });
-// The half-time beat comes in.
-clip(38, 270, glow(day, 0.22) + guitar(1) * on(["windows", "dining"]) + drums(day, 1) + snare(amber, 0.8) + bass(day, 0.9) + singer(amber, 1), { name: "Half time" });
-// Drums double: hats and a busier floor.
-clip(270, 378, glow(day, 0.25) + guitar(1) * on(["windows", "dining"]) + drums(day, 1.2) + snare(amber, 1) + hats(0.8) * on("windows") + bass(day, 1) + singer(WHITE, 1), { name: "Double time" });
-clip(378, 430, glow(day, 0.22) + guitar(1) * on(["windows", "dining"]) + drums(day, 1) + snare(amber, 0.9) + hats(0.6) * on("windows") + bass(day, 0.8) + singer(amber, 0.8), { name: "Bridge" });
-// Drums out: bass, guitar and a high voice.
-clip(430, 508, glow(day, 0.18) + guitar(1.1) * on(["windows", "dining"]) + bass(day, 1.1) + singer(WHITE, 1.1), { name: "No drums" });
-clip(sec(0), 508, blink(), { blend: "multiply", name: "Stops" });
-// Guitar alone again while the sun sets.
-clip(508, 590, glow(dusk, mix(0.3, 0.05, cp)) + trail(line(cyclic("#ff8a3d", "#c2412b", "#ffd27a"), "guitar.pitch", "guitar_note", 40, 86, 0.05), 0, 0.82) * 1.6 * on(["windows", "dining"]) * mix(1, 0.3, cp) + drums(dusk, 0.5), { name: "Sunset guitar" });
-// After the switch: voice and synth, then the heavy bass.
-clip(590, 638, glow(night, 0.2) + env("remainder") * synth(fract(bar / 8) + 0.2 * rx) * 0.7 * on(["windows", "dining"]) + trail(line(cyclic("#cfe8ff", "#5cf2a2"), "piano.pitch", "piano_note", 60, 84, 0.06), 0, 0.85) * on("dining") + singer(ice, 1), { name: "Night synth" });
-clip(632, 638, gather(green, centre("bars"), 3), { blend: "add", name: "Hold" });
-clip(638, 822, glow(night, 0.22) + env("remainder") * synth(fract(bar / 8) + 0.2 * rx) * 0.6 * on(["windows", "dining"]) + (line(night, "bass.pitch", "bass_note", 26, 40, 0.15) * 1.4 + bassline(night, "bass", "bass_note", 0.3) * 0.8) * on(["counter", "dining"]) + drums(night, 0.9) + snare(green, 0.6) + singer(ice, 1), { name: "Bass night" });
-clip(638, 644, burst(night, centre("bars"), 4, 1), { blend: "add" });
+// Rigs for the day and the night.
+const day1 = (level) => guitar(1) * on("windows", "dining") + drums(day, level) + snare(amber, 0.8 * level) + bass(day, 0.9) + singer(amber, 1);
+const night1 = (level) => env("remainder") * synth(fract(bar / 8) + 0.2 * rx) * 0.6 * on("windows", "dining") + (line(night, "bass.pitch", "bass_note", 26, 40, 0.15) * 1.4 + bassline(night, "bass", "bass_note", 0.3) * 0.8) * on("counter", "dining") + drums(night, 0.9 * level) + snare(green, 0.6 * level) + singer(ice, 1);
+
+// Part one: day. Each section adds its own texture to the instrument rig.
+clip(sec(0), 38, glow(day, 0.18) + guitar(1) * on("windows", "dining") + singer(amber, 0.6), { fade: [6, 0], name: "Guitar alone" });
+clip(38, 142, glow(day, 0.18) + day1(1) + sweep(day, ACROSS, 16, 0.25) * 0.25, { name: "Verses: warm sweep" });
+clip(142, 206, glow(day, 0.2) + day1(1) + ripple(day, "snare", centre("bars"), 4, 0.3) * 0.6, { name: "Chorus: snare ripples" });
+clip(206, 270, glow(day, 0.2) + day1(1) + lighthouse(amber, centre("room"), 16, 0.06) * 0.5, { name: "Hook: turning beam" });
+clip(270, 334, glow(day, 0.22) + day1(0.85) + hats(0.8) * on("windows") + stripes(strums, ACROSS, 10, 1) * (0.6 + 0.4 * exp(-6 * since("hat"))) * 0.25, { name: "Double time: racing stripes" });
+clip(334, 374, glow(dusk, 0.25) + day1(1.3) + burst(day, centre("bars"), 5, 2) * 0.5 + singer(WHITE, 0.4), { name: "Peak: downbeat bursts" });
+clip(334, 374, burst(day, centre("bars"), 5, 2) * exp(-3 * since("bar")), { blend: "add" });
+clip(374, 430, glow(day, 0.2) + day1(1) + hats(0.6) * on("windows") + twinkle(cyclic("#ffffff", "#fff1c9"), 0.08, 0.8) * 0.5, { name: "Bridge: white stars" });
+clip(430, 502, drift(day, 0.08, 1.4, 0.16) + guitar(1.1) * on("windows", "dining") + bass(day, 1.1) + singer(WHITE, 1.1) + trail(line(cyclic("#fff1c9", "#ffd27a"), "piano.pitch", "piano_note", 55, 90, 0.06), 0, 0.85) * on("counter"), { name: "No drums: drift and piano" });
+clip(sec(0), 502, blink(), { blend: "multiply", name: "Stops" });
+// The sun sets while the guitar plays on.
+clip(502, 556, sun_(dusk, mix(0.6, 0.15, cp), mix(1.1, 0.1, cp)) + trail(line(cyclic("#ff8a3d", "#c2412b", "#ffd27a"), "guitar.pitch", "guitar_note", 40, 86, 0.05), 0, 0.82) * 1.6 * on("windows", "dining") + drums(dusk, 0.5), { name: "Sunset" });
+// The switch: black, then the synths flood the room blue from the bars.
+clip(556, 558, BLACK, { blend: "replace", name: "The switch" });
+clip(558, 590, night(0.55) * 0.6 + burst(gradient("#ffffff", "#7fb8ff", "#1f3f8a"), centre("bars"), 6, 0.8) * 1.4 + env("remainder") * synth(fract(bar / 8) + 0.2 * rx) * 0.5 * on("windows", "dining"), { name: "Blue flood" });
+// Part two: night.
+clip(590, 632, glow(night, 0.25) + aurora(night, 0.08, 0.7) * 0.6 * (0.4 + env("remainder")) + night1(0.6) + trail(line(cyclic("#cfe8ff", "#5cf2a2"), "piano.pitch", "piano_note", 60, 84, 0.06), 0, 0.85) * on("dining"), { name: "Night: aurora" });
+clip(632, 638, gather(green, centre("bars"), 3) * 1.4, { blend: "add", name: "Hold" });
+clip(638, 718, glow(night, 0.22) + night1(1) + tide(1) * 0.6 + ripple(night, "kick", centre("counter"), 5, 0.3) * 0.5, { name: "Bass drop: tide" });
+clip(638, 644, burst(night, centre("bars"), 4, 1) * 1.3, { blend: "add" });
+clip(718, 758, glow(night, 0.25) + night1(1) + orbit(cyclic("#5cf2a2", "#7fb8ff"), centre("room"), 4, 8, 0.04) * 0.7, { name: "Chorus: orbiting lights" });
+clip(758, 822, glow(night, 0.2) + night1(0.8) + lighthouse(ice, centre("room"), 12, 0.05) * 0.5, { name: "Chorus: cyan beam" });
 clip(822, END, glow(night, 0.15) + singer(ice, 0.9), { fade: [0, 4], name: "Last word" });

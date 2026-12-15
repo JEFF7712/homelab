@@ -7,6 +7,18 @@ import { readdir, readFile } from "node:fs/promises";
 import { timelineId } from "./room-show.mjs";
 import stateside from "./stateside.json" with { type: "json" };
 
+test("pitch signals hold through unvoiced gaps and glide between notes", async () => {
+  const { glide } = await import("./fx-show.js");
+  // A note at 200, a gap, then a note at 100, at 40 fps.
+  const raw = Uint8Array.from([0, 0, 200, 200, 0, 0, 0, 100, 100, 100, 100, 100, 100, 0]);
+  const out = glide(raw, 40);
+  assert.deepEqual(Array.from(out.subarray(0, 2)), [0, 0], "nothing before the first note");
+  assert.ok(out[4] === 200 && out[6] === 200, "the gap holds the last pitch");
+  assert.ok(out[7] < 200 && out[7] > 100, "the next note glides in");
+  assert.ok(out[12] <= 115, "and settles on it within about 150 ms");
+  assert.ok(out[13] > 100 && out[13] <= out[12], "a trailing gap keeps gliding toward the held pitch");
+});
+
 test("on() takes several groups, as a list or as arguments", () => {
   const a = bake(`clip(0, 4, WHITE * 0.3 * on(["windows", "dining"]));`);
   const b = bake(`clip(0, 4, WHITE * 0.3 * on("windows", "dining"));`);
