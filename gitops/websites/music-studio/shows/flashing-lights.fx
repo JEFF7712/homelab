@@ -1,5 +1,5 @@
 // timeline: c29331e118834cc5aa094e56a3f8b4fb22b886660d0ba800eff099a23be88496
-// concept: Hip-hop rig: the strings' melody is drawn at its pitch along the window wall, the synth bass note by note along the counter, kick punches the floor strips, snare slaps the bars, and every sung 'flashing lights' fires a camera flash with two echoes.
+// concept: Hip-hop rig: the synths step across the couch bars like a sequencer, the strings' melody is drawn along the window wall, claps flash the bars on 2 and 4, the synth bass plays along the counter, and every sung 'flashing lights' fires a camera flash with two echoes.
 title("Flashing Lights");
 // Instruments first, hip-hop weight. The kick punches the counter and dining
 // strip, the snare slaps the bars white, hats spark on the windows, the synth
@@ -45,15 +45,30 @@ const bassNotes = (pal, level) => {
 };
 // The rig.
 const kick = (level) => punch(amber, "kick", 7) * on("counter", "dining") * level;
-const clap = (col, level) => slap(col, "snare", 10) * on("bars") * level;
+// The claps land on beats 2 and 4 throughout, so they follow the beat grid
+// (the band-split snare detector misses some of them).
+const clap = (col, level) => {
+  const a = fract(bar * 2 - 0.5) * 1.3;
+  const sweep = bell((1 - u - a * 8) / 0.35);
+  return (col + WHITE * 0.5 * sweep) * exp(-10 * a) * (0.4 + 0.6 * sweep) * on("bars") * level;
+};
+// The synth 16ths step across the couch bars, one bar per note like a
+// sequencer, with a bright spot at the note's pitch height.
+const sequencer = (pal, level) => {
+  const slot = (centre("bars").x - x) / 0.26 + 3.5;
+  const k = count("other_note");
+  const lit = bell((slot - fract(k / 8) * 8) / 0.45);
+  const spot = bell((u - pitchAt("other.pitch", 55, 82)) / 0.12);
+  return pal(fract(k / 8)) * lit * (0.5 + spot) * strength("other_note") * exp(-5 * since("other_note")) * on("bars") * level;
+};
 const hats = (level) => sparkle(WHITE, "hat", 0.07, 14) * on("windows") * level;
 const synthBass = (level) => (bassNotes(sky, level) + bassline(sky, "bass", "bass_note", 0.25) * 0.3 * level) * on("counter");
 const strings = (level) => trail(melodyLine(pop, 1.6), 0, 0.8) * on("windows", "dining") * level;
 const rap = (col, level) => band(col, "vocals.pitch", "vocals", 0.09) * on("bars") * level;
-const rig = (level) => kick(1.2 * level) + clap(rose, level) + hats(0.7 * level) + synthBass(level) + strings(level) + rap(amber, level);
+const rig = (level) => kick(1.2 * level) + clap(rose, level) + hats(0.7 * level) + synthBass(level) + strings(level) + sequencer(pop, 2 * level) + rap(amber, 0.85 * level);
 
 // Intro: synth bass and strings only.
-clip(sec(0), 8, backdrop(0.25) + synthBass(1) + strings(1), { fade: [8, 0], name: "Intro" });
+clip(sec(0), 8, backdrop(0.25) + synthBass(1) + strings(1) + sequencer(pop, 1.2), { fade: [8, 0], name: "Intro" });
 // Hook one: drums arrive; the hook's lyric fires the cameras.
 clip(8, 40, backdrop(0.2) + rig(1), { name: "Hook" });
 clip(8, 40, lights("lyric"), { blend: "add" });
@@ -71,4 +86,4 @@ clip(228, 264, lights("lyric", 1.4), { blend: "add" });
 // Outro: the hook without words, then drums out.
 clip(264, 296, backdrop(0.2) + rig(1), { name: "Outro" });
 clip(264, 296, lights("lyric"), { blend: "add" });
-clip(296, END, backdrop(0.3) + strings(0.9) + synthBass(0.6) + rap(amber, 0.8), { fade: [0, 12], name: "Drums out" });
+clip(296, END, backdrop(0.3) + strings(0.9) + synthBass(0.6) + sequencer(pop, 1) + rap(amber, 0.8), { fade: [0, 12], name: "Drums out" });
