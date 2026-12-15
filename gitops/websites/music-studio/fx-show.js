@@ -427,6 +427,7 @@ function frameState(song, fps) {
     sp: 0,
     dt: 1 / fps,
     env: (name) => envValue(song.envs[name], state.t),
+    envAt: (name, ago) => envValue(song.envs[name], state.t - Math.min(4, Math.max(0, ago || 0))),
     since: (name) => {
       const { times } = song.events[name];
       const k = lastAt(times, state.t);

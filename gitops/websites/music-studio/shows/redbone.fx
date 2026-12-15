@@ -25,11 +25,9 @@ const crown = (pal, rods, reach, turn) => {
 };
 // The dark room between rays, alive with slow UV haze.
 const blacklight = (pal, level) => pal(0.15 + 0.25 * fbm([rx * 3, ry * 2, rz * 3 + t * 0.05], 3)) * level;
-// The falsetto on the bars, climbing with its pitch.
-const falsetto = (level) => {
-  const v = env("vocals");
-  return glow * v * bell((ry - 0.15 - 0.75 * env("vocals.pitch")) * 6) * on("bars") * level;
-};
+// The falsetto's last second and a half of melody drawn across the bars,
+// newest on the right, over its range (F#3 to G5).
+const falsetto = (level) => contour(glow, "vocals.pitch", 54, 79, "vocals", 1.6) * level;
 // Keys and glockenspiel as droplet glints.
 const droplets = (col, level) => col * step(0.9, hash(i, f, count("other"))) * exp(-9 * since("other")) * strength("other") * level;
 // A shadow sector creeping round the room once every few bars.

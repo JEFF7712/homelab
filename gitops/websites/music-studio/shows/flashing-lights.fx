@@ -1,22 +1,22 @@
 // timeline: c29331e118834cc5aa094e56a3f8b4fb22b886660d0ba800eff099a23be88496
-// concept: Hip-hop rig with a palette per section: violet intro, sunset hooks, city-blue and teal-gold verses. Synths step across the bars, claps flash on 2 and 4, camera flashes fire on every 'flashing lights', and the room goes black before the drums arrive and before the last hook.
+// concept: Paparazzi in the Graduation cover's colours only (magenta, pink, sunset orange, two per section): synths step across the bars like a sequencer, claps flash on 2 and 4, camera flashes fire on every 'flashing lights', Kanye's melody is drawn across the bars, and the room goes black before the drums arrive and before the last hook.
 title("Flashing Lights");
 // Instruments first, hip-hop weight. The kick punches the counter and dining
 // strip, the snare slaps the bars white, hats spark on the windows, the synth
 // bass jumps along the counter note by note, the strings and synth play as
 // coloured runs along the window and dining rails, and the voice is a narrow
 // band on the bars. On every sung "flashing lights" a camera flash fires
-// somewhere in the room with two echoes. Each section has its own two- or
-// three-colour palette from the cover's night-to-sunset sky (violet in the
-// intro, sunset in the hooks, city blue and teal-gold in the verses); white is
-// kept for the camera flashes, claps and hats. The room goes black for half a
+// somewhere in the room with two echoes. Colour comes only from the
+// Graduation cover's sky: its magenta, pink and sunset orange, two of them
+// per section; white is kept for the camera flashes, claps and hats. The room goes black for half a
 // beat before the drums arrive and before the last, loudest hook.
 
-// Section palettes, two or three colour families each.
-const dusk = gradient("#3a0ca3", "#9d2ec5", "#ff4fb8");
-const sunset = gradient("#d6246e", "#ff6a3d", "#ffb347");
-const city = gradient("#1d2bd8", "#2d7dff", "#2dd4ff");
-const harbour = gradient("#0b7a75", "#19c3b0", "#ffd166");
+// The cover's colours (the song document's deep, main and bright shades),
+// paired per section.
+const dusk = gradient("#751e83", "#c16acf", "#d761ac");
+const sunset = gradient("#860d63", "#d761ac", "#e8605a", "#ffb5ad");
+const orchid = gradient("#751e83", "#b03fc0", "#f3adfe");
+const ember = gradient("#751e83", "#c94a8a", "#e8605a");
 const flash = hex("#fff6e8");
 
 const backdrop = (pal, level) => pal(clamp(0.3 + 0.5 * ry + 0.4 * (fbm([rx * 3, ry * 2 + t * 0.05, rz * 3], 3) - 0.5))) * (0.4 + 0.6 * ry) * level;
@@ -68,7 +68,8 @@ const sequencer = (pal, level) => {
 const hats = (level) => sparkle(WHITE, "hat", 0.07, 14) * on("windows") * level;
 const synthBass = (pal, level) => (bassNotes(pal, level) + bassline(pal, "bass", "bass_note", 0.25) * 0.3 * level) * on("counter");
 const strings = (pal, level) => trail(melodyLine(pal, 1.6), 0, 0.8) * on("windows", "dining") * level;
-const rap = (col, level) => band(col, "vocals.pitch", "vocals", 0.09) * on("bars") * level;
+// Kanye's verse melody (C#3 to D4) drawn across the bars, newest on the right.
+const rap = (col, level) => contour(col, "vocals.pitch", 48, 64) * level;
 // The rig in a section's palette: low end and voice in its warm end, the
 // synths across it, the claps in its top colour.
 const rig = (pal, level) => kick(pal(0.15), 1.2 * level) + clap(pal(1), level) + hats(0.7 * level) + synthBass(pal, level) + strings(pal, level) + sequencer(pal, 2 * level) + rap(pal(0.7), 0.85 * level);
@@ -79,14 +80,14 @@ clip(7.5, 8, BLACK, { blend: "replace", name: "Dark" });
 // Hook one: the drums arrive with a slam; the hook's lyric fires the cameras.
 clip(8, 40, backdrop(sunset, 0.2) + slam(sunset(0.5), 0, 2.5) * 0.6 + rig(sunset, 1), { name: "Hook" });
 clip(8, 40, lights("lyric"), { blend: "add" });
-// Verses: city blue, then teal and gold; the voice brighter.
-clip(40, 68, backdrop(city, 0.15) + rig(city, 0.95) + rap(WHITE, 0.3), { name: "Verse one" });
-clip(68, 100, backdrop(harbour, 0.15) + rig(harbour, 0.95) + rap(WHITE, 0.3), { name: "Verse one, second half" });
+// Verses: orchid, then magenta into sunset orange; the voice brighter.
+clip(40, 68, backdrop(orchid, 0.15) + rig(orchid, 0.95) + rap(WHITE, 0.3), { name: "Verse one" });
+clip(68, 100, backdrop(ember, 0.15) + rig(ember, 0.95) + rap(WHITE, 0.3), { name: "Verse one, second half" });
 clip(88, 96, lights("hit", 0.6) * 0.6, { blend: "add", name: "Paparazzi" });
 clip(100, 136, backdrop(sunset, 0.2) + rig(sunset, 1.05), { name: "Hook two" });
 clip(100, 136, lights("lyric"), { blend: "add" });
-clip(136, 172, backdrop(city, 0.15) + rig(city, 0.95) + rap(WHITE, 0.3), { name: "Verse two" });
-clip(172, 196, backdrop(harbour, 0.15) + rig(harbour, 1) + rap(WHITE, 0.3), { name: "Verse two, second half" });
+clip(136, 172, backdrop(orchid, 0.15) + rig(orchid, 0.95) + rap(WHITE, 0.3), { name: "Verse two" });
+clip(172, 196, backdrop(ember, 0.15) + rig(ember, 1) + rap(WHITE, 0.3), { name: "Verse two, second half" });
 // Hook three is lighter (the drums thin out); it builds into the last hook.
 clip(196, 227.5, backdrop(dusk, 0.18) + rig(dusk, 1), { name: "Hook three" });
 clip(196, 227.5, lights("lyric", 1.1), { blend: "add" });

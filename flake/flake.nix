@@ -281,6 +281,8 @@
             ++ opsPackages
             ++ (with pkgs; [
               cloud-utils
+              # Decodes album covers for the music-studio song documents.
+              ffmpeg-headless
               glab
               libvirt
               nixos-anywhere

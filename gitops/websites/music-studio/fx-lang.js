@@ -441,7 +441,7 @@ const DOCS = {
   "noise(x, y?, z?) / noise(v)": "smooth gradient noise, 0..1",
   "fbm(v, octaves = 4)": "fractal noise, 0..1",
   "hash(a, b?, c?)": "deterministic pseudo-random 0..1",
-  'env("name")': "loudness envelope 0..1 (vocals, bass, drums, other, all, plus any dense signals)",
+  'env("name", ago = 0)': "loudness envelope 0..1 (vocals, bass, drums, other, all, plus any dense signals); ago reads it that many seconds earlier (0 to 4, may vary per pixel)",
   'since("event") until("event")': "seconds since the last / until the next event (1000 when none)",
   'count("event")': "events since the clip started",
   'strength("event")': "strength 0..1 of the last event",
@@ -1024,11 +1024,17 @@ const BUILTINS = {
     return { type: NUM, js: `$hash(${a.js},${b.js},${c.js})`, constant: values.every((v) => v.constant) };
   },
   env(node, args, scope) {
-    this.arity(node, args, 1, 1, "env");
+    this.arity(node, args, 1, 2, "env");
     const name = this.stringArg(node, scope, args, 0, "env's signal");
     if (!this.envs.includes(name))
       this.error(args[0], `unknown signal '${name}'; available: ${this.envs.join(", ")}`);
-    return this.frameValue(node, scope, "env", name);
+    if (args.length < 2) return this.frameValue(node, scope, "env", name);
+    // An earlier value of the signal, read per pixel. The frame slot is still
+    // registered so the show's used signals (what publish keeps) include it.
+    if (scope?.constOnly) this.error(node, "env(...) changes over time, so a top-level constant cannot use it");
+    this.slot("env", name);
+    const ago = this.number(args[1], scope, "env's delay in seconds");
+    return { type: NUM, js: `$envAt(${JSON.stringify(name)},${ago.js})`, constant: false };
   },
   since: eventBuiltin("since"),
   until: eventBuiltin("until"),
@@ -1282,6 +1288,7 @@ export function compileProgram(units, { groups, centres, envs, events, timing })
   const lets = [
     ...Object.keys(CONTEXT).map((k) => `c_${k}=0`),
     "c_j=0",
+    "$envAt=null",
     ...slots.map((s) => `${s.name}=0`),
   ];
   const source = [
@@ -1397,7 +1404,7 @@ function frameAssignments(used, slots) {
   const values = slots
     .filter((s) => s.kind !== "count")
     .map((s) => `${s.name}=F.${s.kind}(${JSON.stringify(s.arg)});`);
-  return [...frame, ...values].join("");
+  return ["$envAt=F.envAt;", ...frame, ...values].join("");
 }
 function clipAssignments(used, slots) {
   const clip = Object.entries(CONTEXT)

@@ -225,6 +225,26 @@ const bassline = (pal, signal = "bass", event = "beat", width = 0.3) => {
   return pal(clamp(0.3 + 0.7 * v)) * v * v * bell((u - at) / width) * (0.6 + 0.6 * exp(-5 * since(event)));
 };
 
+/// Instrument rig: a voice drawn across the couch bars as its recent melody.
+/// The right-hand bar sings now and each bar to the left a little earlier, so
+/// the line's shape scrolls across the bars; each bar lights at the pitch of
+/// its moment, thicker and brighter when louder. lo and hi are the singer's
+/// range in MIDI notes (the song document lists it per section), spread over
+/// the bar's height (pass "vocals.pitch").
+const contour = (col, pitch, lo = 48, hi = 76, signal = "vocals", seconds = 1.4, width = 0.07) => {
+  const slot = (centre("bars").x - x) / 0.26 + 3.5;
+  const ago = clamp((7 - slot) / 7) * seconds;
+  const v = env(signal, ago);
+  const at = 0.1 + 0.8 * clamp((env(pitch, ago) * 72 + 24 - lo) / (hi - lo));
+  const w = width * (0.6 + 0.9 * v);
+  return col * v * (bell((u - at) / w) + 0.18 * bell((u - at) / (w * 4))) * (1 - 0.5 * ago / seconds) * on("bars");
+};
+
+/// A single band of light passing through the whole room once over the clip,
+/// along a direction (ACROSS, UP, DEPTH or any vector): give it a short clip.
+const pass = (col, dir = ACROSS, width = 0.12) =>
+  col * bell((dot([rx, ry, rz], normalize(dir)) - (cp * 1.6 - 0.3)) / width);
+
 /// Instrument rig: a narrow band that follows any voice or instrument's pitch
 /// signal (e.g. "vocals.pitch") and loudness.
 const band = (col, pitch, signal = "vocals", width = 0.12) =>

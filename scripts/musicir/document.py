@@ -23,7 +23,7 @@ from typing import Any
 
 import numpy as np
 
-from scripts.musicir import instruments, layers, sources
+from scripts.musicir import cover, instruments, layers, sources
 
 MAX_MOMENTS = 30
 TEXT_CHARS = 700
@@ -129,6 +129,7 @@ def overview(song: dict[str, Any]) -> str:
     if song.get("cover"):
         album = (e.get("cover") or {}).get("album") or meta.get("album", "")
         out.append(f"- Cover art ({album}): {song['cover']}")
+        out += cover.lines(song["cover"])
     named = (dis.get("styles") or []) + (mb.get("genres") or [])[:4]
     styles = list({s.lower(): s for s in named}.values())
     if styles:
