@@ -2,11 +2,14 @@
 (gitops/websites/music-studio/fx-*.js: since(name), until(name),
 count(name), strength(name)), beside each song's timeline.
 
-    {"version": 2, "duration": s,
+    {"version": 3, "duration": s,
+     "separation": {"six": "htdemucs_6s" | "bs_roformer_sw",
+                    "drums": "mdx23c_drumsep"},
      "events": {name: [[seconds, strength 0-1], ...]},
      "signals": {"fps": 100, name: "<base64 uint8>"}}
 
-Event names: kick, snare, hat (drum onsets labelled by band), bass, vocal,
+Event names: kick, snare, hat, tom, ride, crash (onsets of the drums stem
+split by DrumSep; drum_hits' band labels where it is unavailable), bass, vocal,
 other (onsets of the four-stem separation; other is everything but drums,
 bass and vocals), guitar, piano, remainder (onsets of the six-stem
 separation; remainder is what is left after guitar and piano, such as
@@ -16,7 +19,9 @@ phrase_end (sung phrases), bar, section, drop, build, stop, surge
 (structure). Times are seconds, sorted, with points of one name closer than
 MERGE_SECONDS joined; no text. Lyric lines are not here: the service has no
 lyrics. Version 2 added the six-stem and note streams and moved
-vocals.pitch to the shared PITCH_RANGE.
+vocals.pitch to the shared PITCH_RANGE; version 3 split the drums (DrumSep)
+and records the separations used: the rich tier's six stems come from
+BS-RoFormer SW instead of htdemucs_6s.
 
 Pure numpy: analyzer.py supplies the envelopes from the demucs stems, so
 these rules run in tests without audio or a GPU.
@@ -29,7 +34,19 @@ from typing import Any
 
 import numpy as np
 
-EVENTS_VERSION = 2
+EVENTS_VERSION = 3
+BASE_SIX = "htdemucs_6s"
+RICH_SIX = "bs_roformer_sw"
+DRUMS = "mdx23c_drumsep"
+# DrumSep's stems and the event names they publish.
+DRUM_PIECES = {
+    "kick": "kick",
+    "snare": "snare",
+    "toms": "tom",
+    "hh": "hat",
+    "ride": "ride",
+    "crash": "crash",
+}
 MERGE_SECONDS = 0.03
 NAME = re.compile(r"^[a-z][a-z0-9_]*$")
 # Drum onsets: a local maximum of the drums stem's onset envelope (within
@@ -91,6 +108,18 @@ def local_maxima(envelope: np.ndarray, fps: float) -> np.ndarray:
         elif envelope[frame] > envelope[kept[-1]]:
             kept[-1] = int(frame)
     return np.array(kept, dtype=int)
+
+
+def stem_hits(envelope: np.ndarray, mask: np.ndarray, fps: float) -> list[list[float]]:
+    """[seconds, strength] at a separated stem's onset peaks (local_maxima)
+    in its audible frames; strength against its 95th percentile."""
+    envelope = np.asarray(envelope, dtype=np.float64)
+    scale = (float(np.percentile(envelope, 95)) if envelope.size else 0.0) or 1.0
+    return [
+        [round(float(f) / fps, 3), round(min(1.0, float(envelope[f]) / scale), 2)]
+        for f in local_maxima(envelope, fps)
+        if mask.size and mask[min(len(mask) - 1, int(f))]
+    ]
 
 
 def drum_hits(
@@ -340,6 +369,7 @@ def document(
     duration: float,
     events: dict[str, list[list[float]]],
     signals: dict[str, Any],
+    separation: dict[str, str] | None = None,
 ) -> dict[str, Any]:
     """The served file, with every name checked against the language."""
     for name in events:
@@ -348,6 +378,7 @@ def document(
     return {
         "version": EVENTS_VERSION,
         "duration": duration,
+        "separation": separation or {},
         "events": {name: merge(points) for name, points in sorted(events.items())},
         "signals": signals,
     }

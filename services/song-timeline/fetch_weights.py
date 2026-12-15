@@ -4,6 +4,9 @@ Runs in the Dockerfile only (the build has network; the pod does not).
 All-In-One's harmonix folds come from a fixed Hugging Face revision;
 demucs' htdemucs (four stems, for allin1) and htdemucs_6s (guitar and piano
 for the event streams) go where torch.hub looks for them under TORCH_HOME.
+separate.py's BS-RoFormer SW and MDX23C DrumSep checkpoints and configs come
+from python-audio-separator's model release and go to a second directory
+(argv[2]), which the Dockerfile copies in layers under 1 GiB.
 """
 
 from __future__ import annotations
@@ -36,8 +39,20 @@ HTDEMUCS = (
 )
 
 
+SEPARATION_BASE = (
+    "https://github.com/nomadkaraoke/python-audio-separator/releases/download/"
+    "model-configs"
+)
+SEPARATION = {
+    "BS-Roformer-SW.ckpt": "24e7d35ee9c64415673d3fd33e06a67cac2c103c5df6267ba1576459c775916e",
+    "BS-Roformer-SW.yaml": "b558996f1e25eb48798bd6502505a5de94c4f966d6edfb1a0420f06cc40b501a",
+    "MDX23C-DrumSep-aufr33-jarredou.ckpt": "d2a4aa53eb584d21eead358a4e66d1882ad182911be018f052b5da73be9096d0",
+    "config_drumsep_mdx23c.yaml": "17d1649a227f841165bdb4c11a42082898192a1ea3ceab7e7e0b9293d6589dd6",
+}
+
+
 def fetch(url: str, digest: str, target: Path) -> None:
-    with urllib.request.urlopen(url, timeout=300) as response:
+    with urllib.request.urlopen(url, timeout=900) as response:
         data = response.read()
     actual = hashlib.sha256(data).hexdigest()
     if actual != digest:
@@ -55,6 +70,9 @@ def main() -> None:
     for url, digest in HTDEMUCS:
         target = models / "torch" / "hub" / "checkpoints" / url.rsplit("/", 1)[1]
         fetch(url, digest, target)
+    separation = Path(sys.argv[2])
+    for name, digest in SEPARATION.items():
+        fetch(f"{SEPARATION_BASE}/{name}", digest, separation / name)
 
 
 if __name__ == "__main__":

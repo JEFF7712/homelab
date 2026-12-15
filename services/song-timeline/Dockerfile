@@ -39,7 +39,7 @@ RUN git init -q /src/madmom \
   && test "$(git -C /src/madmom/madmom/models rev-parse HEAD)" = "$MADMOM_MODELS_COMMIT" \
   && pip wheel --no-cache-dir --no-deps --no-build-isolation -w /wheels /src/madmom
 COPY fetch_weights.py /build/
-RUN python /build/fetch_weights.py /models
+RUN python /build/fetch_weights.py /models /separation
 
 FROM ${PYTHON_BASE}
 RUN apt-get update \
@@ -75,8 +75,13 @@ RUN --mount=type=bind,from=builder,source=/wheels,target=/wheels \
     $(ls /wheels/*.whl | grep -v '/basic_pitch-') \
   && pip install --no-cache-dir --no-index --no-deps /wheels/basic_pitch-*.whl
 COPY --from=builder /models /models
+# One layer per separation checkpoint (0.7 and 0.4 GiB), each under 1 GiB.
+COPY --from=builder /separation/BS-Roformer-SW.ckpt /models/separation/
+COPY --from=builder /separation/MDX23C-DrumSep-aufr33-jarredou.ckpt /models/separation/
+COPY --from=builder /separation/*.yaml /models/separation/
 WORKDIR /app
-COPY timeline.py jobs.py eventstreams.py natten_compat.py analyzer.py server.py /app/
+COPY timeline.py jobs.py eventstreams.py natten_compat.py analyzer.py separate.py server.py /app/
+COPY uvr /app/uvr
 ENV PYTHONUNBUFFERED=1 \
     HOME=/tmp \
     TORCH_HOME=/models/torch \
@@ -84,8 +89,9 @@ ENV PYTHONUNBUFFERED=1 \
     MPLCONFIGDIR=/tmp/matplotlib \
     NUMBA_CACHE_DIR=/tmp/numba
 USER 1000:1000
-# Both event-stream models load offline from the baked files.
-RUN python -c "import basic_pitch.inference, onnxruntime; \
-from demucs.pretrained import get_model; get_model('htdemucs_6s')"
+# The event-stream models load offline from the baked files.
+RUN cd /app && python -c "import basic_pitch.inference, onnxruntime, separate; \
+from demucs.pretrained import get_model; get_model('htdemucs_6s'); \
+separate.Separator.drumsep('cpu'); separate.Separator.roformer('cpu')"
 EXPOSE 8890
 ENTRYPOINT ["python", "/app/server.py"]

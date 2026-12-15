@@ -4,6 +4,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import eventstreams
 import jobs
 
 
@@ -83,6 +84,49 @@ class TestStore(unittest.TestCase):
         self.store.save("a", {"version": 1})
         status = self.store.status()
         self.assertEqual((status.done, status.queued_batch), (1, 2))
+
+
+class TestRich(unittest.TestCase):
+    """A song asked for rich is done only once its events are rich; others
+    keep the cheap tier."""
+
+    def setUp(self) -> None:
+        self.directory = tempfile.TemporaryDirectory()
+        self.path = Path(self.directory.name)
+        self.store = jobs.Store(self.path)
+        for song in ("a", "b"):
+            self.store.save(song, {"version": jobs.SCHEMA_VERSION})
+            self.store.save(song, None, self.events(eventstreams.BASE_SIX))
+
+    def tearDown(self) -> None:
+        self.directory.cleanup()
+
+    @staticmethod
+    def events(six: str) -> dict:
+        return {"version": jobs.EVENTS_VERSION, "separation": {"six": six}}
+
+    def test_asking_rich_reopens_a_cheap_song_until_rich_events_land(self) -> None:
+        self.assertTrue(self.store.done("a"))
+        self.store.ask_now("a", rich=True)
+        self.assertFalse(self.store.done("a"))
+        self.assertTrue(self.store.rich("a"))
+        self.assertFalse(self.store.rich("b"))
+        self.assertEqual(self.store.next(batch_open=False), "a")
+        self.store.save("a", None, self.events(eventstreams.RICH_SIX))
+        self.assertTrue(self.store.done("a"))
+        # Both sets survive a restart.
+        restarted = jobs.Store(self.path)
+        self.assertTrue(restarted.rich("a") and restarted.done("a"))
+
+    def test_rich_batches_backfill_songs_that_have_cheap_events(self) -> None:
+        self.assertEqual(self.store.ask_batch(["a", "b"]), 0)
+        self.assertEqual(self.store.ask_batch(["a"], rich=True), 1)
+        self.assertEqual(self.store.status().queued_backfill, 1)
+        self.assertEqual(self.store.next(batch_open=True), "a")
+        # Cheap events saved later (an old worker) make it pending again.
+        self.store.save("a", None, self.events(eventstreams.RICH_SIX))
+        self.store.save("a", None, self.events(eventstreams.BASE_SIX))
+        self.assertFalse(self.store.done("a"))
 
 
 class TestEvents(unittest.TestCase):

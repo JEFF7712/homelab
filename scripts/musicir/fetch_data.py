@@ -41,7 +41,7 @@ def main(argv: list[str]) -> int:
             (f"/data/timelines/{key}.v2.json", f"{slug}.timeline.json"),
             (f"/data/research/{key}.features.npz", f"{slug}.features.npz"),
             (f"/data/research/{key}.manifest.json", f"{slug}.manifest.json"),
-            (f"/data/timelines/{key}.events.v2.json", f"{slug}.service-events.json"),
+            (f"/data/timelines/{key}.events.v3.json", f"{slug}.service-events.json"),
         ):
             body = pod_file(remote)
             if body:

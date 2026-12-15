@@ -121,6 +121,35 @@ class TestStructure(unittest.TestCase):
         self.assertEqual(made["version"], eventstreams.EVENTS_VERSION)
 
 
+class TestDrumPieces(unittest.TestCase):
+    """DrumSep's stems become events where each piece is loud in the kit."""
+
+    def test_stem_hits_keep_peaks_in_audible_frames(self) -> None:
+        fps = 100.0
+        envelope = np.full(400, 0.01)
+        for frame in (50, 150, 250, 350):
+            envelope[frame] = 1.0
+        mask = np.ones(400, dtype=bool)
+        mask[300:] = False  # bleed: the piece is not playing here
+        found = eventstreams.stem_hits(envelope, mask, fps)
+        self.assertEqual([t for t, _ in found], [0.5, 1.5, 2.5])
+        self.assertTrue(all(0 < s <= 1 for _, s in found))
+
+    def test_the_file_records_its_separations(self) -> None:
+        made = eventstreams.document(
+            1.0,
+            {"crash": [[0.5, 1.0]]},
+            {},
+            {"six": eventstreams.RICH_SIX, "drums": eventstreams.DRUMS},
+        )
+        self.assertEqual(made["version"], eventstreams.EVENTS_VERSION)
+        self.assertEqual(made["separation"]["six"], "bs_roformer_sw")
+        self.assertEqual(
+            sorted(eventstreams.DRUM_PIECES.values()),
+            ["crash", "hat", "kick", "ride", "snare", "tom"],
+        )
+
+
 class TestInstruments(unittest.TestCase):
     """Six-stem onsets and transcribed notes, kept only where the stem is
     really playing."""

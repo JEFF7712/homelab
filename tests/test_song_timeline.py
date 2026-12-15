@@ -14,6 +14,7 @@ sys.path.insert(0, str(SERVICE))
 
 from test_eventstreams import (  # noqa: E402
     TestDrumHits,
+    TestDrumPieces,
     TestInstruments,
     TestPhrases,
     TestStructure,
@@ -22,6 +23,7 @@ from test_jobs import (  # noqa: E402
     TestClaims,
     TestEvents,
     TestLibraryPaths,
+    TestRich,
     TestStore,
     TestVersions,
     TestWindow,
@@ -31,12 +33,14 @@ from test_timeline import TestDrops, TestStems, TestTempo, TestTimeline  # noqa:
 __all__ = [
     "TestClaims",
     "TestDrumHits",
+    "TestDrumPieces",
     "TestInstruments",
     "TestEvents",
     "TestPhrases",
     "TestStructure",
     "TestDrops",
     "TestLibraryPaths",
+    "TestRich",
     "TestStems",
     "TestStore",
     "TestTempo",

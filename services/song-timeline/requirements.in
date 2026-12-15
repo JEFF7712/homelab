@@ -18,3 +18,7 @@ soundfile
 # Dockerfile installs it without dependencies.
 basic-pitch==0.4.0
 onnxruntime
+# The vendored BS-RoFormer (uvr/, from python-audio-separator 0.49.1) and
+# the bounds that release pins.
+beartype>=0.18.5,<0.19
+rotary-embedding-torch>=0.6.1,<0.7

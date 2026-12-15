@@ -4,12 +4,15 @@ GET  /healthz                  liveness
 GET  /status                   queue and store counts
 GET  /timeline?path=<library>  200 timeline, 202 queued (first in line), 404
                                not in the library, 400 bad path
-GET  /events?path=<library>    200 event streams (eventstreams.py), else as
-                               /timeline
-POST /queue {"paths": [...]}   batch songs for the nightly window
-POST /claim                    (server role) 200 {"path", "timeline"} for a
-                               worker (the stored timeline when only events
-                               are missing, else null), or 204
+GET  /events?path=<library>[&rich=1]
+                               200 event streams (eventstreams.py), else as
+                               /timeline; rich=1 asks for the rich tier and
+                               answers 202 until rich events exist
+POST /queue {"paths": [...], "rich": false}
+                               batch songs for the nightly window
+POST /claim                    (server role) 200 {"path", "timeline", "rich"}
+                               for a worker (the stored timeline when only
+                               events are missing, else null), or 204
 POST /result {"path", "timeline", "events" | "error"}
                                (server role) a worker's finished song
 
@@ -103,13 +106,19 @@ def make_handler(
             elif url.path == "/timeline":
                 self._serve(parse_qs(url.query).get("path", [""])[0], store.timeline)
             elif url.path == "/events":
-                self._serve(parse_qs(url.query).get("path", [""])[0], store.events)
+                query = parse_qs(url.query)
+                self._serve(
+                    query.get("path", [""])[0],
+                    store.events,
+                    rich=query.get("rich", ["0"])[0] in ("1", "true"),
+                )
             else:
                 self._send(HTTPStatus.NOT_FOUND, {"error": "unknown endpoint"})
 
-        def _serve(self, raw: str, read: Any) -> None:
+        def _serve(self, raw: str, read: Any, rich: bool = False) -> None:
             """A stored file (timeline or events) for a library path, or 202
-            with the song queued first in line."""
+            with the song queued first in line (rich: until its events are
+            rich)."""
             path = jobs.library_path(LIBRARY, raw)
             if path is None:
                 self._send(
@@ -121,10 +130,10 @@ def make_handler(
                 return
             relative = jobs.relative_key(LIBRARY, path)
             found = read(relative)
-            if found is not None:
+            if found is not None and (not rich or store.done(relative)):
                 self._send(HTTPStatus.OK, found)
                 return
-            store.ask_now(relative)
+            store.ask_now(relative, rich=rich)
             wake.set()
             self._send(HTTPStatus.ACCEPTED, {"status": "queued"})
 
@@ -149,7 +158,11 @@ def make_handler(
                     # worker skips All-In-One and keys events to this one.
                     self._send(
                         HTTPStatus.OK,
-                        {"path": relative, "timeline": store.timeline(relative)},
+                        {
+                            "path": relative,
+                            "timeline": store.timeline(relative),
+                            "rich": store.rich(relative),
+                        },
                     )
                 return
             if worker is None and path == "/result":
@@ -165,8 +178,10 @@ def make_handler(
                 )
                 return
             try:
-                paths = json.loads(self.rfile.read(length))["paths"]
-            except (ValueError, KeyError, TypeError):
+                body = json.loads(self.rfile.read(length))
+                paths = body["paths"]
+                rich = body.get("rich") is True
+            except (ValueError, KeyError, TypeError, AttributeError):
                 self._send(
                     HTTPStatus.BAD_REQUEST, {"error": 'expected {"paths": [...]}'}
                 )
@@ -181,7 +196,7 @@ def make_handler(
                 path = jobs.library_path(LIBRARY, raw) if isinstance(raw, str) else None
                 if path is not None and path.is_file():
                     accepted.append(jobs.relative_key(LIBRARY, path))
-            self._send(HTTPStatus.OK, {"queued": store.ask_batch(accepted)})
+            self._send(HTTPStatus.OK, {"queued": store.ask_batch(accepted, rich=rich)})
             wake.set()
 
         def _result(self) -> None:
@@ -234,11 +249,14 @@ def _device() -> str:
 
 
 def _analyze(
-    relative: str, device: str, known: dict[str, Any] | None = None
+    relative: str,
+    device: str,
+    known: dict[str, Any] | None = None,
+    rich: bool = False,
 ) -> dict[str, Any]:
     import analyzer
 
-    return analyzer.analyze(LIBRARY / relative, relative, WORK, device, known)
+    return analyzer.analyze(LIBRARY / relative, relative, WORK, device, known, rich)
 
 
 def _in_child(function: Any, *args: Any) -> Any:
@@ -263,7 +281,13 @@ def work_loop(store: jobs.Store, wake: threading.Event) -> None:
             continue
         started = time.monotonic()
         try:
-            result = _in_child(_analyze, relative, device, store.timeline(relative))
+            result = _in_child(
+                _analyze,
+                relative,
+                device,
+                store.timeline(relative),
+                store.rich(relative),
+            )
             store.save(relative, result["timeline"], result["events"])
             LOGGER.info("Analysed %s in %.0f s", relative, time.monotonic() - started)
         except Exception:  # noqa: BLE001 - one bad file must not stop the queue
@@ -387,7 +411,13 @@ def worker_main() -> None:
         relative = claimed["path"]
         started = time.monotonic()
         try:
-            analysed = _in_child(_analyze, relative, device, claimed.get("timeline"))
+            analysed = _in_child(
+                _analyze,
+                relative,
+                device,
+                claimed.get("timeline"),
+                bool(claimed.get("rich")),
+            )
             result: dict[str, Any] = {
                 "path": relative,
                 "timeline": analysed["timeline"],
