@@ -113,6 +113,7 @@ from .trackcache import (
     PlaylistSong,
     PlaylistStore,
     TrackCacheStore,
+    flagged_songs,
     track_key,
 )
 
@@ -233,6 +234,9 @@ class DirectorConfig:
     other_players: dict[str, OtherPlayer] = field(default_factory=dict)
     # The song-timeline service (docs/runbooks/song-timeline.md), or None.
     timeline_url: str | None = None
+    # Playlists whose songs get the service's rich tier (a slower, cleaner
+    # separation) for directed shows, by exact name.
+    rich_playlists: tuple[str, ...] = ()
     # The Music Studio room-show player (roomshow.py), or None, and which
     # room output each LedFx virtual it can drive is.
     room_show_url: str | None = None
@@ -1500,10 +1504,20 @@ class Director:
             for song in self.playlists.playlists.get(name, ())
         }
         await self._queue_timelines(list(tracks.keys() | stored))
+        if self.config.rich_playlists:
+            rich, missing = flagged_songs(
+                self.playlists.playlists, self.config.rich_playlists
+            )
+            if missing:
+                _LOGGER.warning(
+                    "rich_playlists names no stored playlist: %s", ", ".join(missing)
+                )
+            await self._queue_timelines(rich, rich=True)
 
-    async def _queue_timelines(self, keys: list[str]) -> None:
+    async def _queue_timelines(self, keys: list[str], rich: bool = False) -> None:
         """Hand the library songs among keys to the timeline service's
-        nightly batch (it skips songs it has already analysed)."""
+        nightly batch (it skips songs it has already analysed); rich asks
+        for the rich tier."""
         if self.config.timeline_url is None:
             return
         paths = [
@@ -1517,14 +1531,15 @@ class Director:
         try:
             async with self._session.post(
                 f"{self.config.timeline_url}/queue",
-                json={"paths": paths},
+                json={"paths": paths, "rich": rich},
                 timeout=QUEUE_TIMEOUT,
             ) as response:
                 body = await response.json(content_type=None)
             _LOGGER.info(
-                "Queued %s of %d library songs for timelines",
+                "Queued %s of %d library songs for %s",
                 (body or {}).get("queued"),
                 len(paths),
+                "rich events" if rich else "timelines",
             )
         except (aiohttp.ClientError, TimeoutError, ValueError) as error:
             _LOGGER.warning("Timeline queue failed: %s", type(error).__name__)

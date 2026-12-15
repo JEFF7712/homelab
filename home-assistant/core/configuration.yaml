@@ -384,6 +384,17 @@ music_director:
   # Song timelines (docs/runbooks/song-timeline.md); while the service is
   # down or a song is missing, Music Mode reacts to the audio instead.
   timeline_url: http://song-timeline.media.svc.cluster.local:8890
+  # Their songs also get the service's rich tier (a slower, cleaner
+  # separation for directed shows; docs/runbooks/song-timeline.md). Exact
+  # playlist names, emoji included.
+  rich_playlists:
+    - Pee
+    - Pee 2
+    - Pee 3
+    - Pee 4
+    - S
+    - "8"
+    - hp
   # Authored Music Studio shows on the strips while Music Room Shows is on
   # (docs/runbooks/shared-music-mode.md#room-shows). Keys are LedFx virtuals.
   room_show:

@@ -93,7 +93,10 @@ Flashing Lights, guitar and piano fall from -30 dB bleed to silence) at
 about 1.2x the song's length. It runs only for songs asked for rich:
 `GET /events?path=...&rich=1` (202 until rich events exist) or
 `POST /queue {"paths": [...], "rich": true}`, for songs a director is
-working on. `rich.json` lists them and `rich_done.json` those whose events
+working on. The nightly playlist run asks for the songs of the playlists
+named in `music_director`'s `rich_playlists`
+(`home-assistant/core/configuration.yaml`; exact names, a missing one is
+logged). `rich.json` lists them and `rich_done.json` those whose events
 are rich. fp16 autocast made RoFormer three times slower on the T600 and
 DrumSep non-finite, so both run in fp32. BS-RoFormer SW's weights carry no
 clear licence (third parties cite CC BY-NC-SA 4.0): private use only, and

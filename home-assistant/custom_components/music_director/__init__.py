@@ -114,6 +114,11 @@ CONFIG_SCHEMA = vol.Schema(
                 vol.Required("library_url"): cv.url,
                 # song-timeline service; without it Music Mode stays reactive.
                 vol.Optional("timeline_url"): cv.url,
+                # Playlists (exact names) whose songs get the timeline
+                # service's rich tier, for shows a director works on.
+                vol.Optional("rich_playlists", default=[]): vol.All(
+                    cv.ensure_list, [cv.string]
+                ),
                 # Music Studio room-show player for the shared strips
                 # (roomshow.py): its URL and each LedFx virtual's output.
                 vol.Optional("room_show"): {
@@ -140,6 +145,7 @@ def _director_config(conf: ConfigType, zone: ConfigType, name: str) -> DirectorC
         ledfx_url=zone["ledfx_url"].rstrip("/"),
         library_url=conf["library_url"].rstrip("/"),
         timeline_url=(conf.get("timeline_url") or "").rstrip("/") or None,
+        rich_playlists=tuple(conf.get("rich_playlists", ())),
         areas=tuple(zone["areas"]),
         effect_select=zone["effect_select"],
         profiles={
