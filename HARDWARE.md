@@ -25,6 +25,10 @@
 - NIC: 1 GbE
 - MAC (unit 1): 00:50:ac:93:01:b0
 - MAC (unit 2): 00:50:ac:93:02:d6
+- Unit 2 (homelab-03) resets its BIOS settings after power loss, so it
+  stays off or fails to boot until boot order and AC power recovery are set
+  again; unit 1 keeps its settings. Suspected dead CMOS coin cell (not yet
+  inspected, 2026-12-15).
 
 ## Dell Wyse 5070 — $32.71
 
