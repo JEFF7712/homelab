@@ -5,7 +5,8 @@ import sys
 import time
 from dataclasses import dataclass
 
-OUTAGE_GRACE_SECONDS = 60
+# Brief outages ride through on battery; the UPS holds the rack for about an hour.
+OUTAGE_GRACE_SECONDS = 600
 LOW_RUNTIME_SECONDS = 300
 POLL_SECONDS = 5
 

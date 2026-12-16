@@ -20,6 +20,12 @@ let
     homelab-02 = "AAAAC3NzaC1lZDI1NTE5AAAAIMdBycmzrCPvWWuHJoySTJNaA2Jm9Tl8K18xaE6PZiuu";
     homelab-03 = "AAAAC3NzaC1lZDI1NTE5AAAAIPaLKiJo7dbQnkXx8xDwng/5sPWFY/hSyrugmH+BMXyC";
   };
+  # Wake-on-LAN targets on VLAN 30, verified from each host's primary interface.
+  computeMacs = [
+    "18:60:24:28:7d:1a" # homelab-01
+    "00:50:ac:93:01:b0" # homelab-02
+    "00:50:ac:93:02:d6" # homelab-03
+  ];
   nasKnownHost = pkgs.writeText "nas-ups-known-hosts" ''
     ${nas} ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILmHU+GOXCzFU9I9gbkcDROg0SZSk0ZfLbrQ4LpV8g/C
   '';
@@ -85,10 +91,13 @@ in
           sandbox
           // restart
           // {
-            ExecStart = "${command} controller ${config.power.ups.package}/bin/upsc ${systemctl} ${pkgs.iproute2}/bin/ss";
+            ExecStart = "${command} controller ${config.power.ups.package}/bin/upsc ${systemctl} ${pkgs.iproute2}/bin/ss ${lib.escapeShellArgs computeMacs}";
             ReadWritePaths = [ "/run/rack-ups-shutdown" ];
             IPAddressDeny = "any";
-            IPAddressAllow = "localhost";
+            IPAddressAllow = [
+              "localhost"
+              "255.255.255.255"
+            ];
           };
       };
     })
@@ -123,6 +132,19 @@ in
         shutdownGracePeriodCriticalPods = "2m";
       };
       services.logind.settings.Login.InhibitDelayMaxSec = "32min";
+      # The NAS wakes compute hosts after an outage; the NIC must arm before poweroff.
+      systemd.services.rack-ups-wake-on-lan = {
+        description = "Arm Wake-on-LAN for UPS outage recovery";
+        wantedBy = [ "multi-user.target" ];
+        after = [ "network-online.target" ];
+        wants = [ "network-online.target" ];
+        serviceConfig = {
+          Type = "oneshot";
+          RemainAfterExit = true;
+          # A NIC without WoL support must not fail the unit and the deploy.
+          ExecStart = "-${pkgs.ethtool}/bin/ethtool -s ${config.homelab.k3s.primaryInterface} wol g";
+        };
+      };
       systemd.services.rack-ups-client-ack = {
         description = "Confirm that Kubernetes and its storage clients have stopped";
         wantedBy = [ "multi-user.target" ];

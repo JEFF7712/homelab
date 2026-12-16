@@ -34,10 +34,20 @@ dashboard uses Prometheus's existing seven days of history.
 ## Emergency shutdown
 
 The `rack-ups-shutdown` controller on `nas-01` requests shutdown after
-60 seconds of valid on-battery readings, or earlier if the UPS reports low
-battery or no more than ten minutes of runtime. A return to utility power
-clears the request. Hosts that have already requested poweroff may complete
-their shutdown and need to be started manually.
+ten minutes of valid on-battery readings, or earlier if the UPS reports low
+battery or no more than 30 minutes of runtime. The rack draws about 10% load
+and the UPS estimates over an hour of runtime, so brief outages ride through
+without any shutdown. A return to utility power clears the request.
+
+Hosts that already requested poweroff finish their shutdown. Their outlets
+never lose power, so BIOS AC-restore does not start them. Instead, when
+utility power returns after a shutdown request, the controller broadcasts
+Wake-on-LAN packets to homelab-01 through homelab-03 every 30 seconds for
+40 minutes, which also reaches a host still draining when power returned.
+`rack-ups-wake-on-lan` arms each compute NIC (`ethtool -s <nic> wol g`) at
+boot. Wake-on-LAN must also be enabled in each host's BIOS; homelab-03 loses
+its BIOS settings on power loss (see `HARDWARE.md`). A host that stays off
+after an outage still needs a manual start.
 
 `rack-ups-client` on homelab-01 through homelab-03 requests a graceful
 kubelet and systemd shutdown. The kubelet can allow up to 30 minutes for
@@ -75,7 +85,7 @@ power state and start any hosts still off, beginning with the NAS.
 
 The `rack-ups-shutdown-dry-run` service polls NUT on `nas-01` every five
 seconds and records its decisions in the system journal. Read the events with
-`journalctl -u rack-ups-shutdown-dry-run`. The service starts a 60-second
+`journalctl -u rack-ups-shutdown-dry-run`. The service starts a ten-minute
 grace period on battery and clears it when utility power returns. Low battery
 or a reported runtime below five minutes skips the grace period. A lost or
 ambiguous UPS reading restarts any pending timer when valid readings return.
