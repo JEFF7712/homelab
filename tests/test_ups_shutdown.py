@@ -9,21 +9,64 @@ from flake.modules.ups_shutdown_dry_run import Sample
 
 ONLINE = Sample(frozenset({"OL"}), 2700)
 BATTERY = Sample(frozenset({"OB"}), 2600)
+GRACE = ups.OUTAGE_GRACE_SECONDS
 
 
 class OutageTests(unittest.TestCase):
     def test_grace_requires_continuous_readings_and_online_clears_outage(self) -> None:
         state = ups.Outage()
         self.assertEqual(state.observe(BATTERY, 0), "waiting")
-        self.assertEqual(state.observe(BATTERY, 59), "waiting")
-        self.assertEqual(state.observe(None, 60), "waiting")
-        self.assertEqual(state.observe(BATTERY, 61), "waiting")
-        token = state.observe(BATTERY, 121)
+        self.assertEqual(state.observe(BATTERY, GRACE - 1), "waiting")
+        self.assertEqual(state.observe(None, GRACE), "waiting")
+        self.assertEqual(state.observe(BATTERY, GRACE + 1), "waiting")
+        token = state.observe(BATTERY, 2 * GRACE + 1)
         self.assertRegex(token, ups.OUTAGE_ID)
-        self.assertEqual(state.observe(None, 122), "waiting")
-        self.assertEqual(state.observe(BATTERY, 123), token)
-        self.assertEqual(state.observe(ONLINE, 124), "online")
-        self.assertEqual(state.observe(BATTERY, 125), "waiting")
+        self.assertEqual(state.observe(None, 2 * GRACE + 2), "waiting")
+        self.assertEqual(state.observe(BATTERY, 2 * GRACE + 3), token)
+        self.assertEqual(state.observe(ONLINE, 2 * GRACE + 4), "online")
+        self.assertEqual(state.observe(BATTERY, 2 * GRACE + 5), "waiting")
+
+    def test_brief_outage_rides_through_without_shutdown_or_wake(self) -> None:
+        state = ups.Outage()
+        # The 2026-12-15 outage lasted about 270 seconds at 68 minutes runtime.
+        self.assertEqual(state.observe(Sample(frozenset({"OB"}), 4000), 0), "waiting")
+        self.assertEqual(state.observe(Sample(frozenset({"OB"}), 3700), 270), "waiting")
+        self.assertEqual(state.observe(ONLINE, 275), "online")
+        self.assertFalse(state.wake_due(276))
+
+    def test_power_return_after_request_wakes_compute_until_window_ends(
+        self,
+    ) -> None:
+        state = ups.Outage()
+        state.observe(BATTERY, 0)
+        self.assertRegex(state.observe(BATTERY, GRACE), ups.OUTAGE_ID)
+        self.assertFalse(state.wake_due(GRACE + 1))
+        state.observe(ONLINE, 1000)
+        self.assertTrue(state.wake_due(1000))
+        self.assertFalse(state.wake_due(1000 + ups.WAKE_INTERVAL - 1))
+        self.assertTrue(state.wake_due(1000 + ups.WAKE_INTERVAL))
+        state.observe(ONLINE, 1100)
+        self.assertTrue(state.wake_due(1000 + ups.WAKE_WINDOW - 1))
+        self.assertFalse(state.wake_due(1000 + ups.WAKE_WINDOW))
+
+    def test_new_outage_cancels_pending_wake(self) -> None:
+        state = ups.Outage(token="a" * 32, dispatched_at=0)
+        state.observe(ONLINE, 10)
+        state.observe(BATTERY, 20)
+        self.assertFalse(state.wake_due(21))
+
+    def test_low_runtime_dispatches_before_compute_drain_outlasts_battery(
+        self,
+    ) -> None:
+        state = ups.Outage()
+        self.assertEqual(
+            state.observe(Sample(frozenset({"OB"}), ups.CLIENT_URGENT_RUNTIME + 1), 0),
+            "waiting",
+        )
+        self.assertRegex(
+            state.observe(Sample(frozenset({"OB"}), ups.CLIENT_URGENT_RUNTIME), 5),
+            ups.OUTAGE_ID,
+        )
 
     def test_storage_confirmation_allows_early_nas_shutdown_only_on_battery(
         self,
@@ -57,6 +100,13 @@ class OutageTests(unittest.TestCase):
 
 
 class CoordinationTests(unittest.TestCase):
+    def test_magic_packet_repeats_the_mac_after_a_sync_stream(self) -> None:
+        packet = ups.magic_packet("00:50:ac:93:02:d6")
+        self.assertEqual(packet[:6], b"\xff" * 6)
+        self.assertEqual(packet[6:], bytes.fromhex("0050ac9302d6") * 16)
+        with self.assertRaises(ValueError):
+            ups.magic_packet("00:50:ac:93:02")
+
     def test_acknowledgements_are_bound_to_the_current_outage_and_host(self) -> None:
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

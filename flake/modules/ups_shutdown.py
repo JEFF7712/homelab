@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import socket
 import subprocess
 import sys
 import tempfile
@@ -35,9 +36,14 @@ TOKEN = CLIENT_STATE / "token"
 TIMERS = CLIENT_STATE / "timers"
 POLL = 5
 FRESHNESS = 20
-CLIENT_URGENT_RUNTIME = 600
+# Compute drains may take up to 34 minutes before the NAS reserve.
+CLIENT_URGENT_RUNTIME = 1800
 NAS_RESERVE = 300
 DISPATCH_WINDOW = 15
+# Compute outlets stay powered, so BIOS AC-restore never fires. Repeat wake
+# packets long enough to reach a host still draining when power returned.
+WAKE_WINDOW = 2400
+WAKE_INTERVAL = 30
 OUTAGE_ID = re.compile(r"[0-9a-f]{32}")
 
 
@@ -75,16 +81,25 @@ class Outage:
     first_battery: float | None = None
     token: str = ""
     dispatched_at: float | None = None
+    wake_until: float | None = None
+    woken_at: float | None = None
 
     def observe(self, sample: Sample | None, now: float) -> str:
         if sample is None:
             self.first_battery = None
             return "waiting"
         if "OL" in sample.flags:
+            if self.token:
+                self.wake_until = now + WAKE_WINDOW
+                self.woken_at = None
+                log(
+                    "Utility power restored after a shutdown request. Waking compute hosts."
+                )
             self.first_battery = None
             self.token = ""
             self.dispatched_at = None
             return "online"
+        self.wake_until = None
         if self.first_battery is None:
             self.first_battery = now
         runtime = sample.runtime_seconds
@@ -98,6 +113,15 @@ class Outage:
             self.dispatched_at = now
             log("On battery. Requested compute shutdown and backup quiescence.")
         return self.token or "waiting"
+
+    def wake_due(self, now: float) -> bool:
+        if self.wake_until is None or now >= self.wake_until:
+            self.wake_until = None
+            return False
+        if self.woken_at is not None and now - self.woken_at < WAKE_INTERVAL:
+            return False
+        self.woken_at = now
+        return True
 
     def nas_reason(self, sample: Sample, now: float, ready: bool) -> str:
         if not self.token or "OB" not in sample.flags:
@@ -121,11 +145,27 @@ def acknowledgements(token: str) -> bool:
     return all(read(ACKS / host) == token for host in CLIENTS)
 
 
+def magic_packet(mac: str) -> bytes:
+    address = bytes.fromhex(mac.replace(":", ""))
+    if len(address) != 6:
+        raise ValueError(f"invalid MAC address {mac!r}")
+    return b"\xff" * 6 + address * 16
+
+
+def wake(macs: tuple[str, ...]) -> None:
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        for mac in macs:
+            sock.sendto(magic_packet(mac), ("255.255.255.255", 9))
+
+
 def nfs_idle(ss: str) -> bool:
     return not run(ss, "-Htn", "state", "established", "( sport = :2049 )")
 
 
-def controller(upsc: str, systemctl: str, ss: str) -> None:
+def controller(upsc: str, systemctl: str, ss: str, *macs: str) -> None:
+    for mac in macs:
+        magic_packet(mac)
     outage = Outage()
     last_status = ""
     # /run is cleared each boot. A service restart during an outage keeps its ID.
@@ -151,6 +191,11 @@ def controller(upsc: str, systemctl: str, ss: str) -> None:
             write_atomic(STATE / "outage", outage.token)
             previous = outage.token
         write_atomic(STATUS, f"{now} {status}")
+        if outage.wake_due(now):
+            try:
+                wake(macs)
+            except OSError as exc:
+                log(f"Could not send wake packets: {exc}")
 
         if OUTAGE_ID.fullmatch(status) and sample is not None:
             ready = False
