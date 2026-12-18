@@ -39,7 +39,7 @@ cp services/led-matrix/firmware/result-uf2/pico_w_hub75_receiver.uf2 /run/media/
 
 `/dev/ttyACM0` is the console: `STATUS`, `WIFI <ssid>\t<password>`, `CLEAR_WIFI`, `BOOTSEL`, and a `STATS` line every 5 s (`fps`, `incomplete`, `refresh_hz`, `kbps`, `hw_bright`, `rssi`, `tcp_rexmit`, `tcp_drop`, `wifi_reconnects`).
 
-**Deploy order:** when the TCP handshake changes, ship the host first. The host accepts `R565`, `R888`, `R889`, and `R890`; an older host rejects a newer greeting and the panel falls back to its standby screen.
+**Deploy order:** when the TCP handshake changes, ship the host first. The host accepts `R565`, `R888`, `R889`, and `R890`; an older host rejects a newer greeting and the panel stays dark. Boot, Wi-Fi changes and 30 seconds without frames never display status text. Check the IP with USB `STATUS`.
 
 ## 2. CircuitPython 10.3.1 Fallback (`circuitpython/`)
 

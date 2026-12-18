@@ -165,6 +165,18 @@ class TestBedroomBluetoothBridge(unittest.TestCase):
         self.assertIn("../../modules/bedroom-bluetooth.nix", host_content)
         self.assertIn("homelab.bedroomBluetooth.enable = true", host_content)
 
+    def test_nas_does_not_retry_or_connect_profiles_on_startup(self) -> None:
+        host = NAS_HOST.read_text(encoding="utf-8")
+        self.assertIn("ReconnectAttempts = 0;", host)
+        self.assertEqual(
+            [
+                line.strip()
+                for line in host.splitlines()
+                if "bluez5.auto-connect" in line
+            ],
+            ['actions.update-props."bluez5.auto-connect" = [ ];'],
+        )
+
     def test_home_assistant_configuration(self) -> None:
         core_raw = CORE_YAML.read_text(encoding="utf-8")
         core_data = yaml.load(core_raw, Loader=DuplicateKeySafeLoader)

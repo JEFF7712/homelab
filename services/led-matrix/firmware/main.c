@@ -94,53 +94,6 @@ static uint32_t gamma_planes_hi[256];
 static uint8_t canvas_rgb[RGB888_BYTES];
 static bool canvas_valid = false;
 
-// --- Minimal 5x7 Font for Standby Screen ---
-typedef struct {
-    char ch;
-    uint8_t col[5];
-} glyph5x7_t;
-
-static const glyph5x7_t font5x7[] = {
-    {' ', {0x00, 0x00, 0x00, 0x00, 0x00}},
-    {'.', {0x00, 0x60, 0x60, 0x00, 0x00}},
-    {':', {0x00, 0x36, 0x36, 0x00, 0x00}},
-    {'-', {0x08, 0x08, 0x08, 0x08, 0x08}},
-    {'/', {0x20, 0x10, 0x08, 0x04, 0x02}},
-    {'0', {0x3E, 0x51, 0x49, 0x45, 0x3E}},
-    {'1', {0x00, 0x42, 0x7F, 0x40, 0x00}},
-    {'2', {0x42, 0x61, 0x51, 0x49, 0x46}},
-    {'3', {0x21, 0x41, 0x45, 0x4B, 0x31}},
-    {'4', {0x18, 0x14, 0x12, 0x7F, 0x10}},
-    {'5', {0x27, 0x45, 0x45, 0x45, 0x39}},
-    {'6', {0x3C, 0x4A, 0x49, 0x49, 0x30}},
-    {'7', {0x01, 0x71, 0x09, 0x05, 0x03}},
-    {'8', {0x36, 0x49, 0x49, 0x49, 0x36}},
-    {'9', {0x06, 0x49, 0x49, 0x29, 0x1E}},
-    {'A', {0x7E, 0x11, 0x11, 0x11, 0x7E}},
-    {'B', {0x7F, 0x49, 0x49, 0x49, 0x36}},
-    {'C', {0x3E, 0x41, 0x41, 0x41, 0x22}},
-    {'D', {0x7F, 0x41, 0x41, 0x22, 0x1C}},
-    {'E', {0x7F, 0x49, 0x49, 0x49, 0x41}},
-    {'F', {0x7F, 0x09, 0x09, 0x09, 0x01}},
-    {'G', {0x3E, 0x41, 0x49, 0x49, 0x7A}},
-    {'H', {0x7F, 0x08, 0x08, 0x08, 0x7F}},
-    {'I', {0x00, 0x41, 0x7F, 0x41, 0x00}},
-    {'K', {0x7F, 0x08, 0x14, 0x22, 0x41}},
-    {'L', {0x7F, 0x40, 0x40, 0x40, 0x40}},
-    {'M', {0x7F, 0x02, 0x0C, 0x02, 0x7F}},
-    {'N', {0x7F, 0x04, 0x08, 0x10, 0x7F}},
-    {'O', {0x3E, 0x41, 0x41, 0x41, 0x3E}},
-    {'P', {0x7F, 0x09, 0x09, 0x09, 0x06}},
-    {'R', {0x7F, 0x09, 0x19, 0x29, 0x46}},
-    {'S', {0x46, 0x49, 0x49, 0x49, 0x31}},
-    {'T', {0x01, 0x01, 0x7F, 0x01, 0x01}},
-    {'U', {0x3F, 0x40, 0x40, 0x40, 0x3F}},
-    {'V', {0x1F, 0x20, 0x40, 0x20, 0x1F}},
-    {'W', {0x3F, 0x40, 0x38, 0x40, 0x3F}},
-    {'X', {0x63, 0x14, 0x08, 0x14, 0x63}},
-    {'Y', {0x07, 0x08, 0x70, 0x08, 0x07}},
-};
-
 static uint32_t simple_crc32(const void *data, size_t len) {
     const uint8_t *p = (const uint8_t *)data;
     uint32_t crc = 0xFFFFFFFFu;
@@ -397,55 +350,12 @@ static void publish_rgb565_frame(const uint8_t *rgb565) {
     publish_rgb888_frame(canvas_rgb, 255);
 }
 
-// --- Standby Screen Renderer (reuses canvas_rgb when idle to save 12 KiB SRAM) ---
-static void draw_char(int x, int y, char c, uint8_t r, uint8_t g, uint8_t b) {
-    if (c >= 'a' && c <= 'z') {
-        c = (char)(c - 'a' + 'A');
-    }
-    const uint8_t *cols = font5x7[0].col;
-    for (size_t i = 0; i < sizeof(font5x7) / sizeof(font5x7[0]); ++i) {
-        if (font5x7[i].ch == c) {
-            cols = font5x7[i].col;
-            break;
-        }
-    }
-    for (int cx = 0; cx < 5; ++cx) {
-        uint8_t bits = cols[cx];
-        for (int cy = 0; cy < 7; ++cy) {
-            if (bits & (1u << cy)) {
-                int px = x + cx;
-                int py = y + cy;
-                if (px >= 0 && px < PANEL_WIDTH && py >= 0 && py < PANEL_HEIGHT) {
-                    size_t idx = (size_t)((py * PANEL_WIDTH + px) * 3);
-                    canvas_rgb[idx + 0] = r;
-                    canvas_rgb[idx + 1] = g;
-                    canvas_rgb[idx + 2] = b;
-                }
-            }
-        }
-    }
-}
-
-static void draw_text_centered(int y, const char *text, uint8_t r, uint8_t g, uint8_t b) {
-    int len = (int)strlen(text);
-    int width = len > 0 ? (len * 6 - 1) : 0;
-    int x = (PANEL_WIDTH - width) / 2;
-    if (x < 1) {
-        x = 1;
-    }
-    for (int i = 0; i < len; ++i) {
-        draw_char(x + i * 6, y, text[i], r, g, b);
-    }
-}
-
-static void render_standby_screen(const char *ip_text) {
+// Keep boot and stream loss dark even when the host and its clock are offline.
+// Network diagnostics are available via STATUS on the USB console.
+static void blank_panel(void) {
     canvas_valid = false;
     memset(canvas_rgb, 0, sizeof(canvas_rgb));
-    draw_text_centered(6, "LED MATRIX", 0, 229, 255);
-    draw_text_centered(19, "STANDBY", 0, 255, 180);
-    draw_text_centered(34, ip_text, 148, 163, 184);
-    draw_text_centered(49, "R890 :9999", 100, 116, 139);
-    publish_rgb888_frame(canvas_rgb, 179);
+    publish_rgb888_frame(canvas_rgb, 255);
 }
 
 // --- Core 1 Zero-Spin Dual-SM PIO + Whole-Frame DMA Engine (Isolated on PIO1) ---
@@ -1077,7 +987,7 @@ int main(void) {
 
     init_panel_registers();
     load_wifi_credentials();
-    render_standby_screen(active_ssid[0] ? "CONNECTING..." : "USB READY");
+    blank_panel();
 
     multicore_launch_core1(core1_scanout_entry);
 
@@ -1120,9 +1030,6 @@ int main(void) {
                     if (!wifi_up || strcmp(ip_str, next_ip) != 0) {
                         snprintf(ip_str, sizeof(ip_str), "%s", next_ip);
                         wifi_up = true;
-                        if (!in_stream_mode) {
-                            render_standby_screen(ip_str);
-                        }
                         console_printf("Wi-Fi connected. IP: %s\r\n", ip_str);
                     }
                 }
@@ -1131,9 +1038,6 @@ int main(void) {
                     wifi_up = false;
                     wifi_reconnects++;
                     snprintf(ip_str, sizeof(ip_str), "RECONNECTING");
-                    if (!in_stream_mode) {
-                        render_standby_screen(ip_str);
-                    }
                 }
                 if (active_ssid[0] != '\0' &&
                     (force_wifi_reconnect || last_wifi_try_us == 0 ||
@@ -1153,7 +1057,7 @@ int main(void) {
         now = time_us_64();
         if (in_stream_mode && now > last_frame_us && (now - last_frame_us) > 30000000ULL) {
             in_stream_mode = false;
-            render_standby_screen(ip_str);
+            blank_panel();
         }
 
         if (now > stats_start_us && (now - stats_start_us) >= 5000000ULL) {
