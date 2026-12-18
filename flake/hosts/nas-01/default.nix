@@ -200,8 +200,9 @@
       };
       Policy = {
         AutoEnable = true;
-        ReconnectAttempts = 7;
-        ReconnectIntervals = "1, 2, 4, 8, 16, 32, 64";
+        # This adapter only serves the bedroom Bose. Each retry can chime.
+        # HA connects explicitly on request and before wake-up music.
+        ReconnectAttempts = 0;
       };
     };
   };
@@ -224,6 +225,17 @@
         "10-bluetooth-priorities" = {
           "monitor.bluez.rules" = [
             {
+              # Leave the Bose alone when WirePlumber restarts overnight.
+              matches = [
+                {
+                  "device.name" = "bluez_card.${
+                    builtins.replaceStrings [ ":" ] [ "_" ] config.homelab.bedroomBluetooth.mac
+                  }";
+                }
+              ];
+              actions.update-props."bluez5.auto-connect" = [ ];
+            }
+            {
               matches = [
                 { "node.name" = "~bluez_output.*"; }
               ];
@@ -236,11 +248,6 @@
               };
             }
           ];
-        };
-        "11-bluetooth-policy" = {
-          "monitor.bluez.properties" = {
-            "bluez5.auto-connect" = [ "a2dp_sink" ];
-          };
         };
       };
     };

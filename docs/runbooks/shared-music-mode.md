@@ -709,6 +709,12 @@ album pins, so a pin set in either room shows in both.
 | Controls | `light.music_mode_colour`, ... | `light.bedroom_music_mode_colour`, `_pin`, `number.bedroom_music_mode_brightness`, `select.bedroom_music_mode_effect_pin`, `switch.bedroom_music_mode_drop_flash`, `_ledfx_manual`, `input_select.bedroom_music_mode_effect`, `input_select.bedroom_music_mode_matrix_effect` |
 | Toggles | `input_boolean.music_mode_<area>` | `input_boolean.bedroom_music_mode_led_strip`, `_matrix`, `_desk_lamp`, `_floor_lamp` |
 
+The NAS skips automatic Bose reconnection after link loss or an audio service
+restart to avoid repeated connection tones during overnight maintenance.
+Use **Connect Bedroom Speaker** in Home Assistant after a dropout. Morning
+music requests a connection automatically. Check `bluetoothctl info E4:58:BC:10:CA:C9`
+on nas-01 before testing a connection, which can sound a tone.
+
 Differences from the shared spaces:
 
 - The Adaptive Lighting switch `all_dimmable_lights` also covers shared
