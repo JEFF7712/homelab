@@ -27,6 +27,7 @@ in
     ../../modules/tv-airplay.nix
     ../../modules/jarvis-spectrum.nix
     ../../modules/sendspin-player.nix
+    ../../modules/soundbar-eq.nix
     ../../modules/apollo-ble-bridge.nix
     ../../modules/omarchy-vm.nix
     ../../modules/woodpecker-sandbox.nix
@@ -255,6 +256,14 @@ in
   homelab.sendspin-player = {
     enable = true;
     name = "Homelab 05 Speaker";
+  };
+
+  # Adjustable EQ in front of the optical output, controlled from Home
+  # Assistant (presets and per-band sliders); see docs/runbooks/jarvis-voice.md.
+  homelab.soundbar-eq = {
+    enable = true;
+    outputNode = "alsa_output.usb-Generic_USB_SPDIF_Adapter_202110200032-00.analog-stereo";
+    passwordFile = config.sops.secrets.mosquitto-roku-bridge-password.path;
   };
 
   homelab.kiosk = {

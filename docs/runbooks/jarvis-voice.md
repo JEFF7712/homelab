@@ -923,7 +923,8 @@ still cycles states.
   priority 3000; onboard fallback at 1000, QuadCast headphone jack at 500).
   Optical needs no video clock, so there is no HDMI clock daemon and no ELD
   to repopulate. Check `wpctl status` on `homelab-05` as the kiosk user: the
-  default sink (`*`) must be `USB SPDIF Adapter Analog Stereo`. If the adapter
+  default sink (`*`) must be `Soundbar EQ`, playing into `USB SPDIF Adapter
+  Analog Stereo` ([soundbar EQ](soundbar-eq.md)). If the adapter
   is missing, reseat USB (card `Adapter` in `/proc/asound/cards`) and confirm
   the soundbar input is set to optical. `satellite-alsa-restore.service`
   unmutes the QuadCast `Mic` ALSA control when that card is present.

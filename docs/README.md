@@ -84,6 +84,7 @@ evidence from that time, not permanent health or capacity guarantees.
 - [uwagent events key and grade refresh](runbooks/uwagent.md)
 - [Roku Bulb Bridge Architecture](runbooks/roku-bridge-architecture.md)
 - [Shared music mode](runbooks/shared-music-mode.md)
+- [Soundbar EQ](runbooks/soundbar-eq.md)
 - [Song timelines](runbooks/song-timeline.md)
 - [Canvas cache and MCP server](runbooks/canvas.md)
 - [Shared inference server](runbooks/inference.md)
