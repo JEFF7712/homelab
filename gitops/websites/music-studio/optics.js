@@ -56,6 +56,7 @@ export function optics(renderer, scene, camera) {
       size: { value: new T.Vector2() },
       lens: { value: mip.map((m) => m.texture) },
       planes: { value: new T.Vector2(camera.near, camera.far) },
+      cinema: { value: false },
       strength: { value: 1 },
       scale: { value: 1 },
       exposure: { value: 1 },
@@ -64,6 +65,7 @@ export function optics(renderer, scene, camera) {
  uniform sampler2D image,depthMap,lens[5];
  uniform vec2 size,planes;
  uniform float strength,scale,exposure;
+ uniform bool cinema;
  float depthAt(vec2 uv){
    float z=texture2D(depthMap,uv).r;
    return planes.x*planes.y/(planes.y-z*(planes.y-planes.x));
@@ -96,6 +98,23 @@ export function optics(renderer, scene, camera) {
  }
  void main(){
    vec3 c=texture2D(image,v).rgb;
+   // Stabilize sparse shadow taps on flat surfaces. Depth breaks, high
+   // contrast grain and bright diffuser edges reject neighbouring samples.
+   if(cinema){
+     float z=depthAt(v);
+     float sigma=.004+.18*max(c.r,max(c.g,c.b));
+     vec3 sum=c*2.;
+     float weights=2.;
+     for(int i=0;i<4;i++){
+       vec2 uv=v+vec2(i<2?-1.:1.,i%2==0?-1.:1.)*.78/size;
+       vec3 tap=texture2D(image,uv).rgb;
+       vec3 diff=(tap-c)/sigma;
+       float w=(1.-smoothstep(.003,.012,abs(depthAt(uv)-z)/z))/(1.+dot(diff,diff));
+       sum+=w*tap;
+       weights+=w;
+     }
+     c=sum/weights;
+   }
    vec3 bloom=.22*texture2D(lens[0],v).rgb+.29*texture2D(lens[1],v).rgb
     +.28*texture2D(lens[2],v).rgb+.25*texture2D(lens[3],v).rgb+.2*texture2D(lens[4],v).rgb;
    float vignette=1.-.32*dot(v-.5,v-.5);
@@ -131,6 +150,7 @@ export function optics(renderer, scene, camera) {
     quad.material = finish;
     finish.uniforms.scale.value =
       0.5 * size.y * camera.projectionMatrix.elements[5];
+    finish.uniforms.cinema.value = cinema;
     finish.uniforms.strength.value = strength;
     finish.uniforms.exposure.value = exposure;
     renderer.setRenderTarget(null);

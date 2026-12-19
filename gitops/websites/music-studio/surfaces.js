@@ -220,6 +220,45 @@ function stone() {
 // Yield between maps so the page keeps painting while they are woven. Nothing
 // else draws from random() until this resolves, so the sequence is unchanged.
 const breathe = () => new Promise((resolve) => setTimeout(resolve));
+// Linear material data. Red stores relief and green stores microfacet
+// roughness. Share one packed texture across every tint of a finish.
+function finish(map, kind, roughness) {
+  const size = map.image.width,
+    ctx = canvas(size);
+  ctx.drawImage(map.image, 0, 0);
+  const pixels = ctx.getImageData(0, 0, size, size),
+    data = pixels.data;
+  const timber = kind === "floor" || kind === "wood";
+  const cloth = ["fabric", "knit", "velvet", "rug"].includes(kind);
+  let mean = 0;
+  for (let i = 0; i < data.length; i += 4) mean += data[i];
+  mean /= size * size;
+  for (let y = 0, i = 0; y < size; y++) {
+    const row = Math.cos(((2 * Math.PI * y) / size) * 16);
+    for (let x = 0; x < size; x++, i += 4) {
+      const grain = (data[i] - mean) / 255;
+      // Yarn crosses over and under the warp independently of the rug print.
+      const thread = cloth
+        ? 0.11 *
+          Math.cos((Math.PI * (x + y)) / 2) *
+          Math.sin((Math.PI * (x - y)) / 4)
+        : 0;
+      const relief = kind === "rug" ? thread : grain + thread;
+      data[i] = 128 + 255 * relief;
+      data[i + 1] =
+        255 *
+        (roughness -
+          (timber ? 0.61 : 0.32) * relief +
+          (kind === "floor" ? 0.023 * row : 0));
+      data[i + 2] = 0;
+    }
+  }
+  ctx.putImageData(pixels, 0, 0);
+  const packed = texture(ctx);
+  packed.colorSpace = "";
+  return packed;
+}
+
 export async function surfaces() {
   seed = 71;
   const maps = [];
@@ -241,7 +280,8 @@ export async function surfaces() {
   plaster.fillRect(0, 0, 512, 512);
   grain(plaster, 12);
   const paint = texture(plaster);
-  const cache = new Map();
+  const cache = new Map(),
+    finishes = new Map();
   function material(color, kind = "matte") {
     if (color.isMaterial) return color;
     const key = kind + color;
@@ -252,8 +292,8 @@ export async function surfaces() {
       side: T.DoubleSide,
     });
     const settings = {
-      wood: [oak, 0.4, 1.25, 0.002],
-      floor: [floor, 0.38, 2.65, 0.0018],
+      wood: [oak, 0.51, 1.25, 0.002],
+      floor: [floor, 0.44, 2.65, 0.0018],
       fabric: [cloth, 0.91, 0.38, 0.0011],
       knit: [knit, 0.98, 0.28, 0.003],
       velvet: [velvet, 0.933, 0.435, 0.0015],
@@ -266,9 +306,13 @@ export async function surfaces() {
     if (settings) {
       const [map, roughness, length, bumpScale] = settings;
       m.map = map;
-      m.bumpMap = map;
+      if (map) {
+        if (!finishes.has(kind))
+          finishes.set(kind, finish(map, kind, roughness));
+        m.bumpMap = m.roughnessMap = finishes.get(kind);
+      }
       m.bumpScale = bumpScale;
-      m.roughness = roughness;
+      m.roughness = map ? 1 : roughness;
       m.userData.tile = length;
       m.userData.surface = kind;
       if (kind === "metal") m.metalness = 0.52;
@@ -301,51 +345,104 @@ export function mapped(g, m) {
   return g;
 }
 
+// Prefilter the live linear HDR image before sampling it. Fresnel depends on
+// the eye position at each fragment, including in Walk and off-axis views.
+function mirror(geometry, width, height, finish) {
+  const mirror = new T.Reflector(geometry, {
+    textureWidth: width,
+    textureHeight: height,
+    multisample: 0,
+    clipBias: 0.001,
+  });
+  const target = mirror.getRenderTarget().texture;
+  target.generateMipmaps = true;
+  target.minFilter = T.LinearMipmapLinearFilter;
+  const m = mirror.material;
+  m.vertexShader = `
+    uniform mat4 textureMatrix;
+    varying vec4 projected;
+    varying vec3 eye;
+    varying vec2 local;
+    void main(){
+      projected=textureMatrix*vec4(position,1.);
+      eye=(cameraPosition-(modelMatrix*vec4(position,1.)).xyz)*mat3(modelMatrix);
+      local=position.xy;
+      gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);
+    }`;
+  m.fragmentShader = `
+    uniform sampler2D tDiffuse;
+    varying vec4 projected;
+    varying vec3 eye;
+    varying vec2 local;
+    void main(){
+      vec2 uv=projected.xy/projected.w;
+      float cosine=clamp(normalize(eye).z,0.,1.);
+      float rim=pow(1.-cosine,5.);
+      ${finish}
+    }`;
+  return mirror;
+}
+
 export function reflections(scene, panes) {
-  const glass = new T.Reflector(T.mergeGeometries(panes), {
-    textureWidth: 768,
-    textureHeight: 512,
-    multisample: 0,
-    clipBias: 0.001,
-  });
-  glass.position.z = -2.29;
-  glass.material.fragmentShader = glass.material.fragmentShader.replace(
-    "blendOverlay( base.rgb, color )",
-    "vec3(.004,.009,.021)+.24*base.rgb/(1.+.38*base.rgb)",
+  const glass = mirror(
+    T.mergeGeometries(panes),
+    768,
+    512,
+    `
+    vec3 pane=textureLod(tDiffuse,uv,.65).rgb;
+    // Weaker return from the second glass interface.
+    vec2 offset=.002*normalize(eye).xy;
+    pane=mix(pane,textureLod(tDiffuse,uv+offset,1.6).rgb,.19);
+    gl_FragColor=vec4(vec3(.001,.002,.005)+mix(.091,.66,rim)*pane/(1.+.15*pane),1.);
+  `,
   );
-  glass.material.uniforms.color.value.set(0x0b1020);
-  const tv = new T.Reflector(new T.PlaneGeometry(1.069, 0.58), {
-    textureWidth: 512,
-    textureHeight: 288,
-    multisample: 0,
-    clipBias: 0.001,
-  });
+  glass.position.z = -2.29;
+  const tv = mirror(
+    new T.PlaneGeometry(1.069, 0.58),
+    512,
+    288,
+    `
+    vec3 panel=textureLod(tDiffuse,uv,1.9).rgb;
+    gl_FragColor=vec4(vec3(.001,.001,.002)+mix(.052,.36,rim)*panel/(1.+.24*panel),1.);
+  `,
+  );
   tv.rotation.y = Math.PI / 2;
   tv.position.set(-5.152, 0.74, -0.88);
-  tv.material.fragmentShader = tv.material.fragmentShader.replace(
-    "blendOverlay( base.rgb, color )",
-    "vec3(.002,.003,.006)+.116*base.rgb/(1.+.43*base.rgb)",
+  // Match the flat portion of the Blender walnut top. The transparent
+  // clearcoat leaves the underlying grain, contact shadows and bevel intact.
+  const table = mirror(
+    new T.PlaneGeometry(0.96, 0.96),
+    384,
+    256,
+    `
+    float edge=1.-smoothstep(.458,.479,length(local));
+    if(edge<=0.)discard;
+    vec3 varnish=textureLod(tDiffuse,uv,3.6+cosine).rgb;
+    gl_FragColor=vec4(varnish,edge*mix(.055,.48,rim));
+  `,
   );
-  // Each reflector sees the other surface's backing, never another render pass.
-  for (const [mirror, other] of [
-    [glass, tv],
-    [tv, glass],
-  ]) {
-    const render = mirror.onBeforeRender;
-    mirror.onBeforeRender = function (...args) {
-      const visible = other.visible;
-      other.visible = false;
+  table.rotation.x = -Math.PI / 2;
+  table.position.set(-3.1, 0.492, -0.54);
+  table.material.transparent = true;
+  table.material.depthWrite = false;
+  // Never nest reflection renders. Restore the current quality/daylight state.
+  const mirrors = [glass, tv, table];
+  for (const surface of mirrors) {
+    const render = surface.onBeforeRender;
+    surface.onBeforeRender = function (...args) {
+      const visible = mirrors.map((m) => m.visible);
+      for (const m of mirrors) m.visible = false;
       try {
         render.apply(this, args);
       } finally {
-        other.visible = visible;
+        mirrors.forEach((m, i) => (m.visible = visible[i]));
       }
     };
-    scene.add(mirror);
+    scene.add(surface);
   }
   return (enabled, day) => {
     glass.visible = enabled && !day;
-    tv.visible = enabled;
+    tv.visible = table.visible = enabled;
   };
 }
 
@@ -412,7 +509,7 @@ export function daylight(scene) {
   sun.shadow.mapSize.set(1536, 1536);
   sun.shadow.bias = -0.00025;
   sun.shadow.normalBias = 0.012;
-  sun.shadow.radius = 3;
+  sun.shadow.radius = 5.5;
   scene.add(sun, sun.target);
   const level = { value: 0 };
   const glass = new T.ShaderMaterial({
@@ -443,7 +540,7 @@ export function daylight(scene) {
         vec3 rail = point + ray * ((-2.61-point.z)/min(-.001,ray.z));
         if(abs(rail.y-1.065)<.02 || (rail.y<1.065 && abs(fract(rail.x*7.)-.5)<.06)) exterior=vec3(.045);
       }
-      gl_FragColor=vec4(vec3(.004,.009,.021)+level*exterior,1.);
+      gl_FragColor=vec4(vec3(.001,.002,.005)+level*exterior,1.);
     }`,
   });
   return {

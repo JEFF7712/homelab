@@ -269,6 +269,15 @@ export function installLighting(
   scene.traverse((m) => {
     if (!m.material?.isMeshStandardMaterial) return;
     m.material.onBeforeCompile = (shader) => {
+      const finish = m.material.userData.surface;
+      shader.uniforms.pile = {
+        value:
+          finish === "velvet"
+            ? 1
+            : ["fabric", "knit", "rug"].includes(finish)
+              ? 0.48
+              : 0,
+      };
       shader.uniforms.field = { value: field };
       shader.uniforms.ceilingFill = { value: ceilingFill };
       shader.uniforms.visibilityMap = { value: visibilityMap };
@@ -281,6 +290,7 @@ export function installLighting(
           "#include <project_vertex>\nworld=(modelMatrix*vec4(transformed,1.)).xyz;",
         );
       shader.fragmentShader =
+        "uniform float pile;\n" +
         shaderCode +
         shader.fragmentShader.replace(
           "#include <opaque_fragment>",
@@ -307,10 +317,12 @@ export function installLighting(
        }
        float facing=clamp(dot(normalW,normalize(cameraPosition-world)),0.,1.);
        vec3 sheen=vec3(.0);
-       if(roughnessFactor>.88) {
-         // A small, broad cloth lobe catches light along grazing fibres.
-         float grazing=pow(1.-facing,3.);
-         sheen=(.026+.12*grazing)*spill+.16*grazing*outgoingLight;
+       if(pile>0.) {
+         // The nap returns some incident colour even on dark upholstery.
+         float grazing=pow(1.-facing,2.);
+         vec3 fibre=mix(vec3(1.),sqrt(max(diffuseColor.rgb,vec3(0.))),.36);
+         vec3 incident=spill+reflectedLight.directDiffuse/max(diffuseColor.rgb,vec3(.035));
+         sheen=pile*fibre*(.043+.175*grazing)*incident+.22*grazing*outgoingLight;
        }
        outgoingLight=ao*(outgoingLight+diffuseColor.rgb*spill+sheen+highlights);
        #include <opaque_fragment>
@@ -373,7 +385,10 @@ export function floorContacts(scene) {
         Math.max(1, (spread + Math.max(0, min.y) * 0.48) * scale) +
         "px)";
       c.fillStyle = "rgba(0,0,0," + strength / (1 + min.y * 4) + ")";
-      if (g.type === "CylinderGeometry") {
+      if (
+        g.type === "CylinderGeometry" ||
+        m.userData.name?.startsWith("Bullnose tabletop")
+      ) {
         c.beginPath();
         c.ellipse(x + w / 2, z + h / 2, w / 2, h / 2, 0, 0, Math.PI * 2);
         c.fill();

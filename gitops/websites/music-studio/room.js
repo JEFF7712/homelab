@@ -208,10 +208,6 @@ export async function createRoom({
   }
   box(-5.22, 0.74, -0.88, 0.1, 0.63, 1.12, ink);
   box(-5.16, 0.74, -0.88, 0.012, 0.58, 1.07, surface(0x0b101a, "screen"));
-  for (let n = 0; n < 5; n++)
-    box(-1.21, 0.09 + n * 0.445, -1.87, 0.73, 0.055, 0.68, ink);
-  for (let x of [-1.54, -0.88])
-    for (let z of [-2.16, -1.58]) box(x, 0.93, z, 0.038, 1.85, 0.038, ink);
   disk(-5, 0.02, -1.88, 0.16, 0.04, ink);
   disk(-5, 0.8, -1.88, 0.018, 1.6, ink);
   let shade = disk(-5, 1.61, -1.88, 0.164, 0.25, cream);
@@ -228,7 +224,7 @@ export async function createRoom({
   r.shadowMap.type = T.PCFShadowMap;
   lamp.castShadow = true;
   lamp.shadow.mapSize.set(768, 768);
-  lamp.shadow.radius = 3;
+  lamp.shadow.radius = 7;
   lamp.shadow.bias = -0.004;
   lamp.shadow.normalBias = 0.022;
   shade.castShadow = false;

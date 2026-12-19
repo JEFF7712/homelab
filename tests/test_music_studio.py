@@ -205,6 +205,40 @@ class MusicStudioTests(unittest.TestCase):
             self.assertLess(min(atlas[channel::4]), 125)
             self.assertEqual(max(atlas[channel::4]), 255)
 
+    def test_grey_sectional_turns_at_the_window(self) -> None:
+        blob = gzip.decompress((SITE / "seating.glb.gz").read_bytes())
+        size = struct.unpack_from("<I", blob, 12)[0]
+        model = json.loads(blob[20 : 20 + size])
+        seats = []
+        backs = []
+        for node in model["nodes"]:
+            primitive = model["meshes"][node["mesh"]]["primitives"][0]
+            if model["materials"][primitive["material"]]["name"] != "fabric-fog":
+                continue
+            if node["name"].startswith("seat"):
+                seats.append(node)
+            elif node["name"].startswith("back"):
+                backs.append(node["translation"])
+
+        # The window row and return meet at seat height. Each has a back,
+        # and the open quadrant towards the coffee table stays clear.
+        row = [n for n in seats if n["translation"][2] < -1.36]
+        side = [n for n in seats if n not in row]
+        self.assertTrue(row and side)
+        corner = max(row, key=lambda n: n["translation"][0])
+        adjacent = min(side, key=lambda n: n["translation"][2])
+        x, y, z = corner["translation"]
+        u, v, w = adjacent["translation"]
+        self.assertAlmostEqual(y, v, delta=0.01)
+        self.assertLess(abs(x - u), 0.2)
+        # Side seats turn 90 degrees, so their local width runs along Z.
+        self.assertAlmostEqual(
+            z + corner["scale"][2], w - adjacent["scale"][0], delta=0.025
+        )
+        self.assertTrue(all(n["translation"][0] > -2.3 for n in side))
+        self.assertTrue(any(z < -1.9 for _, _, z in backs))
+        self.assertTrue(any(z > -0.7 for _, _, z in backs))
+
     def test_preview(self) -> None:
         spec = importlib.util.spec_from_file_location("studio", SITE / "server.py")
         assert spec and spec.loader
