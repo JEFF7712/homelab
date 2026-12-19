@@ -200,7 +200,6 @@ def spindle(pos, mat, height, radius, **angles):
 group = collection("seating")
 for x, z, n, d, mat in [
     (-3.69, 1.16, 3, 1, "fabric-pine"),
-    (-2.66, -1.8, 2, -1, "fabric-fog"),
     (-4.13, -1.81, 1, -1, "fabric-linen"),
 ]:
     if n == 1:
@@ -236,22 +235,51 @@ for x, z, n, d, mat in [
             roll=0.018 * sin(j * 4),
         )
     for side in (-1, 1):
-        if n == 3 or side < 0:
-            pad(
-                "arm",
-                mat,
-                (x + side * (0.35 * n + 0.071), 0.414, z),
-                (0.166, 0.533, 0.912),
-            )
+        pad(
+            "arm",
+            mat,
+            (x + side * (0.35 * n + 0.071), 0.414, z),
+            (0.166, 0.533, 0.912),
+        )
         for end in (-1, 1):
             spindle(
                 (x + side * 0.312 * n, 0, z + end * 0.31), "wood-walnut", 0.104, 0.046
             )
 
+
+# One grey sectional. The window run owns the corner. Split the frame at
+# the inside turn so Walk and floor shadows leave the open part of the L clear.
+fog = "fabric-fog"
+turn = -1.362
+outer = -1.414
+front = 0.08
+left = -3.44
+inner = -2.29
+mid = (turn + front) / 2
+span = front - turn
+pad("base", fog, ((left + outer) / 2, 0.22, -1.8), (outer - left, 0.276, 0.876))
+pad("base", fog, ((inner + outer) / 2, 0.22, mid), (outer - inner, 0.276, span + 0.02))
+pad("base", fog, ((left + outer) / 2, 0.606, -2.165), (outer - left, 0.619, 0.182))
+pad("base", fog, (-1.499, 0.606, -1.0), (0.182, 0.619, 2.16))
+pad("arm", fog, (-3.431, 0.414, -1.8), (0.166, 0.533, 0.912))
+for u in (-2.91, -2.03):
+    pad("seat", fog, (u, 0.423, -1.729), (0.888, 0.178, 0.741))
+    pad("back", fog, (u, 0.716, -2.011), (0.88, 0.519, 0.253), pitch=-0.177)
+for z in (mid - span / 4, mid + span / 4):
+    pad("seat", fog, (-1.923, 0.423, z), (0.741, 0.178, span / 2 + 0.008), yaw=pi / 2)
+for z in (-1.49, -0.86, -0.23):
+    pad("back", fog, (-1.67, 0.716, z), (0.63, 0.519, 0.253), pitch=0.177, yaw=pi / 2)
+for x, z in [
+    (-3.32, -2.11),
+    (-3.32, -1.49),
+    (-1.54, -2.11),
+    (-2.16, -1.48),
+    (-1.54, -0.026),
+    (-2.16, -0.026),
+]:
+    spindle((x, 0, z), "wood-walnut", 0.104, 0.046)
+
 group = collection("textiles")
-pad("base", "fabric-fog", (-1.84, 0.219, -0.75), (0.871, 0.287, 1.66))
-pad("seat", "fabric-fog", (-1.86, 0.416, -0.748), (0.866, 0.188, 1.657))
-pad("arm", "fabric-fog", (-1.53, 0.562, -0.73), (0.216, 0.754, 1.8))
 for x, z, a in [(-3.058, -1.664, -0.3), (-2.671, -1.665, 0.278)]:
     pad(
         "pillow",
@@ -264,7 +292,7 @@ for x, z, a in [(-3.058, -1.664, -0.3), (-2.671, -1.665, 0.278)]:
 
 
 def blanket():
-    # Wrap a rippled sheet continuously from the seat over the arm.
+    # Wrap a rippled sheet continuously from the seat over the return back cushions.
     vs, fs = [], []
     n = 52
     for j in range(33):
@@ -277,10 +305,10 @@ def blanket():
                 + 0.019 * sin(16 * u - t)
             )
             if j <= 10:
-                x, y = -1.893 + 0.203 * j / 10, 0.536 + 0.392 * (j / 10) ** 3
+                x, y = -1.982 + 0.162 * j / 10, 0.536 + 0.392 * (j / 10) ** 2
             elif j <= 20:
                 a = pi * (j - 10) / 10
-                x, y = -1.53 - 0.16 * cos(a), 0.928 + 0.099 * sin(a)
+                x, y = -1.595 - 0.225 * cos(a), 0.928 + 0.149 * sin(a)
             else:
                 x, y = (
                     -1.37 + 0.009 * sin(t * 12),
@@ -529,10 +557,6 @@ for pos, size in [
     panel(pos, size, "wood-walnut")
 panel((0.838, 0.445, 1.812), (2.365, 0.89, 0.657), "wood-honey")
 panel((0.876, 0.91, 1.871), (2.09, 0.047, 0.673), "stone-quartz")
-# Add turned feet to the chaise.
-for x in (-2.149, -1.563):
-    for z in (-1.469, -0.026):
-        spindle((x, 0, z), "wood-walnut", 0.107, 0.046)
 
 
 def receiver_map(tree):

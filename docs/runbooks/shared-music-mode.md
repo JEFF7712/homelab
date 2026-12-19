@@ -1326,11 +1326,18 @@ daylight photos, independent of local time and LED output. The photos
 are reference material only and are never served to browsers.
 
 With every light off the room keeps only a faint skylight, so it reads
-near black, in both modes. Studio opens in Lounge. Cinema adds multisample antialiasing, TV and window
-reflections and a higher resolution budget. It is the default with a fine
+near black, in both modes. Studio opens in Lounge. Cinema adds multisample
+antialiasing, a higher resolution budget and live reflections on the TV,
+window glass and walnut coffee table. Each surface samples a filtered
+reflection at a blur level chosen for its finish. Reflections get stronger
+at shallow viewing angles. The mirrors exclude each other to bound the
+cost of each frame. Cinema is the default with a fine
 pointer and floating-point colour targets. When frames run long the renderer
 lowers its pixel budget, falling back to Performance below about half, and
-recovers once frames are fast again. Both use contact shading and bloom.
+recovers once frames are fast again. Both use contact shading, bloom and soft shadow
+filtering for the floor lamp and sunlight. Wood, plaster, stone and fabrics
+use linear relief and roughness maps alongside their colour textures.
+The upholstery also catches light along the pile at grazing angles.
 The room generates its surface maps while the models download, then
 compiles every shader and uploads every texture before the loading veil
 lifts, so the first frames do not stall.
@@ -1371,9 +1378,12 @@ python -m unittest tests.test_music_studio
 ```
 
 Inspect Lounge, Sofa and Bars in Cinema with daylight at zero and again
-at full intensity. Verify the blanket clears the chaise, the sofa touches
-the floor, and the TV and window reflections follow the active camera.
-Use Performance to disable both reflection passes.
+at full intensity. From the green couch, check that the grey sectional
+turns continuously from the windows towards the sideboard, with back
+cushions under the throw. Its two frame sections meet at the corner to
+keep the inside of the L clear for Walk. Verify that the feet touch the
+floor and the TV, window and tabletop reflections follow the camera.
+Performance disables all three reflection passes.
 
 ### Baking reflected LED light
 

@@ -99,7 +99,13 @@ export function dress({ box, add, disk, surface }) {
     }
   }
   books(-3.22, 0.491, -0.55, 2);
-  books(-1.19, 0.565, -1.87, 4);
+  // Keep the shelves in line with the sideboard, clear of the sectional.
+  const shelf = -1.12;
+  for (let n = 0; n < 5; n++)
+    box(shelf, 0.09 + n * 0.445, -1.87, 0.52, 0.055, 0.68, black);
+  for (const x of [shelf - 0.232, shelf + 0.232])
+    for (const z of [-2.16, -1.58]) box(x, 0.93, z, 0.038, 1.85, 0.038, black);
+  books(shelf, 0.565, -1.87, 4);
   books(-2.15, 0.523, 1.37, 2);
   function cup(x, y, z) {
     disk(x, y + 0.05, z, 0.041, 0.1, porcelain);
@@ -141,18 +147,18 @@ export function dress({ box, add, disk, surface }) {
       leaf.rotation.set(b, a, 0, "YXZ");
     }
   }
-  plant(-1.21, 1.899, -1.88, 0.79);
-  plant(-1.23, 1.011, -1.82, 0.67);
+  plant(shelf, 1.899, -1.88, 0.79);
+  plant(shelf, 1.011, -1.82, 0.67);
   plant(-2.17, 0.628, 1.375, 0.56);
   plant(1.23, 1.144, 1.34, 0.64);
   for (const y of [0.12, 1.46])
     for (let i = 0; i < 9; i++) {
       const h = 0.2 + 0.11 * random();
       box(
-        -1.481 + i * 0.054,
+        shelf + (i - 4) * 0.046,
         y + h / 2,
         -1.82,
-        0.05,
+        0.043,
         h,
         0.21,
         [0x666779, 0xae7743, 0xb5ada4, 0x37434f][i % 4],
