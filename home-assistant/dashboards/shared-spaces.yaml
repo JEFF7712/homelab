@@ -448,6 +448,162 @@ views:
                 tap_action:
                   action: perform-action
                   perform_action: script.spotify_add_to_queue
+      # Soundbar EQ: a PipeWire filter on homelab-05 (flake/modules/soundbar-eq.nix)
+      # publishes these entities over MQTT. Moving a slider switches the preset
+      # to Custom; picking a preset moves the sliders.
+      - cards:
+          - type: heading
+            heading: Soundbar EQ
+            icon: mdi:equalizer
+            badges:
+              - type: entity
+                entity: switch.soundbar_eq_enabled
+                show_state: true
+                show_icon: true
+                color: amber
+                tap_action:
+                  action: toggle
+          - type: custom:mushroom-chips-card
+            chips:
+              - type: template
+                content: Flat
+                icon: mdi:minus
+                icon_color: >-
+                  {{ 'amber' if is_state('select.soundbar_eq_preset', 'Flat') else 'disabled' }}
+                tap_action:
+                  action: perform-action
+                  perform_action: select.select_option
+                  target:
+                    entity_id: select.soundbar_eq_preset
+                  data:
+                    option: Flat
+              - type: template
+                content: Less bass
+                icon: mdi:speaker-off
+                icon_color: >-
+                  {{ 'amber' if is_state('select.soundbar_eq_preset', 'Less bass') else 'disabled' }}
+                tap_action:
+                  action: perform-action
+                  perform_action: select.select_option
+                  target:
+                    entity_id: select.soundbar_eq_preset
+                  data:
+                    option: Less bass
+              - type: template
+                content: Dialogue
+                icon: mdi:account-voice
+                icon_color: >-
+                  {{ 'amber' if is_state('select.soundbar_eq_preset', 'Dialogue') else 'disabled' }}
+                tap_action:
+                  action: perform-action
+                  perform_action: select.select_option
+                  target:
+                    entity_id: select.soundbar_eq_preset
+                  data:
+                    option: Dialogue
+              - type: template
+                content: Night
+                icon: mdi:weather-night
+                icon_color: >-
+                  {{ 'amber' if is_state('select.soundbar_eq_preset', 'Night') else 'disabled' }}
+                tap_action:
+                  action: perform-action
+                  perform_action: select.select_option
+                  target:
+                    entity_id: select.soundbar_eq_preset
+                  data:
+                    option: Night
+              - type: template
+                content: Music
+                icon: mdi:music
+                icon_color: >-
+                  {{ 'amber' if is_state('select.soundbar_eq_preset', 'Music') else 'disabled' }}
+                tap_action:
+                  action: perform-action
+                  perform_action: select.select_option
+                  target:
+                    entity_id: select.soundbar_eq_preset
+                  data:
+                    option: Music
+              - type: template
+                content: Bass boost
+                icon: mdi:speaker-wireless
+                icon_color: >-
+                  {{ 'amber' if is_state('select.soundbar_eq_preset', 'Bass boost') else 'disabled' }}
+                tap_action:
+                  action: perform-action
+                  perform_action: select.select_option
+                  target:
+                    entity_id: select.soundbar_eq_preset
+                  data:
+                    option: Bass boost
+          # Response curve from the daemon's own filter maths: 20 Hz to 20 kHz
+          # on a log axis, -12 to +12 dB, before the anti-clipping preamp.
+          - type: custom:button-card
+            entity: sensor.soundbar_eq_response
+            show_name: false
+            show_icon: false
+            show_state: false
+            tap_action:
+              action: none
+            styles:
+              card:
+                - padding: 12px
+              grid:
+                - grid-template-areas: '"curve"'
+            custom_fields:
+              curve: |
+                [[[
+                  const a = entity ? entity.attributes : {};
+                  const f = a.frequencies || [], r = a.response || [];
+                  const off = states['switch.soundbar_eq_enabled']?.state !== 'on';
+                  const W = 320, H = 120, lo = Math.log10(20), hi = Math.log10(20000);
+                  const x = (hz) => ((Math.log10(hz) - lo) / (hi - lo)) * W;
+                  const y = (db) => H / 2 - (Math.max(-12, Math.min(12, db)) / 12) * (H / 2 - 6);
+                  const pts = f.map((hz, i) => `${x(hz).toFixed(1)},${y(r[i]).toFixed(1)}`);
+                  const line = pts.length ? 'M' + pts.join(' L') : '';
+                  const fill = pts.length ? `${line} L${W},${H / 2} L0,${H / 2} Z` : '';
+                  const dim = 'font-size="9" fill="var(--secondary-text-color)"';
+                  const tick = (hz) => (hz >= 1000 ? hz / 1000 + 'k' : hz);
+                  const grid = [100, 1000, 10000].map((hz) =>
+                    `<line x1="${x(hz)}" x2="${x(hz)}" y1="0" y2="${H}"` +
+                    ' stroke="var(--divider-color)" stroke-dasharray="2 4"/>' +
+                    `<text x="${x(hz) + 3}" y="${H - 4}" ${dim}>${tick(hz)}</text>`).join('');
+                  const levels = [6, -6].map((db) =>
+                    `<text x="2" y="${y(db) + 3}" ${dim}>${db > 0 ? '+' : ''}${db}</text>`).join('');
+                  const colour = off ? 'var(--disabled-text-color)' : 'rgb(255, 183, 77)';
+                  return `<svg viewBox="0 0 ${W} ${H}" width="100%" preserveAspectRatio="none" style="display:block">
+                    ${grid}${levels}
+                    <line x1="0" x2="${W}" y1="${H / 2}" y2="${H / 2}" stroke="var(--divider-color)"/>
+                    <path d="${fill}" fill="${colour}" fill-opacity="0.15"/>
+                    <path d="${line}" fill="none" stroke="${colour}" stroke-width="2.5" stroke-linejoin="round"/>
+                  </svg>`;
+                ]]]
+          - type: custom:mushroom-number-card
+            entity: number.soundbar_eq_bass
+            name: Bass · 80 Hz
+            display_mode: slider
+            icon_color: amber
+          - type: custom:mushroom-number-card
+            entity: number.soundbar_eq_low_mid
+            name: Low mids · 250 Hz
+            display_mode: slider
+            icon_color: amber
+          - type: custom:mushroom-number-card
+            entity: number.soundbar_eq_mid
+            name: Mids · 1 kHz
+            display_mode: slider
+            icon_color: amber
+          - type: custom:mushroom-number-card
+            entity: number.soundbar_eq_presence
+            name: Presence · 3.5 kHz
+            display_mode: slider
+            icon_color: amber
+          - type: custom:mushroom-number-card
+            entity: number.soundbar_eq_treble
+            name: Treble · 10 kHz
+            display_mode: slider
+            icon_color: amber
       - cards:
           - heading: Music Mode
             icon: mdi:music
