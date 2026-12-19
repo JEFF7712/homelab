@@ -1,3 +1,4 @@
+import { graphics } from "./graphics.js";
 import { stripPaths } from "./score.js";
 import { daylight, surfaces, mapped, reflections, batch } from "/surfaces.js";
 import { optics } from "/optics.js";
@@ -13,6 +14,8 @@ export async function createRoom({
   progress = () => {},
 } = {}) {
   let dirty = true;
+  const quality = document.querySelector("#quality");
+  const settings = graphics(quality);
   const loader = new T.GLTFLoader();
   progress("Loading room");
   // Weave the surface maps while the models download.
@@ -34,46 +37,20 @@ export async function createRoom({
   main.append(r.domElement);
   r.setClearColor(0x12141e);
   let orbit = new OrbitControls(cam, r.domElement);
-  const quality = $("#quality");
-  // Pixel budget scale. draw() lowers it when frames run long, then lets it
-  // recover, so slow GPUs settle at a smooth resolution without a setting.
-  let budget = 1;
-  const cinematic = () =>
-    quality
-      ? quality.value === "cinema"
-      : budget > 0.45 &&
-        !matchMedia("(pointer:coarse)").matches &&
-        r.extensions.has("EXT_color_buffer_float");
   function resize() {
     dirty = true;
     let w = main.clientWidth,
       h = main.clientHeight;
     if (!w || !h) return;
-    const scale = $("#scale")?.value ?? "auto";
-    r.setPixelRatio(
-      scale === "auto"
-        ? Math.min(
-            devicePixelRatio,
-            Math.sqrt(((cinematic() ? 2300000 : 960000) * budget) / (w * h)),
-          )
-        : scale === "native"
-          ? devicePixelRatio
-          : +scale,
-    );
+    // Only a user selection or a viewport resize can change the pixel count.
+    r.setPixelRatio(settings.pixelRatio(w, h, devicePixelRatio));
     r.setSize(w, h);
     cam.aspect = w / h;
     cam.fov = (2 * Math.atan(0.714 / Math.min(1, cam.aspect)) * 180) / Math.PI;
     cam.updateProjectionMatrix();
   }
   new ResizeObserver(resize).observe(main);
-  if ($("#scale")) $("#scale").onchange = resize;
-  if (quality) quality.onchange = resize;
-  if (
-    matchMedia("(pointer:coarse)").matches ||
-    !r.extensions.has("EXT_color_buffer_float")
-  ) {
-    if (quality) quality.value = "fast";
-  }
+  quality.addEventListener("change", resize);
   const day = daylight(scene),
     panes = [];
   function mat(c) {
@@ -180,7 +157,11 @@ export async function createRoom({
     0.019,
   );
 
-  const reflection = reflections(scene, panes);
+  const reflection = reflections(
+    scene,
+    panes,
+    r.extensions.has("EXT_color_buffer_float"),
+  );
   const ceiling = box(-0.8, 2.54, 1.3, 9.5, 0.06, 7.8, cream);
   box(-3.38, 0.009, -0.28, 2.87, 0.018, 2.43, surface(0xd8d4dc, "rug"));
   // Blender exports linked meshes. Keep individual bounds until Walk and
@@ -447,27 +428,7 @@ export async function createRoom({
       housing.visible = strip.core.visible = visible;
     });
   }
-  let pace = 1 / 60,
-    paced = 0;
-  function adapt(dt) {
-    if (!(dt > 0 && dt < 5) || $("#scale")) return;
-    pace += (Math.min(dt, 0.1) - pace) * 0.05;
-    paced += dt;
-    if (paced < 1.5) return;
-    const next =
-      pace > 0.026
-        ? Math.max(0.3, budget * 0.8)
-        : pace < 0.0185
-          ? Math.min(1, budget * 1.12)
-          : budget;
-    if (next !== budget) {
-      budget = next;
-      paced = 0;
-      resize();
-    }
-  }
   function draw(dt, areas, ambient) {
-    adapt(dt);
     if (!walking && !dirty) return;
     dirty = false;
     const daylightLevel = Number($("#daylight")?.value ?? 0) / 100;
@@ -476,11 +437,11 @@ export async function createRoom({
     walk?.tick(dt);
     roomLights(walking ? 1 - Math.exp(-dt / 0.55) : 1, areas);
     ceilingFill.copy(lamp.color).multiplyScalar(lamp.intensity);
-    reflection(cinematic() && cam.position.y < 2.51, daylightLevel);
+    reflection(settings.high && cam.position.y < 2.51, daylightLevel);
     for (const strip of strips)
       strip.core.material.uniforms.ambient.value = 0.012 + sky.intensity * 0.23;
     locate();
-    render(exposure, Number($("#bloom")?.value ?? 56) / 100, cinematic());
+    render(exposure, Number($("#bloom")?.value ?? 56) / 100, settings.high);
   }
   // Compile every program and upload every map before the first frame, so
   // the room appears without the multi-second stall of lazy compilation.

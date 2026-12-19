@@ -200,6 +200,7 @@ def manifests() -> dict[str, str]:
             "studio.js",
             "stage.js",
             "room.js",
+            "graphics.js",
             "walk.js",
             "library.js",
             "light.js",

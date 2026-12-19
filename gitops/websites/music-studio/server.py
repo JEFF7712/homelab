@@ -38,6 +38,7 @@ ASSETS = {
     "/ui.css": ("/visual/ui.css", "text/css; charset=utf-8"),
     "/ui.js": ("/visual/ui.js", "text/javascript"),
     "/room.js": ("room.js", "text/javascript"),
+    "/graphics.js": ("graphics.js", "text/javascript"),
     "/studio.js": ("studio.js", "text/javascript"),
     "/stage.js": ("stage.js", "text/javascript"),
     "/diffusion.js": ("/visual/diffusion.js", "text/javascript"),
