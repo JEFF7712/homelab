@@ -163,7 +163,10 @@ or a comma-separated list are supported. Omitting `--target` deploys the full
 configured fleet, skipping unchanged live systems.
 
 The deployer runs its connectivity and readiness preflight by default. It
-prepares changed closures, then cordons and drains affected k3s nodes. Between
+prepares changed closures, then cordons and drains affected k3s nodes. Live switches on homelab-05 leave
+`app=jellyfin` running because its local storage and GPU pin it to that node.
+Reboots still drain it. Host service interruptions can still affect streams.
+Between
 the cordon and the drain it waits up to 20 minutes for pods of running Jobs on
 the node (backups, restore drills) to finish, so a drain does not evict them
 mid-run; past that limit, or when the pod list cannot be read, it drains
