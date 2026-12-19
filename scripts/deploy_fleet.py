@@ -981,7 +981,7 @@ class FleetDeployer:
             self.sleeper(JOB_WAIT_INTERVAL)
             waited += JOB_WAIT_INTERVAL
 
-    def drain_node(self, node_name: str) -> None:
+    def drain_node(self, node_name: str, *, live_switch: bool = False) -> None:
         logger.info(
             "[%s] Draining node (timeout=%.0fs)...", node_name, self.drain_timeout
         )
@@ -994,6 +994,10 @@ class FleetDeployer:
             "--force",
             f"--timeout={int(self.drain_timeout)}s",
         ]
+        # Jellyfin cannot move off its local NVMe and Quick Sync host.
+        # A live switch can leave it running. Reboots still drain everything.
+        if live_switch and node_name == "homelab-05":
+            cmd.append("--pod-selector=app!=jellyfin")
         if self.dry_run:
             cmd.append("--dry-run=client")
         run_command(cmd, runner=self.runner, timeout=self.drain_timeout + 10.0)
@@ -1608,7 +1612,7 @@ class FleetDeployer:
                 self.cordon_node(host.name)
                 cordoned = True
                 self.wait_for_jobs(host.name)
-                self.drain_node(host.name)
+                self.drain_node(host.name, live_switch=True)
 
             # 2. Activate the already prepared closure.
             self.record_looping_before(host)

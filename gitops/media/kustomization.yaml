@@ -16,6 +16,7 @@ resources:
   - download.yaml
   - slskd.yaml
   - jellyfin.yaml
+  - jellyfin-subtitles.yaml
   - books.yaml
   - audiobooks.yaml
   - music.yaml
@@ -128,3 +129,7 @@ configMapGenerator:
     namespace: media
     files:
       - questarr-romm-rescan.mjs
+  - name: jellyfin-subtitles
+    namespace: media
+    files:
+      - jellyfin_subtitles.py

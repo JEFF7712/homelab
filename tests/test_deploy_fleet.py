@@ -60,6 +60,20 @@ class DeployFleetTest(unittest.TestCase):
         kwargs.setdefault("sleeper", lambda _: None)
         return FleetDeployer(**dict(kwargs, runner=with_systems))
 
+    def test_only_live_switch_on_quick_sync_host_preserves_jellyfin(self) -> None:
+        runner = MagicMock(return_value=subprocess.CompletedProcess([], 0))
+        deployer = FleetDeployer(targets=[], runner=runner)
+        deployer.drain_node("homelab-05", live_switch=True)
+        deployer.drain_node("homelab-05")
+        deployer.drain_node("homelab-04", live_switch=True)
+        self.assertEqual(
+            [
+                "--pod-selector=app!=jellyfin" in call.args[0]
+                for call in runner.call_args_list
+            ],
+            [True, False, False],
+        )
+
     def test_drain_outlasts_a_slow_pod_stop(self) -> None:
         # Regression (2026-11-10): Home Assistant stopped 128s after its
         # eviction and failed the 120s drain of homelab-03.
