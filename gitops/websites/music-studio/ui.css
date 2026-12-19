@@ -215,6 +215,16 @@ kbd {
 .topbar .spacer {
   flex: 1;
 }
+.graphics {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 14px;
+  font: 500 11px var(--mono);
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  color: var(--soft);
+}
 .tag {
   display: flex;
   align-items: center;
@@ -1541,6 +1551,20 @@ dialog .actions > * {
   dialog section {
     grid-template-columns: minmax(0, 1fr);
     padding: 16px;
+  }
+}
+@media (max-width: 420px) {
+  .graphics {
+    padding: 0 6px;
+  }
+  .modes a,
+  .brand {
+    padding: 0 9px;
+  }
+}
+@media (max-width: 369px) {
+  .graphics span {
+    display: none;
   }
 }
 @media (max-width: 600px) {

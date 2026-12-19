@@ -1320,21 +1320,24 @@ can differ.
 
 Under **Lights**, **Room lamps** lights the floor lamp, tulip lamp and Good
 Vibes sign in the music colours. Daylight fades in an illustrative skyline, ambient skylight and
-sunlight through the scanned openings. At zero, Cinema shows nighttime
+sunlight through the scanned openings. At zero, High shows nighttime
 window reflections. Sun angle and intensity are fixed estimates from the
 daylight photos, independent of local time and LED output. The photos
 are reference material only and are never served to browsers.
 
 With every light off the room keeps only a faint skylight, so it reads
-near black, in both modes. Studio opens in Lounge. Cinema adds multisample
+near black, in both modes. Studio opens in Lounge. The top bar’s **Graphics** menu
+defaults to **High**. Choose **Low** for a lighter GPU load. Live and
+Rehearse share the selection. The browser saves it locally when storage
+is available. Frame rate never changes the selection or resolution.
+High adds multisample
 antialiasing, a higher resolution budget and live reflections on the TV,
 window glass and walnut coffee table. Each surface samples a filtered
 reflection at a blur level chosen for its finish. Reflections get stronger
 at shallow viewing angles. The mirrors exclude each other to bound the
-cost of each frame. Cinema is the default with a fine
-pointer and floating-point colour targets. When frames run long the renderer
-lowers its pixel budget, falling back to Performance below about half, and
-recovers once frames are fast again. Both use contact shading, bloom and soft shadow
+cost of each frame. High caps the image at 2.3 million pixels and Low at
+960,000 pixels, both limited by the display’s native resolution.
+Both use contact shading, bloom and soft shadow
 filtering for the floor lamp and sunlight. Wood, plaster, stone and fabrics
 use linear relief and roughness maps alongside their colour textures.
 The upholstery also catches light along the pile at grazing angles.
@@ -1377,13 +1380,14 @@ python -m scripts.websites.studio
 python -m unittest tests.test_music_studio
 ```
 
-Inspect Lounge, Sofa and Bars in Cinema with daylight at zero and again
+Inspect Lounge, Sofa and Bars on High with daylight at zero and again
 at full intensity. From the green couch, check that the grey sectional
 turns continuously from the windows towards the sideboard, with back
 cushions under the throw. Its two frame sections meet at the corner to
 keep the inside of the L clear for Walk. Verify that the feet touch the
 floor and the TV, window and tabletop reflections follow the camera.
-Performance disables all three reflection passes.
+Low disables all three reflection passes. Verify that switching back to High
+restores them and that a reload preserves the selection.
 
 ### Baking reflected LED light
 

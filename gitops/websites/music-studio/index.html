@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/ui.css" />
   <link rel="modulepreload" href="/stage.js" />
   <link rel="modulepreload" href="/room.js" />
+  <link rel="modulepreload" href="/graphics.js" />
   <link rel="modulepreload" href="/three.js" />
   <link rel="modulepreload" href="/score.js" />
   <link rel="modulepreload" href="/surfaces.js" />
@@ -35,6 +36,13 @@
         <a href="/score" role="tab" data-mode="rehearse">Rehearse</a>
       </div>
       <span class="spacer"></span>
+      <label class="graphics">
+        <span>Graphics</span>
+        <select id="quality" aria-label="Graphics quality" autocomplete="off">
+          <option value="high">High</option>
+          <option value="low">Low</option>
+        </select>
+      </label>
       <span class="tag"><kbd>Space</kbd> play <kbd>/</kbd> search</span>
     </header>
 

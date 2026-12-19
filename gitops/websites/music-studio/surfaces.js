@@ -383,7 +383,7 @@ function mirror(geometry, width, height, finish) {
   return mirror;
 }
 
-export function reflections(scene, panes) {
+export function reflections(scene, panes, hdr) {
   const glass = mirror(
     T.mergeGeometries(panes),
     768,
@@ -428,6 +428,8 @@ export function reflections(scene, panes) {
   // Never nest reflection renders. Restore the current quality/daylight state.
   const mirrors = [glass, tv, table];
   for (const surface of mirrors) {
+    // Match the main render target on GPUs without floating-point attachments.
+    if (!hdr) surface.getRenderTarget().texture.type = T.UnsignedByteType;
     const render = surface.onBeforeRender;
     surface.onBeforeRender = function (...args) {
       const visible = mirrors.map((m) => m.visible);
