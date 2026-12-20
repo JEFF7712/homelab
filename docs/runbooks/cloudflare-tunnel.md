@@ -106,7 +106,9 @@ Cloudflare Access public bypass configured.
 61. `binder.rupan.dev -> http://bindery.media:8787` (Bindery, behind owner-only wildcard Access.)
 62. `canvas-mcp.rupan.dev -> http://canvas-mcp.canvas:8080` (Canvas MCP over streamable HTTP for ChatGPT, added 2026-11-30; Access app `canvas_mcp` allows only the owner and has managed OAuth, declared in `tofu/cloudflare-access/`; the pod also verifies the Access JWT. See [canvas](canvas.md))
 63. `music-studio.rupan.dev -> http://music-studio-svc.music-studio:80`
-64. `http_status:404`
+64. `mc.rupan.dev -> http://join.minecraft:80` (public Minecraft join form)
+65. `mc-requests.rupan.dev -> http://join.minecraft:8081` (owner inbox)
+66. `http_status:404`
 
 
 Removed 2026-09-15 (v72):

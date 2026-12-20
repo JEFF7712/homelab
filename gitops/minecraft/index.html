@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#151b30">
+<title>goops server · Minecraft Java</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;background:#14192e;color:#fff7de;font:16px/1.5 system-ui,sans-serif}
+#sky{position:fixed;inset:0;width:100%;height:100%;image-rendering:pixelated;z-index:-1}
+main{min-height:100svh;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:48px 18px 64px}
+h1{margin:0;width:min(780px,94vw);filter:drop-shadow(0 6px #773f48) drop-shadow(0 5px #23192d)}
+#logo{display:block;width:100%;image-rendering:pixelated}
+.tag{font:bold 13px monospace;letter-spacing:2px;text-transform:uppercase;text-shadow:1px 2px #2c1c36;margin:4px auto 28px}
+section{width:min(420px,100%);background:#172432;border:4px solid #0a1320;box-shadow:inset 0 3px #435063,0 7px #0a1320,0 20px 40px #09122455;padding:26px 28px}
+h2{font-size:24px;letter-spacing:-.7px;margin:0}
+p{font-size:14px;color:#c0ceda;margin:6px 0 18px}
+button,input{font:inherit;border:0;border-radius:0}
+button{cursor:pointer;touch-action:manipulation}
+label{font-size:14px;font-weight:bold;display:block;margin-bottom:6px}
+input{padding:12px 14px;background:#0b1622;color:white;border:2px solid #536171;display:block;width:100%;font-family:monospace;font-size:17px}
+input::placeholder{color:#8a99ab}
+:focus-visible{outline:3px solid #ffd483;outline-offset:3px}
+form button{background:#abe065;color:#172d1b;width:100%;font-weight:800;padding:12px;margin:14px 0 5px;box-shadow:inset 0 3px #d6fb94,0 5px #548549}
+button:hover{filter:brightness(1.1)}
+button:active{transform:translateY(2px)}
+button:disabled{cursor:wait;opacity:.65}
+#message:not(:empty){color:#ffd999;margin:12px 0 0;font-size:14px}
+footer{border-top:2px solid #334051;margin-top:22px;padding-top:17px;display:flex;align-items:center;justify-content:space-between;gap:6px;flex-wrap:wrap}
+small{color:#bac7d6;font-size:13px}
+#copy{display:flex;align-items:center;gap:9px;color:#ffda90;background:none;font:bold 16px monospace;padding:4px 0}
+#copy svg{width:16px;fill:none;stroke:currentColor;stroke-width:2}
+details{margin-top:13px;font-size:14px;color:#c0ceda}
+summary{cursor:pointer;font-size:13px}
+ol{padding-left:19px;margin-bottom:2px}
+li+li{margin-top:5px}
+#success{color:#b5ea83}
+[hidden]{display:none}
+@media(max-width:520px){section{padding:22px 19px}.tag{font-size:11px;letter-spacing:1px;margin:14px auto 22px}h1{filter:drop-shadow(0 3px #773f48) drop-shadow(0 3px #23192d)}}
+</style>
+</head>
+<body>
+<canvas id="sky" aria-hidden="true"></canvas>
+<main>
+<h1 aria-label="goops server"><canvas id="logo" width="74" height="10" aria-hidden="true"></canvas></h1>
+<div class="tag">Java 26.4.1 &nbsp; ✦ &nbsp; Vanilla survival</div>
+<section>
+<div id="entry">
+<h2>Join the world</h2>
+<p>Playing with friends? Send your Java username so the host can add you to the allowlist.</p>
+<form>
+<label for="user">Minecraft username</label>
+<input required id="user" name="name" autocomplete="off" autocapitalize="off" spellcheck="false" pattern="[A-Za-z0-9_]{3,16}" maxlength="16" placeholder="Your in-game name" title="3–16 letters, numbers or underscores">
+<button>Request to join &nbsp; →</button>
+<div role="alert" id="message"></div>
+</form>
+</div>
+<div hidden id="success" role="status" tabindex="-1"><h2>Request sent!</h2><p>The host will review your username. Check with them before joining.</p></div>
+<footer><small>Server address</small><button id="copy" aria-label="Copy server address"><span>mc.rupan.dev</span><svg viewBox="0 0 18 18"><path d="M6 6h10v10H6zM2 12V2h10"/></svg></button></footer>
+<details><summary>How to connect after approval</summary><ol>
+<li>Open Minecraft Java Edition 26.4.1.</li><li>Select Multiplayer → Add Server.</li><li>Enter <b>goops server</b> and <b>mc.rupan.dev</b>, then select Done and Join Server.</li>
+</ol></details>
+</section>
+</main>
+<script src="/scene.js"></script>
+<script>
+const form=document.querySelector('form'), copy=document.getElementById('copy');
+copy.onclick=async()=>{
+  try{await navigator.clipboard.writeText('mc.rupan.dev');copy.firstChild.textContent='Copied!';setTimeout(()=>copy.firstChild.textContent='mc.rupan.dev',1600)}
+  catch{prompt('Copy the server address','mc.rupan.dev')}
+};
+form.onsubmit=async e=>{
+  e.preventDefault();
+  const button=form.querySelector('button'),msg=document.getElementById('message');
+  button.disabled=true;button.textContent='Sending…';msg.textContent='';
+  try{
+    const res=await fetch('/request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:form.elements.name.value})});
+    if(res.status===202){
+      document.getElementById('entry').hidden=true;
+      const done=document.getElementById('success');done.hidden=false;done.focus();
+    }else if(res.status===429)msg.textContent='Too many requests. Try again in 10 minutes.';
+    else throw Error();
+  }catch{msg.textContent='Could not send your request. Try again in a moment.'}
+  finally{button.disabled=false;button.textContent='Request to join →'}
+};
+</script>
+</body></html>

@@ -31,6 +31,8 @@
   ],
   "groups": {
     "sites": [
+      "mc.rupan.dev",
+      "mc-requests.rupan.dev",
       "uptime.rupan.dev",
       "rupan.dev",
       "www.rupan.dev",
