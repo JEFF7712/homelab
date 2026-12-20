@@ -73,23 +73,34 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args: object) -> None:
         pass
 
-    def reply(self, status: int, body: str = "", kind: str = "text/plain") -> None:
-        data = body.encode()
+    def reply(
+        self, status: int, body: str | bytes = "", kind: str = "text/plain"
+    ) -> None:
+        data = body.encode() if isinstance(body, str) else body
         self.send_response(status)
-        self.send_header("Cache-Control", "no-store")
+        self.send_header(
+            "Cache-Control",
+            "public, max-age=86400" if kind == "image/png" else "no-store",
+        )
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("X-Frame-Options", "DENY")
-        self.send_header("Content-Type", kind + "; charset=utf-8")
+        self.send_header(
+            "Content-Type", kind + "; charset=utf-8" if isinstance(body, str) else kind
+        )
         self.send_header("Content-Length", str(len(data)))
         if status == 303:
             self.send_header("Location", "/")
         self.end_headers()
-        self.wfile.write(data)
+        if self.command != "HEAD":
+            self.wfile.write(data)
 
     def owner(self) -> bool:
         return self.headers.get("Host") == OWNER and bool(
             self.headers.get("Cf-Access-Jwt-Assertion")
         )
+
+    def do_HEAD(self) -> None:
+        self.do_GET()
 
     def do_GET(self) -> None:
         path = urlsplit(self.path).path
@@ -98,6 +109,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, inbox(), "text/html")
             else:
                 self.reply(403)
+        elif path == "/goops-v1.png":
+            self.reply(200, (ROOT / "goops-v1.png").read_bytes(), "image/png")
         elif path in ("/", "/scene.js"):
             file, kind = (
                 ("index.html", "text/html")
