@@ -29,3 +29,27 @@ class Requests(unittest.TestCase):
             self.assertEqual(join.submit("TestUser", "a"), 202)
         self.assertEqual(join.submit("Another", "a"), 429)
         self.assertEqual(join.submit("Another", "b"), 202)
+
+    def test_approval_needs_pending_request_and_confirmed_response(self) -> None:
+        with patch.object(join, "urlopen") as fetch:
+            self.assertEqual(join.decide("GoopsUser", True)[0], 409)
+            fetch.assert_not_called()
+            join.submit("GoopsUser", "a")
+            fetch.side_effect = TimeoutError()
+            self.assertEqual(join.decide("GoopsUser", True)[0], 503)
+            self.assertIn("GoopsUser", join.inbox())
+            fetch.side_effect = None
+            fetch.return_value.__enter__.return_value.status = 200
+            self.assertEqual(join.decide("GoopsUser", True)[0], 303)
+            self.assertEqual(
+                fetch.call_args.args[0].full_url, join.GAME + "/approve/GoopsUser"
+            )
+            self.assertEqual(join.pending(), [])
+
+    def test_reject_clears_notification_without_touching_game(self) -> None:
+        join.submit("Test_User", "a")
+        (join.QUEUE / ".sent-test_user").touch()
+        with patch.object(join, "urlopen") as fetch:
+            self.assertEqual(join.decide("Test_User", False)[0], 303)
+            fetch.assert_not_called()
+        self.assertFalse(list(join.QUEUE.iterdir()))

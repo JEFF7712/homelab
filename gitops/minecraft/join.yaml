@@ -12,6 +12,8 @@ spec:
       targetPort: 8080
     - name: inbox
       port: 8081
+    - name: notifications
+      port: 8082
 ---
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
@@ -30,7 +32,31 @@ spec:
       ports:
         - port: 8080
         - port: 8081
-  egress: []
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: observability
+          podSelector:
+            matchLabels:
+              app: goops-mail
+      ports:
+        - port: 8082
+  egress:
+    - to:
+        - podSelector:
+            matchLabels:
+              app: minecraft
+      ports:
+        - port: 8090
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - port: 53
+          protocol: UDP
+        - port: 53
+          protocol: TCP
 ---
 apiVersion: v1
 kind: PersistentVolumeClaim
