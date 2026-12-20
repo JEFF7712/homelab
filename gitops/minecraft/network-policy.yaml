@@ -32,6 +32,10 @@ spec:
       ports:
         - protocol: TCP
           port: 443
+        # Playit assigns a dynamic TCP relay port for each incoming connection.
+        - protocol: TCP
+          port: 1024
+          endPort: 65535
         - protocol: UDP
           port: 1
           endPort: 65535
