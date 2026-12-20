@@ -142,4 +142,8 @@ data:
         service: http://canvas-mcp.canvas:8080
       - hostname: music-studio.rupan.dev
         service: http://music-studio-svc.music-studio:80
+      - hostname: mc.rupan.dev
+        service: http://join.minecraft:80
+      - hostname: mc-requests.rupan.dev
+        service: http://join.minecraft:8081
       - service: http_status:404

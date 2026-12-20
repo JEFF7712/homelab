@@ -419,6 +419,28 @@
       ];
       type = "self_hosted";
     };
+    bypass_minecraft = {
+      app_launcher_visible = false;
+      auto_redirect_to_identity = false;
+      destinations = [
+        {
+          type = "public";
+          uri = "mc.rupan.dev";
+        }
+      ];
+      domain = "mc.rupan.dev";
+      enable_binding_cookie = false;
+      http_only_cookie_attribute = true;
+      name = "Bypass - Minecraft join requests";
+      options_preflight_bypass = false;
+      policies = [
+        {
+          id = "\${cloudflare_zero_trust_access_policy.bypass.id}";
+          precedence = 1;
+        }
+      ];
+      type = "self_hosted";
+    };
     # Canvas MCP for ChatGPT (docs/runbooks/canvas.md). Managed OAuth makes
     # Access the OAuth server; only the owner passes Main - Rupan.
     canvas_mcp = {

@@ -1,0 +1,103 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: join
+  namespace: minecraft
+spec:
+  selector:
+    app: join
+  ports:
+    - name: public
+      port: 80
+      targetPort: 8080
+    - name: inbox
+      port: 8081
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: join
+spec:
+  podSelector:
+    matchLabels:
+      app: join
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cloudflare
+      ports:
+        - port: 8080
+        - port: 8081
+  egress: []
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: requests
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: nfs-cluster
+  resources:
+    requests:
+      storage: 1Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: join
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: join
+  template:
+    metadata:
+      labels:
+        app: join
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        fsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: join
+          image: registry.rupan.dev/upstream/docker.io/library/python@sha256:011aa1ec1331c5ebb4a68eb52c64fe5c8d086f3cd7c2b3ea059cf73e17a7a054  # yamllint disable-line rule:line-length
+          command: [python, -B, /app/join.py]
+          securityContext:
+            readOnlyRootFilesystem: true
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              cpu: 300m
+              memory: 128Mi
+          readinessProbe:
+            httpGet:
+              path: /
+              port: 8080
+          volumeMounts:
+            - name: app
+              mountPath: /app
+            - name: requests
+              mountPath: /requests
+      volumes:
+        - name: app
+          configMap:
+            name: join
+        - name: requests
+          persistentVolumeClaim:
+            claimName: requests

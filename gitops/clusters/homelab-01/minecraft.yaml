@@ -18,3 +18,7 @@ spec:
       kind: Deployment
       name: minecraft
       namespace: minecraft
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: join
+      namespace: minecraft

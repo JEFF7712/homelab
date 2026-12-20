@@ -3,6 +3,7 @@ kind: Kustomization
 namespace: minecraft
 resources:
   - server.yaml
+  - join.yaml
   - network-policy.yaml
 configMapGenerator:
   - name: minecraft-config
@@ -10,3 +11,8 @@ configMapGenerator:
       - install.py
       - server.properties
       - whitelist.json
+  - name: join
+    files:
+      - join.py
+      - index.html
+      - scene.js
