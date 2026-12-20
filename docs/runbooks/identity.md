@@ -56,3 +56,27 @@ archive prefix, an isolated recovery cluster and the original SOPS secret key.
 Never start a second writer on the production archive. The archive shares
 the NAS failure domain. Restore testing and an offsite copy are required
 before relying on Authentik as the only login.
+
+## Client bindings
+
+Cloudflare Access uses Authentik as an optional OIDC identity provider with
+PKCE. Discovery is at
+`https://auth.rupan.dev/application/o/cloudflare/.well-known/openid-configuration`.
+The IdP configuration lives in Cloudflare. The Access stack owns the two
+explicit provider lists for Grafana and Immich. Keep their current Access
+clients and callback URLs so their existing account mappings remain intact.
+Keep Google and PIN available through the initial enrollment.
+
+Karakeep and RomM use separate confidential clients. Keep their protected
+extension and local logins. Both owner records were linked to the existing
+Authentik user's stable subject after checking the owner against Access,
+local administrator roles and the absence of conflicting links. RomM stores
+the issuer and subject directly. Karakeep uses an additional custom account
+row alongside the credential row. Neither application needs implicit linking
+or open registration. A password account in this RomM release cannot be
+linked by simply signing in through an email match.
+
+Recovery for the optional clients is to revert the application environment
+changes, retaining the original user records, passwords and provider secrets.
+Do not delete and recreate the Authentik user to fix a login failure. Test
+both old and new login methods before enabling automatic redirection.
