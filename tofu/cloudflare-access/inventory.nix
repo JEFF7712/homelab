@@ -31,6 +31,29 @@
       ];
       type = "self_hosted";
     };
+    # The upstream IdP must answer discovery and sign-in before an Access session exists.
+    authentik = {
+      app_launcher_visible = false;
+      auto_redirect_to_identity = false;
+      destinations = [
+        {
+          type = "public";
+          uri = "auth.rupan.dev";
+        }
+      ];
+      domain = "auth.rupan.dev";
+      enable_binding_cookie = false;
+      http_only_cookie_attribute = true;
+      name = "Bypass - Authentik issuer";
+      options_preflight_bypass = false;
+      policies = [
+        {
+          id = "\${cloudflare_zero_trust_access_policy.bypass.id}";
+          precedence = 1;
+        }
+      ];
+      type = "self_hosted";
+    };
     bypass_arcade_controller = {
       app_launcher_visible = true;
       auto_redirect_to_identity = false;

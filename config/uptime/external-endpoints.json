@@ -96,6 +96,7 @@
       "git.rupan.dev",
       "ci.rupan.dev",
       "approvals.rupan.dev",
+      "auth.rupan.dev",
       "grafana.rupan.dev",
       "ntfy.rupan.dev",
       "renovate-status.rupan.dev"
