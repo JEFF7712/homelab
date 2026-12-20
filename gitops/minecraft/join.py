@@ -1,5 +1,6 @@
 """Small, private request queue. Only the game deployment owns the allowlist."""
 
+import base64
 import html
 import json
 import os
@@ -110,7 +111,11 @@ class Handler(BaseHTTPRequestHandler):
             else:
                 self.reply(403)
         elif path == "/goops-v1.png":
-            self.reply(200, (ROOT / "goops-v1.png").read_bytes(), "image/png")
+            self.reply(
+                200,
+                base64.b64decode((ROOT / "goops-v1.png.b64").read_bytes()),
+                "image/png",
+            )
         elif path in ("/", "/scene.js"):
             file, kind = (
                 ("index.html", "text/html")
