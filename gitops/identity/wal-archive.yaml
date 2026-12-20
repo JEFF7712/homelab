@@ -1,0 +1,55 @@
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: identity-garage
+  namespace: identity
+spec:
+  # Recovery window: base backups older than the newest one that still
+  # covers 14 days are deleted together with the WAL they no longer need.
+  retentionPolicy: 14d
+  configuration:
+    destinationPath: s3://cnpg-wal/identity
+    # Garage serves plain HTTP on the LAN only; SigV4 never sends the
+    # secret key. Path style because bucket subdomains are not resolvable.
+    endpointURL: http://10.0.30.20:3900
+    s3AddressingStyle: path
+    s3Credentials:
+      accessKeyId:
+        name: cnpg-wal-identity
+        key: ACCESS_KEY_ID
+      secretAccessKey:
+        name: cnpg-wal-identity
+        key: ACCESS_SECRET_KEY
+    wal:
+      compression: gzip
+      maxParallel: 2
+    data:
+      compression: gzip
+      jobs: 1
+  instanceSidecarConfiguration:
+    env:
+      # Garage signs and checks the "homelab" region (flake/modules/nas-s3.nix).
+      - name: AWS_DEFAULT_REGION
+        value: homelab
+    resources:
+      requests:
+        cpu: 10m
+        memory: 64Mi
+      limits:
+        memory: 512Mi
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: identity-cluster-weekly
+  namespace: identity
+spec:
+  # Sunday 05:00 UTC (six-field cron), after the nightly logical dumps.
+  schedule: "0 0 5 * * 0"
+  immediate: true
+  backupOwnerReference: self
+  cluster:
+    name: identity-cluster
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io

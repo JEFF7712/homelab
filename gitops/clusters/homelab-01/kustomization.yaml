@@ -11,6 +11,7 @@ resources:
   - flux-system
   - flux-webhook.yaml
   - home-assistant.yaml
+  - identity.yaml
   - immich.yaml
   - media.yaml
   - minecraft.yaml

@@ -1,0 +1,57 @@
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+  name: identity-cluster
+  namespace: identity
+spec:
+  instances: 2
+  imageName: registry.rupan.dev/upstream/ghcr.io/cloudnative-pg/postgresql:17@sha256:70664ebcfa1100361b5bdc28bbf06fdbe08db2dc4ad7bd14de33c5e05fe8ea8e  # yamllint disable-line rule:line-length
+  primaryUpdateStrategy: unsupervised
+  # Cap how long a switchover waits for the old primary to archive its last
+  # WAL. The CNPG default (3600s) would stall writes for up to an hour while
+  # the NAS is down; the new primary keeps archiving its own timeline.
+  switchoverDelay: 120
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: identity-garage
+  bootstrap:
+    initdb:
+      database: identity
+      owner: identity
+  storage:
+    size: 5Gi
+    storageClass: local-nvme
+  affinity:
+    enablePodAntiAffinity: true
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                  - homelab-01
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions:
+              - key: kubernetes.io/hostname
+                operator: In
+                values:
+                  - homelab-01
+                  - homelab-05
+  postgresql:
+    parameters:
+      shared_buffers: 64MB
+      work_mem: 8MB
+      max_connections: "150"
+  resources:
+    requests:
+      cpu: 50m
+      memory: 256Mi
+    limits:
+      memory: 512Mi
