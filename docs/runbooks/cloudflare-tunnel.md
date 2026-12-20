@@ -108,7 +108,8 @@ Cloudflare Access public bypass configured.
 63. `music-studio.rupan.dev -> http://music-studio-svc.music-studio:80`
 64. `mc.rupan.dev -> http://join.minecraft:80` (public Minecraft join form)
 65. `mc-requests.rupan.dev -> http://join.minecraft:8081` (owner inbox)
-66. `http_status:404`
+66. `auth.rupan.dev -> http://authentik.identity:80` (Authentik identity provider)
+67. `http_status:404`
 
 
 Removed 2026-09-15 (v72):
@@ -317,6 +318,7 @@ were preserved; this cleanup did not change who can reach a hostname.
 | `Bypass - Tally tracker endpoints` | `tally.rupan.dev/t.js`, `tally.rupan.dev/api/send` |
 | `Bypass - Woodpecker CI` | `ci.rupan.dev` |
 | `Bypass - UWagent` | `uwagent.rupan.dev` |
+| `Bypass - Authentik issuer` | `auth.rupan.dev` (direct identity provider, see [identity](identity.md)) |
 | `Bypass - Vaultwarden` | `vault.rupan.dev` (added 2026-11-21; Vaultwarden's own login gates it) |
 | `Bypass - Arcade controller` | `arcade.rupan.dev` |
 | `Bypass - Music Assistant` | `ma.rupan.dev` |
