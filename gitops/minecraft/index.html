@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#151b30">
 <title>goops server · Minecraft Java</title>
+<link rel="icon" type="image/png" href="/icon.png">
 <link rel="canonical" href="https://mc.rupan.dev/">
 <meta name="description" content="Join friends for vanilla survival on Minecraft Java Edition. Request a spot on the allowlist.">
 <meta property="og:type" content="website">
@@ -27,7 +28,7 @@ main{min-height:100svh;display:flex;flex-direction:column;align-items:center;jus
 h1{margin:0;width:min(780px,94vw);filter:drop-shadow(0 6px #773f48) drop-shadow(0 5px #23192d)}
 #logo{display:block;width:100%;image-rendering:pixelated}
 .tag{font:bold 13px monospace;letter-spacing:2px;text-transform:uppercase;text-shadow:1px 2px #2c1c36;margin:4px auto 28px}
-section{width:min(420px,100%);background:#172432;border:4px solid #0a1320;box-shadow:inset 0 3px #435063,0 7px #0a1320,0 20px 40px #09122455;padding:26px 28px}
+section{width:min(460px,100%);background:#172432;border:4px solid #0a1320;box-shadow:inset 0 3px #435063,0 7px #0a1320,0 20px 40px #09122455;padding:26px 28px}
 h2{font-size:24px;letter-spacing:-.7px;margin:0}
 p{font-size:14px;color:#c0ceda;margin:6px 0 18px}
 button,input{font:inherit;border:0;border-radius:0}
@@ -52,6 +53,27 @@ li+li{margin-top:5px}
 #success{color:#b5ea83}
 [hidden]{display:none}
 @media(max-width:520px){section{padding:22px 19px}.tag{font-size:11px;letter-spacing:1px;margin:14px auto 22px}h1{filter:drop-shadow(0 3px #773f48) drop-shadow(0 3px #23192d)}}
+.live{display:flex;align-items:center;gap:12px;border-bottom:2px solid #334051;padding-bottom:16px;margin-bottom:16px}
+.live img{image-rendering:pixelated;width:50px;height:50px}
+.live div{min-width:0;overflow-wrap:anywhere}
+.live small{display:block;line-height:1.5}
+#state{font:bold 15px monospace;color:#ffd999}
+#state.up{color:#baf37f}
+#names{color:#fff7de}
+nav{display:flex;margin:0 0 20px;gap:18px}
+nav button,.sort{background:transparent;color:#bac7d6;border-bottom:3px solid transparent;padding:4px 0;font-size:14px;font-weight:700}
+nav button[aria-pressed=true],.sort[aria-pressed=true]{color:#baf37f;border-color:#abe065}
+#board p{margin:6px 0 10px}
+#rank{display:flex;gap:15px;flex-wrap:wrap}
+.sort{font-size:13px}
+#scores{list-style:none;padding:0;margin:14px 0;max-height:340px;overflow:auto}
+#scores li{padding:9px 10px;background:#101c28}
+#scores b{font: bold 15px monospace;overflow-wrap:anywhere}
+#scores li:first-child b{color:#ffda90}
+#scores small{display:block;margin-top:4px}
+main{padding-block:30px 44px}
+h1{width:min(665px,94vw)}
+.tag{margin-bottom:18px}
 </style>
 </head>
 <body>
@@ -60,9 +82,26 @@ li+li{margin-top:5px}
 <h1 aria-label="goops server"><canvas id="logo" width="74" height="10" aria-hidden="true"></canvas></h1>
 <div class="tag">Java 26.4.1 &nbsp; ✦ &nbsp; Vanilla survival</div>
 <section>
+<div class="live">
+<img alt="" src="/icon.png" width="50" height="50">
+<div><strong id="state">Checking server…</strong><small id="uptime"></small><small id="names"></small></div>
+</div>
+<nav aria-label="Server menu"><button id="joinTab" aria-pressed="true">Join server</button><button id="statsTab" aria-pressed="false">Leaderboard</button></nav>
+<div id="board" hidden>
+<h2>Player stats</h2>
+<p>Updated when the world saves.</p>
+<div id="rank" aria-label="Rank players by">
+<button class="sort" data-key="minutes" aria-pressed="true">Playtime</button>
+<button class="sort" data-key="advancements" aria-pressed="false">Advancements</button>
+<button class="sort" data-key="deaths" aria-pressed="false">Deaths</button>
+</div>
+<ol id="scores"></ol>
+<small id="empty">Waiting for server stats…</small>
+</div>
+<div id="joinPanel">
 <div id="entry">
 <h2>Join the world</h2>
-<p>Playing with friends? Send your Java username so the host can add you to the allowlist.</p>
+<p>Request access with your Java username. Once you play, your name and stats will be public.</p>
 <form>
 <label for="user">Minecraft username</label>
 <input required id="user" name="name" autocomplete="off" autocapitalize="off" spellcheck="false" pattern="[A-Za-z0-9_]{3,16}" maxlength="16" placeholder="Your in-game name" title="3–16 letters, numbers or underscores">
@@ -71,6 +110,7 @@ li+li{margin-top:5px}
 </form>
 </div>
 <div hidden id="success" role="status" tabindex="-1"><h2>Request sent!</h2><p>The host will review your username. Check with them before joining.</p></div>
+</div>
 <footer><small>Server address</small><button id="copy" aria-label="Copy server address"><span>mc.rupan.dev</span><svg viewBox="0 0 18 18"><path d="M6 6h10v10H6zM2 12V2h10"/></svg></button></footer>
 <details><summary>How to connect after approval</summary><ol>
 <li>Open Minecraft Java Edition 26.4.1.</li><li>Select Multiplayer → Add Server.</li><li>Enter <b>goops server</b> and <b>mc.rupan.dev</b>, then select Done and Join Server.</li>
@@ -79,6 +119,54 @@ li+li{margin-top:5px}
 </main>
 <script src="/scene.js"></script>
 <script>
+const el=id=>document.getElementById(id);
+let rows=[],rankBy='minutes',available=false;
+function duration(minutes){
+  const hours=Math.floor(minutes/60);
+  return (hours?hours+'h ':'')+minutes%60+'m';
+}
+function renderScores(){
+  el('scores').replaceChildren();
+  el('empty').hidden=rows.length>0;
+  el('empty').textContent=available?'No saved stats yet. Be the first to play!':'Stats unavailable while the server reconnects.';
+  [...rows].sort((a,b)=>b[rankBy]-a[rankBy]||a.name.localeCompare(b.name)).forEach((row,index)=>{
+    const item=document.createElement('li'),player=document.createElement('b'),numbers=document.createElement('small');
+    player.textContent='#'+(index+1)+'  '+row.name;
+    numbers.textContent=duration(row.minutes)+' played · '+row.advancements+' advancements · '+row.deaths+' deaths';
+    item.append(player,numbers);
+    el('scores').append(item);
+  });
+}
+for(const tab of ['joinTab','statsTab'])el(tab).onclick=()=>{
+  const board=tab==='statsTab';
+  el('board').hidden=!board;el('joinPanel').hidden=board;
+  el('joinTab').setAttribute('aria-pressed',!board);el('statsTab').setAttribute('aria-pressed',board);
+};
+for(const button of document.querySelectorAll('.sort'))button.onclick=()=>{
+  rankBy=button.dataset.key;
+  for(const b of document.querySelectorAll('.sort'))b.setAttribute('aria-pressed',b===button);
+  renderScores();
+};
+async function refresh(){
+  try{
+    const res=await fetch('/status',{cache:'no-store'});
+    if(!res.ok)throw Error();
+    const data=await res.json();
+    el('state').textContent='● Online · '+data.online+' / '+data.max+' players';
+    el('uptime').textContent='Uptime '+(data.uptime<60?'< 1m':duration(Math.floor(data.uptime/60)));
+    el('names').textContent=data.names.join(', ');
+    rows=data.stats;available=true;
+  }catch{
+    el('state').textContent='● Server unavailable';
+    el('uptime').textContent='Checking again shortly';
+    el('names').textContent='';
+    available=false;rows=[];
+  }
+  el('state').classList.toggle('up',available);
+  renderScores();
+  setTimeout(refresh,15000);
+}
+refresh();
 const form=document.querySelector('form'), copy=document.getElementById('copy');
 copy.onclick=async()=>{
   try{await navigator.clipboard.writeText('mc.rupan.dev');copy.firstChild.textContent='Copied!';setTimeout(()=>copy.firstChild.textContent='mc.rupan.dev',1600)}

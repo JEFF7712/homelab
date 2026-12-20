@@ -10,10 +10,24 @@ configuration changes. The world stays on the `world` claim.
 The public form at https://mc.rupan.dev uses a separate Deployment without
 world access. Cloudflare Access protects https://mc-requests.rupan.dev
 with the owner wildcard policy. The private port accepts only tunnel traffic.
-The requests volume stores the submitted names and submission times until
-dismissed. The public form cannot prove account ownership. Confirm requests
-with friends and resolve each Java name to its Mojang UUID before adding it
-to `whitelist.json` through Git. Dismissing a request leaves access unchanged.
+Approve looks up the Java account and issues a single validated
+`whitelist add` through the server console. The request is only cleared once
+the UUID appears on disk. Reject clears a request without changing access.
+Confirm the username with your friend before approving. The checked-in
+whitelist seeds new volumes only. The active list lives on the world claim.
+The game service accepts status and allowlist calls from the join pod only.
+
+The goops-mail worker in observability polls the internal notification
+port every 30 seconds. It emails the owner via Resend and marks delivered
+requests on the persistent queue. Bursts are batched for five minutes.
+The worker reuses the existing alert sender secret within observability.
+Check `kubectl -n observability logs deploy/goops-mail` for delivery failures.
+
+The public status panel refreshes every 15 seconds and displays online
+names, player count and time since the game process started. The leaderboard
+uses vanilla statistics and completed non-recipe advancements under
+`world/players` for allowlisted profiles with saved stats. The 64 × 64
+`icon.png.b64` is shared between the status panel and the game server.
 
 Cloudflare DNS proxies the web CNAME to the homelab tunnel. Keep the DNS-only
 SRV record at `_minecraft._tcp.mc.rupan.dev` pointing directly to

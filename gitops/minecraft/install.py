@@ -1,5 +1,6 @@
 """Install pinned Minecraft Java 26.4.1, Temurin 25 and the Playit agent."""
 
+import base64
 import hashlib
 import shutil
 import tarfile
@@ -40,6 +41,12 @@ download(
     "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-linux-amd64",
     "b7ec3d5894257881b47b0955f67c5e23961338c934e5fdbbabfe44ad9330eb09",
 ).chmod(0o755)
-for filename in ("server.properties", "whitelist.json"):
-    shutil.copyfile(Path("/config") / filename, data / filename)
+config = Path("/config")
+shutil.copyfile(config / "server.properties", data / "server.properties")
+(data / "server-icon.png").write_bytes(
+    base64.b64decode((config / "icon.png.b64").read_bytes())
+)
+# Vanilla owns the live list after first boot. Never discard dashboard approvals.
+if not (data / "whitelist.json").exists():
+    shutil.copyfile(config / "whitelist.json", data / "whitelist.json")
 (data / "eula.txt").write_text("eula=true\n")

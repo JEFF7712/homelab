@@ -10,7 +10,13 @@ spec:
   policyTypes:
     - Ingress
     - Egress
-  ingress: []
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels:
+              app: join
+      ports:
+        - port: 8090
   egress:
     - to:
         - namespaceSelector:
