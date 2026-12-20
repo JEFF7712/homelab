@@ -146,4 +146,6 @@ data:
         service: http://join.minecraft:80
       - hostname: mc-requests.rupan.dev
         service: http://join.minecraft:8081
+      - hostname: auth.rupan.dev
+        service: http://authentik.identity:80
       - service: http_status:404
