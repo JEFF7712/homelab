@@ -13,6 +13,7 @@ resources:
   - home-assistant.yaml
   - immich.yaml
   - media.yaml
+  - minecraft.yaml
   - music-assistant.yaml
   - observability.yaml
   - outreach.yaml
