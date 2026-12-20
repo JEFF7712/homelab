@@ -9,6 +9,8 @@ configMapGenerator:
   - name: minecraft-config
     files:
       - install.py
+      - game.py
+      - icon.png.b64
       - server.properties
       - whitelist.json
   - name: join
@@ -16,4 +18,5 @@ configMapGenerator:
       - join.py
       - index.html
       - scene.js
+      - icon.png.b64
       - goops-v1.png.b64

@@ -10,10 +10,13 @@ from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Lock, Thread
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
+from urllib.request import Request, urlopen
 
 ROOT = Path(__file__).parent
 QUEUE = Path(os.environ.get("QUEUE", "/requests"))
+GAME = os.environ.get("GAME_URL", "http://game:8090")
 OWNER = "mc-requests.rupan.dev"
 NAME = re.compile(r"[a-zA-Z0-9_]{3,16}")
 lock = Lock()
@@ -35,7 +38,7 @@ def submit(name: str, source: str) -> int:
         path = QUEUE / name.lower()
         if path.exists():
             return 202
-        if sum(1 for _ in QUEUE.iterdir()) >= 1000:
+        if sum(1 for p in QUEUE.iterdir() if NAME.fullmatch(p.name)) >= 1000:
             return 503
         temporary = QUEUE / ".new"
         temporary.write_text(name)
@@ -43,28 +46,67 @@ def submit(name: str, source: str) -> int:
         return 202
 
 
+def pending() -> list[tuple[int, str]]:
+    rows = []
+    for path in QUEUE.iterdir():
+        if NAME.fullmatch(path.name):
+            name = path.read_text()
+            if NAME.fullmatch(name) and name.lower() == path.name:
+                rows.append((path.stat().st_mtime_ns, name))
+    return sorted(rows, reverse=True)
+
+
 def inbox() -> str:
     with lock:
-        rows = []
-        for path in QUEUE.iterdir():
-            if NAME.fullmatch(path.name):
-                date = datetime.fromtimestamp(path.stat().st_mtime, timezone.utc)
-                rows.append((date, html.escape(path.read_text())))
-    body = "".join(
-        f"<li><b>{name}</b> · {date:%Y-%m-%d %H:%M} UTC "
-        f'<button name="name" value="{name}">Dismiss</button></li>'
-        for date, name in sorted(rows, reverse=True)
-    )
+        rows = pending()
+    body = ""
+    for stamp, name in rows:
+        date = datetime.fromtimestamp(stamp / 1e9, timezone.utc)
+        body += (
+            f'<form method="post"><div><strong>{html.escape(name)}</strong>'
+            f"<small>{date:%d %b %Y · %H:%M} UTC</small></div>"
+            f'<input type="hidden" name="name" value="{name}">'
+            '<button formaction="/approve">Approve</button>'
+            '<button class="deny" formaction="/dismiss">Reject</button></form>'
+        )
     return (
         '<meta charset="utf-8"><meta name="viewport" content="width=device-width">'
         "<title>goops server · Requests</title><style>body{background:#101e22;"
-        "color:#fff6db;font:18px system-ui;max-width:680px;margin:10vh auto;padding:20px}"
-        "li{padding:16px 0}button{padding:8px;background:#a7e594}</style>"
-        "<h1>Join requests</h1><p>Check each name with your friend before adding it "
-        "to the Java allowlist. Dismiss removes only the request.</p>"
-        f'<form method="post" action="/dismiss"><ul>{body}</ul></form>'
-        + ("" if rows else "<p>No pending requests.</p>")
+        "color:#fff6db;font:16px system-ui;max-width:680px;margin:8vh auto;padding:20px}"
+        "form{padding:18px;background:#1d3140;display:flex;gap:10px;flex-wrap:wrap}"
+        "strong,small{display:block}small{color:#afc8d7}div{flex:1;min-width:160px}"
+        "button{cursor:pointer;padding:12px;font-weight:bold;background:#abe065;border:0}"
+        ".deny{color:#ffbdba;background:#472c36}</style>"
+        "<h1>Join requests</h1><p>Confirm each name with your friend. Approving adds "
+        "their Java account to the live allowlist. Rejecting clears the request.</p>"
+        + (body or "<p>No pending requests.</p>")
     )
+
+
+def decide(name: str, approve: bool) -> tuple[int, str]:
+    path = QUEUE / name.lower()
+    with lock:
+        if not path.exists() or path.read_text() != name:
+            return 409, "Request already handled. Refresh your inbox."
+        stamp = path.stat().st_mtime_ns
+    if approve:
+        try:
+            with urlopen(
+                Request(GAME + "/approve/" + name, data=b""), timeout=20
+            ) as response:
+                if response.status != 200:
+                    return 503, "Approval unconfirmed. Please retry."
+        except HTTPError as exc:
+            if exc.code == 404:
+                return 404, "Java profile not found. Check the spelling and try again."
+            return 503, "Server unavailable. Your request is still pending."
+        except OSError:
+            return 503, "Approval unconfirmed. Please retry."
+    with lock:
+        if path.exists() and path.stat().st_mtime_ns == stamp:
+            path.unlink()
+            (QUEUE / (".sent-" + path.name)).unlink(missing_ok=True)
+    return 303, ""
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -96,8 +138,11 @@ class Handler(BaseHTTPRequestHandler):
             self.wfile.write(data)
 
     def owner(self) -> bool:
-        return self.headers.get("Host") == OWNER and bool(
-            self.headers.get("Cf-Access-Jwt-Assertion")
+        return (
+            self.headers.get("Host") == OWNER
+            and self.headers.get("Cf-Access-Authenticated-User-Email", "").lower()
+            == "rupanpandyan@gmail.com"
+            and bool(self.headers.get("Cf-Access-Jwt-Assertion"))
         )
 
     def do_HEAD(self) -> None:
@@ -110,6 +155,16 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(200, inbox(), "text/html")
             else:
                 self.reply(403)
+        elif path == "/status":
+            try:
+                with urlopen(GAME + "/status", timeout=3) as reply:
+                    self.reply(200, reply.read().decode(), "application/json")
+            except OSError:
+                self.reply(503, '{"unavailable":true}', "application/json")
+        elif path == "/icon.png":
+            self.reply(
+                200, base64.b64decode((ROOT / "icon.png.b64").read_bytes()), "image/png"
+            )
         elif path == "/goops-v1.png":
             self.reply(
                 200,
@@ -135,16 +190,14 @@ class Handler(BaseHTTPRequestHandler):
             if self.private:
                 if not (
                     self.owner()
-                    and self.path == "/dismiss"
+                    and self.path in ("/dismiss", "/approve")
                     and self.headers.get("Origin") == "https://" + OWNER
                 ):
                     return self.reply(403)
                 field, _, name = raw.partition("=")
                 if field != "name" or not NAME.fullmatch(name):
                     return self.reply(400)
-                with lock:
-                    (QUEUE / name.lower()).unlink(missing_ok=True)
-                return self.reply(303)
+                return self.reply(*decide(name, self.path == "/approve"))
             if (
                 self.path != "/request"
                 or self.headers.get_content_type() != "application/json"
@@ -163,11 +216,39 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(503)
 
 
+class Mail(Handler):
+    """Only the notifier pod can reach this listener."""
+
+    def do_GET(self) -> None:
+        if self.path != "/pending":
+            return self.reply(404)
+        with lock:
+            items = [
+                (str(stamp), name)
+                for stamp, name in reversed(pending())
+                if not (QUEUE / (".sent-" + name.lower())).exists()
+            ]
+        self.reply(200, json.dumps(items[:25]), "application/json")
+
+    def do_POST(self) -> None:
+        match = re.fullmatch(r"/sent/([0-9]{1,22})/([a-zA-Z0-9_]{3,16})", self.path)
+        if not match:
+            return self.reply(400)
+        stamp, name = match.groups()
+        with lock:
+            path = QUEUE / name.lower()
+            if path.exists() and str(path.stat().st_mtime_ns) == stamp:
+                (QUEUE / (".sent-" + path.name)).touch()
+        self.reply(204)
+
+
 class Inbox(Handler):
     private = True
 
 
 if __name__ == "__main__":
+    mail = ThreadingHTTPServer(("", 8082), Mail)
+    Thread(target=mail.serve_forever, daemon=True).start()
     admin = ThreadingHTTPServer(("", 8081), Inbox)
     Thread(target=admin.serve_forever, daemon=True).start()
     ThreadingHTTPServer(("", 8080), Handler).serve_forever()
