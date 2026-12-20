@@ -39,6 +39,7 @@
     "voice"
   ],
   "excluded": {
+    "identity": "passkey enrollment, account identifiers and sign-in events",
     "minecraft": "player chat, account names and connection logs",
     "music-studio": "private room geometry and household listening sessions",
     "pod-agent": "holds another agent's credentials and sessions",
