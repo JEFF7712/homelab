@@ -20,3 +20,9 @@ SRV record at `_minecraft._tcp.mc.rupan.dev` pointing directly to
 `stalling-cornwall.tun.ply.gg` port 39673 with priority 1 and weight 1.
 If Playit reallocates the tunnel, update the SRV target and port and verify a
 Java status request. The Playit agent forwards to 127.0.0.1 port 25565.
+
+## Link previews
+
+The join page serves a 1200 × 630 PNG of the pixel landscape for Open Graph
+and large Twitter cards. Use a new versioned filename when replacing the
+artwork so cached previews can pick up the new image.
