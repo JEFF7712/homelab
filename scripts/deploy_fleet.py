@@ -97,6 +97,7 @@ POSTGRES_CLUSTERS = (
     ("home-assistant", "home-assistant-cluster"),
     ("immich", "immich-cluster"),
     ("analytics", "umami-cluster"),
+    ("identity", "identity-cluster"),
 )
 
 

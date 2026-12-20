@@ -1,0 +1,201 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: authentik
+  namespace: identity
+spec:
+  selector:
+    app: authentik-server
+  ports:
+    - name: http
+      port: 80
+      targetPort: 9000
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: authentik
+  namespace: identity
+spec:
+  minAvailable: 1
+  selector:
+    matchLabels:
+      app: authentik-server
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: authentik-server
+  namespace: identity
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: authentik-server
+  template:
+    metadata:
+      labels:
+        app: authentik-server
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: authentik-server
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: server
+          image: registry.rupan.dev/upstream/ghcr.io/goauthentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d  # yamllint disable-line rule:line-length
+          args: [server]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+          env:
+            - name: AUTHENTIK_WEB__BASE_URL
+              value: https://auth.rupan.dev
+            - name: AUTHENTIK_POSTGRESQL__HOST
+              value: identity-cluster-rw
+            - name: AUTHENTIK_POSTGRESQL__NAME
+              value: identity
+            - name: AUTHENTIK_POSTGRESQL__USER
+              value: identity
+            - name: AUTHENTIK_POSTGRESQL__PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: identity-cluster-app
+                  key: password
+            - name: AUTHENTIK_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: authentik
+                  key: secret-key
+            - name: AUTHENTIK_ERROR_REPORTING__ENABLED
+              value: "false"
+            - name: AUTHENTIK_DISABLE_UPDATE_CHECK
+              value: "true"
+          startupProbe:
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+            httpGet:
+              path: /-/health/live/
+              port: 9000
+          readinessProbe:
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 5
+            httpGet:
+              path: /-/health/ready/
+              port: 9000
+          livenessProbe:
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 5
+            httpGet:
+              path: /-/health/live/
+              port: 9000
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: authentik-worker
+  namespace: identity
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: authentik-worker
+  template:
+    metadata:
+      labels:
+        app: authentik-worker
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels:
+                  app: authentik-worker
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: worker
+          image: registry.rupan.dev/upstream/ghcr.io/goauthentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d  # yamllint disable-line rule:line-length
+          args: [worker]
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 2Gi
+          env:
+            - name: AUTHENTIK_WEB__BASE_URL
+              value: https://auth.rupan.dev
+            - name: AUTHENTIK_POSTGRESQL__HOST
+              value: identity-cluster-rw
+            - name: AUTHENTIK_POSTGRESQL__NAME
+              value: identity
+            - name: AUTHENTIK_POSTGRESQL__USER
+              value: identity
+            - name: AUTHENTIK_POSTGRESQL__PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: identity-cluster-app
+                  key: password
+            - name: AUTHENTIK_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: authentik
+                  key: secret-key
+            - name: AUTHENTIK_ERROR_REPORTING__ENABLED
+              value: "false"
+            - name: AUTHENTIK_DISABLE_UPDATE_CHECK
+              value: "true"
+            - name: AUTHENTIK_BOOTSTRAP_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: authentik
+                  key: bootstrap-password
+          startupProbe:
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 60
+            exec:
+              command: [ak, healthcheck]
+          readinessProbe:
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 5
+            exec:
+              command: [ak, healthcheck]
+          livenessProbe:
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 5
+            exec:
+              command: [ak, healthcheck]
