@@ -1,0 +1,125 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: world
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: nfs-cluster
+  resources:
+    requests:
+      storage: 20Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: minecraft
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: minecraft
+  template:
+    metadata:
+      labels:
+        app: minecraft
+    spec:
+      automountServiceAccountToken: false
+      terminationGracePeriodSeconds: 120
+      nodeSelector:
+        kubernetes.io/hostname: homelab-03
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      initContainers:
+        - name: install
+          image: &image registry.rupan.dev/upstream/docker.io/library/python@sha256:011aa1ec1331c5ebb4a68eb52c64fe5c8d086f3cd7c2b3ea059cf73e17a7a054  # yamllint disable-line rule:line-length
+          command: [python, /config/install.py]
+          securityContext: &restricted
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          volumeMounts:
+            - name: config
+              mountPath: /config
+            - name: runtime
+              mountPath: /runtime
+            - name: world
+              mountPath: /data
+      containers:
+        - name: minecraft
+          image: *image
+          workingDir: /data
+          command: [/runtime/java, -Xms1G, -Xmx4G, -XX:ActiveProcessorCount=3, -jar, /runtime/server.jar, nogui]
+          securityContext: *restricted
+          resources:
+            requests:
+              cpu: "1"
+              memory: 4608Mi
+            limits:
+              memory: 5500Mi
+          ports:
+            - name: minecraft
+              containerPort: 25565
+          readinessProbe:
+            tcpSocket:
+              port: minecraft
+            periodSeconds: 10
+          volumeMounts:
+            - name: runtime
+              mountPath: /runtime
+              readOnly: true
+            - name: world
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+        - name: playit
+          image: *image
+          command: [/runtime/playit, --platform-docker, --secret-path, /credentials/key, --socket-path, /tmp/agent.sock]
+          workingDir: /tmp
+          securityContext: *restricted
+          resources:
+            requests:
+              cpu: 25m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: runtime
+              mountPath: /runtime
+              readOnly: true
+            - name: credentials
+              mountPath: /credentials
+              readOnly: true
+            - name: agent-tmp
+              mountPath: /tmp
+      volumes:
+        - name: runtime
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+        - name: agent-tmp
+          emptyDir: {}
+        - name: config
+          configMap:
+            name: minecraft-config
+        - name: credentials
+          secret:
+            secretName: minecraft-playit
+        - name: world
+          persistentVolumeClaim:
+            claimName: world
