@@ -26,3 +26,6 @@ Java status request. The Playit agent forwards to 127.0.0.1 port 25565.
 The join page serves a 1200 × 630 PNG of the pixel landscape for Open Graph
 and large Twitter cards. Use a new versioned filename when replacing the
 artwork so cached previews can pick up the new image.
+
+Flux excludes PNG files from source archives. Store the preview as Base64
+text in the ConfigMap and decode it when serving the image.

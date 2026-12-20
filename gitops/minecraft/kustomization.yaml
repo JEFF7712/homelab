@@ -16,4 +16,4 @@ configMapGenerator:
       - join.py
       - index.html
       - scene.js
-      - goops-v1.png
+      - goops-v1.png.b64
