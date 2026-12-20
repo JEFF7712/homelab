@@ -598,6 +598,7 @@
     grafana_oidc = {
       allowed_idps = [
         "7f9f5ab9-64b6-46ec-a8a4-33d10351f5ba"
+        "b634ec6c-c46c-485e-9fcc-fe996f3bb5b7"
         "d052562e-7c79-4bcc-bb0c-1808eb5e9c66"
       ];
       app_launcher_visible = true;
@@ -628,6 +629,7 @@
     immich_oidc = {
       allowed_idps = [
         "7f9f5ab9-64b6-46ec-a8a4-33d10351f5ba"
+        "b634ec6c-c46c-485e-9fcc-fe996f3bb5b7"
         "d052562e-7c79-4bcc-bb0c-1808eb5e9c66"
       ];
       app_launcher_visible = true;
