@@ -64,7 +64,8 @@ spec:
         - name: minecraft
           image: *image
           workingDir: /data
-          command: [/runtime/java, -Xms1G, -Xmx4G, -XX:ActiveProcessorCount=3, -jar, /runtime/server.jar, nogui]
+          command: [python, -B, /config/game.py]
+          args: [/runtime/java, -Xms1G, -Xmx4G, -XX:ActiveProcessorCount=3, -jar, /runtime/server.jar, nogui]
           securityContext: *restricted
           resources:
             requests:
@@ -80,6 +81,9 @@ spec:
               port: minecraft
             periodSeconds: 10
           volumeMounts:
+            - name: config
+              mountPath: /config
+              readOnly: true
             - name: runtime
               mountPath: /runtime
               readOnly: true
@@ -123,3 +127,14 @@ spec:
         - name: world
           persistentVolumeClaim:
             claimName: world
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: game
+  namespace: minecraft
+spec:
+  selector:
+    app: minecraft
+  ports:
+    - port: 8090

@@ -15,5 +15,9 @@ spec:
   healthChecks:
     - apiVersion: apps/v1
       kind: Deployment
+      name: goops-mail
+      namespace: observability
+    - apiVersion: apps/v1
+      kind: Deployment
       name: kube-prometheus-stack-grafana
       namespace: observability
