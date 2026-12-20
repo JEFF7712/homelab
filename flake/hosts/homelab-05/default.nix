@@ -40,6 +40,7 @@ in
   # (chart pod security contexts). ntfy's SQLite files moved off NFS, where
   # its file locking stalled publishes with "database is locked".
   systemd.tmpfiles.rules = [
+    "d /persist/postgres/cnpg/identity-postgres-2 0700 26 26 -"
     "d /persist/prometheus 0750 1000 2000 -"
     "d /persist/prometheus/prometheus-db 0750 1000 2000 -"
     "d /persist/loki 0750 10001 10001 -"
