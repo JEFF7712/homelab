@@ -4,7 +4,7 @@
 
 `registry.rupan.dev` is the only container registry endpoint for the new homelab. Zot runs as a native NixOS service on `nas-01`, stores data in `tank/registry`, and is reverse proxied with host-managed TLS. niks3 (`http://10.0.30.20:8090`) is the Nix binary cache. NixOS owns the host service, storage, DNS client configuration, and k3s runtime configuration. Flux owns Kubernetes consumers. CI owns image import and host deployment.
 
-The registry uses explicit imports, not pull-through synchronization. An imported image is addressed by its destination digest before a consumer is changed. Public registries, Helm repositories, Git repositories, ACME, and application egress remain separate dependencies.
+Upstream images are fetched on first use. `registry.rupan.dev/upstream/<registry>/<repository>@sha256:...` is served from local storage, and zot fetches the digest from its public registry when it is missing (`extensions.sync` in `flake/modules/zot-registry.nix`). First-party images (`apps/**`) are only ever published. See [Upstream images on demand](#upstream-images-on-demand). Public registries, Helm repositories, Git repositories, ACME, and application egress remain separate dependencies.
 
 ## Isolated service contract
 
@@ -166,6 +166,32 @@ or storage changes retain the [approval holds](approvals.md).
 
 `registry/images.lock.json` is the authoritative mapping for import, policy, update discovery, retention, and node mirror rewrites.
 
+### Upstream images on demand
+
+- **Pin digests, never tags.** Zot answers a digest from local storage without
+  contacting upstream. It answers a tag by asking upstream first and moving the
+  local tag to match, so an `upstream/**` tag means whatever upstream serves
+  today. `verify`, `copy` and `reconcile-retention` therefore ignore the tags of
+  upstream lock records.
+- **Offline.** A digest fetched once is served while upstream is down. One never
+  fetched is a 404 then.
+- **Retention.** Fetched digests carry no tag. The `upstream/**` policy sets
+  `deleteUntagged: false`, so collection keeps them. Nothing removes old upstream
+  digests; watch `tank/registry`.
+- **Access.** Any identity that can read `upstream/**` can make zot fetch a public
+  image from the six configured registries. Anonymous requests still get 401.
+- **A new registry** needs an entry in `upstreamRegistries` and a
+  `deploy-registry-platform` run. `tests/test_zot_registry_module.py` fails when
+  the lock names a registry without one.
+- **Large images.** The first request waits for the whole image. Nginx gives up
+  after 15 minutes; zot continues for up to an hour, and a retry finds it done.
+- `registry-lock-import` reads every locked digest, which prefetches a missing
+  one. It copies an image itself, under a `retention-deployed-*` tag, only when
+  zot cannot serve it.
+
+To roll back, revert the `sync` block and run `deploy-registry-platform`. Keep the
+retention policy, or collection deletes every digest that was fetched untagged.
+
 ### Import before reference
 
 An upstream image moves in two changes. The first adds its lock entry; its
@@ -279,7 +305,7 @@ values are 1 through 8).
 
 For an upstream update, resolve the upstream tag, verify publisher authenticity according to that image's policy, copy the immutable digest and required referrers, verify the destination, then propose the local digest change. A local tag alone is not update discovery.
 
-The `registry-resolve` Woodpecker operation produces an inventory, candidate lock, and exact
+The on-demand `registry-resolve` Woodpecker operation (no schedule runs it) produces an inventory, candidate lock, and exact
 copy plan without changing the registry. It shares `registry-content` with the
 other registry clients and uploads diagnostics even when resolution fails.
 For existing local upstream mirrors, it verifies the local manifest digest
@@ -378,7 +404,12 @@ other repositories update there. The Woodpecker clone image pinned in
 `flake/modules/woodpecker.nix` is enforcement code: it is mirrored, but the
 pin moves only with the operator's approval.
 
-Each run settles what is pending, then publishes at most one change:
+Each run settles what is pending, then publishes at most one change. When a
+change's PR fails the required checks, that run fails; later runs print
+`held <pr>`, leave the PR as it is and take the next candidate. The same
+content is tried again six hours after the failure, and different content at
+once (`FAILED_RETRY`, `content_key`), so fix the cause on main and the PR
+clears by itself. The steps:
 
 1. **Settle.** Every adopt the schedule merged in the last eight days without
    a verdict is checked, oldest first, once the Flux Kustomization owning each
@@ -418,10 +449,8 @@ Each run's log says why every other update waits.
 
 ### Refreshing an image under the same tag
 
-`registry-lock-import` never repoints an existing destination tag ("refusing
-to overwrite conflicting destination tag"), so a floating tag such as
-`1.4-debian` stays on the first digest imported under it. When a rebuild
-keeps its tag (a digest refresh), merge the new lock record with only its
+A lock may name each repository tag once. When a rebuild keeps its tag (a
+digest refresh), merge the new lock record with only its
 `retention-deployed-*` tag and leave the floating tag on the old record;
 consumers pin digests, so nothing reads the floating tag.
 
@@ -649,11 +678,11 @@ Do not disrupt the production router to simulate an outage. Do not enable age-ba
 
 Verified against zot 2.1.20 on 2026-09-29. This section previously claimed the opposite of the first two points; the correction matters because it changes what can delete a deployed image.
 
-- **Untagged manifests are deleted by default.** `pkg/retention/retention.go` `HasDeleteUntagged` returns true when `storage.retention.policies` is unset and `gc` is enabled. The current config has `policies: null`, so that default applies. An absent retention policy is not the safe state; it is the permissive one.
+- **Untagged manifests are deleted by default.** `pkg/retention/retention.go` `HasDeleteUntagged` returns true when `storage.retention.policies` is unset and `gc` is enabled. A repository that matches no policy gets the same default, which is the case for `apps/**`; `upstream/**` has a policy with `deleteUntagged: false`. An absent retention policy is not the safe state; it is the permissive one.
 - `storage.gc` is true with `GCInterval` 24h and `GCDelay` 1h, so an image that loses its tag is collectable after about an hour. A pass starts shortly after the service comes up and then follows the interval.
 - Blob GC and untagged-manifest deletion are separate. An untagged manifest reachable from an index is retained, so seeing one untagged manifest survive does not show that untagged deletion is off. Only a `keepUntagged` rule or `deleteUntagged: false` in a repository policy prevents it.
 - The `mgmt` extension is compiled in unconditionally and cannot be enabled or disabled: zot logs `mgmt extensions configuration option has been made redundant and will be ignored`, and `GET /v2/_zot/ext/mgmt?resource=config` already answers 200. It exposes no collection trigger, so it offers no way to provoke a pass on demand.
-- The `retention-*` tags in `registry/images.lock.json` are the only thing keeping a deployed digest reachable once its promotion tag moves on. A tag repointed at the wrong manifest therefore makes the correct manifest collectable.
+- For `apps/**`, the `retention-*` tags in `registry/images.lock.json` are the only thing keeping a deployed digest reachable once its promotion tag moves on. A tag repointed at the wrong manifest therefore makes the correct manifest collectable.
 
 **Hypothesis for the ledfx incident of 2026-09-29, not an established cause.** The default cleanup above makes this sequence possible: the
 index `sha256:a5ff8549...` was served at some point, the tag
@@ -667,15 +696,15 @@ Settling it needs the `registry_lock_import` reports from 2026-09-23 to 2026-09-
 `copied` or `reused` for that tag and when the destination first diverged, or `journalctl -u zot` retention-module lines for the repository.
 Until one of those is checked, treat the sequence as a hypothesis and do not build on it.
 
-The lock and copy guards cover this. The copy step refuses to overwrite a tag whose digest differs from the lock. `scripts.registry verify` fails
-when a locked digest is absent from the destination, and since `812739a` it also resolves every `destination_tags` entry and compares it to
-the locked digest, so a repointed tag is caught even when the manifest itself is intact. `registry-drift-check` runs verification over the whole lock from Woodpecker
-maintenance, using node credentials because the importer only reads `upstream/**`,
+The lock and copy guards cover this for first-party images. The copy step refuses to overwrite a tag whose digest differs from the lock. `scripts.registry verify` fails
+when a locked digest is absent from the destination, and for `apps/**` it also resolves every `destination_tags` entry and compares it to
+the locked digest, so a repointed tag is caught even when the manifest itself is intact. `registry-drift-check` runs verification over the whole lock in Woodpecker's
+nightly schedule, using node credentials because the importer only reads `upstream/**`,
 and notifies ntfy while preserving a failing result.
 
 The disposable collection fixture is implemented in `scripts/registry/gc_fixture.py`
 and exposed as `just registry-gc-fixture` and the `registry-gc-fixture` CI operation.
-It tests retention-tag survival, untagged collection and repointed-tag loss using
+It tests retention-tag survival, untagged collection, the `upstream/**` exemption and repointed-tag loss using
 the pinned binary. Read its report for the exact covered cases; this does not
 establish complete index, referrer or backup recovery coverage. Never provoke
 collection on production as a test.

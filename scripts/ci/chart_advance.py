@@ -478,7 +478,7 @@ SETTLE_TIMEOUT = 2 * 3600
 SETTLE_WINDOW = 24 * 3600
 
 Api = Callable[..., Any]
-Publish = Callable[[str, str, str, str, list[str]], None]
+Publish = Callable[[str, str, str, str, list[str]], bool]
 
 
 def settle_bumps(
@@ -554,7 +554,9 @@ def settle_bumps(
         (root / path).write_text(bump_release(text, revert, pinned, swapped))
         title = f"charts: revert #{number}, {release_id(release)} {new_version} failed"
         body = f"#{number} did not settle (scheduled chart-advance): {why}"
-        publish(token, f"{REVERT_BRANCH}{number}", title, body, [path])
+        if not publish(token, f"{REVERT_BRANCH}{number}", title, body, [path]):
+            busy.add(release_id(release))
+            continue
         api(
             token,
             f"/issues/{number}/comments",
@@ -666,14 +668,15 @@ def step(
                 "(scheduled chart-advance, scripts/ci/chart_advance.py):\n\n"
                 + "\n".join(f"- {r}" for r in missing.values())
             )
-            publish(
+            if publish(
                 token,
                 f"{MIRROR_BRANCH}{branch_slug(release, bump.new)}",
                 title,
                 body,
                 paths,
-            )
-            return True
+            ):
+                return True
+            continue
         digests = {name: ref.split("@")[1] for name, ref in references.items()}
         waiting = [
             name
@@ -696,12 +699,12 @@ def step(
                 f"- {name}: {old} -> {new}" for name, (old, new) in moves.items()
             )
         )
-        publish(
+        if publish(
             token,
             f"{BUMP_BRANCH}{branch_slug(release, bump.new)}",
             title,
             body,
             [bump.path],
-        )
-        return True
+        ):
+            return True
     return False

@@ -1096,10 +1096,8 @@ class RegistryCatalogContractTests(unittest.TestCase):
         self.assertIn("REGISTRY_NODE_PASSWORD_FILE", script)
         self.assertIn("artifacts/registry/drift-report.json", script)
         self.assertFalse(operation["mutation"])
-        self.assertEqual(
-            operation["needs"],
-            ["registry-lock-import", "registry-retention-reconcile"],
-        )
+        # It runs nightly, without the imports the maintenance schedule runs.
+        self.assertEqual(operation["needs"], [])
         self.assertEqual(operation["environment"]["NTFY_TOPIC"], "homelab-alerts")
         self.assertEqual(
             operation["environment"]["NTFY_TOKEN"], {"from_secret": "ntfy_token"}
@@ -1378,6 +1376,14 @@ class FakeClient:
         self.manifests[destination] = raw
         base = destination.rsplit(":", 1)[0]
         self.manifests[f"{base}@{digest(raw)}"] = raw
+
+
+def first_party_copy_lock(raw: bytes) -> dict[str, Any]:
+    """A lock whose one image is first-party, so its tags are load-bearing."""
+    value = valid_lock(raw)
+    value["images"][0]["kind"] = "first-party"
+    value["images"][0]["destination_repository"] = "apps/demo"
+    return value
 
 
 class ImageReferenceTest(unittest.TestCase):
@@ -1924,7 +1930,7 @@ class CopyVerifyTest(unittest.TestCase):
 
     def test_copy_is_digest_preserving_and_second_run_reuses_content(self) -> None:
         raw = manifest()
-        value = valid_lock(raw)
+        value = first_party_copy_lock(raw)
         record = value["images"][0]
         source = f"docker.io/library/demo@{record['digest']}"
         client = FakeClient({source: raw})
@@ -1934,6 +1940,45 @@ class CopyVerifyTest(unittest.TestCase):
         second = copy_lock(client, value)  # type: ignore[arg-type]
         self.assertEqual(second["images"][0]["status"], "reused")
         self.assertEqual(len(client.copies), 2)
+
+    def test_upstream_digest_the_registry_serves_is_not_copied(self) -> None:
+        raw = manifest()
+        value = valid_lock(raw)
+        record = value["images"][0]
+        base = f"registry.rupan.dev/{record['destination_repository']}"
+        # A tag that follows upstream must not matter: only digests are pinned.
+        client = FakeClient(
+            {
+                f"{base}@{record['digest']}": raw,
+                f"{base}:1.0": manifest([("linux", "arm64")]),
+            }
+        )
+        report = copy_lock(client, value)  # type: ignore[arg-type]
+        self.assertEqual(report["status"], "ok")
+        self.assertEqual(report["images"][0]["status"], "reused")
+        self.assertEqual(client.copies, [])
+        self.assertEqual(verify_lock(client, value)["status"], "ok")  # type: ignore[arg-type]
+        self.assertEqual(reconcile_retention(client, value)["images"], [])  # type: ignore[arg-type]
+
+    def test_upstream_digest_the_registry_cannot_fetch_is_copied_once(self) -> None:
+        raw = manifest()
+        value = valid_lock(raw)
+        record = value["images"][0]
+        source = f"docker.io/library/demo@{record['digest']}"
+        client = FakeClient({source: raw})
+        report = copy_lock(client, value)  # type: ignore[arg-type]
+        self.assertEqual(report["images"][0]["status"], "copied")
+        short = record["digest"].removeprefix("sha256:")[:16]
+        self.assertEqual(
+            client.copies,
+            [
+                (
+                    source,
+                    f"registry.rupan.dev/{record['destination_repository']}"
+                    f":retention-deployed-{short}",
+                )
+            ],
+        )
 
     def test_copy_reuses_required_referrers_on_resume(self) -> None:
         raw = manifest()
@@ -1953,12 +1998,12 @@ class CopyVerifyTest(unittest.TestCase):
 
         self.assertEqual(first["status"], "ok")
         self.assertEqual(second["images"][0]["status"], "reused")
-        self.assertEqual(len(client.copies), 3)
+        self.assertEqual(len(client.copies), 2)
 
     def test_copy_refuses_conflicting_release_tag(self) -> None:
         raw = manifest()
         conflicting = manifest([("linux", "amd64")])
-        value = valid_lock(raw)
+        value = first_party_copy_lock(raw)
         record = value["images"][0]
         source = f"docker.io/library/demo@{record['digest']}"
         tag = f"registry.rupan.dev/{record['destination_repository']}:1.0"
@@ -1971,7 +2016,7 @@ class CopyVerifyTest(unittest.TestCase):
     def test_copy_conflict_reports_observed_digest(self) -> None:
         raw = manifest()
         conflicting = manifest([("linux", "amd64")])
-        value = valid_lock(raw)
+        value = first_party_copy_lock(raw)
         record = value["images"][0]
         source = f"docker.io/library/demo@{record['digest']}"
         tag = f"registry.rupan.dev/{record['destination_repository']}:1.0"
@@ -1988,7 +2033,7 @@ class CopyVerifyTest(unittest.TestCase):
 
     def test_reconcile_creates_a_missing_retention_tag(self) -> None:
         raw = manifest([("linux", "amd64"), ("linux", "arm64")])
-        value = valid_lock(raw)
+        value = first_party_copy_lock(raw)
         record = value["images"][0]
         base = f"registry.rupan.dev/{record['destination_repository']}"
         retention = [
@@ -2010,7 +2055,7 @@ class CopyVerifyTest(unittest.TestCase):
 
     def test_reconcile_leaves_a_correct_tag_alone(self) -> None:
         raw = manifest([("linux", "amd64"), ("linux", "arm64")])
-        value = valid_lock(raw)
+        value = first_party_copy_lock(raw)
         record = value["images"][0]
         base = f"registry.rupan.dev/{record['destination_repository']}"
         client = FakeClient(
@@ -2029,7 +2074,7 @@ class CopyVerifyTest(unittest.TestCase):
         # would destroy the evidence, so it must be reported and left alone.
         raw = manifest([("linux", "amd64"), ("linux", "arm64")])
         child = manifest([("linux", "amd64")])
-        value = valid_lock(raw)
+        value = first_party_copy_lock(raw)
         record = value["images"][0]
         base = f"registry.rupan.dev/{record['destination_repository']}"
         tags = {
@@ -2046,7 +2091,7 @@ class CopyVerifyTest(unittest.TestCase):
 
     def test_reconcile_dry_run_makes_no_changes(self) -> None:
         raw = manifest([("linux", "amd64"), ("linux", "arm64")])
-        value = valid_lock(raw)
+        value = first_party_copy_lock(raw)
         record = value["images"][0]
         base = f"registry.rupan.dev/{record['destination_repository']}"
         client = FakeClient({f"{base}@{record['digest']}": raw, f"{base}:1.0": raw})
@@ -2063,7 +2108,7 @@ class CopyVerifyTest(unittest.TestCase):
 
     def test_verify_accepts_tags_pointing_at_the_locked_digest(self) -> None:
         raw = manifest([("linux", "amd64"), ("linux", "arm64")])
-        value = valid_lock(raw)
+        value = first_party_copy_lock(raw)
         record = value["images"][0]
         base = f"registry.rupan.dev/{record['destination_repository']}"
         client = FakeClient(
@@ -2083,7 +2128,7 @@ class CopyVerifyTest(unittest.TestCase):
         # manifest untagged and collectable.
         raw = manifest([("linux", "amd64"), ("linux", "arm64")])
         child = manifest([("linux", "amd64")])
-        value = valid_lock(raw)
+        value = first_party_copy_lock(raw)
         record = value["images"][0]
         base = f"registry.rupan.dev/{record['destination_repository']}"
         tags = {
@@ -2120,7 +2165,7 @@ class CopyVerifyTest(unittest.TestCase):
 
     def test_verify_detects_a_missing_destination_tag(self) -> None:
         raw = manifest([("linux", "amd64"), ("linux", "arm64")])
-        value = valid_lock(raw)
+        value = first_party_copy_lock(raw)
         record = value["images"][0]
         base = f"registry.rupan.dev/{record['destination_repository']}"
         client = FakeClient({f"{base}@{record['digest']}": raw})
