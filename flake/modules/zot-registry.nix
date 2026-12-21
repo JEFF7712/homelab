@@ -14,6 +14,18 @@ let
     supported
     ;
 
+  # Registries zot fetches from on first use. `docker.io/library/redis` is
+  # stored as `upstream/docker.io/library/redis`, the path every lock record
+  # and manifest already uses.
+  upstreamRegistries = {
+    "docker.io" = "https://registry-1.docker.io";
+    "ghcr.io" = "https://ghcr.io";
+    "lscr.io" = "https://lscr.io";
+    "nvcr.io" = "https://nvcr.io";
+    "quay.io" = "https://quay.io";
+    "registry.k8s.io" = "https://registry.k8s.io";
+  };
+
   baseConfig = pkgs.writeText "zot-base-config.json" (
     builtins.toJSON {
       distSpecVersion = "1.1.1";
@@ -24,6 +36,16 @@ let
         gc = true;
         gcInterval = "24h";
         fastRestart = cfg.fastRestart;
+        # A digest fetched on demand has no tag, and zot collects untagged
+        # manifests unless a policy says otherwise. Repositories that match no
+        # policy (apps/**) keep that default.
+        retention.policies = [
+          {
+            repositories = [ "upstream/**" ];
+            deleteReferrers = false;
+            deleteUntagged = false;
+          }
+        ];
       };
       http = {
         address = "127.0.0.1";
@@ -39,6 +61,27 @@ let
       extensions = {
         search.enable = true;
         ui.enable = true;
+        # A digest is looked up locally first and fetched only when missing.
+        # A tag asks upstream first and follows it, so nothing may rely on a
+        # tag under upstream/** (docs/runbooks/local-registry.md).
+        sync = {
+          enable = true;
+          registries = lib.mapAttrsToList (name: url: {
+            urls = [ url ];
+            onDemand = true;
+            tlsVerify = true;
+            preserveDigest = true;
+            maxRetries = 2;
+            retryDelay = "10s";
+            syncTimeout = "1h";
+            content = [
+              {
+                prefix = "**";
+                destination = "/upstream/${name}";
+              }
+            ];
+          }) upstreamRegistries;
+        };
       };
     }
   );
