@@ -80,3 +80,20 @@ Recovery for the optional clients is to revert the application environment
 changes, retaining the original user records, passwords and provider secrets.
 Do not delete and recreate the Authentik user to fix a login failure. Test
 both old and new login methods before enabling automatic redirection.
+
+## Passkey sign-in
+
+The identification page offers passkey autofill and a separate passwordless
+button. Test in a clean browser session. The passwordless button should open
+a discoverable WebAuthn challenge without asking for a username. The normal
+login form remains available for emergency access.
+
+```sh
+base=https://auth.rupan.dev/api/v3/flows/executor
+curl -fsS "$base/default-authentication-flow/?query=" |
+  jq -e '.passwordless_url == "/if/flow/homelab-passkey/"'
+curl -fsS "$base/homelab-passkey/?query=" |
+  jq -e '.component == "ak-stage-authenticator-validate" and
+    (.device_challenges | length == 1) and
+    (.device_challenges[0].challenge | .rpId == "auth.rupan.dev" and .userVerification == "required")'
+```

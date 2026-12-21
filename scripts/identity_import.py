@@ -120,6 +120,7 @@ def seed(entries: dict[str, list[str]], apply: bool) -> None:
         Group,
         User,
     )
+    from authentik.flows.models import Flow, FlowStageBinding
     from authentik.stages.authenticator_validate.models import (
         AuthenticatorValidateStage,
     )
@@ -127,6 +128,7 @@ def seed(entries: dict[str, list[str]], apply: bool) -> None:
         AuthenticatorWebAuthnStage,
     )
     from authentik.stages.identification.models import IdentificationStage
+    from authentik.stages.user_login.models import UserLoginStage
     from django.db import transaction
     from django.db.models import Q
 
@@ -146,6 +148,33 @@ def seed(entries: dict[str, list[str]], apply: bool) -> None:
         login = IdentificationStage.objects.get(
             name="default-authentication-identification"
         )
+        # A separate button starts a discoverable credential challenge even
+        # when the browser does not support conditional passkey autofill.
+        passkeys, fresh = Flow.objects.get_or_create(
+            slug="homelab-passkey",
+            designation="authentication",
+            authentication="require_unauthenticated",
+            defaults={
+                "name": "Sign in with a passkey",
+                "title": "Sign in with a passkey",
+            },
+        )
+        finish = UserLoginStage.objects.get(name="default-authentication-login")
+        challenge, _ = AuthenticatorValidateStage.objects.get_or_create(
+            name="homelab-passkey-verification",
+            device_classes=["webauthn"],
+            webauthn_user_verification="required",
+            not_configured_action="deny",
+        )
+        if fresh:
+            FlowStageBinding.objects.create(target=passkeys, stage=challenge, order=10)
+            FlowStageBinding.objects.create(target=passkeys, stage=finish, order=20)
+        stages = FlowStageBinding.objects.filter(target=passkeys).order_by("order")
+        if list(stages.values_list("stage_id", flat=True)) != [challenge.pk, finish.pk]:
+            raise ValueError("Review unexpected passkey flow stages")
+        if login.passwordless_flow_id not in (None, passkeys.pk):
+            raise ValueError("Refusing to replace another passwordless flow")
+        login.passwordless_flow = passkeys
         login.webauthn_stage = validation
         login.save()
         for email, roles in entries.items():
