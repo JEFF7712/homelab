@@ -45,6 +45,9 @@ creation_rules:
   - path_regex: secrets/hosts/nas-01\.sops\.yaml$
     key_groups:
       - age: [*operator_flux, *operator_recovery, *nas-01]
+  - path_regex: secrets/hosts/nas-01-forgejo\.sops\.yaml$
+    key_groups:
+      - age: [*operator_flux, *operator_recovery, *nas-01]
   - path_regex: secrets/shared/platform-backup\.sops\.yaml$
     key_groups:
       - age: [*operator_flux, *operator_recovery, *homelab-04, *nas-01]

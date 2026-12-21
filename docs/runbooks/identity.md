@@ -118,3 +118,18 @@ still enforce their own session limits.
 The import also reserves owner-only clients for Forgejo and Audiobookshelf.
 Provision each app separately and verify the original account before making
 it the default. Woodpecker continues to delegate to Forgejo.
+
+## Forgejo and Woodpecker
+
+The NAS runs a one-shot service as forgejo before Forgejo startup. It
+adds only the Authentik OAuth source to an existing Forgejo 15 database.
+The CLI requires the secret in process arguments, so the service writes
+the equivalent JSON in one SQLite transaction. Check the schema on major
+upgrades. An existing conflicting or disabled source stops provisioning.
+Local passwords, SSH keys and local second factors remain available.
+
+Verify the Authentik button on the Git login page. Authenticate as the
+existing account to associate the provider, then check repositories and
+the Woodpecker OAuth callback. Keep registration closed. To roll back,
+disable the source in site administration. Reverting the Nix module alone
+does not remove an existing source.

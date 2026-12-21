@@ -179,7 +179,29 @@ in
       };
     };
 
+    sops.secrets.forgejo-oidc = {
+      sopsFile = ../../secrets/hosts/nas-01-forgejo.sops.yaml;
+      owner = "forgejo";
+    };
+
+    # Failure must leave the local login and Git transports available.
+    systemd.services.forgejo-oidc = {
+      before = [ "forgejo.service" ];
+      unitConfig.ConditionPathExists = forgejo.database.path;
+      serviceConfig = {
+        Type = "oneshot";
+        User = "forgejo";
+        Group = "forgejo";
+        NoNewPrivileges = true;
+        PrivateNetwork = true;
+        ProtectSystem = "strict";
+        ReadWritePaths = [ (builtins.dirOf forgejo.database.path) ];
+        ExecStart = "${pkgs.python3}/bin/python ${../../scripts/forgejo_oidc.py} ${forgejo.database.path} ${config.sops.secrets.forgejo-oidc.path}";
+      };
+    };
+
     systemd.services.forgejo = {
+      wants = [ "forgejo-oidc.service" ];
       after = [ "tank-forgejo.mount" ];
       requires = [ "tank-forgejo.mount" ];
       serviceConfig = {
