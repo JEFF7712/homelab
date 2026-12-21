@@ -97,3 +97,16 @@ curl -fsS "$base/homelab-passkey/?query=" |
     (.device_challenges | length == 1) and
     (.device_challenges[0].challenge | .rpId == "auth.rupan.dev" and .userVerification == "required")'
 ```
+
+## Default sign-in
+
+The owner wildcard, Tally, Karakeep and the two Cloudflare SaaS clients
+for Grafana and Immich redirect directly to Authentik. Keep the issuer
+outside its own Access gate. Shared Forgejo and game policies and the
+approvals dashboard retain their previous login paths. Google and PIN
+remain configured on the account for recovery. Revert the application
+IdP list and redirect flag together to restore the provider chooser.
+
+RomM starts OIDC automatically. Use `/login?bypass_autologin=true` for
+the local recovery form. Karakeep keeps its login button because unattended
+redirection requires disabling password authentication in this version.
