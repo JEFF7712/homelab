@@ -192,17 +192,27 @@ or storage changes retain the [approval holds](approvals.md).
 To roll back, revert the `sync` block and run `deploy-registry-platform`. Keep the
 retention policy, or collection deletes every digest that was fetched untagged.
 
-### Import before reference
+### Prefetch before reference
 
-An upstream image moves in two changes. The first adds its lock entry; its
-`just ship` routes `registry-lock-import` and waits for the import (route
-`registry-import` in `config/ci/ship-routes.json`). Only a later change may
-point a workload at the new digest. `scripts/registry/ordering.py`, run by
+An upstream image moves in one change: declaration, lock record and workload.
+Fetch the image first:
+
+```sh
+just registry-prefetch registry.rupan.dev/upstream/<registry>/<repository>@sha256:<digest>
+```
+
+It runs one short-lived pod in `default` that pulls the image through the
+registry without starting its program, then prints a
+`Registry-Prefetched: <repository>@<digest>` line. Put that line in a commit
+message of the change. `scripts/registry/ordering.py`, run by
 `scripts/checks/registry.sh`, fails a pull request that references a
-`registry.rupan.dev/upstream/...@sha256:` digest absent from the lock at its
-merge base. Flux applies a merged manifest at once, so referencing a digest
-in the same change as its import let a Recreate deployment stop its old pod
-and then fail to pull the new one (Home Assistant, 2026-10-27).
+`registry.rupan.dev/upstream/...@sha256:` digest when it is neither in the lock
+at the merge base nor named by such a line. The check trusts the line; it does
+not ask the registry.
+
+Zot would fetch the image on first use anyway, but Flux applies a merged
+manifest at once. A Recreate deployment stops its old pod, then waits for the
+fetch, or cannot start at all if upstream is down (Home Assistant, 2026-10-27).
 
 ### CI bootstrap image
 
@@ -352,7 +362,7 @@ Key rules:
 - **Constraints:** `--constraint patch`, `--constraint minor` (default), or `--constraint major`.
 - **Non-automerge policy:** In `renovate.json`, container images managed by `flux`, `kubernetes`, and `dockerfile` have `"automerge": false`. Discovered candidates report `"automerge_permitted": false` because container image updates require manual review and mirroring to `registry.rupan.dev` before gitops manifests can consume them.
 - **No mirror lookups:** Renovate skips every `registry.rupan.dev/**` reference. Mirror tags never repoint (below), so a lookup could never find a newer digest, and Renovate holds no registry credential. An image is tracked only through its tagged upstream declaration in a `registry-sources.yaml` or `base-images.yaml`; images used across several areas are declared in `gitops/shared-images/registry-sources.yaml`. A pin whose upstream tag has since moved is declared under that tag with the pinned digest, so Renovate proposes the current build. Its lock record carries only the retention tag, because the digest is already mirrored and the floating tag may already point elsewhere. LinuxServer images use regex versioning in `renovate.json`, because docker versioning never moves past their `-lsN` suffix. PostgreSQL majors are disabled, including the CNPG `postgresql` and `cloudnative-vectorchord` images.
-- **Declaration bumps carry their lock records:** a Renovate bump to a declaration file runs `python3 -m scripts.registry.declarations` as a post-upgrade task. It resolves each newly declared reference from its upstream registry and appends its lock records to the same branch, leaving every existing record in place, and omits a destination tag the mirror already holds on another digest. Without this, a bump fails the registry check ("consumer is not an exact locked local digest"), and declaration PRs piled up unmerged. Merging such a PR mirrors the image through the main push's `registry-lock-import`; moving the workload to the new mirror digest is still a separate change, made after that import succeeds. Run the same command locally after editing a declaration by hand.
+- **Declaration bumps carry their lock records:** a Renovate bump to a declaration file runs `python3 -m scripts.registry.declarations` as a post-upgrade task. It resolves each newly declared reference from its upstream registry and appends its lock records to the same branch, leaving every existing record in place, and omits a destination tag the mirror already holds on another digest. Without this, a bump fails the registry check ("consumer is not an exact locked local digest"), and declaration PRs piled up unmerged. Merging such a PR does not move the workload; the scheduled `registry-advance` rebuilds it with its consumers (below). Run the same command locally after editing a declaration by hand.
 - **One PR per chart or image:** Flux and Kubernetes manifest updates are not grouped. A `registry-sources.yaml` or `base-images.yaml` bump needs its import and consumer digest before it does anything, so a combined PR (#95) stalled on its slowest item. Producer base images also stay on Python 3.12 and Node 24; their release pins live outside `base-images.yaml` and move together. No Helm chart bump automerges, and the observability and platform `registry-sources.yaml` files are not tracked at all, because each chart upgrade moves with its images (below).
 
 ### Advancing an upstream image (agents)
@@ -365,23 +375,27 @@ with `scripts/registry/advance.py`:
    force-pushes), then run
    `python -m scripts.registry.advance mirror --base origin/main`. It resolves
    only the declarations the change added and merges their records into the
-   lock, keeping every other record ID. Commit and `just ship`;
-   the `registry-import` route waits for `registry-lock-import`. Renovate
-   closes its PR once main carries the update.
-2. Branch from the new main and run `python -m scripts.registry.advance adopt`.
-   It moves each consumer whose mirror digest is no longer declared to the one
-   locked declaration of that repository, and reports anything ambiguous
-   instead of guessing (exit 1). Commit and `just ship`.
-3. After Flux applies it, run
+   lock, keeping every other record ID.
+2. Run `python -m scripts.registry.advance adopt`. It moves each consumer whose
+   mirror digest is no longer declared to the one locked declaration of that
+   repository, and reports anything ambiguous instead of guessing (exit 1).
+3. Run `just registry-prefetch` on each new mirror reference, commit with the
+   lines it prints, and `just ship`. Renovate closes its PR once main carries
+   the update.
+4. After Flux applies it, run
    `python -m scripts.registry.advance verify <changed manifests>`. It waits
    for each workload's rollout and requires its running pods, init containers
-   included, to report the new digests. On failure revert the adopt change with
-   `just ship`; the mirrored image stays harmlessly in the registry.
+   included, to report the new digests. On failure revert the workload's digest
+   with `just ship`; the mirrored image stays harmlessly in the registry.
 
 Helm chart images and producer base images keep their own procedures below.
 
 The scheduled `registry-advance` operation (`promote` schedule,
-`scripts/ci/registry_advance.py`) does all three steps without an agent.
+`scripts/ci/registry_advance.py`) does all of this without an agent, in one change per image: its registry request
+fetches the image before it publishes. When the consumers may not move yet
+(outside their hours, an earlier update still settling, PostgreSQL clients, or a
+fetch that has not finished) it lands the declaration and lock alone and a later
+run moves the consumers.
 Eligible updates keep the same major version, outside the namespaces and
 repositories `config/registry/advance-policy.json` denies (kube-system,
 flux-system, PostgreSQL). Its windowed namespaces (home-assistant,
@@ -468,17 +482,17 @@ had drifted to app v2.10 under chart 2.12). For each chart upgrade:
    translation.
 2. Add the new images as `tag@digest` to the area's inventory-only
    `registry-sources.yaml`, generate the inventory and lock into scratch
-   files, merge in only the new records, ship, and confirm
-   `registry-lock-import` copied them.
-3. Then bump the chart version and its post-renderer digests in one change and
-   verify the HelmRelease and the running digests.
+   files, and merge in only the new records.
+3. In the same change bump the chart version and its post-renderer digests. Run
+   `just registry-prefetch` on each new mirror reference and commit with the
+   lines it prints. Ship, then verify the HelmRelease and the running digests.
 
 The scheduled `registry-advance` run does these steps itself for a Renovate
 chart PR whose render, with the release's values, differs only in
 post-renderer-pinned image tags, labels and annotations, and CRD schemas that
-only grow (`scripts/ci/chart_advance.py`): a `registry-advance/chart-mirror-*`
-PR declares and locks the new images, then, once the registry serves them, a
-`registry-advance/chart-bump-*` PR moves the chart and digests together. It
+only grow (`scripts/ci/chart_advance.py`): once the registry has fetched the new
+images, one `registry-advance/chart-bump-*` PR declares and locks them and moves
+the chart and digests together. It
 settles on pods (the schedule cannot read HelmReleases): within two hours no
 pod may run a moved image's old digest and a Ready pod must run each new one,
 or `registry-advance/chart-revert-<pr>` puts both back. Pod spec, RBAC, config
