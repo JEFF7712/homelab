@@ -508,7 +508,8 @@
     };
     default = {
       app_launcher_visible = true;
-      auto_redirect_to_identity = false;
+      allowed_idps = [ "b634ec6c-c46c-485e-9fcc-fe996f3bb5b7" ];
+      auto_redirect_to_identity = true;
       destinations = [
         {
           type = "public";
@@ -596,13 +597,9 @@
       type = "self_hosted";
     };
     grafana_oidc = {
-      allowed_idps = [
-        "7f9f5ab9-64b6-46ec-a8a4-33d10351f5ba"
-        "b634ec6c-c46c-485e-9fcc-fe996f3bb5b7"
-        "d052562e-7c79-4bcc-bb0c-1808eb5e9c66"
-      ];
       app_launcher_visible = true;
-      auto_redirect_to_identity = false;
+      allowed_idps = [ "b634ec6c-c46c-485e-9fcc-fe996f3bb5b7" ];
+      auto_redirect_to_identity = true;
       domain = "rupan.cloudflareaccess.com/cdn-cgi/access/sso/oidc/a3ecc26035113025380ef4894c0fd69740739507d6b73e75c849c7ad29ab16a8";
       name = "Grafana OIDC";
       policies = [
@@ -627,13 +624,9 @@
       type = "saas";
     };
     immich_oidc = {
-      allowed_idps = [
-        "7f9f5ab9-64b6-46ec-a8a4-33d10351f5ba"
-        "b634ec6c-c46c-485e-9fcc-fe996f3bb5b7"
-        "d052562e-7c79-4bcc-bb0c-1808eb5e9c66"
-      ];
       app_launcher_visible = true;
-      auto_redirect_to_identity = false;
+      allowed_idps = [ "b634ec6c-c46c-485e-9fcc-fe996f3bb5b7" ];
+      auto_redirect_to_identity = true;
       domain = "rupan.cloudflareaccess.com/cdn-cgi/access/sso/oidc/788ef25d0a3b1074d0dbe1e635cbbe8f237901415f822d2f9ac9184e470fb6c0";
       name = "Immich OIDC";
       policies = [
@@ -662,7 +655,8 @@
     };
     karakeep = {
       app_launcher_visible = true;
-      auto_redirect_to_identity = false;
+      allowed_idps = [ "b634ec6c-c46c-485e-9fcc-fe996f3bb5b7" ];
+      auto_redirect_to_identity = true;
       # The browser extension's token headers trigger a CORS preflight that
       # carries no token; Access answers it. Credentials stay off, so other
       # sites cannot read responses using the owner's Access cookie.
@@ -719,7 +713,8 @@
     };
     tally_owner_dashboard = {
       app_launcher_visible = false;
-      auto_redirect_to_identity = false;
+      allowed_idps = [ "b634ec6c-c46c-485e-9fcc-fe996f3bb5b7" ];
+      auto_redirect_to_identity = true;
       destinations = [
         {
           type = "public";

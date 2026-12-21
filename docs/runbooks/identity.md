@@ -59,11 +59,11 @@ before relying on Authentik as the only login.
 
 ## Client bindings
 
-Cloudflare Access uses Authentik as an optional OIDC identity provider with
+Cloudflare Access uses Authentik as an OIDC identity provider with
 PKCE. Discovery is at
 `https://auth.rupan.dev/application/o/cloudflare/.well-known/openid-configuration`.
-The IdP configuration lives in Cloudflare. The Access stack owns the two
-explicit provider lists for Grafana and Immich. Keep their current Access
+The IdP configuration lives in Cloudflare. The Access stack owns the
+application provider lists. Keep their current Access
 clients and callback URLs so their existing account mappings remain intact.
 Keep Google and PIN available through the initial enrollment.
 
@@ -97,3 +97,24 @@ curl -fsS "$base/homelab-passkey/?query=" |
     (.device_challenges | length == 1) and
     (.device_challenges[0].challenge | .rpId == "auth.rupan.dev" and .userVerification == "required")'
 ```
+
+## Default sign-in
+
+The owner wildcard, Tally, Karakeep and the two Cloudflare SaaS clients
+for Grafana and Immich redirect directly to Authentik. Keep the issuer
+outside its own Access gate. Shared Forgejo and game policies and the
+approvals dashboard retain their previous login paths. Google and PIN
+remain configured on the account for recovery. Revert the application
+IdP list and redirect flag together to restore the provider chooser.
+
+RomM starts OIDC automatically. Use `/login?bypass_autologin=true` for
+the local recovery form. Karakeep keeps its login button because unattended
+redirection requires disabling password authentication in this version.
+
+The login stage offers an optional 14 extra days on private devices.
+Leave remember-me off on shared devices. Access and individual clients
+still enforce their own session limits.
+
+The import also reserves owner-only clients for Forgejo and Audiobookshelf.
+Provision each app separately and verify the original account before making
+it the default. Woodpecker continues to delegate to Forgejo.

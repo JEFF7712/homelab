@@ -43,7 +43,7 @@ spec:
             - name: OIDC_ALLOW_REGISTRATION
               value: 'false'
             - name: OIDC_AUTOLOGIN
-              value: 'false'
+              value: 'true'
             - name: OIDC_REDIRECT_URI
               value: 'https://romm.rupan.dev/api/oauth/openid'
             - name: OIDC_SERVER_APPLICATION_URL
