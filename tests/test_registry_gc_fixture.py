@@ -16,6 +16,16 @@ from scripts.registry.gc_fixture import (
     zot_version,
 )
 
+UPSTREAM_RETENTION = {
+    "policies": [
+        {
+            "repositories": ["upstream/**"],
+            "deleteReferrers": False,
+            "deleteUntagged": False,
+        }
+    ]
+}
+
 
 class BuildImageTests(unittest.TestCase):
     def test_layout_is_well_formed_and_self_consistent(self) -> None:
@@ -76,10 +86,8 @@ class ConfigTests(unittest.TestCase):
         self.assertTrue(config["storage"]["gc"])
         self.assertTrue(config["storage"]["dedupe"])
         self.assertTrue(config["storage"]["commit"])
-        # The whole point: production sets no retention policy, which is what
-        # makes an untagged manifest collectable. If this ever gains a key, the
-        # fixture would be proving something production does not do.
-        self.assertNotIn("retention", config["storage"])
+        # test_zot_registry_module holds production to the same policy.
+        self.assertEqual(config["storage"]["retention"], UPSTREAM_RETENTION)
 
     def test_collection_interval_is_shortened_for_the_test(self) -> None:
         config = build_config(
