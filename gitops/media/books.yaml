@@ -92,6 +92,14 @@ spec:
         # Finished book downloads reach Calibre through this rename; see
         # gitops/media/books-handoff/ingest-mover.sh.
         - name: ingest-mover
+          readinessProbe:
+            exec:
+              command:
+                - sh
+                - -ec
+                - test -d /books/handoff && test -w /books/handoff && test -d /books/ingest && test -w /books/ingest
+            periodSeconds: 10
+            timeoutSeconds: 3
           image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4  # yamllint disable-line rule:line-length
           command: ["sh", "/books-handoff/ingest-mover.sh"]
           securityContext:

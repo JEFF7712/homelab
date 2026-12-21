@@ -10,13 +10,11 @@ tags, labels and annotations, and CRD schemas that only grow, differ. Anything
 else (pod spec, RBAC, config, monitoring rules, added or removed resources,
 values from other objects) stays with a person.
 
-An eligible bump lands in two steps, like an upstream image:
-
-- chart mirror: declare the new images in the nearest registry-sources.yaml
-  and lock only their records (scripts/registry/advance.py `mirror`), merged
-  as its own PR so registry-lock-import copies them;
-- chart bump: once the registry serves every new digest, move the chart
-  version and those post-renderer digests together in one PR.
+An eligible bump lands as one PR. It declares the new images in the nearest
+registry-sources.yaml, locks only their records (scripts/registry/advance.py
+`mirror`), and moves the chart version and those post-renderer digests, once
+the registry has fetched every new digest. While it has not, nothing is
+published and the next run asks again.
 
 A bump settles on pod evidence (the schedule's read-only identity cannot read
 HelmReleases): no pod may still run a moved image's old digest, and a Ready
@@ -42,7 +40,6 @@ from typing import Any
 
 import yaml
 
-MIRROR_BRANCH = "registry-advance/chart-mirror-"
 BUMP_BRANCH = "registry-advance/chart-bump-"
 REVERT_BRANCH = "registry-advance/chart-revert-"
 REGISTRY_PREFIX = "registry.rupan.dev/"
@@ -419,12 +416,19 @@ def settle_verdict(
 
 def bump_changes(diff: str) -> tuple[str, str, str, dict[str, str]] | None:
     """(path, old version, new version, {old digest: new digest}) of a chart bump PR."""
-    path = ""
+    from scripts.registry.advance import DECLARATIONS, LOCK
+
+    path = current = ""
     versions: dict[str, list[str]] = {"-": [], "+": []}
     digests: dict[str, list[str]] = {"-": [], "+": []}
     for line in diff.splitlines():
         if line.startswith("+++ b/"):
-            path = line[6:]
+            current = line[6:]
+            if current != LOCK and not DECLARATIONS.search(current):
+                path = current
+        elif current != path:
+            # The images' declaration and lock records move in the same PR.
+            continue
         elif line.startswith(("---", "+++")):
             continue
         elif line[:1] in versions:
@@ -578,9 +582,10 @@ def step(
     serves: Callable[[str, str], bool],
     renovate: str,
 ) -> bool:
-    """Take one chart step (a mirror or a bump); True when something was published."""
+    """Publish one chart bump with its images; True when something was published."""
     from scripts.ci.registry_advance import IDENTITY, RECORDS
     from scripts.registry.advance import mirror
+    from scripts.registry.ordering import TRAILER
 
     for pull in sorted(
         api(token, "/pulls?state=open&limit=100"), key=lambda p: p["number"]
@@ -638,6 +643,18 @@ def step(
             name: f"{upstream[name]}:{new_tag}@{manifest_digest(f'{upstream[name]}:{new_tag}')}"
             for name, (_, new_tag) in moves.items()
         }
+        digests = {name: ref.split("@")[1] for name, ref in references.items()}
+        waiting = [
+            name
+            for name in moves
+            if not serves(
+                pinned[name]["newName"].removeprefix(REGISTRY_PREFIX), digests[name]
+            )
+        ]
+        if waiting:
+            print(f"{label}: waiting for the registry to fetch {', '.join(waiting)}")
+            continue
+        paths = [bump.path]
         missing = {n: r for n, r in references.items() if not locked(lock, r)}
         if missing:
             declarations = declaration_file(root, bump.path)
@@ -658,36 +675,7 @@ def step(
                 subprocess.run(
                     ["git", "reset", "-q", "--soft", "HEAD~1"], cwd=root, check=True
                 )
-            paths = [changed, *sorted(RECORDS)]
-            title = (
-                f"registry: mirror images for {release_id(release)} chart {bump.new}"
-            )
-            body = (
-                f"Renovate #{number} moves {release_id(release)} to chart {bump.new}; "
-                "rendered with its values, nothing changes but these pinned images "
-                "(scheduled chart-advance, scripts/ci/chart_advance.py):\n\n"
-                + "\n".join(f"- {r}" for r in missing.values())
-            )
-            if publish(
-                token,
-                f"{MIRROR_BRANCH}{branch_slug(release, bump.new)}",
-                title,
-                body,
-                paths,
-            ):
-                return True
-            continue
-        digests = {name: ref.split("@")[1] for name, ref in references.items()}
-        waiting = [
-            name
-            for name in moves
-            if not serves(
-                pinned[name]["newName"].removeprefix(REGISTRY_PREFIX), digests[name]
-            )
-        ]
-        if waiting:
-            print(f"{label}: waiting for the import of {', '.join(waiting)}")
-            continue
+            paths += [changed, *sorted(RECORDS)]
         text = (root / bump.path).read_text()
         (root / bump.path).write_text(bump_release(text, bump, pinned, digests))
         title = f"charts: upgrade {release_id(release)} to {bump.new}"
@@ -698,13 +686,19 @@ def step(
             + "\n".join(
                 f"- {name}: {old} -> {new}" for name, (old, new) in moves.items()
             )
+            + "\n\n"
+            + "\n".join(
+                f"{TRAILER}: {pinned[name]['newName'].removeprefix(REGISTRY_PREFIX)}"
+                f"@{digests[name]}"
+                for name in moves
+            )
         )
         if publish(
             token,
             f"{BUMP_BRANCH}{branch_slug(release, bump.new)}",
             title,
             body,
-            [bump.path],
+            paths,
         ):
             return True
     return False

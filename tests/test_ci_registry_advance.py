@@ -128,6 +128,33 @@ class RenovateBumpTest(unittest.TestCase):
         )
 
 
+class InventoryMirrorTest(unittest.TestCase):
+    def test_nested_inventory_is_recognized_and_rewritten(self) -> None:
+        path = "gitops/platform/cnpg/registry-sources.yaml"
+        pair = renovate_bump([path], DIFF.replace(DECLARATION, path))
+        self.assertIsNotNone(pair)
+        old, new = pair
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / path).parent.mkdir(parents=True)
+            (root / path).write_text(f"  - image: {old}\n")
+            self.assertEqual(bump_declaration(root, old, new), path)
+            self.assertIn(new, (root / path).read_text())
+
+    def test_inventory_exception_preserves_major_deny_and_probe_checks(self) -> None:
+        old, new = renovate_bump([DECLARATION], DIFF)
+        policy = {"mirror_without_workload": [REPOSITORY]}
+        reason = registry_advance.mirror_reason
+        self.assertIsNone(reason(old, new, [], policy, ""))
+        self.assertIsNotNone(reason(old, new, [], {}, ""))
+        self.assertIsNotNone(reason(old, new.replace("v3.", "v4."), [], policy, ""))
+        self.assertIsNotNone(
+            reason(old, new, [], {**policy, "deny_repositories": [REPOSITORY]}, "")
+        )
+        files = [("app.yaml", deployment(probe=False))]
+        self.assertIn("readiness", reason(old, new, files, policy, ""))
+
+
 class EligibilityTest(unittest.TestCase):
     def test_a_probed_rolling_deployment_on_the_same_major_is_eligible(self) -> None:
         self.assertIsNone(check(deployment()))
@@ -468,6 +495,73 @@ def merged(number: int, branch: str, hours_ago: float, body: str = "") -> dict:
         "merged_at": stamp.isoformat(),
         "body": body,
     }
+
+
+class CombinedUpdateTest(unittest.TestCase):
+    """An update moves its consumers in the same change once the image is there."""
+
+    def movable(self, serves: bool = True, held: frozenset[str] = frozenset()):
+        rewrites = {"gitops/media/arr.yaml": {MIRRORED_OLD: MIRRORED_NEW}}
+        with (
+            tempfile.TemporaryDirectory() as directory,
+            patch.object(
+                registry_advance,
+                "adopt_candidates",
+                return_value=[(REPOSITORY, rewrites, NEW)],
+            ),
+            patch.object(registry_advance, "declarations", return_value={}),
+            patch.object(registry_advance, "registry_serves", return_value=serves),
+        ):
+            root = Path(directory)
+            (root / "registry").mkdir()
+            (root / "registry/images.lock.json").write_text("{}")
+            return registry_advance.movable_consumers(
+                root, [], REPOSITORY, NEW, POLICY, set(held)
+            )
+
+    def test_consumers_move_only_when_served_and_not_held(self) -> None:
+        self.assertEqual(list(self.movable()), ["gitops/media/arr.yaml"])
+        self.assertEqual(self.movable(serves=False), {})
+        self.assertEqual(self.movable(held=frozenset({REPOSITORY})), {})
+        self.assertEqual(self.movable(held=frozenset({f"{REPOSITORY}@{NEW}"})), {})
+
+    def test_the_update_settles_as_an_adopt_and_states_its_prefetch(self) -> None:
+        from scripts.registry.ordering import prefetched
+
+        with patch.object(registry_advance, "publish", return_value=True) as publish:
+            registry_advance.publish_update(
+                "token",
+                7,
+                REPOSITORY,
+                f"ghcr.io/flaresolverr/flaresolverr:v3.5.2@{NEW}",
+                [DECLARATION],
+            )
+        _, branch, _, body, _ = publish.call_args.args
+        self.assertTrue(branch.startswith(registry_advance.ADOPT_BRANCH))
+        self.assertEqual(prefetched(body), {(REPOSITORY, NEW)})
+        # Its declaration and lock hunks are not consumers to verify or revert.
+        self.assertEqual(mirror_pairs(DIFF + ADOPT_DIFF), mirror_pairs(ADOPT_DIFF))
+
+    def test_a_fetch_that_has_not_finished_is_not_served(self) -> None:
+        import urllib.error
+
+        def outcome(error: Exception) -> bool:
+            with (
+                tempfile.NamedTemporaryFile() as password,
+                patch.dict(
+                    "os.environ", {"REGISTRY_NODE_PASSWORD_FILE": password.name}
+                ),
+                patch("urllib.request.urlopen", side_effect=error),
+            ):
+                return registry_advance.registry_serves(REPOSITORY, NEW)
+
+        def http(code: int) -> Exception:
+            return urllib.error.HTTPError("u", code, "m", {}, None)  # type: ignore[arg-type]
+
+        for error in (TimeoutError(), http(404), http(502), http(504)):
+            self.assertFalse(outcome(error))
+        with self.assertRaises(urllib.error.HTTPError):
+            outcome(http(401))
 
 
 class SettleTest(unittest.TestCase):
