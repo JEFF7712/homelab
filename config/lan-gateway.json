@@ -2,6 +2,7 @@
   "address": "10.0.40.19",
   "hosts": [
     { "name": "arcade.rupan.dev", "enabled": true },
+    { "name": "auth.rupan.dev", "enabled": true },
     { "name": "books.rupan.dev", "enabled": true },
     { "name": "ci.rupan.dev", "enabled": true },
     { "name": "demo.rupan.dev", "enabled": true },
