@@ -196,7 +196,7 @@ in
         PrivateNetwork = true;
         ProtectSystem = "strict";
         ReadWritePaths = [ (builtins.dirOf forgejo.database.path) ];
-        ExecStart = "${pkgs.python3}/bin/python ${../../scripts/forgejo_oidc.py} ${forgejo.database.path} ${config.sops.secrets.forgejo-oidc.path}";
+        ExecStart = "${pkgs.python3}/bin/python ${../../scripts/nas/forgejo_oidc.py} ${forgejo.database.path} ${config.sops.secrets.forgejo-oidc.path}";
       };
     };
 

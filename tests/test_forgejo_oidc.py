@@ -2,7 +2,7 @@ import json
 import sqlite3
 import unittest
 
-from scripts.forgejo_oidc import DISCOVERY, provision
+from scripts.nas.forgejo_oidc import DISCOVERY, provision
 
 
 class ForgejoLoginTest(unittest.TestCase):
