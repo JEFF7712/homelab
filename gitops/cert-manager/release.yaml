@@ -20,9 +20,6 @@ spec:
   postRenderers:
     - kustomize:
         images:
-          - name: quay.io/jetstack/cert-manager-acmesolver
-            newName: registry.rupan.dev/upstream/quay.io/jetstack/cert-manager-acmesolver  # yamllint disable-line rule:line-length
-            digest: sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb
           - name: quay.io/jetstack/cert-manager-cainjector
             newName: registry.rupan.dev/upstream/quay.io/jetstack/cert-manager-cainjector  # yamllint disable-line rule:line-length
             digest: sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca
@@ -36,6 +33,11 @@ spec:
             newName: registry.rupan.dev/upstream/quay.io/jetstack/cert-manager-webhook  # yamllint disable-line rule:line-length
             digest: sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b
   values:
+    # Passed as a controller argument, outside Kustomize image transforms.
+    acmesolver:
+      image:
+        repository: registry.rupan.dev/upstream/quay.io/jetstack/cert-manager-acmesolver
+        digest: sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb
     crds:
       enabled: true
       keep: true
