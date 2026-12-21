@@ -118,3 +118,33 @@ still enforce their own session limits.
 The import also reserves owner-only clients for Forgejo and Audiobookshelf.
 Provision each app separately and verify the original account before making
 it the default. Woodpecker continues to delegate to Forgejo.
+
+## Forgejo and Woodpecker
+
+The NAS runs a one-shot service as forgejo before Forgejo startup. It
+adds only the Authentik OAuth source to an existing Forgejo 15 database.
+The CLI requires the secret in process arguments, so the service writes
+the equivalent JSON in one SQLite transaction. Check the schema on major
+upgrades. An existing conflicting or disabled source stops provisioning.
+Local passwords, SSH keys and local second factors remain available.
+
+Verify the Authentik button on the Git login page. Authenticate as the
+existing account to associate the provider, then check repositories and
+the Woodpecker OAuth callback. Keep registration closed. To roll back,
+disable the source in site administration. Reverting the Nix module alone
+does not remove an existing source.
+
+## Audiobookshelf and Photos
+
+Audiobookshelf keeps local and OpenID login. The sole root account was
+linked with operator confirmation using the stable subject. Keep automatic
+registration and email matching off. Set the OpenID redirect subfolder
+to the empty string. An unset field produces an invalid callback path.
+Check the browser and mobile flows separately.
+
+The three other Immich identities are inactive external users under
+`homelab/photos` with a photo_seed containing the Immich user ID.
+They have no groups or usable passwords. Verify mailbox ownership and
+the signed-in Immich account before enabling an identity. Do not add
+photo users to the owner group. Until a photo-only grant exists, use
+[local login](https://photos.rupan.dev/auth/login?autoLaunch=0).
