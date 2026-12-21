@@ -12,6 +12,7 @@ class Requests(unittest.TestCase):
         self.addCleanup(queue.cleanup)
         self.enterContext(patch.object(join, "QUEUE", Path(queue.name)))
         self.enterContext(patch.object(join, "recent", {}))
+        self.enterContext(patch.object(join, "game_status", side_effect=OSError))
 
     def test_invalid_names_never_reach_disk(self) -> None:
         for name in ("ab", "../hello", "<script>", "x" * 17, "ab\n", "space here"):
@@ -53,3 +54,12 @@ class Requests(unittest.TestCase):
             self.assertEqual(join.decide("Test_User", False)[0], 303)
             fetch.assert_not_called()
         self.assertFalse(list(join.QUEUE.iterdir()))
+
+    def test_inbox_shows_owner_only_performance(self) -> None:
+        perf = {"tps": 19.96, "mspt": 4.21, "p95": 9.0, "memory": 3100, "pregen": 42.5}
+        with patch.object(join, "game_status", return_value={"perf": perf}):
+            page = join.inbox()
+        self.assertIn("20.0 TPS · 4.2 ms/tick · p95 9.0 ms · 3100 MiB memory", page)
+        self.assertIn("terrain pregeneration 42.5%", page)
+        self.assertNotIn("pregeneration", join.health({**perf, "pregen": 100.0}))
+        self.assertIn("Server unavailable", join.inbox())
