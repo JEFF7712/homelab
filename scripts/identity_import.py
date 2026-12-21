@@ -73,6 +73,11 @@ def providers() -> None:
         "karakeep": ["https://karakeep.rupan.dev/api/auth/callback/custom"],
         "romm": ["https://romm.rupan.dev/api/oauth/openid"],
         "grafana": ["https://grafana.rupan.dev/login/generic_oauth"],
+        "forgejo": ["https://git.rupan.dev/user/oauth2/Authentik/callback"],
+        "audiobookshelf": [
+            "https://audiobooks.rupan.dev/auth/openid/callback",
+            "https://audiobooks.rupan.dev/auth/openid/mobile-redirect",
+        ],
         "immich": [
             "https://photos.rupan.dev" + path
             for path in ("/auth/login", "/user-settings", "/api/oauth/mobile-redirect")
@@ -160,6 +165,11 @@ def seed(entries: dict[str, list[str]], apply: bool) -> None:
             },
         )
         finish = UserLoginStage.objects.get(name="default-authentication-login")
+        if finish.remember_me_offset not in ("seconds=0", "days=14"):
+            raise ValueError("Review existing remember-me duration")
+        if finish.remember_me_offset != "days=14":
+            finish.remember_me_offset = "days=14"
+            finish.save(update_fields=["remember_me_offset"])
         challenge, _ = AuthenticatorValidateStage.objects.get_or_create(
             name="homelab-passkey-verification",
             device_classes=["webauthn"],
