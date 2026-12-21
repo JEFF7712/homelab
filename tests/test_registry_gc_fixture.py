@@ -16,7 +16,6 @@ from scripts.registry.gc_fixture import (
     zot_version,
 )
 
-
 UPSTREAM_RETENTION = {
     "policies": [
         {
