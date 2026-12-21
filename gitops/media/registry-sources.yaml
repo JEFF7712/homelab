@@ -21,7 +21,7 @@ items:
   - image: ghcr.io/jessepesse/jellyfin-ai-recommender-frontend:latest@sha256:02eebd905f59e5d136188fb648e80f21614a668f1ac6b92a3b16d7401ec50d30  # yamllint disable-line rule:line-length
   # Questarr (*arr-style game manager: IGDB discovery, Prowlarr indexers,
   # qBittorrent downloads)
-  - image: ghcr.io/doezer/questarr:v1.6.0@sha256:495a1648f1ad8dddd4c7f96b4bf817d9d061bfd5608ef520522f0d891415e972  # yamllint disable-line rule:line-length
+  - image: ghcr.io/doezer/questarr:v1.7.1@sha256:503af612f9eba796707585bdf83b7db1d65a53a95d325bb44f5c31e47150624e  # yamllint disable-line rule:line-length
   # Gameyfin (web library for /tank/media/games with per-user downloads)
   - image: ghcr.io/gameyfin/gameyfin:2.8.2@sha256:c5645e82904cf86b291eb31ecc72441b88e2774fc2a49d9619d0601971180503  # yamllint disable-line rule:line-length
   # Sonarr (arr.yaml)
@@ -31,7 +31,7 @@ items:
   # Prowlarr (arr.yaml)
   - image: lscr.io/linuxserver/prowlarr:2.7.0.5723-ls168@sha256:6660787a99b2e58203539583663c973b48979fc00ff2cb78dc0ea17429e1f6ef  # yamllint disable-line rule:line-length
   # Bazarr (arr.yaml)
-  - image: lscr.io/linuxserver/bazarr:v1.6.2-ls375@sha256:77e30b8d0b2c2c5e23b011bb14b37ca590f17627bf2f0b4852323a3e6acd3ec6  # yamllint disable-line rule:line-length
+  - image: lscr.io/linuxserver/bazarr:v1.6.3-ls377@sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb  # yamllint disable-line rule:line-length
   # FlareSolverr (arr.yaml)
   - image: ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767  # yamllint disable-line rule:line-length
   # Calibre-Web Automated (books.yaml)
@@ -39,7 +39,7 @@ items:
   # Navidrome (music.yaml)
   - image: docker.io/deluan/navidrome:0.65.0@sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4
   # beets (music.yaml)
-  - image: lscr.io/linuxserver/beets:2.15.0-ls364@sha256:2744bef471b92c01f9868dc7c3b9838933cccf137388ef82935f63c29e9b4f47  # yamllint disable-line rule:line-length
+  - image: lscr.io/linuxserver/beets:2.15.0-ls365@sha256:76f171fd0fc6cef7f3893ce61048e2ea5dcd6e01170c4ade3f79a7298db6fcef  # yamllint disable-line rule:line-length
   # File Browser (frontend.yaml)
   - image: docker.io/filebrowser/filebrowser:v2.63.23@sha256:a469ea076d4a1b4b1d86a41d130f2f536cd9da996a2b1fb39c0d7635f9d89b9a  # yamllint disable-line rule:line-length
   # Seerr (frontend.yaml)
@@ -47,16 +47,16 @@ items:
   # Jellyfin (jellyfin.yaml)
   - image: lscr.io/linuxserver/jellyfin:10.11.11ubu2604-ls47@sha256:438e44330078e6b1a810fdec9dc0f4773e6595edb137c5eb4417a516da4c7f0e  # yamllint disable-line rule:line-length
   # qBittorrent (download.yaml)
-  - image: lscr.io/linuxserver/qbittorrent:5.3.1_v2.1.3-ls492@sha256:d8a89f6696f87d5c8490cdea6c18ce997841dd86444920c17989eb4faddd345a  # yamllint disable-line rule:line-length
+  - image: lscr.io/linuxserver/qbittorrent:5.3.1_v2.1.3-ls494@sha256:28815c59056685ecaa8a5daa56c632912093f834268f29763bb51c48600167fc  # yamllint disable-line rule:line-length
   # Gluetun VPN sidecar (download.yaml, slskd.yaml); the pinned build has no
   # versioned upstream tag, so Renovate follows latest
   - image: docker.io/qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027
   # slskd (slskd.yaml)
   - image: docker.io/slskd/slskd:0.26.2@sha256:d0963a3e5b16facd295bf4f2156dad0182f246b1b21a032cae12f5494c694843
   # alpine helper (slskd.yaml)
-  - image: docker.io/library/alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
+  - image: docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
   # Audiobook pilot applications
-  - image: ghcr.io/advplyr/audiobookshelf:2.38.0@sha256:60064c23f32fd9099fd39e82c5132c51701d1221135bbca04cd099b589e1edc3  # yamllint disable-line rule:line-length
-  - image: ghcr.io/vavallee/bindery:v1.55.0@sha256:3ba46ddae8d66123539761104adc82763ddff70d3c1d934e5f107af287ce04ec  # yamllint disable-line rule:line-length
+  - image: ghcr.io/advplyr/audiobookshelf:2.39.0@sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed  # yamllint disable-line rule:line-length
+  - image: ghcr.io/vavallee/bindery:v1.56.0@sha256:fd8c42389fc2f3d00da8773adacc3589e8987962983f266cb9a50a363c92f1ad  # yamllint disable-line rule:line-length
   - image: lscr.io/linuxserver/prowlarr:3.1.0.5799-ls172@sha256:425932f2e287921add8ce5378730de5120e4375f697006d948f1cd6abc209f67  # yamllint disable-line rule:line-length
   - image: lscr.io/linuxserver/radarr:7.0.3.10918-ls330@sha256:aadd795db4c32fd8a94afce373491d37e8030a1c876b845b5eb37f18e79b9bda  # yamllint disable-line rule:line-length
