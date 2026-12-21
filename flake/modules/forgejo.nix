@@ -180,7 +180,7 @@ in
     };
 
     sops.secrets.forgejo-oidc = {
-      sopsFile = ../../secrets/hosts/nas-01-forgejo.sops.yaml;
+      sopsFile = ../../secrets/shared/forgejo-oidc.sops.yaml;
       owner = "forgejo";
     };
 
