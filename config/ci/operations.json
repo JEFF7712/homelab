@@ -1227,42 +1227,6 @@
     "mutation": false,
     "prerequisite": ""
   },
-  "opnsense-release-plan-32036": {
-    "commands": [
-      "tofu -chdir=tofu/opnsense init -reconfigure",
-      "TF_HTTP_USERNAME=plan TF_HTTP_PASSWORD=\"$PLAN_LOCK_PASSWORD\" tofu -chdir=tofu/opnsense force-unlock -force 8fa8a76b-b69e-94d6-9234-914860f5763b"
-    ],
-    "environment": {
-      "TF_HTTP_USERNAME": "deploy",
-      "TF_HTTP_PASSWORD": {
-        "from_secret": "state_deploy_password"
-      },
-      "STATE_CA_FILE": {
-        "from_secret": "state_ca_file"
-      },
-      "TF_HTTP_ADDRESS": "https://s3.internal:3902/state/opnsense",
-      "TF_HTTP_LOCK_ADDRESS": "https://s3.internal:3902/state/opnsense/lock",
-      "TF_HTTP_UNLOCK_ADDRESS": "https://s3.internal:3902/state/opnsense/lock",
-      "TF_HTTP_LOCK_METHOD": "LOCK",
-      "TF_HTTP_UNLOCK_METHOD": "UNLOCK",
-      "FORGEJO_SOURCE_READ_TOKEN": {
-        "from_secret": "forgejo_source_read_token"
-      },
-      "PLAN_LOCK_PASSWORD": {
-        "from_secret": "state_plan_password"
-      }
-    },
-    "file_secrets": [
-      "STATE_CA_FILE"
-    ],
-    "group": "opnsense-control-plane",
-    "needs": [],
-    "outputs": [],
-    "automatic": false,
-    "mutation": true,
-    "prerequisite": "",
-    "agent": true
-  },
   "opnsense-plan": {
     "commands": [
       "python -m opnsense_reconciler.inventory --artifact-dir artifacts/opnsense",
