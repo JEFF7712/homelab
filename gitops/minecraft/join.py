@@ -56,9 +56,34 @@ def pending() -> list[tuple[int, str]]:
     return sorted(rows, reverse=True)
 
 
+def game_status() -> dict:
+    with urlopen(GAME + "/status", timeout=3) as reply:
+        return json.load(reply)
+
+
+def health(perf: dict) -> str:
+    """Owner-only performance line from the game's console probes."""
+    parts = []
+    if isinstance(perf.get("tps"), (int, float)):
+        parts.append(f"{perf['tps']:.1f} TPS")
+    if isinstance(perf.get("mspt"), (int, float)):
+        parts.append(f"{perf['mspt']:.1f} ms/tick")
+    if isinstance(perf.get("p95"), (int, float)):
+        parts.append(f"p95 {perf['p95']:.1f} ms")
+    if isinstance(perf.get("memory"), int):
+        parts.append(f"{perf['memory']} MiB memory")
+    if isinstance(perf.get("pregen"), (int, float)) and perf["pregen"] < 100:
+        parts.append(f"terrain pregeneration {perf['pregen']:.1f}%")
+    return " · ".join(parts) or "Collecting performance data"
+
+
 def inbox() -> str:
     with lock:
         rows = pending()
+    try:
+        perf = health(game_status().get("perf") or {})
+    except (OSError, ValueError, AttributeError, TypeError):
+        perf = "Server unavailable"
     body = ""
     for stamp, name in rows:
         date = datetime.fromtimestamp(stamp / 1e9, timezone.utc)
@@ -76,7 +101,9 @@ def inbox() -> str:
         "form{padding:18px;background:#1d3140;display:flex;gap:10px;flex-wrap:wrap}"
         "strong,small{display:block}small{color:#afc8d7}div{flex:1;min-width:160px}"
         "button{cursor:pointer;padding:12px;font-weight:bold;background:#abe065;border:0}"
-        ".deny{color:#ffbdba;background:#472c36}</style>"
+        ".deny{color:#ffbdba;background:#472c36}"
+        ".perf{color:#afc8d7;background:#1d3140;padding:10px 18px}</style>"
+        f'<p class="perf">{html.escape(perf)}</p>'
         "<h1>Join requests</h1><p>Confirm each name with your friend. Approving adds "
         "their Java account to the live allowlist. Rejecting clears the request.</p>"
         + (body or "<p>No pending requests.</p>")
@@ -157,9 +184,10 @@ class Handler(BaseHTTPRequestHandler):
                 self.reply(403)
         elif path == "/status":
             try:
-                with urlopen(GAME + "/status", timeout=3) as reply:
-                    self.reply(200, reply.read().decode(), "application/json")
-            except OSError:
+                status = game_status()
+                status.pop("perf", None)
+                self.reply(200, json.dumps(status), "application/json")
+            except (OSError, ValueError, AttributeError):
                 self.reply(503, '{"unavailable":true}', "application/json")
         elif path == "/icon.png":
             self.reply(

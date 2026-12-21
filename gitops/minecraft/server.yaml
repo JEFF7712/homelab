@@ -1,4 +1,42 @@
 apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: minecraft-world-01
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  capacity:
+    storage: 50Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: local-nvme
+  local:
+    path: /persist/minecraft
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - homelab-01
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: world-nvme
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  accessModes: [ReadWriteOnce]
+  storageClassName: local-nvme
+  resources:
+    requests:
+      storage: 50Gi
+  volumeName: minecraft-world-01
+---
+apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: world
@@ -30,7 +68,7 @@ spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 120
       nodeSelector:
-        kubernetes.io/hostname: homelab-03
+        kubernetes.io/hostname: homelab-01
       securityContext:
         runAsNonRoot: true
         runAsUser: 1000
@@ -60,12 +98,15 @@ spec:
               mountPath: /runtime
             - name: world
               mountPath: /data
+            - name: backup
+              mountPath: /backup
+              readOnly: true
       containers:
         - name: minecraft
           image: *image
           workingDir: /data
           command: [python, -B, /config/game.py]
-          args: [/runtime/java, -Xms1G, -Xmx4G, -XX:ActiveProcessorCount=3, -jar, /runtime/server.jar, nogui]
+          args: [/runtime/java, -Xms1G, -Xmx4G, -XX:ActiveProcessorCount=3, -jar, /runtime/fabric.jar, nogui]
           securityContext: *restricted
           resources:
             requests:
@@ -89,6 +130,8 @@ spec:
               readOnly: true
             - name: world
               mountPath: /data
+            - name: backup
+              mountPath: /backup
             - name: tmp
               mountPath: /tmp
         - name: playit
@@ -125,6 +168,10 @@ spec:
           secret:
             secretName: minecraft-playit
         - name: world
+          persistentVolumeClaim:
+            claimName: world-nvme
+        # The original NFS world, refreshed by game.py and snapshotted by the NAS.
+        - name: backup
           persistentVolumeClaim:
             claimName: world
 ---
