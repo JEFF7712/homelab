@@ -16,11 +16,11 @@ metadata:
   name: shared-images-registry-sources
 items:
   # busybox init containers (home-assistant, media, obsidian, platform)
-  - image: docker.io/library/busybox:1.38.0@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4
+  - image: docker.io/library/busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5
   # Python job runtime (automation, media, observability, voice, websites, CI)
-  - image: docker.io/library/python:3.15-alpine@sha256:0f9552bb28711333da16915ec146f5e6bb44a7fdac9ced15dc17c2e0206346dd
+  - image: docker.io/library/python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b
   # PostgreSQL 17 (home-assistant/postgres.yaml and its dumps in backups)
-  - image: docker.io/library/postgres:17.12-alpine@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0  # yamllint disable-line rule:line-length
+  - image: docker.io/library/postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325  # yamllint disable-line rule:line-length
   # unprivileged nginx (websites/nix, CI)
   - image: docker.io/nginxinc/nginx-unprivileged:1.31-alpine@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e  # yamllint disable-line rule:line-length
   # Nix (config/ci/applications.json, services/voice-supply)

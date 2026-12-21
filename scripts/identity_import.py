@@ -36,6 +36,172 @@ def accounts(policies: dict[str, Any]) -> dict[str, list[str]]:
     return result
 
 
+def portal() -> None:
+    from authentik.core.models import Application, Group
+    from authentik.flows.models import Flow, FlowStageBinding
+    from authentik.policies.models import PolicyBinding
+    from authentik.stages.authenticator_static.models import AuthenticatorStaticStage
+    from authentik.stages.authenticator_validate.models import (
+        AuthenticatorValidateStage,
+    )
+    from authentik.stages.identification.models import IdentificationStage
+    from authentik.stages.user_login.models import UserLoginStage
+
+    setup = AuthenticatorStaticStage.objects.get(
+        name="default-authenticator-static-setup"
+    )
+    setup.token_length = max(24, setup.token_length)
+    setup.save(update_fields=["token_length"])
+    recovery, created = Flow.objects.get_or_create(
+        slug="homelab-recovery",
+        designation="recovery",
+        authentication="require_unauthenticated",
+        defaults={
+            "name": "Recover access",
+            "title": "Sign in with a saved recovery code",
+        },
+    )
+    identify, _ = IdentificationStage.objects.get_or_create(
+        name="homelab-recovery-email",
+        user_fields=["email"],
+        show_matched_user=False,
+        pretend_user_exists=True,
+        password_stage=None,
+        webauthn_stage=None,
+    )
+    codes, _ = AuthenticatorValidateStage.objects.get_or_create(
+        name="homelab-recovery-code",
+        device_classes=["static"],
+        last_auth_threshold="seconds=0",
+        not_configured_action="deny",
+    )
+    finish, _ = UserLoginStage.objects.get_or_create(
+        name="homelab-recovery-session",
+        session_duration="minutes=15",
+        remember_me_offset="seconds=0",
+    )
+    expected = [identify, codes, finish]
+    if created:
+        for order, stage in enumerate(expected, 1):
+            FlowStageBinding.objects.create(
+                target=recovery, stage=stage, order=order * 10
+            )
+    bindings = FlowStageBinding.objects.filter(target=recovery).order_by("order")
+    if list(bindings.values_list("stage_id", flat=True)) != [
+        s.pk for s in expected
+    ] or any(b.bindings.exists() for b in bindings):
+        raise ValueError("Unexpected recovery stages or conditional bindings")
+    login = IdentificationStage.objects.get(
+        name="default-authentication-identification"
+    )
+    if login.recovery_flow_id not in (None, recovery.pk):
+        raise ValueError("Review existing recovery flow")
+    login.recovery_flow = recovery
+    login.save(update_fields=["recovery_flow"])
+
+    owner = Group.objects.get(name="homelab-owner", is_superuser=False)
+    for slug, title, category, url, description in (
+        ("cloudflare", "Cloudflare Access", "", "", ""),
+        (
+            "karakeep",
+            "Karakeep",
+            "Library",
+            "https://karakeep.rupan.dev/",
+            "Saved bookmarks and reading lists",
+        ),
+        ("romm", "RomM", "Library", "https://romm.rupan.dev/", "Retro games"),
+        (
+            "audiobookshelf",
+            "Audiobookshelf",
+            "Library",
+            "https://audiobooks.rupan.dev/auth/openid?callback=%2Faudiobookshelf%2F",
+            "Audiobooks and podcasts",
+        ),
+        (
+            "immich",
+            "Immich",
+            "Library",
+            "https://photos.rupan.dev/",
+            "Photos and videos",
+        ),
+        (
+            "jellyfin",
+            "Jellyfin",
+            "Library",
+            "https://jellyfin.rupan.dev/sso/OID/start/Authentik",
+            "Movies, shows and music",
+        ),
+        (
+            "gameyfin",
+            "Gameyfin",
+            "Library",
+            "https://games.rupan.dev/loginredirect",
+            "PC games",
+        ),
+        (
+            "grafana",
+            "Grafana",
+            "Operations",
+            "https://grafana.rupan.dev/login/generic_oauth",
+            "Server dashboards",
+        ),
+        (
+            "forgejo",
+            "Forgejo",
+            "Operations",
+            "https://git.rupan.dev/user/oauth2/Authentik",
+            "Source code and issues",
+        ),
+        (
+            "woodpecker",
+            "Woodpecker",
+            "Operations",
+            "https://ci.rupan.dev/authorize",
+            "Builds and deployments",
+        ),
+        (
+            "homelab-security",
+            "My devices",
+            "Account",
+            "https://auth.rupan.dev/if/user/#/settings",
+            "Manage passkeys and recovery codes",
+        ),
+    ):
+        if slug in ("woodpecker", "homelab-security"):
+            app, new = Application.objects.get_or_create(
+                slug=slug, provider=None, defaults={"name": title}
+            )
+            group = (
+                owner
+                if slug == "woodpecker"
+                else Group.objects.get_or_create(name="service-portal")[0]
+            )
+            if group.is_superuser:
+                raise ValueError("Unexpected administrative group")
+            if new:
+                PolicyBinding.objects.create(target=app, group=group, order=0)
+            PolicyBinding.objects.get(
+                target=app, group=group, enabled=True, negate=False, dry_run=False
+            )
+            if app.bindings.count() != 1:
+                raise ValueError("Unexpected dashboard grant")
+            if slug == "homelab-security":
+                from authentik.core.models import User
+
+                for user in User.objects.filter(
+                    path__in=["homelab/access", "homelab/photos"]
+                ):
+                    user.groups.add(group)
+        else:
+            app = Application.objects.get(slug=slug, provider__name="Homelab " + slug)
+        app.name = title
+        app.group = category
+        app.meta_launch_url = url
+        app.meta_description = description
+        app.meta_hide = slug == "cloudflare"
+        app.save()
+
+
 def providers() -> None:
     from authentik.core.models import Application, Group
     from authentik.crypto.models import CertificateKeyPair
@@ -73,6 +239,7 @@ def providers() -> None:
         "karakeep": ["https://karakeep.rupan.dev/api/auth/callback/custom"],
         "romm": ["https://romm.rupan.dev/api/oauth/openid"],
         "grafana": ["https://grafana.rupan.dev/login/generic_oauth"],
+        "gameyfin": ["https://games.rupan.dev/login/oauth2/code/oidc"],
         "forgejo": ["https://git.rupan.dev/user/oauth2/Authentik/callback"],
         "jellyfin": ["https://jellyfin.rupan.dev/sso/OID/redirect/Authentik"],
         "audiobookshelf": [
@@ -107,15 +274,32 @@ def providers() -> None:
             PolicyBinding.objects.get(
                 target=app, group=owner, enabled=True, negate=False, dry_run=False
             )
-            if (
-                app.bindings.count() != 1
-                or [uri.url for uri in provider.redirect_uris] != callbacks
-                or any(
-                    uri.matching_mode != RedirectURIMatchingMode.STRICT
-                    for uri in provider.redirect_uris
-                )
+            if [uri.url for uri in provider.redirect_uris] != callbacks or any(
+                uri.matching_mode != RedirectURIMatchingMode.STRICT
+                for uri in provider.redirect_uris
             ):
                 raise ValueError(f"Review existing bindings and callbacks for {slug}")
+        # A service grant is separate from the imported Access membership.
+        # New groups are empty until the corresponding app link is checked.
+        audiences = {
+            "cloudflare": "service-games-access",
+            "gameyfin": "service-games-access",
+            "jellyfin": "service-jellyfin",
+            "immich": "service-photos",
+        }
+        if slug in audiences:
+            group, _ = Group.objects.get_or_create(name=audiences[slug])
+            if group.is_superuser or app.policy_engine_mode != "any":
+                raise ValueError("Unexpected service policy")
+            if not app.bindings.filter(group=group).exists():
+                if group.users.exists():
+                    raise ValueError("Review preexisting service members")
+                PolicyBinding.objects.create(target=app, group=group, order=10)
+            PolicyBinding.objects.get(
+                target=app, group=group, enabled=True, negate=False, dry_run=False
+            )
+        if app.bindings.count() != 1 + int(slug in audiences):
+            raise ValueError(f"Review existing grants for {slug}")
 
 
 def seed(entries: dict[str, list[str]], apply: bool) -> None:
@@ -230,6 +414,7 @@ def seed(entries: dict[str, list[str]], apply: bool) -> None:
                 user.groups.add(group)
             created += 1
         providers()
+        portal()
         if not apply:
             transaction.set_rollback(True)
     print(f"Access import complete: total={len(entries)} new={created} applied={apply}")
@@ -247,7 +432,9 @@ def main() -> None:
         ]
     )
     source = (
-        inspect.getsource(providers)
+        inspect.getsource(portal)
+        + "\n"
+        + inspect.getsource(providers)
         + "\n"
         + inspect.getsource(seed)
         + f"\nseed({entries!r}, {args.apply!r})\n"
