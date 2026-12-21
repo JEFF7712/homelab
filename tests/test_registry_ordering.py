@@ -4,7 +4,13 @@ import json
 import unittest
 from pathlib import Path
 
-from scripts.registry.ordering import gitops_files, imported, premature, references
+from scripts.registry.ordering import (
+    TRAILER,
+    gitops_files,
+    imported,
+    premature,
+    references,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 OLD = "sha256:" + "a" * 64
@@ -50,6 +56,19 @@ class ImportOrderingTest(unittest.TestCase):
                 ]
             },
         )
+
+    def test_a_prefetched_digest_may_move_in_the_same_change(self) -> None:
+        repository = "upstream/ghcr.io/home-assistant/home-assistant"
+        files = [manifest(f"{HA}@{NEW}")]
+        said = f"apps: update\n\nBody.\n\n{TRAILER}: {repository}@{NEW}\n"
+        self.assertEqual(premature(lock(), files, said), {})
+        for other in (
+            f"{TRAILER}: {repository}@{OLD}",
+            f"{TRAILER}: upstream/docker.io/library/postgres@{NEW}",
+            f"see {TRAILER}: {repository}@{NEW}",
+        ):
+            with self.subTest(other=other):
+                self.assertTrue(premature(lock(), files, other))
 
     def test_same_digest_in_another_repository_does_not_count(self) -> None:
         base = lock(("upstream/docker.io/library/postgres", NEW))
