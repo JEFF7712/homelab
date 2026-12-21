@@ -45,6 +45,15 @@ requests on the persistent queue. Bursts are batched for five minutes.
 The worker reuses the existing alert sender secret within observability.
 Check `kubectl -n observability logs deploy/goops-mail` for delivery failures.
 
+The same worker checks the server from outside every minute. It resolves the
+public SRV record over DNS-over-HTTPS and sends a Java status ping through
+Playit. It also fetches `https://mc.rupan.dev/status`. After five consecutive
+failed checks it emails the owner once, and again on recovery. Short restarts
+during deploys stay quiet. This does not depend on the home-pc-01 Gatus
+monitor. Playit resets connections whose handshake names any host other than
+its tunnel hostname. Clients send that hostname after the SRV lookup, so
+probes must send it as well.
+
 The private inbox shows TPS, tick time, p95 tick time, container memory and
 pregeneration progress from a console `tick query` every 10 seconds. These
 responses are left out of the console log. The public status omits them.

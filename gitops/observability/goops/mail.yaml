@@ -39,6 +39,10 @@ spec:
               - 192.168.0.0/16
       ports:
         - port: 443
+        # Playit assigns the public game port; the SRV record names it.
+        - protocol: TCP
+          port: 1024
+          endPort: 65535
 ---
 apiVersion: apps/v1
 kind: Deployment
