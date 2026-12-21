@@ -37,6 +37,9 @@ class BackupCanaryTest(TestCase):
                 copy_function=shutil.copyfile,
             )
             (checkout / canary.ROOT).chmod(0o700)
+            # The canary's own PR runs this test with its Jobs already staged.
+            if (checkout / canary.ROOT / "postgres-client-17-canary.yaml").exists():
+                canary.clear(checkout, "17")
             result, paths = canary.prepare(checkout, "17", NEW)
             self.assertEqual(result, "stage")
             self.assertEqual(len(paths), 2)

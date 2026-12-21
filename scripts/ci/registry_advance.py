@@ -25,7 +25,9 @@ that has no verdict yet: once Flux has applied it, the moved workloads must
 roll out and run the new digests (scripts/registry/advance.py `verify`, through
 the read-only registry-advance identity). A healthy adopt is marked verified; a
 failed one is reverted by a PR that names the digest, and that digest is never
-adopted again. An unsettled adopt holds only its own repository, so a weekly
+adopted again. A change whose PR already failed the required checks is held for
+`FAILED_RETRY` while its content stays the same, and the run moves on to the
+next candidate. An unsettled adopt holds only its own repository, so a weekly
 CronJob waiting for its run does not stall other updates; a revert ends the
 run, which publishes at most one change.
 
@@ -94,6 +96,12 @@ REVERTED = "<!-- registry-advance: reverted -->"
 # A weekly CronJob's first scheduled run on the new image decides its adopt;
 # anything that rolls out decides within minutes.
 SETTLE_WINDOW = 8 * 24 * 3600
+# How long a change that failed the required checks waits before the same
+# content is tried again. One PR that could not pass was rebuilt and
+# revalidated 440 times in five days and blocked every update behind it
+# (#2662, 2026-12); a flake or a fix on main still clears within hours.
+FAILED_RETRY = 6 * 3600
+CONTENT_KEY = re.compile(r"^Content-Key: ([0-9a-f]{64})$", re.MULTILINE)
 MIRROR_REFERENCE = re.compile(r"registry\.rupan\.dev/[^\s\"'@]+@sha256:[0-9a-f]{64}")
 REVERTED_DIGEST = re.compile(r"^reverted: (\S+@sha256:[0-9a-f]{64})$", re.MULTILINE)
 
@@ -391,14 +399,86 @@ def rebuild_mirror(root: Path, old: str, new: str) -> list[str] | None:
     return paths
 
 
-def publish(token: str, branch: str, title: str, body: str, paths: list[str]) -> None:
+def content_key(diff: str) -> str:
+    """Identity of a change that survives a rebuild on a newer main.
+
+    Only the changed lines count, not their positions or the lock's timestamp.
+    """
+    lines = [
+        line
+        for line in diff.splitlines()
+        if line.startswith(("+", "-")) and '"generated_at"' not in line
+    ]
+    return hashlib.sha256("\n".join(lines).encode()).hexdigest()
+
+
+def failed_recently(token: str, pull: Mapping[str, Any], key: str, now: float) -> bool:
+    """Whether this PR carries the same content and failed a required check
+    within FAILED_RETRY."""
+    from scripts.ci.promote_commit import _required_contexts
+
+    sha = pull["head"]["sha"]
+    message = (api(token, f"/git/commits/{sha}").get("commit") or {}).get("message", "")
+    if key not in CONTENT_KEY.findall(message):
+        return False
+    statuses = api(token, f"/commits/{sha}/status").get("statuses") or []
+    for context in _required_contexts():
+        latest = max(
+            (s for s in statuses if s.get("context") == context),
+            key=lambda s: s.get("updated_at", ""),
+            default=None,
+        )
+        if latest is None or latest.get("status") not in {"failure", "error"}:
+            continue
+        failed = parse_time(latest.get("updated_at"))
+        if failed is not None and now - failed < FAILED_RETRY:
+            return True
+    return False
+
+
+def publish(token: str, branch: str, title: str, body: str, paths: list[str]) -> bool:
     """Commit paths on the current tree, force-push the schedule's branch, and
-    merge its PR on the required checks."""
+    merge its PR on the required checks.
+
+    False, with the tree back at HEAD, when the same content failed those
+    checks recently: the caller moves on to its next candidate.
+    """
     from scripts.ci.promote_commit import _auto_merge_pull
 
     subprocess.run(["git", "add", "--", *paths], check=True)
+    key = content_key(
+        subprocess.run(
+            ["git", "diff", "--cached", "--unified=0", "--no-color", "HEAD"],
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+    )
+    pull = next(
+        (
+            p
+            for p in api(token, "/pulls?state=open&limit=100")
+            if p["head"]["ref"] == branch
+        ),
+        None,
+    )
+    if pull is not None and failed_recently(token, pull, key, time.time()):
+        subprocess.run(["git", "reset", "-q", "--hard", "HEAD"], check=True)
+        print(
+            f"held {pull['html_url']}: this content failed the required checks; "
+            f"retrying {FAILED_RETRY // 3600}h after the failure"
+        )
+        return False
     subprocess.run(
-        ["git", *IDENTITY, "commit", "-q", "-m", f"{title}\n\n{body}"], check=True
+        [
+            "git",
+            *IDENTITY,
+            "commit",
+            "-q",
+            "-m",
+            f"{title}\n\n{body}\n\nContent-Key: {key}",
+        ],
+        check=True,
     )
     with tempfile.TemporaryDirectory(prefix="forgejo-publish-") as temporary:
         helper = Path(temporary) / "credential"
@@ -422,14 +502,6 @@ def publish(token: str, branch: str, title: str, body: str, paths: list[str]) ->
             check=True,
             env=dict(os.environ, CI_PUBLISH_TOKEN=token),
         )
-    pull = next(
-        (
-            p
-            for p in api(token, "/pulls?state=open&limit=100")
-            if p["head"]["ref"] == branch
-        ),
-        None,
-    )
     if pull is None:
         pull = api(
             token,
@@ -440,21 +512,22 @@ def publish(token: str, branch: str, title: str, body: str, paths: list[str]) ->
     else:
         print(f"refreshed {pull['html_url']}")
     _auto_merge_pull(token, pull)
+    return True
 
 
-def publish_adopt(token: str, repository: str, digest: str, changed: list[str]) -> None:
+def publish_adopt(token: str, repository: str, digest: str, changed: list[str]) -> bool:
     branch = f"registry-advance/adopt-{hashlib.sha256((repository + digest).encode()).hexdigest()[:12]}"
     title = f"apps: move {repository.removeprefix('upstream/')} to {digest[:19]}"
     body = (
         "Point the consumers at the mirror main already imports "
         "(scheduled registry-advance, scripts/ci/registry_advance.py)."
     )
-    publish(token, branch, title, body, changed)
+    return publish(token, branch, title, body, changed)
 
 
 def publish_mirror(
     token: str, number: int, old: str, new: str, paths: list[str]
-) -> None:
+) -> bool:
     branch = f"registry-advance/mirror-{hashlib.sha256((old + new).encode()).hexdigest()[:12]}"
     title = f"registry: declare {new.split('@')[0].removeprefix('docker.io/')}"
     body = (
@@ -463,7 +536,7 @@ def publish_mirror(
         "scripts/ci/registry_advance.py). Renovate closes its PR once main "
         "declares the new image."
     )
-    publish(token, branch, title, body, paths)
+    return publish(token, branch, title, body, paths)
 
 
 def mirror_pairs(diff: str) -> dict[str, dict[str, str]]:
@@ -641,7 +714,8 @@ def settle(root: Path, token: str, pull: Mapping[str, Any]) -> str:
             f"reverted: {name.removeprefix('registry.rupan.dev/')}" for name in names
         )
     )
-    publish(token, branch, title, body, paths)
+    if not publish(token, branch, title, body, paths):
+        return "waiting"
     api(
         token,
         f"/issues/{number}/comments",
@@ -714,14 +788,15 @@ def main() -> int:
             result, paths = postgres_backup_canary.prepare(root, series, digest)
             print(f"adopt {repository}@{digest}: scratch restore {result}")
             if result == "stage":
-                publish(
+                if publish(
                     token,
                     f"registry-advance/postgres-{series}-{digest[7:19]}",
                     f"backups: rehearse PostgreSQL {series} client {digest[:19]}",
                     "Verify a fresh dump in scratch storage before updating backup clients.",
                     paths,
-                )
-                return 0
+                ):
+                    return 0
+                continue
             if result != "ready":
                 continue
             cleanup = postgres_backup_canary.clear(root, series)
@@ -730,8 +805,8 @@ def main() -> int:
             for old, new in pairs.items():
                 text = text.replace(old, new)
             (root / path).write_text(text)
-        publish_adopt(token, repository, digest, sorted([*rewrites, *cleanup]))
-        return 0
+        if publish_adopt(token, repository, digest, sorted([*rewrites, *cleanup])):
+            return 0
     for pull in sorted(
         api(token, "/pulls?state=open&limit=100"), key=lambda p: p["number"]
     ):
@@ -762,8 +837,8 @@ def main() -> int:
             print(f"mirror #{number} {repository}: main no longer declares {old}")
             continue
         print(f"mirror #{number} {repository}: rebuilding on main")
-        publish_mirror(token, number, old, new, paths)
-        return 0
+        if publish_mirror(token, number, old, new, paths):
+            return 0
     if chart_advance.step(
         root,
         token,

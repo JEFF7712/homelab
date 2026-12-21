@@ -302,7 +302,7 @@ class SettleBumpsTest(unittest.TestCase):
                         [pull],
                         now,
                         api,
-                        lambda *args: published.append(args),
+                        lambda *args: published.append(args) or True,
                     )
                 self.assertEqual(outcome, expected)
                 if expected == "reverted":

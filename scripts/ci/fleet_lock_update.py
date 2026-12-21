@@ -68,7 +68,7 @@ def describe(old: dict[str, Any], new: dict[str, Any]) -> tuple[str, str]:
 def main(
     root: Path = ROOT,
     run: Callable[..., Any] = subprocess.run,
-    propose: Callable[..., None] = publish,
+    propose: Callable[..., object] = publish,
 ) -> int:
     os.chdir(root)
     before = json.loads(LOCK.read_text())

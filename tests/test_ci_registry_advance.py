@@ -656,6 +656,114 @@ BASE = "gitops/producer-base-images/base-images.yaml"
 NODE = "upstream/docker.io/library/node"
 
 
+class HeldChangeTest(unittest.TestCase):
+    """A change that failed the required checks must not be retried every run."""
+
+    BRANCH = "registry-advance/mirror-x"
+
+    def setUp(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = Path(directory.name)
+        self.git("init", "-q")
+        (self.root / "a.yaml").write_text("image: old\n")
+        self.git("add", "a.yaml")
+        self.git("commit", "-q", "-m", "base")
+        self.key = registry_advance.content_key(
+            "--- a/a.yaml\n+++ b/a.yaml\n-image: old\n+image: new"
+        )
+
+    def git(self, *command: str) -> str:
+        return subprocess.run(
+            ["git", *registry_advance.IDENTITY, *command],
+            cwd=self.root,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+
+    def publish(self, state: str, hours_ago: float, key: str) -> tuple[bool, list]:
+        import datetime
+        import os
+
+        stamp = datetime.datetime.fromtimestamp(NOW - hours_ago * 3600, datetime.UTC)
+        pull = {
+            "number": 1,
+            "html_url": "pr",
+            "head": {"ref": self.BRANCH, "sha": "f" * 40},
+        }
+
+        def fake_api(token, path, *, data=None, raw=False):
+            if path.startswith("/pulls?"):
+                return [pull]
+            if path.startswith("/git/commits/"):
+                return {"commit": {"message": f"title\n\nbody\n\nContent-Key: {key}"}}
+            return {
+                "statuses": [
+                    {
+                        "context": "ci/woodpecker/validation-v2",
+                        "status": state,
+                        "updated_at": stamp.isoformat(),
+                    }
+                ]
+            }
+
+        real_run = subprocess.run
+        pushed: list = []
+
+        def run(command, **options):
+            if "push" in command:
+                pushed.append(command)
+                return subprocess.CompletedProcess(command, 0)
+            return real_run(command, **options)
+
+        (self.root / "a.yaml").write_text("image: new\n")
+        previous = os.getcwd()
+        os.chdir(self.root)
+        try:
+            with (
+                patch.object(registry_advance, "api", fake_api),
+                patch.object(registry_advance.subprocess, "run", run),
+                patch.object(registry_advance.time, "time", return_value=NOW),
+                patch(
+                    "scripts.ci.promote_commit._required_contexts",
+                    return_value=["ci/woodpecker/validation-v2"],
+                ),
+                patch("scripts.ci.promote_commit._auto_merge_pull"),
+            ):
+                result = registry_advance.publish(
+                    "t", self.BRANCH, "title", "body", ["a.yaml"]
+                )
+        finally:
+            os.chdir(previous)
+        return result, pushed
+
+    def test_the_same_failed_content_is_held_and_the_tree_restored(self) -> None:
+        self.assertEqual(self.publish("failure", 1, self.key), (False, []))
+        self.assertEqual((self.root / "a.yaml").read_text(), "image: old\n")
+        self.assertEqual(self.git("status", "--porcelain"), "")
+
+    def test_it_is_retried_later_or_when_the_content_or_verdict_differs(self) -> None:
+        for name, arguments in {
+            "after the hold": ("failure", 7, self.key),
+            "new content": ("failure", 1, "0" * 64),
+            "still running": ("pending", 1, self.key),
+        }.items():
+            with self.subTest(name):
+                self.git("reset", "-q", "--hard", "HEAD")
+                result, pushed = self.publish(*arguments)
+                self.assertTrue(result)
+                self.assertEqual(len(pushed), 1)
+                self.assertIn(f"Content-Key: {self.key}", self.git("log", "-1"))
+                self.git("reset", "-q", "--hard", "HEAD~1")
+
+    def test_the_key_ignores_position_and_the_lock_timestamp(self) -> None:
+        self.assertEqual(
+            registry_advance.content_key('@@ -1 +1 @@\n+x\n+  "generated_at": "1"'),
+            registry_advance.content_key('@@ -9 +9 @@\n+x\n+  "generated_at": "2"'),
+        )
+
+
 class BaseImageTest(unittest.TestCase):
     """Producer base images mirror without a workload; projectctl's CI steps adopt."""
 

@@ -81,10 +81,7 @@
       "STATE_CA_FILE"
     ],
     "group": "registry-content",
-    "needs": [
-      "registry-lock-import",
-      "registry-retention-reconcile"
-    ],
+    "needs": [],
     "outputs": [
       "artifacts/registry/"
     ],

@@ -621,6 +621,10 @@ class PolicyTest(unittest.TestCase):
                 )
                 self.assertEqual(workflow["concurrency"]["group"], expected)
         self.assertNotIn("deploy-fleet-dry-run", SCHEDULES["maintenance"])
+        # The whole-lock read-back takes minutes; every 30 minutes it used a
+        # sixth of the runners' registry time.
+        self.assertNotIn("registry-drift-check", SCHEDULES["maintenance"])
+        self.assertIn("registry-drift-check", SCHEDULES["nightly"])
         self.assertIn("registry-promote-first-party", SCHEDULES["promote"])
         # Each promotion leaves the committed live snapshot behind the lock,
         # so enforcing drift would block every later scheduled promotion.
