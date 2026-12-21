@@ -6,6 +6,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
+
+from scripts.registry.gc_fixture import build_config
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "flake/modules/zot-registry.nix"
@@ -239,6 +242,25 @@ class ZotRegistryModuleTests(unittest.TestCase):
         self.assertIn("gc = true;", module)
         self.assertIn('gcInterval = "24h";', module)
 
+    def assert_sync_covers_the_lock(self, sync: dict[str, Any]) -> None:
+        self.assertTrue(sync["enable"])
+        destinations = set()
+        for registry in sync["registries"]:
+            self.assertTrue(registry["onDemand"])
+            self.assertTrue(registry["tlsVerify"])
+            self.assertTrue(registry["preserveDigest"])
+            # No poll: a scheduled sync would mirror whole registries.
+            self.assertNotIn("pollInterval", registry)
+            (content,) = registry["content"]
+            destinations.add(content["destination"].removeprefix("/"))
+        lock = json.loads((ROOT / "registry/images.lock.json").read_text())
+        needed = {
+            f"upstream/{record['source']['registry']}"
+            for record in lock["images"]
+            if record["kind"] == "upstream"
+        }
+        self.assertLessEqual(needed, destinations)
+
     def test_runtime_assembly_verifies_valid_config_and_rejects_anonymous_access(
         self,
     ) -> None:
@@ -310,6 +332,14 @@ class ZotRegistryModuleTests(unittest.TestCase):
             self.assertTrue(rendered["storage"]["gc"])
             self.assertTrue(rendered["storage"]["fastRestart"])
             self.assertTrue(rendered["extensions"]["ui"]["enable"])
+            # The GC fixture proves collection against exactly this policy.
+            self.assertEqual(
+                rendered["storage"]["retention"],
+                build_config(runtime, credentials / "htpasswd", 5000, "x")["storage"][
+                    "retention"
+                ],
+            )
+            self.assert_sync_covers_the_lock(rendered["extensions"]["sync"])
 
             rejected_credentials = temporary / "rejected-credentials"
             rejected_runtime = temporary / "rejected-runtime"

@@ -2272,6 +2272,16 @@ def _inspect_digest(
     return digest, media_type, _platforms(manifest)
 
 
+def checked_tags(record: Mapping[str, Any]) -> list[str]:
+    """Destination tags whose target matters.
+
+    Zot fetches `upstream/**` on demand and keeps its untagged manifests, so a
+    digest there needs no tag. Reading one would ask the upstream registry and
+    move the local tag to whatever it serves now.
+    """
+    return [] if record["kind"] == "upstream" else list(record["destination_tags"])
+
+
 def verify_record(
     client: OciClient,
     lock: Mapping[str, Any],
@@ -2329,7 +2339,7 @@ def verify_record(
             errors.append(f"required referrer missing or mismatched: {digest}")
 
     tag_outcomes: list[dict[str, Any]] = []
-    for tag in record["destination_tags"]:
+    for tag in checked_tags(record):
         reference = (
             f"{lock['destination_registry']}/{record['destination_repository']}:{tag}"
         )
@@ -2384,13 +2394,13 @@ def reconcile_retention(
     dry_run: bool = False,
     progress: Any = None,
 ) -> dict[str, Any]:
-    """Ensure every lock-listed retention tag resolves to the locked digest.
+    """Ensure every first-party retention tag resolves to the locked digest.
 
-    The lock declares the tags a deployed digest must stay reachable by. For
-    upstream images the copy step creates them, but `apps/**` is writable only
-    by the per-project publishers, so the importer cannot and the first-party
-    tags were never created. This creates the missing ones from the manifest
-    already present in the destination, so no blob is re-uploaded.
+    The lock declares the tags a deployed digest must stay reachable by.
+    `apps/**` is writable only by the per-project publishers, so the importer
+    never creates them. This creates the missing ones from the manifest
+    already present in the destination, so no blob is re-uploaded. Upstream
+    digests are kept by the registry's retention policy instead.
 
     It is deliberately additive. A tag that already matches is left alone, and
     a tag that exists but resolves to a different manifest is reported as a
@@ -2405,9 +2415,7 @@ def reconcile_retention(
     for record in sorted(lock["images"], key=lambda item: item["id"]):
         if kind is not None and record["kind"] != kind:
             continue
-        tags = [
-            tag for tag in record["destination_tags"] if tag.startswith("retention-")
-        ]
+        tags = [tag for tag in checked_tags(record) if tag.startswith("retention-")]
         if not tags:
             continue
         base = f"{registry}/{record['destination_repository']}"
@@ -2586,9 +2594,37 @@ def _copy_one(
             raise RegistryError(f"image copy timed out after {image_timeout:g} seconds")
         return value
 
+    def fetch(digest: str, tag: str) -> bool:
+        """Have the registry serve a digest; copy it only when it cannot.
+
+        Reading a missing digest makes zot fetch it. The copy covers a source
+        zot does not mirror or cannot read anonymously.
+        """
+        try:
+            _inspect_digest(
+                client,
+                f"{destination_base}@{digest}",
+                destination=True,
+                timeout=remaining(),
+            )
+            return False
+        except RegistryError:
+            _copy_with_timeout(
+                client,
+                f"{record['source']['registry']}/{record['source']['repository']}@{digest}",
+                f"{destination_base}:{tag}",
+                remaining(),
+            )
+            return True
+
     try:
         progress(f"started {record['id']}")
-        for tag in record["destination_tags"]:
+        if record["kind"] == "upstream":
+            short = record["digest"].removeprefix("sha256:")[:16]
+            if fetch(record["digest"], f"retention-deployed-{short}"):
+                status = "copied"
+                progress(f"copied {record['id']}")
+        for tag in checked_tags(record):
             tagged_destination = f"{destination_base}:{tag}"
             try:
                 observed, _, _ = _inspect_digest(
@@ -2612,31 +2648,9 @@ def _copy_one(
         for descriptor in record["referrers"]["required"]:
             digest = descriptor["digest"]
             referrer_tag = f"referrer-{digest.removeprefix('sha256:')[:16]}"
-            referrer_destination = f"{destination_base}:{referrer_tag}"
-            try:
-                observed, _, _ = _inspect_digest(
-                    client,
-                    referrer_destination,
-                    destination=True,
-                    timeout=remaining(),
-                )
-            except RegistryError:
-                _copy_with_timeout(
-                    client,
-                    f"{record['source']['registry']}/{record['source']['repository']}@{digest}",
-                    referrer_destination,
-                    remaining(),
-                )
+            if fetch(digest, referrer_tag):
                 status = "copied"
                 progress(f"copied {record['id']} referrer={digest}")
-            else:
-                if observed != digest:
-                    observed_digest = observed
-                    raise RegistryError(
-                        f"refusing to overwrite conflicting referrer "
-                        f"{record['destination_repository']}:{referrer_tag}: expected "
-                        f"{digest}, observed {observed}"
-                    )
         verification = verify_record(client, lock, record, timeout=remaining())
         if verification["status"] != "verified":
             errors.extend(verification["errors"])
