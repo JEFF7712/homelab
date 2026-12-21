@@ -396,6 +396,12 @@ only outside `gitops/` (the nix image in CI and voice-supply builds) stay
 manual: their consumers include `scripts/ci/policy.py`, which is enforcement
 code.
 
+Nested registry declarations are eligible for the same mirror checks. The
+`mirror_without_workload` list in `config/registry/advance-policy.json` allows
+same-major imports for shared Python, Beets and the chart-managed CNPG
+operator even when no workload uses the previous digest. Existing consumers
+still pass the usual checks. Chart pins and backup clients keep their own gates.
+
 Producer base images (`gitops/producer-base-images/base-images.yaml`) need no
 consumer to be mirrored. In this repository, their adopters are projectctl's
 CI step images (`config/ci/projectctl-contracts.json`), where a bad image fails

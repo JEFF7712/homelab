@@ -128,6 +128,33 @@ class RenovateBumpTest(unittest.TestCase):
         )
 
 
+class InventoryMirrorTest(unittest.TestCase):
+    def test_nested_inventory_is_recognized_and_rewritten(self) -> None:
+        path = "gitops/platform/cnpg/registry-sources.yaml"
+        pair = renovate_bump([path], DIFF.replace(DECLARATION, path))
+        self.assertIsNotNone(pair)
+        old, new = pair
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / path).parent.mkdir(parents=True)
+            (root / path).write_text(f"  - image: {old}\n")
+            self.assertEqual(bump_declaration(root, old, new), path)
+            self.assertIn(new, (root / path).read_text())
+
+    def test_inventory_exception_preserves_major_deny_and_probe_checks(self) -> None:
+        old, new = renovate_bump([DECLARATION], DIFF)
+        policy = {"mirror_without_workload": [REPOSITORY]}
+        reason = registry_advance.mirror_reason
+        self.assertIsNone(reason(old, new, [], policy, ""))
+        self.assertIsNotNone(reason(old, new, [], {}, ""))
+        self.assertIsNotNone(reason(old, new.replace("v3.", "v4."), [], policy, ""))
+        self.assertIsNotNone(
+            reason(old, new, [], {**policy, "deny_repositories": [REPOSITORY]}, "")
+        )
+        files = [("app.yaml", deployment(probe=False))]
+        self.assertIn("readiness", reason(old, new, files, policy, ""))
+
+
 class EligibilityTest(unittest.TestCase):
     def test_a_probed_rolling_deployment_on_the_same_major_is_eligible(self) -> None:
         self.assertIsNone(check(deployment()))
