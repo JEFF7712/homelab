@@ -84,7 +84,7 @@ FORGEJO = "https://git.rupan.dev/api/v1/repos/JEFF7712/homelab"
 REGISTRY = "https://registry.rupan.dev"
 RENOVATE = "homelab-renovate"
 POLICY = Path("config/registry/advance-policy.json")
-DECLARATION = re.compile(r"^gitops/[^/]+/(registry-sources|base-images)\.ya?ml$")
+DECLARATION = re.compile(r"^gitops/(?:[^/]+/)+(registry-sources|base-images)\.ya?ml$")
 BASE_IMAGES = Path("gitops/producer-base-images/base-images.yaml")
 CONTRACTS = "config/ci/projectctl-contracts.json"
 RECORDS = {"registry/images.lock.json"}
@@ -228,6 +228,33 @@ def ineligible(
     return None
 
 
+def mirror_reason(
+    old: str,
+    new: str,
+    files: list[tuple[str, str]],
+    policy: Mapping[str, Any],
+    bases: str,
+) -> str | None:
+    """Permit selected inventory-only imports without widening workload adoption."""
+    repository = repository_of(new)
+    reference = f"{repository}@{old.split('@')[1]}"
+    documents = workloads_using(files, reference)
+
+    def tag(source: str) -> str | None:
+        name = source.split("@")[0]
+        return name.rsplit(":", 1)[-1] if ":" in name.rsplit("/", 1)[-1] else None
+
+    return ineligible(
+        repository,
+        tag(old),
+        tag(new),
+        documents,
+        reference,
+        policy,
+        base=old in bases or repository in policy.get("mirror_without_workload", []),
+    )
+
+
 def effective_policy(policy: Mapping[str, Any], now: datetime) -> dict[str, Any]:
     """The policy an adopt is judged by at `now`: windowed namespaces are held
     outside their hours (start inclusive, end exclusive, in their timezone)."""
@@ -346,8 +373,8 @@ def bump_declaration(root: Path, old: str, new: str) -> str | None:
     past it, and Renovate closes its PR once main declares the new one.
     """
     candidates = [
-        *(root / "gitops").glob("*/registry-sources.y*ml"),
-        *(root / "gitops").glob("*/base-images.y*ml"),
+        *(root / "gitops").rglob("registry-sources.y*ml"),
+        *(root / "gitops").rglob("base-images.y*ml"),
     ]
     for path in sorted(candidates):
         text = path.read_text()
@@ -819,15 +846,8 @@ def main() -> int:
             continue
         old, new = found
         repository = repository_of(new)
-        old_digest = old.split("@")[1]
-        reason = ineligible(
-            repository,
-            old.split("@")[0].rsplit(":", 1)[-1] if ":" in old.split("@")[0] else None,
-            new.split("@")[0].rsplit(":", 1)[-1] if ":" in new.split("@")[0] else None,
-            workloads_using(files, f"{repository}@{old_digest}"),
-            f"{repository}@{old_digest}",
-            policy,
-            base=old in (root / BASE_IMAGES).read_text(),
+        reason = mirror_reason(
+            old, new, files, policy, (root / BASE_IMAGES).read_text()
         )
         if reason:
             print(f"mirror #{number} {repository}: not eligible: {reason}")
