@@ -123,6 +123,14 @@
     "description": "LAN gateway: same-name HTTPS on the LAN without the Cloudflare Tunnel",
     "domain": "rupan.dev",
     "enabled": "1",
+    "hostname": "auth",
+    "rr": "A",
+    "server": "10.0.40.19"
+  },
+  {
+    "description": "LAN gateway: same-name HTTPS on the LAN without the Cloudflare Tunnel",
+    "domain": "rupan.dev",
+    "enabled": "1",
     "hostname": "books",
     "rr": "A",
     "server": "10.0.40.19"

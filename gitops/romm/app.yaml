@@ -36,6 +36,30 @@ spec:
               drop:
                 - ALL
           env:
+            - name: OIDC_ENABLED
+              value: 'true'
+            - name: OIDC_PROVIDER
+              value: 'authentik'
+            - name: OIDC_ALLOW_REGISTRATION
+              value: 'false'
+            - name: OIDC_AUTOLOGIN
+              value: 'false'
+            - name: OIDC_REDIRECT_URI
+              value: 'https://romm.rupan.dev/api/oauth/openid'
+            - name: OIDC_SERVER_APPLICATION_URL
+              value: 'https://auth.rupan.dev/application/o/romm/'
+            - name: OIDC_SERVER_METADATA_URL
+              value: 'https://auth.rupan.dev/application/o/romm/.well-known/openid-configuration'
+            - name: OIDC_CLIENT_ID
+              valueFrom:
+                secretKeyRef:
+                  name: authentik-oidc
+                  key: CLIENT_ID
+            - name: OIDC_CLIENT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: authentik-oidc
+                  key: CLIENT_SECRET
             - name: ROMM_PORT
               value: '8080'
             - name: DB_HOST
