@@ -279,7 +279,7 @@ values are 1 through 8).
 
 For an upstream update, resolve the upstream tag, verify publisher authenticity according to that image's policy, copy the immutable digest and required referrers, verify the destination, then propose the local digest change. A local tag alone is not update discovery.
 
-The `registry-resolve` Woodpecker operation produces an inventory, candidate lock, and exact
+The on-demand `registry-resolve` Woodpecker operation (no schedule runs it) produces an inventory, candidate lock, and exact
 copy plan without changing the registry. It shares `registry-content` with the
 other registry clients and uploads diagnostics even when resolution fails.
 For existing local upstream mirrors, it verifies the local manifest digest
@@ -378,7 +378,12 @@ other repositories update there. The Woodpecker clone image pinned in
 `flake/modules/woodpecker.nix` is enforcement code: it is mirrored, but the
 pin moves only with the operator's approval.
 
-Each run settles what is pending, then publishes at most one change:
+Each run settles what is pending, then publishes at most one change. When a
+change's PR fails the required checks, that run fails; later runs print
+`held <pr>`, leave the PR as it is and take the next candidate. The same
+content is tried again six hours after the failure, and different content at
+once (`FAILED_RETRY`, `content_key`), so fix the cause on main and the PR
+clears by itself. The steps:
 
 1. **Settle.** Every adopt the schedule merged in the last eight days without
    a verdict is checked, oldest first, once the Flux Kustomization owning each
@@ -669,8 +674,8 @@ Until one of those is checked, treat the sequence as a hypothesis and do not bui
 
 The lock and copy guards cover this. The copy step refuses to overwrite a tag whose digest differs from the lock. `scripts.registry verify` fails
 when a locked digest is absent from the destination, and since `812739a` it also resolves every `destination_tags` entry and compares it to
-the locked digest, so a repointed tag is caught even when the manifest itself is intact. `registry-drift-check` runs verification over the whole lock from Woodpecker
-maintenance, using node credentials because the importer only reads `upstream/**`,
+the locked digest, so a repointed tag is caught even when the manifest itself is intact. `registry-drift-check` runs verification over the whole lock in Woodpecker's
+nightly schedule, using node credentials because the importer only reads `upstream/**`,
 and notifies ntfy while preserving a failing result.
 
 The disposable collection fixture is implemented in `scripts/registry/gc_fixture.py`

@@ -1096,10 +1096,8 @@ class RegistryCatalogContractTests(unittest.TestCase):
         self.assertIn("REGISTRY_NODE_PASSWORD_FILE", script)
         self.assertIn("artifacts/registry/drift-report.json", script)
         self.assertFalse(operation["mutation"])
-        self.assertEqual(
-            operation["needs"],
-            ["registry-lock-import", "registry-retention-reconcile"],
-        )
+        # It runs nightly, without the imports the maintenance schedule runs.
+        self.assertEqual(operation["needs"], [])
         self.assertEqual(operation["environment"]["NTFY_TOPIC"], "homelab-alerts")
         self.assertEqual(
             operation["environment"]["NTFY_TOKEN"], {"from_secret": "ntfy_token"}

@@ -11,9 +11,7 @@
       "operations": [
         "webhook-watchdog",
         "registry-lock-import",
-        "registry-drift-check",
         "registry-retention-reconcile",
-        "registry-resolve",
         "registry-auth-consistency",
         "vip-dataplane-watch",
         "fleet-cordon-heal",
@@ -34,11 +32,13 @@
     },
     "nightly": {
       "notes": [
+        "registry-drift-check reads every locked image back from the registry (about four minutes), so it runs once a day; registry-lock-import and registry-retention-reconcile repair the registry every 30 minutes.",
         "deploy-fleet delivers main to the fleet, including the night's nixpkgs update. It builds every changed host and previews each activation before switching any, so it needs no separate dry run, and it runs only when the deployed authorization baseline admits main (held_schedule_targets).",
         "nixos-deploy retries the open laptop lock update and delivers new main commits."
       ],
       "operations": [
         "registry-gc-fixture",
+        "registry-drift-check",
         "cloudflare-access-drift",
         "switches-drift-nightly",
         "opnsense-plan",
