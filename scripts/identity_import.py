@@ -74,6 +74,7 @@ def providers() -> None:
         "romm": ["https://romm.rupan.dev/api/oauth/openid"],
         "grafana": ["https://grafana.rupan.dev/login/generic_oauth"],
         "forgejo": ["https://git.rupan.dev/user/oauth2/Authentik/callback"],
+        "jellyfin": ["https://jellyfin.rupan.dev/sso/OID/redirect/Authentik"],
         "audiobookshelf": [
             "https://audiobooks.rupan.dev/auth/openid/callback",
             "https://audiobooks.rupan.dev/auth/openid/mobile-redirect",
