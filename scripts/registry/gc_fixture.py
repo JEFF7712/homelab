@@ -1,10 +1,11 @@
 """Prove zot's garbage-collection behaviour on a disposable instance.
 
-Production runs zot 2.1.20 with `storage.gc` enabled and no `storage.retention`
-policy, so a manifest that loses every tag becomes collectable. That single fact
-is what makes a retention tag load-bearing: the digest a lock pins stops being
-pullable the moment it loses its last tag, which is the failure the reconciler
-and drift check exist to prevent.
+Production runs zot 2.1.20 with `storage.gc` enabled and one `storage.retention`
+policy, which keeps untagged manifests under `upstream/**`. A first-party
+manifest (`apps/**`) that loses every tag is still collectable. That is what
+makes a first-party retention tag load-bearing: the digest a lock pins stops
+being pullable the moment it loses its last tag, which is the failure the
+reconciler and drift check exist to prevent.
 
 That behaviour has been assumed, and one past incident was explained without
 evidence for it. This fixture tests it directly. It serves zot from a temporary
@@ -15,6 +16,7 @@ manifests survived.
 The scenarios cover the shapes that matter:
 
 - a manifest that loses every tag is collected;
+- an upstream manifest without a tag, as an on-demand fetch leaves it, is not;
 - a manifest kept alive by a retention tag is not;
 - when a tag is repointed at another digest the manifest it used to name is
   collected, which is how a retention tag pointing at the wrong image silently
@@ -216,7 +218,7 @@ def build_config(
 
     Production runs `gcInterval: 24h`; the fixture shortens it so the collector
     runs inside the test. What decides *what* gets collected is left identical,
-    above all the absence of any `storage.retention` policy.
+    above all the `storage.retention` policy, which matches only `upstream/**`.
     """
     return {
         "distSpecVersion": "1.1.1",
@@ -227,6 +229,15 @@ def build_config(
             "gc": True,
             "gcDelay": gc_delay,
             "gcInterval": gc_interval,
+            "retention": {
+                "policies": [
+                    {
+                        "repositories": ["upstream/**"],
+                        "deleteReferrers": False,
+                        "deleteUntagged": False,
+                    }
+                ]
+            },
         },
         "http": {
             "address": "127.0.0.1",
@@ -494,6 +505,12 @@ def run(binary: str, workspace: pathlib.Path) -> dict[str, Any]:
                 f"tags still present: {registry.tags('apps/untagged')}"
             )
 
+        # An on-demand fetch by digest leaves an upstream manifest untagged.
+        registry.push(layouts / "dropped", "upstream/untagged", "fetched")
+        removed = registry.delete("/v2/upstream/untagged/manifests/fetched")
+        if removed not in {200, 202}:
+            raise FixtureError(f"removing the upstream tag returned {removed}")
+
         # The retention tag is repointed at a newer digest, exactly the
         # mistaken-pointer case: the old manifest is now unreferenced.
         registry.push(layouts / "repointed", "apps/repointed", retention_tag(repointed))
@@ -523,9 +540,16 @@ def run(binary: str, workspace: pathlib.Path) -> dict[str, Any]:
                 reference=dropped,
                 expect_present=False,
                 because=(
-                    "production sets gc with no retention policy, so an "
-                    "untagged manifest is collectable and stops being pullable"
+                    "no retention policy matches apps/**, so an untagged "
+                    "manifest is collectable and stops being pullable"
                 ),
+            ),
+            Check(
+                name="untagged upstream manifest survives collection",
+                repository="upstream/untagged",
+                reference=dropped,
+                expect_present=True,
+                because="the upstream/** policy sets deleteUntagged to false",
             ),
             Check(
                 name="digest a repointed tag used to name is collected",

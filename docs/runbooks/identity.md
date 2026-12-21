@@ -40,7 +40,7 @@ and PIN methods until an independent browser has tested the new provider.
    Open the returned path on the canonical HTTPS origin, enroll a passkey
    under user settings, then test a new session. Register a second device
    for recovery. Do not post links in issues or logs.
-4. The import prepares owner-only confidential clients with exact callback
+4. The import prepares restricted confidential clients with exact callback
    URLs and individual secrets. Keep app registration disabled. Link from a
    signed-in app session and check the original user ID, roles and content.
    Preserve the existing Immich OAuth subject and Grafana mapping until
@@ -63,8 +63,8 @@ Cloudflare Access uses Authentik as an OIDC identity provider with
 PKCE. Discovery is at
 `https://auth.rupan.dev/application/o/cloudflare/.well-known/openid-configuration`.
 The IdP configuration lives in Cloudflare. The Access stack owns the
-application provider lists. Keep their current Access
-clients and callback URLs so their existing account mappings remain intact.
+application provider lists. Keep the Grafana Access client and the previous
+Immich client for rollback.
 Keep Google and PIN available through the initial enrollment.
 
 Karakeep and RomM use separate confidential clients. Keep their protected
@@ -102,8 +102,8 @@ curl -fsS "$base/homelab-passkey/?query=" |
 
 The owner wildcard, Tally, Karakeep and the two Cloudflare SaaS clients
 for Grafana and Immich redirect directly to Authentik. Keep the issuer
-outside its own Access gate. Shared Forgejo and game policies and the
-approvals dashboard retain their previous login paths. Google and PIN
+outside its own Access gate. The games gate offers Authentik and PIN to the existing friends list.
+Shared Forgejo and approvals retain their previous login paths. Google and PIN
 remain configured on the account for recovery. Revert the application
 IdP list and redirect flag together to restore the provider chooser.
 
@@ -144,9 +144,9 @@ Check the browser and mobile flows separately.
 
 The three other Immich identities are inactive external users under
 `homelab/photos` with a photo_seed containing the Immich user ID.
-They have no groups or usable passwords. Verify mailbox ownership and
+They have no app grants or usable passwords. Verify mailbox ownership and
 the signed-in Immich account before enabling an identity. Do not add
-photo users to the owner group. Until a photo-only grant exists, use
+photo users to the owner group. Until enrollment is complete, use
 [local login](https://photos.rupan.dev/auth/login?autoLaunch=0).
 
 ## Jellyfin
@@ -154,7 +154,7 @@ photo users to the owner group. Until a photo-only grant exists, use
 Jellyfin 10.11 uses the [SSO-Auth community plugin](https://github.com/danbro96/jellyfin-plugin-sso/releases/tag/v4.1.2.0)
 version 4.1.2.0 on its persistent config volume. The release ZIP SHA256 is
 `deac3e7c84c3df3ddbe37947c81f2002601a8db7edae702d0fb9295e421e595b`.
-Recheck compatibility before a major upgrade. Keep the client owner-only.
+Recheck compatibility before a major upgrade. Grant service-jellyfin only after verifying a canonical link.
 The plugin can create accounts for unmapped subjects.
 
 Use the login page button or `/sso/OID/start/Authentik`. The provider
@@ -167,3 +167,37 @@ The Jellyfin backup contains sensitive plugin configuration. For recovery
 use local login, disable the provider and remove its login disclaimer form.
 If startup fails, move the SSO-Auth plugin folder outside the plugins
 directory and restart Jellyfin. Keep the configuration and account IDs.
+
+## Dashboard and recovery
+
+[Open the dashboard](https://auth.rupan.dev/if/user/). The import sets
+launch URLs and groups applications by purpose. The Cloudflare broker
+is hidden. The service-portal group sees account settings. Only the
+owner sees the operations links. App permissions still apply at each
+destination. Do not expose new apps by removing all policy bindings.
+
+After enrolling a passkey, open My devices and generate static recovery
+codes. Save them offline. The recovery link on the login screen accepts
+an email and one unused code. The recovery session lasts 15 minutes.
+Register a replacement passkey, remove the lost device, and revoke old
+sessions. Without a saved code or another device, use the verified
+operator procedure above.
+
+## Service grants
+
+* service-jellyfin requires a verified subject-to-UUID entry in the
+  plugin and matching live TV permissions. Keep local users unchanged.
+* service-games-access grants the games tile and the Cloudflare broker.
+  The external friends allowlist remains in force. The Gameyfin roles
+  scope maps each of the three recorded subjects to its existing username
+  and role. Check saved password handling before enabling native OIDC.
+* service-photos grants Immich directly without the Cloudflare broker.
+  The Immich-specific openid scope preserves the original owner's subject
+  and uses the Authentik UID for others. Registration remains disabled.
+  Keep the mapping with the identity database. Recreating the provider
+  without it requires restoring the mapping before enabling logins.
+  Revert the encrypted config and deployment revision together to
+  restore the previous Cloudflare client.
+
+Membership requires verification and is independent from the initial
+Access import. The import never enrolls a user or sends invitations.
