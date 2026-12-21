@@ -20,7 +20,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: renovate-major-reviewer
-              image: registry.rupan.dev/upstream/ghcr.io/renovatebot/renovate@sha256:85673b618b00f5388a3a4776dabd0fc024201380603adb6cb0668014440fb96c  # yamllint disable-line rule:line-length
+              image: registry.rupan.dev/upstream/ghcr.io/renovatebot/renovate@sha256:b6e6cead9ea9302c44ef6e3ac1bb7a7b2ffba83d03b18d896f7aa92eead8667d  # yamllint disable-line rule:line-length
               resources:
                 requests:
                   cpu: 250m
