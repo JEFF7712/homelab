@@ -148,3 +148,22 @@ They have no groups or usable passwords. Verify mailbox ownership and
 the signed-in Immich account before enabling an identity. Do not add
 photo users to the owner group. Until a photo-only grant exists, use
 [local login](https://photos.rupan.dev/auth/login?autoLaunch=0).
+
+## Jellyfin
+
+Jellyfin 10.11 uses the [SSO-Auth community plugin](https://github.com/danbro96/jellyfin-plugin-sso/releases/tag/v4.1.2.0)
+version 4.1.2.0 on its persistent config volume. The release ZIP SHA256 is
+`deac3e7c84c3df3ddbe37947c81f2002601a8db7edae702d0fb9295e421e595b`.
+Recheck compatibility before a major upgrade. Keep the client owner-only.
+The plugin can create accounts for unmapped subjects.
+
+Use the login page button or `/sso/OID/start/Authentik`. The provider
+uses the exact redirect registered by the import. The canonical link
+maps the owner's stable OIDC sub to the operator-confirmed existing admin
+UUID. Keep role synchronization off, preserve existing live TV permissions
+and leave the default password provider and Quick Connect unchanged.
+
+The Jellyfin backup contains sensitive plugin configuration. For recovery
+use local login, disable the provider and remove its login disclaimer form.
+If startup fails, move the SSO-Auth plugin folder outside the plugins
+directory and restart Jellyfin. Keep the configuration and account IDs.
