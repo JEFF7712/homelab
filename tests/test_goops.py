@@ -151,6 +151,28 @@ class Mail(unittest.TestCase):
             self.assertIn("GoopsFan", body["text"])
             self.assertIn(notify.INBOX, body["text"])
 
+    def test_outage_alerts_once_after_sustained_failure_and_on_recovery(self) -> None:
+        failures, alerted, sent = 0, False, []
+        checks = [["down"]] * (notify.DOWN_AFTER + 3) + [[], []]
+        for found in checks:
+            failures, alerted, subject = notify.transition(failures, alerted, found)
+            if subject:
+                sent.append(subject)
+        self.assertEqual(sent, ["goops server is down", "goops server is back up"])
+
+    def test_restart_blip_does_not_alert(self) -> None:
+        failures, alerted = 0, False
+        for found in [["down"]] * (notify.DOWN_AFTER - 1) + [[]]:
+            failures, alerted, subject = notify.transition(failures, alerted, found)
+            self.assertIsNone(subject)
+        self.assertEqual((failures, alerted), (0, False))
+
+    def test_outage_mail_goes_only_to_owner(self) -> None:
+        mail = notify.outage_mail("goops server is down", ["Game failed"], 0)
+        self.assertEqual(mail["to"], ["rupanpandyan@gmail.com"])
+        self.assertIn("Game failed", mail["text"])
+        self.assertIn("1970-01-01 00:00 UTC", mail["text"])
+
     def test_mail_rejects_invalid_request(self) -> None:
         with self.assertRaises(ValueError):
             notify.send([["1", "a\nSubject: spam"]], "test")
