@@ -3,7 +3,7 @@
   "apiVersion": "batch/v1",
   "kind": "Job",
   "metadata": {
-    "name": "pg-client-home-assistant-9ec64ce1d894cf9b",
+    "name": "pg-client-home-assistant-41fa20b62e8ade1d",
     "namespace": "backups"
   },
   "spec": {
@@ -22,7 +22,7 @@
         "initContainers": [
           {
             "name": "pg-dump",
-            "image": "registry.rupan.dev/upstream/docker.io/library/postgres@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0",
+            "image": "registry.rupan.dev/upstream/docker.io/library/postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
             "resources": {
               "requests": {
                 "cpu": "100m",
@@ -87,7 +87,7 @@
         "containers": [
           {
             "name": "verify-postgres",
-            "image": "registry.rupan.dev/upstream/docker.io/library/postgres@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0",
+            "image": "registry.rupan.dev/upstream/docker.io/library/postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
             "resources": {
               "requests": {
                 "cpu": "250m",
@@ -168,7 +168,7 @@
   "apiVersion": "batch/v1",
   "kind": "Job",
   "metadata": {
-    "name": "pg-client-umami-440f17285f0fe6b4",
+    "name": "pg-client-umami-2fbea29e74942dc4",
     "namespace": "backups"
   },
   "spec": {
@@ -187,7 +187,7 @@
         "initContainers": [
           {
             "name": "pg-dump",
-            "image": "registry.rupan.dev/upstream/docker.io/library/postgres@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0",
+            "image": "registry.rupan.dev/upstream/docker.io/library/postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
             "resources": {
               "requests": {
                 "cpu": "100m",
@@ -252,7 +252,7 @@
         "containers": [
           {
             "name": "verify-postgres",
-            "image": "registry.rupan.dev/upstream/docker.io/library/postgres@sha256:cc4e2396139bef278ab10859a6c70354cdf388d845381a01ca0aadce12f104c0",
+            "image": "registry.rupan.dev/upstream/docker.io/library/postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
             "resources": {
               "requests": {
                 "cpu": "250m",
