@@ -13,11 +13,11 @@ let
   # Relative to the user's home; persisted below.
   settingsDir = ".config/sendspin-player";
 
-  # The client's aiosendspin must match the server's: Music Assistant 2.10.4
-  # (gitops/music-assistant/server.yaml) bundles aiosendspin 9.1.1, and the
-  # nixpkgs sendspin 9.1.0 on aiosendspin 10.x fails its Noise handshake
-  # (HandshakeAbortedError). sendspin 8.0.0 pins aiosendspin ~=9.1.1. Move both
-  # with the next Music Assistant upgrade.
+  # Pinned to a pair Music Assistant is known to play to. Music Assistant 2.11.0
+  # (gitops/music-assistant/server.yaml) bundles aiosendspin 14.0.0, which no
+  # sendspin release supports yet, and still accepts 9.1.1. The nixpkgs sendspin
+  # 9.1.0 on aiosendspin 10.x failed its Noise handshake with 2.10.4
+  # (HandshakeAbortedError). sendspin 8.0.0 pins aiosendspin ~=9.1.1.
   dropVersionPatchHook =
     old: builtins.filter (p: !(lib.hasInfix "version-patch" (p.name or ""))) old.nativeBuildInputs;
   python = pkgs.python3.override {
