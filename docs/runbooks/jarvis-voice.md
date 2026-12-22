@@ -400,8 +400,10 @@ automation referencing them.
      shows it as "Homelab 05 Speaker" (universal player `up25ac6335`, HA entity
      `media_player.homelab_05_speaker`, named "Soundbar"). Jarvis, the face,
      dashboards and the living-room Spotify Connect binding all target it; the
-     old HA-relayed `media_player.homelab_05_satellite_media_player_2` is kept as
-     "Satellite Relay" for the import health check. One persistent stream replaces the
+     old HA-relayed `media_player.homelab_05_satellite_media_player_2` ("Satellite
+     Relay") is gone: MA 2.11.0 merged that MA player into "Living Room TV" on
+     2026-12-22 while the satellite was off, so `scripts.music_assistant_health`
+     fails until the relay is imported again. One persistent stream replaces the
      HA `play_media` → satellite mpv path, so skip and pause are applied by MA
      directly. Volume is software (`--hardware-volume false`): MA's slider scales
      only this stream, never the sink Jarvis speaks through. The client identity
