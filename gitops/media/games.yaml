@@ -88,7 +88,7 @@ spec:
               mountPath: /logs
       containers:
         - name: questarr
-          image: registry.rupan.dev/upstream/ghcr.io/doezer/questarr@sha256:495a1648f1ad8dddd4c7f96b4bf817d9d061bfd5608ef520522f0d891415e972  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/ghcr.io/doezer/questarr@sha256:503af612f9eba796707585bdf83b7db1d65a53a95d325bb44f5c31e47150624e  # yamllint disable-line rule:line-length
           # Upstream entrypoint.sh starts as root to usermod/chown and then
           # su-exec's to the app user; run the app directly instead so the root
           # filesystem stays read-only and nothing runs as root. 911:1001 with
