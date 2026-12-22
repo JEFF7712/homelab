@@ -102,7 +102,7 @@ spec:
             failureThreshold: 5
           resources:
             requests:
-              cpu: "1"
+              cpu: 500m
               memory: 2Gi
               # Intel UHD 750 via the intel-gpu-plugin DaemonSet. The plugin
               # injects the i915 device nodes, so no /dev/dri hostPath mount
