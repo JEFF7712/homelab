@@ -5,7 +5,10 @@ import unittest
 from pathlib import Path
 
 from scripts.registry.ordering import (
+    BATCH,
+    MAX_IMAGES,
     TRAILER,
+    arriving,
     gitops_files,
     imported,
     premature,
@@ -84,6 +87,26 @@ class ImportOrderingTest(unittest.TestCase):
         files = list(gitops_files(ROOT))
         self.assertTrue(references(files), "no upstream references were parsed")
         self.assertEqual(premature(current, files), {})
+
+    def test_new_images_are_counted_against_the_base(self) -> None:
+        def app(index: int, kind: str = "Deployment") -> tuple[str, str]:
+            image = f"registry.rupan.dev/upstream/docker.io/a/app{index}@{NEW}"
+            return (f"gitops/a/{index}.yaml", f"kind: {kind}\nimage: {image}\n")
+
+        files = [app(index) for index in range(MAX_IMAGES + 1)]
+        self.assertEqual(len(arriving(set(), files)), MAX_IMAGES + 1)
+        # An image main already runs, or a second consumer of one, is not new.
+        self.assertEqual(arriving(set(references(files)), files), set())
+        self.assertEqual(len(arriving(set(), [files[0], ("b", files[0][1])])), 1)
+        # One chart moves all its images together.
+        chart = "".join(app(index, "HelmRelease")[1] for index in range(9))
+        self.assertEqual(
+            arriving(set(), [("gitops/a/c.yaml", chart)]), {"gitops/a/c.yaml"}
+        )
+
+    def test_a_batch_needs_a_stated_reason(self) -> None:
+        self.assertTrue(BATCH.search("x\n\nImage-Batch: one security release\n"))
+        self.assertFalse(BATCH.search("x\n\nImage-Batch: \n"))
 
 
 if __name__ == "__main__":

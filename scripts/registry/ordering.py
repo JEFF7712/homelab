@@ -14,6 +14,14 @@ image was fetched ahead of it:
 
 `just registry-prefetch <reference>` fetches the image and prints that line.
 The scheduled registry-advance does the same for the updates it opens.
+
+A change may also bring at most MAX_IMAGES new upstream images: 26 in one merge
+(2026-12-21) stalled every pull behind the registry's fetches, and the small
+nodes ran out of disk and evicted pods. The images of one HelmRelease count
+once, because its chart moves them together. A change that must bring more says
+why in a commit message:
+
+    Image-Batch: <reason>
 """
 
 from __future__ import annotations
@@ -32,6 +40,9 @@ REFERENCE = re.compile(
 )
 
 TRAILER = "Registry-Prefetched"
+MAX_IMAGES = 5
+BATCH = re.compile(r"^Image-Batch: \S.*$", re.MULTILINE)
+HELM_RELEASE = re.compile(r"^kind: HelmRelease\s*$", re.MULTILINE)
 PREFETCHED = re.compile(
     rf"^{TRAILER}: (upstream/[A-Za-z0-9._/-]+)@(sha256:[0-9a-f]{{64}})\s*$",
     re.MULTILINE,
@@ -72,6 +83,31 @@ def premature(
     return {key: where for key, where in references(files).items() if key not in ready}
 
 
+def arriving(base: set[tuple[str, str]], files: Iterable[tuple[str, str]]) -> set[str]:
+    """Upstream images new since the base, one HelmRelease file counting once."""
+    found = set()
+    for path, text in files:
+        new = references([(path, text)]).keys() - base
+        if new and HELM_RELEASE.search(text):
+            found.add(path)
+        else:
+            found |= {f"{repository}@{digest}" for repository, digest in new}
+    return found
+
+
+def base_references(root: pathlib.Path, base: str) -> set[tuple[str, str]]:
+    """Every upstream reference in gitops at the base commit."""
+    result = subprocess.run(
+        ["git", "-C", str(root), "grep", "-h", "@sha256:", base, "--", "gitops"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode > 1:
+        raise RuntimeError(result.stderr)
+    return set(references([(base, result.stdout)]))
+
+
 def gitops_files(root: pathlib.Path) -> Iterable[tuple[str, str]]:
     for path in sorted((root / "gitops").rglob("*")):
         if path.suffix in (".yaml", ".yml") and path.is_file():
@@ -106,11 +142,19 @@ def main(argv: list[str] | None = None) -> int:
     if lock is None:
         print(f"import ordering: base {arguments.base} has no lock; skipped")
         return 0
-    found = premature(
-        lock,
-        gitops_files(arguments.root),
-        commit_messages(arguments.root, arguments.base),
-    )
+    files = list(gitops_files(arguments.root))
+    messages = commit_messages(arguments.root, arguments.base)
+    new = arriving(base_references(arguments.root, arguments.base), files)
+    if len(new) > MAX_IMAGES and not BATCH.search(messages):
+        print("\n".join(sorted(new)), file=sys.stderr)
+        print(
+            f"This change brings {len(new)} new upstream images; at most "
+            f"{MAX_IMAGES} may land together. Split it, or add an "
+            "`Image-Batch: <reason>` line to a commit message.",
+            file=sys.stderr,
+        )
+        return 1
+    found = premature(lock, files, messages)
     if not found:
         print("import ordering: every upstream reference is on main or prefetched")
         return 0

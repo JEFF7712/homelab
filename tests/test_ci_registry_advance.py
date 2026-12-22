@@ -577,6 +577,22 @@ class CombinedUpdateTest(unittest.TestCase):
             outcome(http(401))
 
 
+class BatchTest(unittest.TestCase):
+    def test_a_shared_image_moves_in_batches_with_cronjobs_last(self) -> None:
+        pairs = {OLD: NEW}
+        files = [("gitops/a-cron.yaml", deployment(kind="CronJob"))] + [
+            (f"gitops/{name}.yaml", "---\n".join([deployment()] * count))
+            for name, count in (("b", 2), ("c", 2), ("d", 1), ("e", 9))
+        ]
+        left = {path: pairs for path, _ in files}
+        batches = []
+        while left:
+            batch = registry_advance.first_batch(files, left)
+            batches.append([path[7:-5] for path in batch])
+            left = {path: left[path] for path in left if path not in batch}
+        self.assertEqual(batches, [["b", "c"], ["d"], ["e"], ["a-cron"]])
+
+
 class SettleTest(unittest.TestCase):
     """Each adopt is verified once Flux applies it, or reverted for good."""
 
