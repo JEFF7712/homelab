@@ -1210,6 +1210,45 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/media/registry-sources.yaml:59"
+      ],
+      "destination_repository": "upstream/ghcr.io/advplyr/audiobookshelf",
+      "destination_tags": [
+        "2.39.0",
+        "retention-deployed-2a75a62a6f03133e"
+      ],
+      "digest": "sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed",
+      "id": "upstream-advplyr-audiobookshelf-b9429f88dcab",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed",
+        "reference": "ghcr.io/advplyr/audiobookshelf:2.39.0@sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed",
+        "registry": "ghcr.io",
+        "repository": "advplyr/audiobookshelf",
+        "tag": "2.39.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "gitops/automation/registry-sources.yaml:26"
       ],
       "destination_repository": "upstream/docker.io/alpine/k8s",
@@ -1241,6 +1280,46 @@
         "registry": "docker.io",
         "repository": "alpine/k8s",
         "tag": "1.37.3"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/automation/registry-sources.yaml:19",
+        "gitops/automation/registry-sources.yaml:26"
+      ],
+      "destination_repository": "upstream/docker.io/alpine/k8s",
+      "destination_tags": [
+        "1.37.4",
+        "retention-deployed-cab28545efcaa712"
+      ],
+      "digest": "sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887",
+      "id": "upstream-alpine-k8s-21e9c1f9d29a",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887",
+        "reference": "docker.io/alpine/k8s:1.37.4@sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887",
+        "registry": "docker.io",
+        "repository": "alpine/k8s",
+        "tag": "1.37.4"
       }
     },
     {
@@ -1632,6 +1711,45 @@
         "registry": "ghcr.io",
         "repository": "astral-sh/uv",
         "tag": "0.13.7"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/producer-base-images/base-images.yaml:33"
+      ],
+      "destination_repository": "upstream/ghcr.io/astral-sh/uv",
+      "destination_tags": [
+        "0.14.0",
+        "retention-deployed-63f073253f2826c7"
+      ],
+      "digest": "sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f",
+      "id": "upstream-astral-sh-uv-a3dd6a7fbc09",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f",
+        "reference": "ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f",
+        "registry": "ghcr.io",
+        "repository": "astral-sh/uv",
+        "tag": "0.14.0"
       }
     },
     {
@@ -2093,6 +2211,44 @@
       "consumers": [
         "gitops/platform/registry-sources.yaml:22"
       ],
+      "destination_repository": "upstream/quay.io/cilium/cilium",
+      "destination_tags": [
+        "retention-deployed-1c74d06a0214bb81",
+        "v1.20.6"
+      ],
+      "digest": "sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7",
+      "id": "upstream-cilium-cilium-3bdc26561e2c",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7",
+        "reference": "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7",
+        "registry": "quay.io",
+        "repository": "cilium/cilium",
+        "tag": "v1.20.6"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/platform/registry-sources.yaml:22"
+      ],
       "destination_repository": "upstream/quay.io/cilium/cilium-envoy",
       "destination_tags": [
         "retention-deployed-bdef13043ebaa7b9",
@@ -2121,6 +2277,44 @@
         "registry": "quay.io",
         "repository": "cilium/cilium-envoy",
         "tag": "v1.39.6-1794557904-dee711ff0e84b106edd0abcdd71961af1b870359"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/platform/registry-sources.yaml:24"
+      ],
+      "destination_repository": "upstream/quay.io/cilium/cilium-envoy",
+      "destination_tags": [
+        "retention-deployed-1e8c95f83ea8b483",
+        "v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8"
+      ],
+      "digest": "sha256:1e8c95f83ea8b4837790e8277d0cacf585e8dfca29bcb0807967bc1a2c6e8411",
+      "id": "upstream-cilium-cilium-envoy-47f414f0ce73",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:1e8c95f83ea8b4837790e8277d0cacf585e8dfca29bcb0807967bc1a2c6e8411",
+        "reference": "quay.io/cilium/cilium-envoy:v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8@sha256:1e8c95f83ea8b4837790e8277d0cacf585e8dfca29bcb0807967bc1a2c6e8411",
+        "registry": "quay.io",
+        "repository": "cilium/cilium-envoy",
+        "tag": "v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8"
       }
     },
     {
@@ -2160,6 +2354,44 @@
         "registry": "quay.io",
         "repository": "cilium/cilium-envoy",
         "tag": null
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/platform/registry-sources.yaml:23"
+      ],
+      "destination_repository": "upstream/quay.io/cilium/operator-generic",
+      "destination_tags": [
+        "retention-deployed-f921e4fa5085f5b9",
+        "v1.20.6"
+      ],
+      "digest": "sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c",
+      "id": "upstream-cilium-operator-generic-31e1d8adc2af",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c",
+        "reference": "quay.io/cilium/operator-generic:v1.20.6@sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c",
+        "registry": "quay.io",
+        "repository": "cilium/operator-generic",
+        "tag": "v1.20.6"
       }
     },
     {
@@ -2349,6 +2581,44 @@
         "registry": "docker.io",
         "repository": "cloudflare/cloudflared",
         "tag": "2026.12.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/cloudflare/registry-sources.yaml:19"
+      ],
+      "destination_repository": "upstream/docker.io/cloudflare/cloudflared",
+      "destination_tags": [
+        "2026.12.2",
+        "retention-deployed-1984c699f4866755"
+      ],
+      "digest": "sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4",
+      "id": "upstream-cloudflare-cloudflared-5f710c321174",
+      "kind": "upstream",
+      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4",
+        "reference": "docker.io/cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4",
+        "registry": "docker.io",
+        "repository": "cloudflare/cloudflared",
+        "tag": "2026.12.2"
       }
     },
     {
@@ -2583,6 +2853,45 @@
         "registry": "ghcr.io",
         "repository": "cloudnative-pg/cloudnative-pg",
         "tag": "1.30.1"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/platform/cnpg/registry-sources.yaml:10"
+      ],
+      "destination_repository": "upstream/ghcr.io/cloudnative-pg/cloudnative-pg",
+      "destination_tags": [
+        "1.31.0",
+        "retention-deployed-6ed63fb1eabc6848"
+      ],
+      "digest": "sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e",
+      "id": "upstream-cloudnative-pg-cloudnative-pg-d99fc63b8a85",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e",
+        "reference": "ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0@sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e",
+        "registry": "ghcr.io",
+        "repository": "cloudnative-pg/cloudnative-pg",
+        "tag": "1.31.0"
       }
     },
     {
@@ -2981,6 +3290,45 @@
         "registry": "ghcr.io",
         "repository": "doezer/questarr",
         "tag": "v1.6.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:24"
+      ],
+      "destination_repository": "upstream/ghcr.io/doezer/questarr",
+      "destination_tags": [
+        "retention-deployed-503af612f9eba796",
+        "v1.7.1"
+      ],
+      "digest": "sha256:503af612f9eba796707585bdf83b7db1d65a53a95d325bb44f5c31e47150624e",
+      "id": "upstream-doezer-questarr-707b319950e6",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:503af612f9eba796707585bdf83b7db1d65a53a95d325bb44f5c31e47150624e",
+        "reference": "ghcr.io/doezer/questarr:v1.7.1@sha256:503af612f9eba796707585bdf83b7db1d65a53a95d325bb44f5c31e47150624e",
+        "registry": "ghcr.io",
+        "repository": "doezer/questarr",
+        "tag": "v1.7.1"
       }
     },
     {
@@ -3859,6 +4207,45 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/identity/registry-sources.yaml:7"
+      ],
+      "destination_repository": "upstream/ghcr.io/goauthentik/server",
+      "destination_tags": [
+        "2026.11.1",
+        "retention-deployed-14657b22a2a406c7"
+      ],
+      "digest": "sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d",
+      "id": "upstream-goauthentik-server-ec95d68356a2",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d",
+        "reference": "ghcr.io/goauthentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d",
+        "registry": "ghcr.io",
+        "repository": "goauthentik/server",
+        "tag": "2026.11.1"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "gitops/observability/registry-sources.yaml:25"
       ],
       "destination_repository": "upstream/docker.io/grafana/alloy",
@@ -3936,6 +4323,47 @@
         "registry": "docker.io",
         "repository": "grafana/alloy",
         "tag": "v1.16.1"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/observability/registry-sources.yaml:25"
+      ],
+      "destination_repository": "upstream/docker.io/grafana/alloy",
+      "destination_tags": [
+        "retention-deployed-b209f37fad4426ba",
+        "v1.23.0"
+      ],
+      "digest": "sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74",
+      "id": "upstream-grafana-alloy-cf787cfbc12c",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "linux/ppc64le",
+        "linux/s390x",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74",
+        "reference": "docker.io/grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74",
+        "registry": "docker.io",
+        "repository": "grafana/alloy",
+        "tag": "v1.23.0"
       }
     },
     {
@@ -4519,6 +4947,41 @@
       ],
       "destination_repository": "upstream/ghcr.io/home-assistant/home-assistant",
       "destination_tags": [
+        "2026.12.2",
+        "retention-deployed-43ce996bc9aa97a7"
+      ],
+      "digest": "sha256:43ce996bc9aa97a742da4b48b864875d2c8254cf2ff5836abbcb091ed9e629ac",
+      "id": "upstream-home-assistant-home-assistant-72bf557c8c72",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.manifest.v1+json",
+      "platforms": [],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:43ce996bc9aa97a742da4b48b864875d2c8254cf2ff5836abbcb091ed9e629ac",
+        "reference": "ghcr.io/home-assistant/home-assistant:2026.12.2@sha256:43ce996bc9aa97a742da4b48b864875d2c8254cf2ff5836abbcb091ed9e629ac",
+        "registry": "ghcr.io",
+        "repository": "home-assistant/home-assistant",
+        "tag": "2026.12.2"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/home-assistant/registry-sources.yaml:19"
+      ],
+      "destination_repository": "upstream/ghcr.io/home-assistant/home-assistant",
+      "destination_tags": [
         "2026.12.1",
         "retention-deployed-0a3a7badf29b52b8"
       ],
@@ -5074,6 +5537,47 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/cert-manager/registry-sources.yaml:21"
+      ],
+      "destination_repository": "upstream/quay.io/jetstack/cert-manager-acmesolver",
+      "destination_tags": [
+        "retention-deployed-e2ee200a9dbff9ad",
+        "v1.22.0"
+      ],
+      "digest": "sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb",
+      "id": "upstream-jetstack-cert-manager-acmesolver-2111de45f92a",
+      "kind": "upstream",
+      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm/v7",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/s390x"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb",
+        "reference": "quay.io/jetstack/cert-manager-acmesolver:v1.22.0@sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb",
+        "registry": "quay.io",
+        "repository": "jetstack/cert-manager-acmesolver",
+        "tag": "v1.22.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "observed:rendered/cert-manager/acmesolver"
       ],
       "destination_repository": "upstream/quay.io/jetstack/cert-manager-acmesolver",
@@ -5148,6 +5652,47 @@
         "registry": "quay.io",
         "repository": "jetstack/cert-manager-acmesolver",
         "tag": "v1.21.3"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/cert-manager/registry-sources.yaml:20"
+      ],
+      "destination_repository": "upstream/quay.io/jetstack/cert-manager-cainjector",
+      "destination_tags": [
+        "retention-deployed-bdadc8b553f396f1",
+        "v1.22.0"
+      ],
+      "digest": "sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca",
+      "id": "upstream-jetstack-cert-manager-cainjector-38163cc9d9d0",
+      "kind": "upstream",
+      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm/v7",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/s390x"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca",
+        "reference": "quay.io/jetstack/cert-manager-cainjector:v1.22.0@sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca",
+        "registry": "quay.io",
+        "repository": "jetstack/cert-manager-cainjector",
+        "tag": "v1.22.0"
       }
     },
     {
@@ -5320,6 +5865,88 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/cert-manager/registry-sources.yaml:18"
+      ],
+      "destination_repository": "upstream/quay.io/jetstack/cert-manager-controller",
+      "destination_tags": [
+        "retention-deployed-cf1702d844d598bb",
+        "v1.22.0"
+      ],
+      "digest": "sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802",
+      "id": "upstream-jetstack-cert-manager-controller-fe006caa8c85",
+      "kind": "upstream",
+      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm/v7",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/s390x"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802",
+        "reference": "quay.io/jetstack/cert-manager-controller:v1.22.0@sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802",
+        "registry": "quay.io",
+        "repository": "jetstack/cert-manager-controller",
+        "tag": "v1.22.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/cert-manager/registry-sources.yaml:22"
+      ],
+      "destination_repository": "upstream/quay.io/jetstack/cert-manager-startupapicheck",
+      "destination_tags": [
+        "retention-deployed-311055fc234654f6",
+        "v1.22.0"
+      ],
+      "digest": "sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b",
+      "id": "upstream-jetstack-cert-manager-startupapicheck-4fabbf7f865c",
+      "kind": "upstream",
+      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm/v7",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/s390x"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b",
+        "reference": "quay.io/jetstack/cert-manager-startupapicheck:v1.22.0@sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b",
+        "registry": "quay.io",
+        "repository": "jetstack/cert-manager-startupapicheck",
+        "tag": "v1.22.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "observed:rendered/cert-manager/startupapicheck"
       ],
       "destination_repository": "upstream/quay.io/jetstack/cert-manager-startupapicheck",
@@ -5394,6 +6021,47 @@
         "registry": "quay.io",
         "repository": "jetstack/cert-manager-startupapicheck",
         "tag": "v1.21.3"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/cert-manager/registry-sources.yaml:19"
+      ],
+      "destination_repository": "upstream/quay.io/jetstack/cert-manager-webhook",
+      "destination_tags": [
+        "retention-deployed-22153db422d5069e",
+        "v1.22.0"
+      ],
+      "digest": "sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b",
+      "id": "upstream-jetstack-cert-manager-webhook-75d97e89e797",
+      "kind": "upstream",
+      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm/v7",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/s390x"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b",
+        "reference": "quay.io/jetstack/cert-manager-webhook:v1.22.0@sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b",
+        "registry": "quay.io",
+        "repository": "jetstack/cert-manager-webhook",
+        "tag": "v1.22.0"
       }
     },
     {
@@ -5843,6 +6511,49 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/observability/registry-sources.yaml:19"
+      ],
+      "destination_repository": "upstream/quay.io/kiwigrid/k8s-sidecar",
+      "destination_tags": [
+        "2.18.0",
+        "retention-deployed-50fd64ea92f7b109"
+      ],
+      "digest": "sha256:50fd64ea92f7b1091c221f5185db7566ef27e39e63277ff14cec5c1bed3b41c9",
+      "id": "upstream-kiwigrid-k8s-sidecar-1a7669bd91e7",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm/v7",
+        "linux/arm64",
+        "linux/ppc64le",
+        "linux/riscv64",
+        "linux/s390x",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:50fd64ea92f7b1091c221f5185db7566ef27e39e63277ff14cec5c1bed3b41c9",
+        "reference": "quay.io/kiwigrid/k8s-sidecar:2.18.0@sha256:50fd64ea92f7b1091c221f5185db7566ef27e39e63277ff14cec5c1bed3b41c9",
+        "registry": "quay.io",
+        "repository": "kiwigrid/k8s-sidecar",
+        "tag": "2.18.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "observed:observability/loki-0/loki-sc-rules"
       ],
       "destination_repository": "upstream/docker.io/kiwigrid/k8s-sidecar",
@@ -6259,6 +6970,51 @@
       ],
       "destination_repository": "upstream/docker.io/library/alpine",
       "destination_tags": [
+        "3.25.1",
+        "retention-deployed-deacde40308b9595"
+      ],
+      "digest": "sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
+      "id": "upstream-library-alpine-218bc28cce39",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/386",
+        "linux/amd64",
+        "linux/arm/v6",
+        "linux/arm/v7",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/riscv64",
+        "linux/s390x",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
+        "reference": "docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
+        "registry": "docker.io",
+        "repository": "library/alpine",
+        "tag": "3.25.1"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:57"
+      ],
+      "destination_repository": "upstream/docker.io/library/alpine",
+      "destination_tags": [
         "3.24.4",
         "retention-deployed-f59abe656b692d90"
       ],
@@ -6499,6 +7255,51 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/shared-images/registry-sources.yaml:19"
+      ],
+      "destination_repository": "upstream/docker.io/library/busybox",
+      "destination_tags": [
+        "retention-deployed-850f8d5ddea5167d"
+      ],
+      "digest": "sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5",
+      "id": "upstream-library-busybox-9b9364f21834",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/386",
+        "linux/amd64",
+        "linux/arm/v5",
+        "linux/arm/v6",
+        "linux/arm/v7",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/riscv64",
+        "linux/s390x",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5",
+        "reference": "docker.io/library/busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5",
+        "registry": "docker.io",
+        "repository": "library/busybox",
+        "tag": "1.38.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "gitops/obsidian/registry-sources.yaml:19"
       ],
       "destination_repository": "upstream/docker.io/library/couchdb",
@@ -6647,6 +7448,83 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/obsidian/registry-sources.yaml:19"
+      ],
+      "destination_repository": "upstream/docker.io/library/couchdb",
+      "destination_tags": [
+        "3.5.4",
+        "retention-deployed-7a230ebf27b5889f"
+      ],
+      "digest": "sha256:7a230ebf27b5889f263108ea3d3bb37ae3337302c4a40520ded6571690425214",
+      "id": "upstream-library-couchdb-e677da702485",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64/v8",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:7a230ebf27b5889f263108ea3d3bb37ae3337302c4a40520ded6571690425214",
+        "reference": "docker.io/library/couchdb:3.5.4@sha256:7a230ebf27b5889f263108ea3d3bb37ae3337302c4a40520ded6571690425214",
+        "registry": "docker.io",
+        "repository": "library/couchdb",
+        "tag": "3.5.4"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/obsidian/registry-sources.yaml:19"
+      ],
+      "destination_repository": "upstream/docker.io/library/couchdb",
+      "destination_tags": [
+        "retention-deployed-5f8a06dd9abc87a9"
+      ],
+      "digest": "sha256:5f8a06dd9abc87a90bebd86aee882d402314d68ebc3149b916f82677d63ade8e",
+      "id": "upstream-library-couchdb-ec260b7013cc",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64/v8",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:5f8a06dd9abc87a90bebd86aee882d402314d68ebc3149b916f82677d63ade8e",
+        "reference": "docker.io/library/couchdb:3.5.4@sha256:5f8a06dd9abc87a90bebd86aee882d402314d68ebc3149b916f82677d63ade8e",
+        "registry": "docker.io",
+        "repository": "library/couchdb",
+        "tag": "3.5.4"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "gitops/offline/registry-sources.yaml:22"
       ],
       "destination_repository": "upstream/docker.io/library/eclipse-temurin",
@@ -6758,6 +7636,46 @@
       "source": {
         "digest": "sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24",
         "reference": "docker.io/library/mariadb:11.8@sha256:f9c8e1499321d4fef75cd16828bfa6e64a108710ab50c27a27e27812f22afc24",
+        "registry": "docker.io",
+        "repository": "library/mariadb",
+        "tag": "11.8"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/romm/registry-sources.yaml:8"
+      ],
+      "destination_repository": "upstream/docker.io/library/mariadb",
+      "destination_tags": [
+        "retention-deployed-2b25eed044d8a905"
+      ],
+      "digest": "sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8",
+      "id": "upstream-library-mariadb-a15acca464a2",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/s390x",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8",
+        "reference": "docker.io/library/mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8",
         "registry": "docker.io",
         "repository": "library/mariadb",
         "tag": "11.8"
@@ -7027,6 +7945,50 @@
         "registry": "docker.io",
         "repository": "library/nginx",
         "tag": "1.27-alpine"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/producer-base-images/base-images.yaml:29"
+      ],
+      "destination_repository": "upstream/docker.io/library/nginx",
+      "destination_tags": [
+        "retention-deployed-25a0ee122bb000ec"
+      ],
+      "digest": "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8",
+      "id": "upstream-library-nginx-6fa064cf72de",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/386",
+        "linux/amd64",
+        "linux/arm/v6",
+        "linux/arm/v7",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/riscv64",
+        "linux/s390x",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8",
+        "reference": "docker.io/library/nginx:1.31-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8",
+        "registry": "docker.io",
+        "repository": "library/nginx",
+        "tag": "1.31-alpine"
       }
     },
     {
@@ -7413,6 +8375,45 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/producer-base-images/base-images.yaml:23"
+      ],
+      "destination_repository": "upstream/docker.io/library/node",
+      "destination_tags": [
+        "retention-deployed-115c0283a4266dd3"
+      ],
+      "digest": "sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8",
+      "id": "upstream-library-node-58a4932c60bd",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8",
+        "reference": "docker.io/library/node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8",
+        "registry": "docker.io",
+        "repository": "library/node",
+        "tag": "24-slim"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "gitops/producer-base-images/base-images.yaml:25"
       ],
       "destination_repository": "upstream/docker.io/library/node",
@@ -7715,6 +8716,45 @@
       "source": {
         "digest": "sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5",
         "reference": "docker.io/library/node:24-alpine@sha256:116b800c3754b440ee0aa3ed2f20f5bf3d99a554bfd9adeea09ea8017f6e85f5",
+        "registry": "docker.io",
+        "repository": "library/node",
+        "tag": "24-alpine"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/producer-base-images/base-images.yaml:25"
+      ],
+      "destination_repository": "upstream/docker.io/library/node",
+      "destination_tags": [
+        "retention-deployed-deb5d66779353195"
+      ],
+      "digest": "sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f",
+      "id": "upstream-library-node-c99e16787a84",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64/v8",
+        "linux/s390x",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f",
+        "reference": "docker.io/library/node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f",
         "registry": "docker.io",
         "repository": "library/node",
         "tag": "24-alpine"
@@ -8094,6 +9134,94 @@
         "registry": "docker.io",
         "repository": "library/postgres",
         "tag": "17.11-alpine"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/shared-images/registry-sources.yaml:23"
+      ],
+      "destination_repository": "upstream/docker.io/library/postgres",
+      "destination_tags": [
+        "retention-deployed-84962f84a57fd2e6"
+      ],
+      "digest": "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
+      "id": "upstream-library-postgres-821402f076c6",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/386",
+        "linux/amd64",
+        "linux/arm/v6",
+        "linux/arm/v7",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/riscv64",
+        "linux/s390x",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
+        "reference": "docker.io/library/postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
+        "registry": "docker.io",
+        "repository": "library/postgres",
+        "tag": "17.12-alpine"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/backups/registry-sources.yaml:21"
+      ],
+      "destination_repository": "upstream/docker.io/library/postgres",
+      "destination_tags": [
+        "retention-deployed-e7642ac3e515e24a"
+      ],
+      "digest": "sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93",
+      "id": "upstream-library-postgres-855930a44671",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/386",
+        "linux/amd64",
+        "linux/arm/v6",
+        "linux/arm/v7",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/riscv64",
+        "linux/s390x",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93",
+        "reference": "docker.io/library/postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93",
+        "registry": "docker.io",
+        "repository": "library/postgres",
+        "tag": "16.16-alpine"
       }
     },
     {
@@ -8707,6 +9835,51 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/voice/registry-sources.yaml:21"
+      ],
+      "destination_repository": "upstream/docker.io/library/python",
+      "destination_tags": [
+        "retention-deployed-d7b6a37ac99f6b70"
+      ],
+      "digest": "sha256:d7b6a37ac99f6b70421289ab39653d5afa3442dbf8da38fe9da1faed005561d8",
+      "id": "upstream-library-python-669e929c91d0",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/386",
+        "linux/amd64",
+        "linux/arm/v5",
+        "linux/arm/v7",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/riscv64",
+        "linux/s390x",
+        "unknown/unknown",
+        "windows/amd64"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:d7b6a37ac99f6b70421289ab39653d5afa3442dbf8da38fe9da1faed005561d8",
+        "reference": "docker.io/library/python:3.15.3@sha256:d7b6a37ac99f6b70421289ab39653d5afa3442dbf8da38fe9da1faed005561d8",
+        "registry": "docker.io",
+        "repository": "library/python",
+        "tag": "3.15.3"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "gitops/voice/registry-sources.yaml:23"
       ],
       "destination_repository": "upstream/docker.io/library/python",
@@ -9019,6 +10192,50 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/shared-images/registry-sources.yaml:21"
+      ],
+      "destination_repository": "upstream/docker.io/library/python",
+      "destination_tags": [
+        "retention-deployed-13776e2caf0d34b5"
+      ],
+      "digest": "sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b",
+      "id": "upstream-library-python-d5b1b3a3011d",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/386",
+        "linux/amd64",
+        "linux/arm/v6",
+        "linux/arm/v7",
+        "linux/arm64/v8",
+        "linux/ppc64le",
+        "linux/riscv64",
+        "linux/s390x",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b",
+        "reference": "docker.io/library/python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b",
+        "registry": "docker.io",
+        "repository": "library/python",
+        "tag": "3.15-alpine"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "gitops/voice/registry-sources.yaml:21"
       ],
       "destination_repository": "upstream/docker.io/library/python",
@@ -9137,6 +10354,45 @@
         "registry": "lscr.io",
         "repository": "linuxserver/bazarr",
         "tag": "v1.6.2-ls375"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:34"
+      ],
+      "destination_repository": "upstream/lscr.io/linuxserver/bazarr",
+      "destination_tags": [
+        "retention-deployed-eadd15749fabef3d",
+        "v1.6.3-ls377"
+      ],
+      "digest": "sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb",
+      "id": "upstream-linuxserver-bazarr-729b6d919747",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb",
+        "reference": "lscr.io/linuxserver/bazarr:v1.6.3-ls377@sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb",
+        "registry": "lscr.io",
+        "repository": "linuxserver/bazarr",
+        "tag": "v1.6.3-ls377"
       }
     },
     {
@@ -9369,6 +10625,45 @@
         "registry": "lscr.io",
         "repository": "linuxserver/beets",
         "tag": "2.14.1-ls362"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:42"
+      ],
+      "destination_repository": "upstream/lscr.io/linuxserver/beets",
+      "destination_tags": [
+        "2.15.0-ls365",
+        "retention-deployed-76f171fd0fc6cef7"
+      ],
+      "digest": "sha256:76f171fd0fc6cef7f3893ce61048e2ea5dcd6e01170c4ade3f79a7298db6fcef",
+      "id": "upstream-linuxserver-beets-8f37375d1035",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:76f171fd0fc6cef7f3893ce61048e2ea5dcd6e01170c4ade3f79a7298db6fcef",
+        "reference": "lscr.io/linuxserver/beets:2.15.0-ls365@sha256:76f171fd0fc6cef7f3893ce61048e2ea5dcd6e01170c4ade3f79a7298db6fcef",
+        "registry": "lscr.io",
+        "repository": "linuxserver/beets",
+        "tag": "2.15.0-ls365"
       }
     },
     {
@@ -9756,6 +11051,45 @@
         "registry": "lscr.io",
         "repository": "linuxserver/prowlarr",
         "tag": "3.1.0.5799-ls172"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:50"
+      ],
+      "destination_repository": "upstream/lscr.io/linuxserver/qbittorrent",
+      "destination_tags": [
+        "5.3.1_v2.1.3-ls494",
+        "retention-deployed-28815c59056685ec"
+      ],
+      "digest": "sha256:28815c59056685ecaa8a5daa56c632912093f834268f29763bb51c48600167fc",
+      "id": "upstream-linuxserver-qbittorrent-050025d33698",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:28815c59056685ecaa8a5daa56c632912093f834268f29763bb51c48600167fc",
+        "reference": "lscr.io/linuxserver/qbittorrent:5.3.1_v2.1.3-ls494@sha256:28815c59056685ecaa8a5daa56c632912093f834268f29763bb51c48600167fc",
+        "registry": "lscr.io",
+        "repository": "linuxserver/qbittorrent",
+        "tag": "5.3.1_v2.1.3-ls494"
       }
     },
     {
@@ -10272,6 +11606,45 @@
       ],
       "destination_repository": "upstream/ghcr.io/matter-js/matterjs-server",
       "destination_tags": [
+        "1.6.2",
+        "retention-deployed-586a52ccca1f6818"
+      ],
+      "digest": "sha256:586a52ccca1f6818f852751c0df6668a5111fc25384bb24478a27b566b994dbb",
+      "id": "upstream-matter-js-matterjs-server-192d425d38ec",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:586a52ccca1f6818f852751c0df6668a5111fc25384bb24478a27b566b994dbb",
+        "reference": "ghcr.io/matter-js/matterjs-server:1.6.2@sha256:586a52ccca1f6818f852751c0df6668a5111fc25384bb24478a27b566b994dbb",
+        "registry": "ghcr.io",
+        "repository": "matter-js/matterjs-server",
+        "tag": "1.6.2"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/home-assistant/registry-sources.yaml:21"
+      ],
+      "destination_repository": "upstream/ghcr.io/matter-js/matterjs-server",
+      "destination_tags": [
         "1.5.5",
         "retention-deployed-ee149c7c67eff0e9"
       ],
@@ -10530,6 +11903,45 @@
         "registry": "ghcr.io",
         "repository": "music-assistant/server",
         "tag": "2.10.14"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/music-assistant/registry-sources.yaml:20"
+      ],
+      "destination_repository": "upstream/ghcr.io/music-assistant/server",
+      "destination_tags": [
+        "2.11.0",
+        "retention-deployed-2cb55dec1724650d"
+      ],
+      "digest": "sha256:2cb55dec1724650df3c265bae5a5d9af259a32122b749ec39adbd2a6fb2d43fb",
+      "id": "upstream-music-assistant-server-911efdacfa92",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:2cb55dec1724650df3c265bae5a5d9af259a32122b749ec39adbd2a6fb2d43fb",
+        "reference": "ghcr.io/music-assistant/server:2.11.0@sha256:2cb55dec1724650df3c265bae5a5d9af259a32122b749ec39adbd2a6fb2d43fb",
+        "registry": "ghcr.io",
+        "repository": "music-assistant/server",
+        "tag": "2.11.0"
       }
     },
     {
@@ -12063,6 +13475,86 @@
         "registry": "ghcr.io",
         "repository": "renovatebot/renovate",
         "tag": "42.99.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/automation/registry-sources.yaml:21",
+        "gitops/automation/registry-sources.yaml:24"
+      ],
+      "destination_repository": "upstream/ghcr.io/renovatebot/renovate",
+      "destination_tags": [
+        "45.41.3",
+        "retention-deployed-c3ea18cae8788a84"
+      ],
+      "digest": "sha256:c3ea18cae8788a84f02e6dee8a819ea7690f8550f9796e0b128981a4bab63b7f",
+      "id": "upstream-renovatebot-renovate-953ddbc31460",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:c3ea18cae8788a84f02e6dee8a819ea7690f8550f9796e0b128981a4bab63b7f",
+        "reference": "ghcr.io/renovatebot/renovate:45.41.3@sha256:c3ea18cae8788a84f02e6dee8a819ea7690f8550f9796e0b128981a4bab63b7f",
+        "registry": "ghcr.io",
+        "repository": "renovatebot/renovate",
+        "tag": "45.41.3"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/automation/registry-sources.yaml:23",
+        "gitops/automation/registry-sources.yaml:25"
+      ],
+      "destination_repository": "upstream/ghcr.io/renovatebot/renovate",
+      "destination_tags": [
+        "45.41.3-full",
+        "retention-deployed-b6e6cead9ea9302c"
+      ],
+      "digest": "sha256:b6e6cead9ea9302c44ef6e3ac1bb7a7b2ffba83d03b18d896f7aa92eead8667d",
+      "id": "upstream-renovatebot-renovate-97ab2574c0e2",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:b6e6cead9ea9302c44ef6e3ac1bb7a7b2ffba83d03b18d896f7aa92eead8667d",
+        "reference": "ghcr.io/renovatebot/renovate:45.41.3-full@sha256:b6e6cead9ea9302c44ef6e3ac1bb7a7b2ffba83d03b18d896f7aa92eead8667d",
+        "registry": "ghcr.io",
+        "repository": "renovatebot/renovate",
+        "tag": "45.41.3-full"
       }
     },
     {
@@ -14276,6 +15768,46 @@
       ],
       "destination_repository": "upstream/docker.io/valkey/valkey",
       "destination_tags": [
+        "9.2.2",
+        "retention-deployed-1789cb9924bde095"
+      ],
+      "digest": "sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91",
+      "id": "upstream-valkey-valkey-9f0d4385104b",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm/v7",
+        "linux/arm64",
+        "linux/ppc64le"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91",
+        "reference": "docker.io/valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91",
+        "registry": "docker.io",
+        "repository": "valkey/valkey",
+        "tag": "9.2.2"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/immich/registry-sources.yaml:25"
+      ],
+      "destination_repository": "upstream/docker.io/valkey/valkey",
+      "destination_tags": [
         "9.2.1",
         "retention-deployed-169567d6288e5f08"
       ],
@@ -14345,6 +15877,45 @@
         "registry": "docker.io",
         "repository": "vaultwarden/server",
         "tag": "1.37.5"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:60"
+      ],
+      "destination_repository": "upstream/ghcr.io/vavallee/bindery",
+      "destination_tags": [
+        "retention-deployed-fd8c42389fc2f3d0",
+        "v1.56.0"
+      ],
+      "digest": "sha256:fd8c42389fc2f3d00da8773adacc3589e8987962983f266cb9a50a363c92f1ad",
+      "id": "upstream-vavallee-bindery-31ee8b56c6e2",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:fd8c42389fc2f3d00da8773adacc3589e8987962983f266cb9a50a363c92f1ad",
+        "reference": "ghcr.io/vavallee/bindery:v1.56.0@sha256:fd8c42389fc2f3d00da8773adacc3589e8987962983f266cb9a50a363c92f1ad",
+        "registry": "ghcr.io",
+        "repository": "vavallee/bindery",
+        "tag": "v1.56.0"
       }
     },
     {
@@ -14636,1539 +16207,6 @@
         "registry": "docker.io",
         "repository": "woodpeckerci/plugin-git",
         "tag": "2.10.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/identity/registry-sources.yaml:7"
-      ],
-      "destination_repository": "upstream/ghcr.io/goauthentik/server",
-      "destination_tags": [
-        "2026.11.1",
-        "retention-deployed-14657b22a2a406c7"
-      ],
-      "digest": "sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d",
-      "id": "upstream-goauthentik-server-ec95d68356a2",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d",
-        "reference": "ghcr.io/goauthentik/server:2026.11.1@sha256:14657b22a2a406c7f33bf4884c6bef5ae69ac328fd9e8df183adccd9b28f1c9d",
-        "registry": "ghcr.io",
-        "repository": "goauthentik/server",
-        "tag": "2026.11.1"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/immich/registry-sources.yaml:25"
-      ],
-      "destination_repository": "upstream/docker.io/valkey/valkey",
-      "destination_tags": [
-        "9.2.2",
-        "retention-deployed-1789cb9924bde095"
-      ],
-      "digest": "sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91",
-      "id": "upstream-valkey-valkey-9f0d4385104b",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm/v7",
-        "linux/arm64",
-        "linux/ppc64le"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91",
-        "reference": "docker.io/valkey/valkey:9.2.2@sha256:1789cb9924bde095461d6d1f4543deefa5929aaff7808a86f4b8f0f275a60b91",
-        "registry": "docker.io",
-        "repository": "valkey/valkey",
-        "tag": "9.2.2"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/producer-base-images/base-images.yaml:29"
-      ],
-      "destination_repository": "upstream/docker.io/library/nginx",
-      "destination_tags": [
-        "retention-deployed-25a0ee122bb000ec"
-      ],
-      "digest": "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8",
-      "id": "upstream-library-nginx-6fa064cf72de",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/386",
-        "linux/amd64",
-        "linux/arm/v6",
-        "linux/arm/v7",
-        "linux/arm64/v8",
-        "linux/ppc64le",
-        "linux/riscv64",
-        "linux/s390x",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8",
-        "reference": "docker.io/library/nginx:1.31-alpine@sha256:25a0ee122bb000ec1286aa01f6dd34c8e01fb1a2c730e723398c513093cdc2c8",
-        "registry": "docker.io",
-        "repository": "library/nginx",
-        "tag": "1.31-alpine"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/producer-base-images/base-images.yaml:25"
-      ],
-      "destination_repository": "upstream/docker.io/library/node",
-      "destination_tags": [
-        "retention-deployed-deb5d66779353195"
-      ],
-      "digest": "sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f",
-      "id": "upstream-library-node-c99e16787a84",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64/v8",
-        "linux/s390x",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f",
-        "reference": "docker.io/library/node:24-alpine@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f",
-        "registry": "docker.io",
-        "repository": "library/node",
-        "tag": "24-alpine"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/producer-base-images/base-images.yaml:23"
-      ],
-      "destination_repository": "upstream/docker.io/library/node",
-      "destination_tags": [
-        "retention-deployed-115c0283a4266dd3"
-      ],
-      "digest": "sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8",
-      "id": "upstream-library-node-58a4932c60bd",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64/v8",
-        "linux/ppc64le",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8",
-        "reference": "docker.io/library/node:24-slim@sha256:115c0283a4266dd3efe6c0cd3841738842d8fd66fb8b4fd2eebbaee2ff7d27b8",
-        "registry": "docker.io",
-        "repository": "library/node",
-        "tag": "24-slim"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/platform/cnpg/registry-sources.yaml:10"
-      ],
-      "destination_repository": "upstream/ghcr.io/cloudnative-pg/cloudnative-pg",
-      "destination_tags": [
-        "1.31.0",
-        "retention-deployed-6ed63fb1eabc6848"
-      ],
-      "digest": "sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e",
-      "id": "upstream-cloudnative-pg-cloudnative-pg-d99fc63b8a85",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e",
-        "reference": "ghcr.io/cloudnative-pg/cloudnative-pg:1.31.0@sha256:6ed63fb1eabc68487e1abdc5ca70973ccb8caced885f887a8953f0260ca9293e",
-        "registry": "ghcr.io",
-        "repository": "cloudnative-pg/cloudnative-pg",
-        "tag": "1.31.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/shared-images/registry-sources.yaml:23"
-      ],
-      "destination_repository": "upstream/docker.io/library/postgres",
-      "destination_tags": [
-        "retention-deployed-84962f84a57fd2e6"
-      ],
-      "digest": "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
-      "id": "upstream-library-postgres-821402f076c6",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/386",
-        "linux/amd64",
-        "linux/arm/v6",
-        "linux/arm/v7",
-        "linux/arm64/v8",
-        "linux/ppc64le",
-        "linux/riscv64",
-        "linux/s390x",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
-        "reference": "docker.io/library/postgres:17.12-alpine@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
-        "registry": "docker.io",
-        "repository": "library/postgres",
-        "tag": "17.12-alpine"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/home-assistant/registry-sources.yaml:19"
-      ],
-      "destination_repository": "upstream/ghcr.io/home-assistant/home-assistant",
-      "destination_tags": [
-        "2026.12.2",
-        "retention-deployed-43ce996bc9aa97a7"
-      ],
-      "digest": "sha256:43ce996bc9aa97a742da4b48b864875d2c8254cf2ff5836abbcb091ed9e629ac",
-      "id": "upstream-home-assistant-home-assistant-72bf557c8c72",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.manifest.v1+json",
-      "platforms": [],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:43ce996bc9aa97a742da4b48b864875d2c8254cf2ff5836abbcb091ed9e629ac",
-        "reference": "ghcr.io/home-assistant/home-assistant:2026.12.2@sha256:43ce996bc9aa97a742da4b48b864875d2c8254cf2ff5836abbcb091ed9e629ac",
-        "registry": "ghcr.io",
-        "repository": "home-assistant/home-assistant",
-        "tag": "2026.12.2"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/backups/registry-sources.yaml:21"
-      ],
-      "destination_repository": "upstream/docker.io/library/postgres",
-      "destination_tags": [
-        "retention-deployed-e7642ac3e515e24a"
-      ],
-      "digest": "sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93",
-      "id": "upstream-library-postgres-855930a44671",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/386",
-        "linux/amd64",
-        "linux/arm/v6",
-        "linux/arm/v7",
-        "linux/arm64/v8",
-        "linux/ppc64le",
-        "linux/riscv64",
-        "linux/s390x",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93",
-        "reference": "docker.io/library/postgres:16.16-alpine@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93",
-        "registry": "docker.io",
-        "repository": "library/postgres",
-        "tag": "16.16-alpine"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/voice/registry-sources.yaml:21"
-      ],
-      "destination_repository": "upstream/docker.io/library/python",
-      "destination_tags": [
-        "retention-deployed-d7b6a37ac99f6b70"
-      ],
-      "digest": "sha256:d7b6a37ac99f6b70421289ab39653d5afa3442dbf8da38fe9da1faed005561d8",
-      "id": "upstream-library-python-669e929c91d0",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/386",
-        "linux/amd64",
-        "linux/arm/v5",
-        "linux/arm/v7",
-        "linux/arm64/v8",
-        "linux/ppc64le",
-        "linux/riscv64",
-        "linux/s390x",
-        "unknown/unknown",
-        "windows/amd64"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:d7b6a37ac99f6b70421289ab39653d5afa3442dbf8da38fe9da1faed005561d8",
-        "reference": "docker.io/library/python:3.15.3@sha256:d7b6a37ac99f6b70421289ab39653d5afa3442dbf8da38fe9da1faed005561d8",
-        "registry": "docker.io",
-        "repository": "library/python",
-        "tag": "3.15.3"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/shared-images/registry-sources.yaml:21"
-      ],
-      "destination_repository": "upstream/docker.io/library/python",
-      "destination_tags": [
-        "retention-deployed-13776e2caf0d34b5"
-      ],
-      "digest": "sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b",
-      "id": "upstream-library-python-d5b1b3a3011d",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/386",
-        "linux/amd64",
-        "linux/arm/v6",
-        "linux/arm/v7",
-        "linux/arm64/v8",
-        "linux/ppc64le",
-        "linux/riscv64",
-        "linux/s390x",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b",
-        "reference": "docker.io/library/python:3.15-alpine@sha256:13776e2caf0d34b5e76aedb7cec8682d4912b694e2cfda15ec7391124c1d211b",
-        "registry": "docker.io",
-        "repository": "library/python",
-        "tag": "3.15-alpine"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:59"
-      ],
-      "destination_repository": "upstream/ghcr.io/advplyr/audiobookshelf",
-      "destination_tags": [
-        "2.39.0",
-        "retention-deployed-2a75a62a6f03133e"
-      ],
-      "digest": "sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed",
-      "id": "upstream-advplyr-audiobookshelf-b9429f88dcab",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed",
-        "reference": "ghcr.io/advplyr/audiobookshelf:2.39.0@sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed",
-        "registry": "ghcr.io",
-        "repository": "advplyr/audiobookshelf",
-        "tag": "2.39.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:60"
-      ],
-      "destination_repository": "upstream/ghcr.io/vavallee/bindery",
-      "destination_tags": [
-        "retention-deployed-fd8c42389fc2f3d0",
-        "v1.56.0"
-      ],
-      "digest": "sha256:fd8c42389fc2f3d00da8773adacc3589e8987962983f266cb9a50a363c92f1ad",
-      "id": "upstream-vavallee-bindery-31ee8b56c6e2",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:fd8c42389fc2f3d00da8773adacc3589e8987962983f266cb9a50a363c92f1ad",
-        "reference": "ghcr.io/vavallee/bindery:v1.56.0@sha256:fd8c42389fc2f3d00da8773adacc3589e8987962983f266cb9a50a363c92f1ad",
-        "registry": "ghcr.io",
-        "repository": "vavallee/bindery",
-        "tag": "v1.56.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/automation/registry-sources.yaml:19",
-        "gitops/automation/registry-sources.yaml:26"
-      ],
-      "destination_repository": "upstream/docker.io/alpine/k8s",
-      "destination_tags": [
-        "1.37.4",
-        "retention-deployed-cab28545efcaa712"
-      ],
-      "digest": "sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887",
-      "id": "upstream-alpine-k8s-21e9c1f9d29a",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887",
-        "reference": "docker.io/alpine/k8s:1.37.4@sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887",
-        "registry": "docker.io",
-        "repository": "alpine/k8s",
-        "tag": "1.37.4"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:50"
-      ],
-      "destination_repository": "upstream/lscr.io/linuxserver/qbittorrent",
-      "destination_tags": [
-        "5.3.1_v2.1.3-ls494",
-        "retention-deployed-28815c59056685ec"
-      ],
-      "digest": "sha256:28815c59056685ecaa8a5daa56c632912093f834268f29763bb51c48600167fc",
-      "id": "upstream-linuxserver-qbittorrent-050025d33698",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:28815c59056685ecaa8a5daa56c632912093f834268f29763bb51c48600167fc",
-        "reference": "lscr.io/linuxserver/qbittorrent:5.3.1_v2.1.3-ls494@sha256:28815c59056685ecaa8a5daa56c632912093f834268f29763bb51c48600167fc",
-        "registry": "lscr.io",
-        "repository": "linuxserver/qbittorrent",
-        "tag": "5.3.1_v2.1.3-ls494"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:24"
-      ],
-      "destination_repository": "upstream/ghcr.io/doezer/questarr",
-      "destination_tags": [
-        "retention-deployed-503af612f9eba796",
-        "v1.7.1"
-      ],
-      "digest": "sha256:503af612f9eba796707585bdf83b7db1d65a53a95d325bb44f5c31e47150624e",
-      "id": "upstream-doezer-questarr-707b319950e6",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:503af612f9eba796707585bdf83b7db1d65a53a95d325bb44f5c31e47150624e",
-        "reference": "ghcr.io/doezer/questarr:v1.7.1@sha256:503af612f9eba796707585bdf83b7db1d65a53a95d325bb44f5c31e47150624e",
-        "registry": "ghcr.io",
-        "repository": "doezer/questarr",
-        "tag": "v1.7.1"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/shared-images/registry-sources.yaml:19"
-      ],
-      "destination_repository": "upstream/docker.io/library/busybox",
-      "destination_tags": [
-        "retention-deployed-850f8d5ddea5167d"
-      ],
-      "digest": "sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5",
-      "id": "upstream-library-busybox-9b9364f21834",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/386",
-        "linux/amd64",
-        "linux/arm/v5",
-        "linux/arm/v6",
-        "linux/arm/v7",
-        "linux/arm64/v8",
-        "linux/ppc64le",
-        "linux/riscv64",
-        "linux/s390x",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5",
-        "reference": "docker.io/library/busybox:1.38.0@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5",
-        "registry": "docker.io",
-        "repository": "library/busybox",
-        "tag": "1.38.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:57"
-      ],
-      "destination_repository": "upstream/docker.io/library/alpine",
-      "destination_tags": [
-        "3.25.1",
-        "retention-deployed-deacde40308b9595"
-      ],
-      "digest": "sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
-      "id": "upstream-library-alpine-218bc28cce39",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/386",
-        "linux/amd64",
-        "linux/arm/v6",
-        "linux/arm/v7",
-        "linux/arm64/v8",
-        "linux/ppc64le",
-        "linux/riscv64",
-        "linux/s390x",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
-        "reference": "docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e",
-        "registry": "docker.io",
-        "repository": "library/alpine",
-        "tag": "3.25.1"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/obsidian/registry-sources.yaml:19"
-      ],
-      "destination_repository": "upstream/docker.io/library/couchdb",
-      "destination_tags": [
-        "3.5.4",
-        "retention-deployed-7a230ebf27b5889f"
-      ],
-      "digest": "sha256:7a230ebf27b5889f263108ea3d3bb37ae3337302c4a40520ded6571690425214",
-      "id": "upstream-library-couchdb-e677da702485",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64/v8",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:7a230ebf27b5889f263108ea3d3bb37ae3337302c4a40520ded6571690425214",
-        "reference": "docker.io/library/couchdb:3.5.4@sha256:7a230ebf27b5889f263108ea3d3bb37ae3337302c4a40520ded6571690425214",
-        "registry": "docker.io",
-        "repository": "library/couchdb",
-        "tag": "3.5.4"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/romm/registry-sources.yaml:8"
-      ],
-      "destination_repository": "upstream/docker.io/library/mariadb",
-      "destination_tags": [
-        "retention-deployed-2b25eed044d8a905"
-      ],
-      "digest": "sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8",
-      "id": "upstream-library-mariadb-a15acca464a2",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64/v8",
-        "linux/ppc64le",
-        "linux/s390x",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8",
-        "reference": "docker.io/library/mariadb:11.8@sha256:2b25eed044d8a905fc485627cd479a424b44561ae5f5a39b63cc3e89edbb20d8",
-        "registry": "docker.io",
-        "repository": "library/mariadb",
-        "tag": "11.8"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:42"
-      ],
-      "destination_repository": "upstream/lscr.io/linuxserver/beets",
-      "destination_tags": [
-        "2.15.0-ls365",
-        "retention-deployed-76f171fd0fc6cef7"
-      ],
-      "digest": "sha256:76f171fd0fc6cef7f3893ce61048e2ea5dcd6e01170c4ade3f79a7298db6fcef",
-      "id": "upstream-linuxserver-beets-8f37375d1035",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:76f171fd0fc6cef7f3893ce61048e2ea5dcd6e01170c4ade3f79a7298db6fcef",
-        "reference": "lscr.io/linuxserver/beets:2.15.0-ls365@sha256:76f171fd0fc6cef7f3893ce61048e2ea5dcd6e01170c4ade3f79a7298db6fcef",
-        "registry": "lscr.io",
-        "repository": "linuxserver/beets",
-        "tag": "2.15.0-ls365"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/music-assistant/registry-sources.yaml:20"
-      ],
-      "destination_repository": "upstream/ghcr.io/music-assistant/server",
-      "destination_tags": [
-        "2.11.0",
-        "retention-deployed-2cb55dec1724650d"
-      ],
-      "digest": "sha256:2cb55dec1724650df3c265bae5a5d9af259a32122b749ec39adbd2a6fb2d43fb",
-      "id": "upstream-music-assistant-server-911efdacfa92",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:2cb55dec1724650df3c265bae5a5d9af259a32122b749ec39adbd2a6fb2d43fb",
-        "reference": "ghcr.io/music-assistant/server:2.11.0@sha256:2cb55dec1724650df3c265bae5a5d9af259a32122b749ec39adbd2a6fb2d43fb",
-        "registry": "ghcr.io",
-        "repository": "music-assistant/server",
-        "tag": "2.11.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/home-assistant/registry-sources.yaml:21"
-      ],
-      "destination_repository": "upstream/ghcr.io/matter-js/matterjs-server",
-      "destination_tags": [
-        "1.6.2",
-        "retention-deployed-586a52ccca1f6818"
-      ],
-      "digest": "sha256:586a52ccca1f6818f852751c0df6668a5111fc25384bb24478a27b566b994dbb",
-      "id": "upstream-matter-js-matterjs-server-192d425d38ec",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:586a52ccca1f6818f852751c0df6668a5111fc25384bb24478a27b566b994dbb",
-        "reference": "ghcr.io/matter-js/matterjs-server:1.6.2@sha256:586a52ccca1f6818f852751c0df6668a5111fc25384bb24478a27b566b994dbb",
-        "registry": "ghcr.io",
-        "repository": "matter-js/matterjs-server",
-        "tag": "1.6.2"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/cloudflare/registry-sources.yaml:19"
-      ],
-      "destination_repository": "upstream/docker.io/cloudflare/cloudflared",
-      "destination_tags": [
-        "2026.12.2",
-        "retention-deployed-1984c699f4866755"
-      ],
-      "digest": "sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4",
-      "id": "upstream-cloudflare-cloudflared-5f710c321174",
-      "kind": "upstream",
-      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4",
-        "reference": "docker.io/cloudflare/cloudflared:2026.12.2@sha256:1984c699f48667554b8249e4f4953bf3d217ec20a9f6974a3770fb79712087e4",
-        "registry": "docker.io",
-        "repository": "cloudflare/cloudflared",
-        "tag": "2026.12.2"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/producer-base-images/base-images.yaml:33"
-      ],
-      "destination_repository": "upstream/ghcr.io/astral-sh/uv",
-      "destination_tags": [
-        "0.14.0",
-        "retention-deployed-63f073253f2826c7"
-      ],
-      "digest": "sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f",
-      "id": "upstream-astral-sh-uv-a3dd6a7fbc09",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f",
-        "reference": "ghcr.io/astral-sh/uv:0.14.0@sha256:63f073253f2826c7776cfd6072c08003422c4ada0ed87c7edc734ad2358f2c7f",
-        "registry": "ghcr.io",
-        "repository": "astral-sh/uv",
-        "tag": "0.14.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:34"
-      ],
-      "destination_repository": "upstream/lscr.io/linuxserver/bazarr",
-      "destination_tags": [
-        "retention-deployed-eadd15749fabef3d",
-        "v1.6.3-ls377"
-      ],
-      "digest": "sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb",
-      "id": "upstream-linuxserver-bazarr-729b6d919747",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb",
-        "reference": "lscr.io/linuxserver/bazarr:v1.6.3-ls377@sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb",
-        "registry": "lscr.io",
-        "repository": "linuxserver/bazarr",
-        "tag": "v1.6.3-ls377"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/automation/registry-sources.yaml:21",
-        "gitops/automation/registry-sources.yaml:24"
-      ],
-      "destination_repository": "upstream/ghcr.io/renovatebot/renovate",
-      "destination_tags": [
-        "45.41.3",
-        "retention-deployed-c3ea18cae8788a84"
-      ],
-      "digest": "sha256:c3ea18cae8788a84f02e6dee8a819ea7690f8550f9796e0b128981a4bab63b7f",
-      "id": "upstream-renovatebot-renovate-953ddbc31460",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:c3ea18cae8788a84f02e6dee8a819ea7690f8550f9796e0b128981a4bab63b7f",
-        "reference": "ghcr.io/renovatebot/renovate:45.41.3@sha256:c3ea18cae8788a84f02e6dee8a819ea7690f8550f9796e0b128981a4bab63b7f",
-        "registry": "ghcr.io",
-        "repository": "renovatebot/renovate",
-        "tag": "45.41.3"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/automation/registry-sources.yaml:23",
-        "gitops/automation/registry-sources.yaml:25"
-      ],
-      "destination_repository": "upstream/ghcr.io/renovatebot/renovate",
-      "destination_tags": [
-        "45.41.3-full",
-        "retention-deployed-b6e6cead9ea9302c"
-      ],
-      "digest": "sha256:b6e6cead9ea9302c44ef6e3ac1bb7a7b2ffba83d03b18d896f7aa92eead8667d",
-      "id": "upstream-renovatebot-renovate-97ab2574c0e2",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:b6e6cead9ea9302c44ef6e3ac1bb7a7b2ffba83d03b18d896f7aa92eead8667d",
-        "reference": "ghcr.io/renovatebot/renovate:45.41.3-full@sha256:b6e6cead9ea9302c44ef6e3ac1bb7a7b2ffba83d03b18d896f7aa92eead8667d",
-        "registry": "ghcr.io",
-        "repository": "renovatebot/renovate",
-        "tag": "45.41.3-full"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/platform/registry-sources.yaml:22"
-      ],
-      "destination_repository": "upstream/quay.io/cilium/cilium",
-      "destination_tags": [
-        "retention-deployed-1c74d06a0214bb81",
-        "v1.20.6"
-      ],
-      "digest": "sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7",
-      "id": "upstream-cilium-cilium-3bdc26561e2c",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7",
-        "reference": "quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7",
-        "registry": "quay.io",
-        "repository": "cilium/cilium",
-        "tag": "v1.20.6"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/platform/registry-sources.yaml:24"
-      ],
-      "destination_repository": "upstream/quay.io/cilium/cilium-envoy",
-      "destination_tags": [
-        "retention-deployed-1e8c95f83ea8b483",
-        "v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8"
-      ],
-      "digest": "sha256:1e8c95f83ea8b4837790e8277d0cacf585e8dfca29bcb0807967bc1a2c6e8411",
-      "id": "upstream-cilium-cilium-envoy-47f414f0ce73",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:1e8c95f83ea8b4837790e8277d0cacf585e8dfca29bcb0807967bc1a2c6e8411",
-        "reference": "quay.io/cilium/cilium-envoy:v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8@sha256:1e8c95f83ea8b4837790e8277d0cacf585e8dfca29bcb0807967bc1a2c6e8411",
-        "registry": "quay.io",
-        "repository": "cilium/cilium-envoy",
-        "tag": "v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/platform/registry-sources.yaml:23"
-      ],
-      "destination_repository": "upstream/quay.io/cilium/operator-generic",
-      "destination_tags": [
-        "retention-deployed-f921e4fa5085f5b9",
-        "v1.20.6"
-      ],
-      "digest": "sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c",
-      "id": "upstream-cilium-operator-generic-31e1d8adc2af",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c",
-        "reference": "quay.io/cilium/operator-generic:v1.20.6@sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c",
-        "registry": "quay.io",
-        "repository": "cilium/operator-generic",
-        "tag": "v1.20.6"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/observability/registry-sources.yaml:25"
-      ],
-      "destination_repository": "upstream/docker.io/grafana/alloy",
-      "destination_tags": [
-        "retention-deployed-b209f37fad4426ba",
-        "v1.23.0"
-      ],
-      "digest": "sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74",
-      "id": "upstream-grafana-alloy-cf787cfbc12c",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "linux/ppc64le",
-        "linux/s390x",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74",
-        "reference": "docker.io/grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74",
-        "registry": "docker.io",
-        "repository": "grafana/alloy",
-        "tag": "v1.23.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/cert-manager/registry-sources.yaml:21"
-      ],
-      "destination_repository": "upstream/quay.io/jetstack/cert-manager-acmesolver",
-      "destination_tags": [
-        "retention-deployed-e2ee200a9dbff9ad",
-        "v1.22.0"
-      ],
-      "digest": "sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb",
-      "id": "upstream-jetstack-cert-manager-acmesolver-2111de45f92a",
-      "kind": "upstream",
-      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm/v7",
-        "linux/arm64/v8",
-        "linux/ppc64le",
-        "linux/s390x"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb",
-        "reference": "quay.io/jetstack/cert-manager-acmesolver:v1.22.0@sha256:e2ee200a9dbff9adc03965c64177513412deae42f7a5b838f75567b58c5b9cbb",
-        "registry": "quay.io",
-        "repository": "jetstack/cert-manager-acmesolver",
-        "tag": "v1.22.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/cert-manager/registry-sources.yaml:20"
-      ],
-      "destination_repository": "upstream/quay.io/jetstack/cert-manager-cainjector",
-      "destination_tags": [
-        "retention-deployed-bdadc8b553f396f1",
-        "v1.22.0"
-      ],
-      "digest": "sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca",
-      "id": "upstream-jetstack-cert-manager-cainjector-38163cc9d9d0",
-      "kind": "upstream",
-      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm/v7",
-        "linux/arm64/v8",
-        "linux/ppc64le",
-        "linux/s390x"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca",
-        "reference": "quay.io/jetstack/cert-manager-cainjector:v1.22.0@sha256:bdadc8b553f396f148ad62586b573f8faf47a1e4fc4891114374e1ac387aa7ca",
-        "registry": "quay.io",
-        "repository": "jetstack/cert-manager-cainjector",
-        "tag": "v1.22.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/cert-manager/registry-sources.yaml:18"
-      ],
-      "destination_repository": "upstream/quay.io/jetstack/cert-manager-controller",
-      "destination_tags": [
-        "retention-deployed-cf1702d844d598bb",
-        "v1.22.0"
-      ],
-      "digest": "sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802",
-      "id": "upstream-jetstack-cert-manager-controller-fe006caa8c85",
-      "kind": "upstream",
-      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm/v7",
-        "linux/arm64/v8",
-        "linux/ppc64le",
-        "linux/s390x"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802",
-        "reference": "quay.io/jetstack/cert-manager-controller:v1.22.0@sha256:cf1702d844d598bb53e8a4dd4effe4f841b3794859283f82fb8f450dd0e46802",
-        "registry": "quay.io",
-        "repository": "jetstack/cert-manager-controller",
-        "tag": "v1.22.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/cert-manager/registry-sources.yaml:22"
-      ],
-      "destination_repository": "upstream/quay.io/jetstack/cert-manager-startupapicheck",
-      "destination_tags": [
-        "retention-deployed-311055fc234654f6",
-        "v1.22.0"
-      ],
-      "digest": "sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b",
-      "id": "upstream-jetstack-cert-manager-startupapicheck-4fabbf7f865c",
-      "kind": "upstream",
-      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm/v7",
-        "linux/arm64/v8",
-        "linux/ppc64le",
-        "linux/s390x"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b",
-        "reference": "quay.io/jetstack/cert-manager-startupapicheck:v1.22.0@sha256:311055fc234654f6a1fa2d2ab3056e4e50c78bd5bad8874122da53ff19cb151b",
-        "registry": "quay.io",
-        "repository": "jetstack/cert-manager-startupapicheck",
-        "tag": "v1.22.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/cert-manager/registry-sources.yaml:19"
-      ],
-      "destination_repository": "upstream/quay.io/jetstack/cert-manager-webhook",
-      "destination_tags": [
-        "retention-deployed-22153db422d5069e",
-        "v1.22.0"
-      ],
-      "digest": "sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b",
-      "id": "upstream-jetstack-cert-manager-webhook-75d97e89e797",
-      "kind": "upstream",
-      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm/v7",
-        "linux/arm64/v8",
-        "linux/ppc64le",
-        "linux/s390x"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b",
-        "reference": "quay.io/jetstack/cert-manager-webhook:v1.22.0@sha256:22153db422d5069ee492b77d62891e4b8b9ab9dd11f18eaee0ff24d4af89ee5b",
-        "registry": "quay.io",
-        "repository": "jetstack/cert-manager-webhook",
-        "tag": "v1.22.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/observability/registry-sources.yaml:19"
-      ],
-      "destination_repository": "upstream/quay.io/kiwigrid/k8s-sidecar",
-      "destination_tags": [
-        "2.18.0",
-        "retention-deployed-50fd64ea92f7b109"
-      ],
-      "digest": "sha256:50fd64ea92f7b1091c221f5185db7566ef27e39e63277ff14cec5c1bed3b41c9",
-      "id": "upstream-kiwigrid-k8s-sidecar-1a7669bd91e7",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm/v7",
-        "linux/arm64",
-        "linux/ppc64le",
-        "linux/riscv64",
-        "linux/s390x",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:50fd64ea92f7b1091c221f5185db7566ef27e39e63277ff14cec5c1bed3b41c9",
-        "reference": "quay.io/kiwigrid/k8s-sidecar:2.18.0@sha256:50fd64ea92f7b1091c221f5185db7566ef27e39e63277ff14cec5c1bed3b41c9",
-        "registry": "quay.io",
-        "repository": "kiwigrid/k8s-sidecar",
-        "tag": "2.18.0"
       }
     }
   ],

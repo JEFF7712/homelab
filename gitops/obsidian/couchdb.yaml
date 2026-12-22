@@ -52,7 +52,7 @@ spec:
               port: 5984
             periodSeconds: 10
             timeoutSeconds: 3
-          image: registry.rupan.dev/upstream/docker.io/library/couchdb@sha256:7a230ebf27b5889f263108ea3d3bb37ae3337302c4a40520ded6571690425214  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/docker.io/library/couchdb@sha256:5f8a06dd9abc87a90bebd86aee882d402314d68ebc3149b916f82677d63ade8e  # yamllint disable-line rule:line-length
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false
