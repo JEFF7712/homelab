@@ -1,0 +1,9 @@
+frontend:
+  bind-address: 127.0.0.1:25568
+proxy:
+  # Floodgate reads the encrypted Bedrock identity from the original handshake.
+  rewrite-handshake-packet: false
+backend:
+  address: 127.0.0.1:25565
+  version: 26.4.1
+config-version: 2

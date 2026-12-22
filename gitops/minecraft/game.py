@@ -17,7 +17,13 @@ from urllib.error import HTTPError
 from urllib.request import urlopen
 from uuid import UUID
 
-NAME = re.compile(r"[a-zA-Z0-9_]{3,16}")
+# Bedrock players carry Floodgate's dot prefix, with spaces as underscores.
+NAME = re.compile(r"\.?[a-zA-Z0-9_]{3,16}")
+# Logged after Xbox authentication, also for players the allowlist then refuses.
+BEDROCK = re.compile(
+    r"^\[[^]]*\] \[[^]]*\]: Floodgate player who is logged in as"
+    r" (\.[a-zA-Z0-9_]{1,15}) (00000000-0000-0000-[0-9a-f]{4}-[0-9a-f]{12}) joined$"
+)
 DATA = Path.cwd()
 BACKUP = Path(os.environ.get("BACKUP", "/backup"))
 BACKUP_EVERY = 6 * 3600
@@ -44,6 +50,7 @@ saved = Event()
 snapshot: bytes = b""
 updated = 0.0
 perf: dict = {}
+bedrock: dict[str, str] = {}
 
 
 def read_json(path: Path):
@@ -127,6 +134,8 @@ def observe(line: str, state: dict, data: Path) -> bool:
         state["pregen"] = 100.0
     elif "System chat: Saved the game" in line:
         saved.set()
+    elif match := BEDROCK.search(line):
+        bedrock[match[1].lower()] = match[2]
     elif "]: Done (" in line:
         ready.set()
     return not QUIET.search(line)
@@ -259,6 +268,28 @@ def allow(data: Path, uid: str, name: str) -> None:
     temporary.replace(path)
 
 
+def java_profile(name: str) -> tuple[str, str]:
+    with urlopen(
+        "https://api.minecraftservices.com/minecraft/profile/lookup/name/" + name,
+        timeout=6,
+    ) as response:
+        profile = json.load(response)
+    return str(UUID(profile["id"])), profile["name"]
+
+
+def bedrock_profile(name: str) -> tuple[str, str]:
+    """Prefer the Xbox ID from a join attempt; GeyserMC only knows past players."""
+    short = name[:16]
+    if uid := bedrock.get(short.lower()):
+        return uid, short
+    # Gamertags cannot contain underscores, so each one was a space.
+    tag = name[1:].replace("_", "%20")
+    with urlopen(
+        "https://api.geysermc.org/v2/xbox/xuid/" + tag, timeout=6
+    ) as response:
+        return str(UUID(int=int(json.load(response)["xuid"]))), short
+
+
 def approve(name: str) -> int:
     if not NAME.fullmatch(name):
         return 400
@@ -266,22 +297,19 @@ def approve(name: str) -> int:
         if not snapshot or time.monotonic() - updated > 30:
             return 503
         try:
-            with urlopen(
-                "https://api.minecraftservices.com/minecraft/profile/lookup/name/"
-                + name,
-                timeout=6,
-            ) as response:
-                profile = json.load(response)
-            uid = str(UUID(profile["id"]))
-            if profile["name"].lower() != name.lower():
-                return 409
+            if name.startswith("."):
+                uid, known = bedrock_profile(name)
+            else:
+                uid, known = java_profile(name)
+                if known.lower() != name.lower():
+                    return 409
         except HTTPError as exc:
             return 404 if exc.code in (400, 404) else 503
         except (OSError, ValueError, KeyError):
             return 503
         try:
             if not any(p["uuid"] == uid for p in read_json(DATA / "whitelist.json")):
-                allow(DATA, uid, profile["name"])
+                allow(DATA, uid, known)
         except (OSError, ValueError, KeyError):
             return 503
         console("whitelist reload")
@@ -305,7 +333,7 @@ class Control(BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_POST(self) -> None:
-        match = re.fullmatch(r"/approve/([A-Za-z0-9_]{3,16})", self.path)
+        match = re.fullmatch(r"/approve/(\.?[A-Za-z0-9_]{3,16})", self.path)
         code = approve(match[1]) if match else 400
         self.send_response(code)
         self.end_headers()

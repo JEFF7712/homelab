@@ -27,6 +27,33 @@ On the first Fabric start `game.py` asks Chunky to pregenerate a circle with a
 after restarts. `.pregen-done` in the world volume marks completion. Empty-server
 pausing is disabled because it stalls pregeneration.
 
+## Bedrock Edition
+
+Bedrock players add `edu-assessment.tun.ply.gg` with port 19132. The `bridge`
+container runs ViaProxy with Geyser as its plugin. Geyser speaks Java 26.3 and
+ViaProxy translates that to the server's 26.4.1. Once Geyser supports the
+server's Java version, replace the container with the Geyser Fabric mod. A bridge
+crash does not affect Java players. Bedrock clients update themselves, so a
+Bedrock release can lock those players out until the Geyser pin is raised.
+
+Floodgate accepts Xbox sign-ins in place of a Java account. Geyser encrypts the
+identity with `/data/config/floodgate/key.pem`. Anyone holding that key can join
+as any player. It is generated on first start and is not in the backup.
+Bedrock names start with a dot, replace spaces with underscores and are cut to
+16 characters. Chat signing is not enforced because Bedrock players have no key.
+
+Bedrock uses NetherNet. Geyser registers with Playit's signaling service using
+the token in `minecraft-playit-bedrock`, and the existing Playit agent carries
+the UDP traffic to port 19132. If Playit reallocates the tunnel, update
+`geyser.yml`, the token and the join page. Check
+`kubectl -n minecraft logs deploy/minecraft -c bridge` for "Registered with the
+external signaling service". The outage worker checks the Java route only.
+
+Approving a Bedrock request needs the Xbox ID. The server learns it from any
+join attempt since its last start, including refused ones, and otherwise asks
+the GeyserMC API, which only knows players it has seen before. If approval
+reports an unknown Xbox ID, have the friend try to join once and approve again.
+
 ## Join requests
 
 The public form at https://mc.rupan.dev uses a separate Deployment without

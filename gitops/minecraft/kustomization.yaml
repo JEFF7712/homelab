@@ -13,6 +13,9 @@ configMapGenerator:
       - icon.png.b64
       - server.properties
       - whitelist.json
+      - floodgate.yml
+      - geyser.yml
+      - viaproxy.yml
   - name: join
     files:
       - join.py

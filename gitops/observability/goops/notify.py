@@ -26,7 +26,7 @@ def send(items: list[list[str]], key: str) -> None:
         or len(items) > 25
         or not all(
             re.fullmatch("[0-9]{1,22}", stamp)
-            and re.fullmatch("[A-Za-z0-9_]{3,16}", name)
+            and re.fullmatch(r"\.?[A-Za-z0-9_]{3,16}", name)
             for stamp, name in items
         )
     ):
@@ -41,7 +41,7 @@ def send(items: list[list[str]], key: str) -> None:
         "from": "goops server <alerts@rupan.dev>",
         "to": ["rupanpandyan@gmail.com"],
         "subject": subject,
-        "text": f"New Minecraft Java join requests\n\n{names}\n\nConfirm the names with your friends, then approve or reject them in your private inbox.\n\n{INBOX}",
+        "text": f"New Minecraft join requests\n\n{names}\n\nA leading dot means Bedrock Edition. Confirm the names with your friends, then approve or reject them in your private inbox.\n\n{INBOX}",
     }
     deliver(message, json.dumps(items), key)
 

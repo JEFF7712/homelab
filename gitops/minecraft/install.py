@@ -1,4 +1,4 @@
-"""Install pinned Minecraft Java 26.4.1 on Fabric, Temurin 25 and the Playit agent."""
+"""Install pinned Minecraft Java 26.4.1 on Fabric, Temurin 25, Playit and the bridge."""
 
 import base64
 import hashlib
@@ -29,6 +29,10 @@ MODS = {
     "chunky.jar": (
         "fALzjamp/versions/bxJB76HB/Chunky-Fabric-1.5.123.jar",
         "f12775feb3c408640d9c603f0d3d1e65ba498bc18c9fcdfc3573982edbdd5f7d",
+    ),
+    "floodgate.jar": (
+        "bWrNNfkb/versions/B2A3nP6t/Floodgate-Fabric-2.2.8-b72.jar",
+        "9b14ec94c1a49afc6e14f20709f92781b7da9eb280ee4b62a78940a161fa0794",
     ),
 }
 
@@ -82,6 +86,22 @@ shutil.rmtree(mods, ignore_errors=True)
 mods.mkdir()
 for name, (path, digest) in MODS.items():
     download(mods / name, MODRINTH + path, digest)
+# Bedrock players arrive through ViaProxy, because Geyser speaks Java 26.3 only.
+download(
+    runtime / "viaproxy.jar",
+    "https://github.com/ViaVersion/ViaProxy/releases/download/v3.5.1/ViaProxy-3.5.1.jar",
+    "d2e5a69bea90e3b5d9e1c8be182070f9af22b008d1ba2ddae998bd3961be660c",
+)
+bridge = data / "bridge"
+(bridge / "plugins/Geyser").mkdir(parents=True, exist_ok=True)
+download(
+    bridge / "plugins/geyser.jar",
+    "https://download.geysermc.org/v2/projects/geyser/versions/2.12.2/builds/1351/"
+    "downloads/viaproxy",
+    "e7e5543cfae70e0ddaa1e6d552d99768ae2263783a3bfbff34cc347bcd24dc3f",
+)
+floodgate = data / "config/floodgate"
+floodgate.mkdir(parents=True, exist_ok=True)
 chunky = data / "config/chunky"
 chunky.mkdir(parents=True, exist_ok=True)
 (chunky / "config.json").write_text(
@@ -97,6 +117,9 @@ chunky.mkdir(parents=True, exist_ok=True)
     )
 )
 config = Path("/config")
+shutil.copyfile(config / "floodgate.yml", floodgate / "config.yml")
+shutil.copyfile(config / "viaproxy.yml", bridge / "viaproxy.yml")
+shutil.copyfile(config / "geyser.yml", bridge / "plugins/Geyser/config.yml")
 shutil.copyfile(config / "server.properties", data / "server.properties")
 (data / "server-icon.png").write_bytes(
     base64.b64decode((config / "icon.png.b64").read_bytes())

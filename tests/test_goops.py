@@ -52,8 +52,32 @@ class Game(unittest.TestCase):
                 [{"name": "Player1", "minutes": 60, "deaths": 4, "advancements": 1}],
             )
 
+    def test_bedrock_ids_come_only_from_the_authentication_log_line(self) -> None:
+        uid = "00000000-0000-0000-0009-01f64f65c7c3"
+        text = f"Floodgate player who is logged in as .Cool_Kid {uid} joined"
+        with patch.object(game, "bedrock", {}):
+            game.observe(
+                f"[22:51:02] [Server thread/INFO]: <Mallory> {text}", {}, Path()
+            )
+            self.assertEqual(game.bedrock, {})
+            game.observe(f"[22:51:02] [pool-4-thread-1/INFO]: {text}", {}, Path())
+            with patch.object(game, "urlopen") as fetch:
+                self.assertEqual(game.bedrock_profile(".cool_kid"), (uid, ".cool_kid"))
+                fetch.assert_not_called()
+
+    def test_bedrock_lookup_converts_the_xbox_id(self) -> None:
+        with patch.object(game, "bedrock", {}), patch.object(game, "urlopen") as fetch:
+            fetch.return_value.__enter__.return_value = io.BytesIO(
+                b'{"xuid": 2535433196947395}'
+            )
+            self.assertEqual(
+                game.bedrock_profile(".Sixteen_Letters_"),
+                (str(game.UUID(int=2535433196947395)), ".Sixteen_Letters"),
+            )
+            self.assertTrue(fetch.call_args.args[0].endswith("/Sixteen%20Letters%20"))
+
     def test_reject_unsafe_names_before_console(self) -> None:
-        for name in ("Alex\nstop", "@a", "../../file", "a b"):
+        for name in ("Alex\nstop", "@a", "../../file", "a b", "..", ".new\n", "..abc"):
             self.assertEqual(game.approve(name), 400)
 
     def test_console_probes_are_parsed_and_hidden(self) -> None:

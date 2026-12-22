@@ -31,10 +31,11 @@ h1{margin:0;width:min(780px,94vw);filter:drop-shadow(0 6px #773f48) drop-shadow(
 section{width:min(460px,100%);background:#172432;border:4px solid #0a1320;box-shadow:inset 0 3px #435063,0 7px #0a1320,0 20px 40px #09122455;padding:26px 28px}
 h2{font-size:24px;letter-spacing:-.7px;margin:0}
 p{font-size:14px;color:#c0ceda;margin:6px 0 18px}
-button,input{font:inherit;border:0;border-radius:0}
+button,input,select{font:inherit;border:0;border-radius:0}
 button{cursor:pointer;touch-action:manipulation}
 label{font-size:14px;font-weight:bold;display:block;margin-bottom:6px}
 input{padding:12px 14px;background:#0b1622;color:white;border:2px solid #536171;display:block;width:100%;font-family:monospace;font-size:17px}
+select{padding:12px 14px;margin-bottom:14px;background:#0b1622;color:white;border:2px solid #536171;display:block;width:100%}
 input::placeholder{color:#8a99ab}
 :focus-visible{outline:3px solid #ffd483;outline-offset:3px}
 form button{background:#abe065;color:#172d1b;width:100%;font-weight:800;padding:12px;margin:14px 0 5px;box-shadow:inset 0 3px #d6fb94,0 5px #548549}
@@ -80,7 +81,7 @@ h1{width:min(665px,94vw)}
 <canvas id="sky" aria-hidden="true"></canvas>
 <main>
 <h1 aria-label="goops server"><canvas id="logo" width="74" height="10" aria-hidden="true"></canvas></h1>
-<div class="tag">Java 26.4.1 &nbsp; ✦ &nbsp; Vanilla survival</div>
+<div class="tag">Java 26.4.1 + Bedrock &nbsp; ✦ &nbsp; Vanilla survival</div>
 <section>
 <div class="live">
 <img alt="" src="/icon.png" width="50" height="50">
@@ -101,9 +102,11 @@ h1{width:min(665px,94vw)}
 <div id="joinPanel">
 <div id="entry">
 <h2>Join the world</h2>
-<p>Request access with your Java username. Once you play, your name and stats will be public.</p>
+<p>Request access with your Java username or Xbox gamertag. Once you play, your name and stats will be public.</p>
 <form>
-<label for="user">Minecraft username</label>
+<label for="edition">Edition</label>
+<select id="edition"><option value="java">Java (PC, Mac, Linux)</option><option value="bedrock">Bedrock (phone, Windows, console)</option></select>
+<label for="user" id="userLabel">Minecraft username</label>
 <input required id="user" name="name" autocomplete="off" autocapitalize="off" spellcheck="false" pattern="[A-Za-z0-9_]{3,16}" maxlength="16" placeholder="Your in-game name" title="3–16 letters, numbers or underscores">
 <button>Request to join &nbsp; →</button>
 <div role="alert" id="message"></div>
@@ -111,9 +114,12 @@ h1{width:min(665px,94vw)}
 </div>
 <div hidden id="success" role="status" tabindex="-1"><h2>Request sent!</h2><p>The host will review your username. Check with them before joining.</p></div>
 </div>
-<footer><small>Server address</small><button id="copy" aria-label="Copy server address"><span>mc.rupan.dev</span><svg viewBox="0 0 18 18"><path d="M6 6h10v10H6zM2 12V2h10"/></svg></button></footer>
-<details><summary>How to connect after approval</summary><ol>
+<footer><small>Java server address</small><button id="copy" aria-label="Copy server address"><span>mc.rupan.dev</span><svg viewBox="0 0 18 18"><path d="M6 6h10v10H6zM2 12V2h10"/></svg></button></footer>
+<details><summary>How to connect on Java after approval</summary><ol>
 <li>Open Minecraft Java Edition 26.4.1.</li><li>Select Multiplayer → Add Server.</li><li>Enter <b>goops server</b> and <b>mc.rupan.dev</b>, then select Done and Join Server.</li>
+</ol></details>
+<details><summary>How to connect on Bedrock</summary><ol>
+<li>Update Minecraft and sign in with your Xbox account.</li><li>Select Play → Servers → Add Server.</li><li>Enter address <b>edu-assessment.tun.ply.gg</b> and port <b>19132</b>.</li><li>Consoles only list partner servers and need a <a href="https://geysermc.org/wiki/geyser/using-geyser-with-consoles/" style="color:#ffda90">workaround</a>.</li>
 </ol></details>
 </section>
 </main>
@@ -172,12 +178,20 @@ copy.onclick=async()=>{
   try{await navigator.clipboard.writeText('mc.rupan.dev');copy.firstChild.textContent='Copied!';setTimeout(()=>copy.firstChild.textContent='mc.rupan.dev',1600)}
   catch{prompt('Copy the server address','mc.rupan.dev')}
 };
+const edition=el('edition'),user=el('user');
+edition.onchange=()=>{
+  const bedrock=edition.value==='bedrock';
+  el('userLabel').textContent=bedrock?'Xbox gamertag':'Minecraft username';
+  user.pattern=bedrock?'[A-Za-z0-9 ]{3,16}':'[A-Za-z0-9_]{3,16}';
+  user.placeholder=bedrock?'Your gamertag, without #':'Your in-game name';
+  user.title=bedrock?'3–16 letters, numbers or spaces':'3–16 letters, numbers or underscores';
+};
 form.onsubmit=async e=>{
   e.preventDefault();
   const button=form.querySelector('button'),msg=document.getElementById('message');
   button.disabled=true;button.textContent='Sending…';msg.textContent='';
   try{
-    const res=await fetch('/request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:form.elements.name.value})});
+    const res=await fetch('/request',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({name:edition.value==='bedrock'?'.'+user.value.trim().replace(/ /g,'_'):user.value})});
     if(res.status===202){
       document.getElementById('entry').hidden=true;
       const done=document.getElementById('success');done.hidden=false;done.focus();

@@ -154,7 +154,44 @@ spec:
               readOnly: true
             - name: agent-tmp
               mountPath: /tmp
+        # Separate from the game, so a translation fault cannot stop Java players.
+        - name: bridge
+          image: *image
+          command:
+            - sh
+            - -c
+            - until [ -s /floodgate/key.pem ]; do sleep 2; done;
+              exec /runtime/java -Xmx512M -jar /runtime/viaproxy.jar config viaproxy.yml
+          workingDir: /bridge
+          securityContext: *restricted
+          resources:
+            requests:
+              cpu: 20m
+              memory: 768Mi
+            limits:
+              memory: 1200Mi
+          volumeMounts:
+            - name: runtime
+              mountPath: /runtime
+              readOnly: true
+            - name: world
+              mountPath: /bridge
+              subPath: bridge
+            - name: world
+              mountPath: /floodgate
+              subPath: config/floodgate
+              readOnly: true
+            - name: bedrock
+              mountPath: /credentials
+              readOnly: true
+            - name: bridge-tmp
+              mountPath: /tmp
       volumes:
+        - name: bridge-tmp
+          emptyDir: {}
+        - name: bedrock
+          secret:
+            secretName: minecraft-playit-bedrock
         - name: runtime
           emptyDir: {}
         - name: tmp
