@@ -1,7 +1,7 @@
 import { installLibrary, audioBlocks, decodeBlock } from "/library.js";
 import { room, mode } from "/stage.js";
 const $ = (s) => document.querySelector(s);
-const { illuminate, draw: drawRoom, setBars, rails } = await room;
+const { illuminate, draw: drawRoom, rails } = await room;
 let areas = new Uint8Array(17);
 // Eight couch bars of 60 pixels after the 401 window, dining and counter LEDs.
 const basePixels = 401,
@@ -49,7 +49,6 @@ const clock = () => (buffer ? ctx.currentTime : performance.now() / 1000);
 const time = () => (running ? Math.max(0, clock() - origin) : position);
 const stamp = (t) =>
   Math.floor(t / 60) + ":" + String(Math.floor(t % 60)).padStart(2, "0");
-setBars(barCount);
 // Keep the original file and embedded artwork in this tab. Look for a JPEG
 // cover in the tag area, sending only 12 x 12 RGB samples for palette selection.
 async function artwork(file) {
@@ -568,7 +567,6 @@ function draw() {
 let resume = true;
 addEventListener("studio:mode", () => {
   if (live()) {
-    setBars(barCount);
     dirty = true;
     if (resume) start();
   } else {

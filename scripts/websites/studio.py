@@ -136,12 +136,29 @@ def program_files(count: int) -> list[str]:
     ]
 
 
-def program_volumes(text: str, count: int) -> str:
-    """A manifest with one programs volume and mount per ConfigMap."""
-    names = ["programs" if k == 0 else f"programs-{k + 1}" for k in range(count)]
+# The traced room is too large for one file or ConfigMap. Base64 adds a third.
+ASSET_PART = 190_000
+
+
+def asset_maps() -> dict[str, str]:
+    """assets-1.yaml, assets-2.yaml, ...: consecutive slices of room.zip."""
+    data = (SITE / "assets/room.zip").read_bytes()
+    parts = [data[i : i + ASSET_PART] for i in range(0, len(data), ASSET_PART)]
+    return {
+        f"assets-{k}.yaml": config_map(f"studio-assets-{k}", (), {"room.part": part})
+        for k, part in enumerate(parts, 1)
+    }
+
+
+def program_volumes(text: str, count: int, kind: str = "programs") -> str:
+    """A manifest with one programs (or assets) volume and mount per ConfigMap."""
+    names = [
+        "programs" if kind == "programs" and k == 0 else f"{kind}-{k + 1}"
+        for k in range(count)
+    ]
     mounts = "".join(
         f"            - name: {n}\n"
-        f"              mountPath: /programs/{k + 1}\n"
+        f"              mountPath: /{kind}/{k + 1}\n"
         "              readOnly: true\n"
         for k, n in enumerate(names)
     )
@@ -150,23 +167,25 @@ def program_volumes(text: str, count: int) -> str:
         for n in names
     )
     text = re.sub(
-        r"(?:            - name: programs(?:-\d+)?\n"
-        r"              mountPath: /programs(?:/\d+)?\n"
+        rf"(?:            - name: {kind}(?:-\d+)?\n"
+        rf"              mountPath: /{kind}(?:/\d+)?\n"
         r"              readOnly: true\n)+",
         lambda _: mounts,
         text,
     )
     return re.sub(
-        r"(?:        - name: programs(?:-\d+)?\n"
+        rf"(?:        - name: {kind}(?:-\d+)?\n"
         r"          configMap:\n"
-        r"            name: studio-programs(?:-\d+)?\n)+",
+        rf"            name: studio-{kind}(?:-\d+)?\n)+",
         lambda _: volumes,
         text,
     )
 
 
-def kustomization(count: int) -> str:
+def kustomization(count: int, assets: list[str]) -> str:
     text = (SITE / "kustomization.yaml").read_text()
+    parts = "".join(f"  - {name}\n" for name in assets)
+    text = re.sub(r"(?:  - assets-\d+\.yaml\n)+", lambda _: parts, text)
     listed = "".join(f"  - {name}\n" for name in program_files(count))
     return re.sub(r"(?:  - programs(?:-\d+)?\.yaml\n)+", lambda _: listed, text)
 
@@ -236,28 +255,29 @@ def manifests() -> dict[str, str]:
         (
             "optics.js",
             "surfaces.js",
-            "interior.js",
+            "pack.js",
+            "shell.js",
             "diffusion.js",
-            "visibility.rgba.gz",
-            "bounce.bin.gz",
-            "bounce.js",
             "ui.css",
             "ui.js",
         ),
     )
-    seating = config_map("studio-seating", ("seating.glb.gz",))
-    furnishings = config_map(
-        "studio-furnishings", ("textiles.glb.gz", "joinery.glb.gz")
-    )
+    assets = asset_maps()
     digest = hashlib.sha256(
         (
-            app + vendor + scores + fx + published + visual + seating + furnishings
+            app + vendor + scores + fx + published + visual + "".join(assets.values())
         ).encode()
     ).hexdigest()
     deployment = re.sub(
         r"studio\.rupan\.dev/assets: .*",
         f"studio.rupan.dev/assets: {digest}",
-        program_volumes((SITE / "deployment.yaml").read_text(), len(published_maps)),
+        program_volumes(
+            program_volumes(
+                (SITE / "deployment.yaml").read_text(), len(published_maps)
+            ),
+            len(assets),
+            "assets",
+        ),
     )
     layout = room_outputs()
     room = config_map(
@@ -285,10 +305,9 @@ def manifests() -> dict[str, str]:
         "scores.yaml": scores,
         "fx.yaml": fx,
         **dict(zip(program_files(len(published_maps)), published_maps, strict=True)),
-        "kustomization.yaml": kustomization(len(published_maps)),
+        "kustomization.yaml": kustomization(len(published_maps), list(assets)),
         "visual.yaml": visual,
-        "seating.yaml": seating,
-        "furnishings.yaml": furnishings,
+        **assets,
         "deployment.yaml": deployment,
     }
 
@@ -298,7 +317,7 @@ if __name__ == "__main__":
     generated = manifests()
     for filename, contents in generated.items():
         (SITE / filename).write_text(contents)
-    # Drop programs maps a smaller set of shows no longer needs.
-    for stale in SITE.glob("programs-*.yaml"):
+    # Drop maps that a smaller set of shows or assets no longer needs.
+    for stale in (*SITE.glob("programs-*.yaml"), *SITE.glob("assets-*.yaml")):
         if stale.name not in generated:
             stale.unlink()

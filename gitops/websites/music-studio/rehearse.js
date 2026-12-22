@@ -163,7 +163,6 @@ function paint(t) {
     stamp(show.duration) +
     (playing ? " · " + Math.round(fps) + " fps" : "");
   if (room && visible) {
-    room.setBars(bars);
     room.illuminate(roomFrame(rgb, bars), 1);
     return;
   }
