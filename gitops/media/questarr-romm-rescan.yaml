@@ -38,7 +38,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: rescan
-              image: registry.rupan.dev/upstream/ghcr.io/doezer/questarr@sha256:495a1648f1ad8dddd4c7f96b4bf817d9d061bfd5608ef520522f0d891415e972  # yamllint disable-line rule:line-length
+              image: registry.rupan.dev/upstream/ghcr.io/doezer/questarr@sha256:503af612f9eba796707585bdf83b7db1d65a53a95d325bb44f5c31e47150624e  # yamllint disable-line rule:line-length
               command: [node, /scripts/questarr-romm-rescan.mjs]
               workingDir: /tmp
               env:
