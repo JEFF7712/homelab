@@ -185,6 +185,12 @@ or storage changes retain the [approval holds](approvals.md).
   the lock names a registry without one.
 - **Large images.** The first request waits for the whole image. Nginx gives up
   after 15 minutes; zot continues for up to an hour, and a retry finds it done.
+- **Staging.** A fetch lands in `/persist/zot-sync` (NVMe) and is then copied into
+  `tank/registry`, which is one hard disk. Zot has one storage-wide lock, and
+  collection holds it while it scans a repository, so heavy writes to that disk
+  make every pull wait, first-party ones included. Keep the import concurrency at
+  3. Each zot restart starts a collection pass, so do not run
+  `deploy-registry-platform` during a large import.
 - `registry-lock-import` reads every locked digest, which prefetches a missing
   one. It copies an image itself, under a `retention-deployed-*` tag, only when
   zot cannot serve it.

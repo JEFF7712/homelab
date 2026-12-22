@@ -126,12 +126,18 @@ class ZotRegistryModuleTests(unittest.TestCase):
         self.assertEqual(self.evaluated["packageVersion"], "2.1.20")
         self.assertEqual(service["requires"], ["tank-registry.mount"])
         self.assertIn("tank-registry.mount", service["after"])
-        self.assertEqual(service["unitConfig"]["RequiresMountsFor"], "/tank/registry")
+        self.assertEqual(
+            service["unitConfig"]["RequiresMountsFor"],
+            ["/tank/registry", "/persist/zot-sync"],
+        )
         self.assertEqual(
             service["unitConfig"]["ConditionPathIsMountPoint"], "/tank/registry"
         )
         self.assertEqual(service["serviceConfig"]["Restart"], "on-failure")
-        self.assertEqual(service["serviceConfig"]["ReadWritePaths"], ["/tank/registry"])
+        self.assertEqual(
+            service["serviceConfig"]["ReadWritePaths"],
+            ["/tank/registry", "/persist/zot-sync"],
+        )
         self.assertTrue(self.evaluated["storageSetup"].startswith("+/nix/store/"))
 
     def test_secrets_are_loaded_as_runtime_credentials(self) -> None:
@@ -244,6 +250,8 @@ class ZotRegistryModuleTests(unittest.TestCase):
 
     def assert_sync_covers_the_lock(self, sync: dict[str, Any]) -> None:
         self.assertTrue(sync["enable"])
+        # Staged on NVMe: staging on the storage disk stalled every pull.
+        self.assertEqual(sync["downloadDir"], "/persist/zot-sync")
         destinations = set()
         for registry in sync["registries"]:
             self.assertTrue(registry["onDemand"])

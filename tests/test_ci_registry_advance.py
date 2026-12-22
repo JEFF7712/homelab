@@ -192,6 +192,19 @@ class EligibilityTest(unittest.TestCase):
         self.assertIsNone(check(cronjob(schedule="0 6 * * 0")))
         self.assertIsNone(check(cronjob(schedule="@weekly")))
 
+    def test_a_namespace_set_by_kustomize_is_the_one_judged(self) -> None:
+        documents = workloads_using(
+            [
+                ("gitops/app/kustomization.yaml", "namespace: home-assistant\n"),
+                ("gitops/app/server.yaml", deployment(namespace="media")),
+            ],
+            f"{REPOSITORY}@{OLD}",
+        )
+        self.assertEqual(
+            [doc["metadata"]["namespace"] for _, doc in documents],
+            ["home-assistant"],
+        )
+
     def test_windowed_namespaces_adopt_only_inside_their_hours(self) -> None:
         import datetime
 
