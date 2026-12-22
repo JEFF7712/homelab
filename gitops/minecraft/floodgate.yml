@@ -1,0 +1,10 @@
+# Bedrock names get a dot so they can never match a Java account.
+key-file-name: key.pem
+username-prefix: "."
+replace-spaces: true
+# A linked account would join under a Java identity the allowlist does not hold.
+player-link:
+  enabled: false
+metrics:
+  enabled: false
+config-version: 3

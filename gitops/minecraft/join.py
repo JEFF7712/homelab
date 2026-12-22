@@ -18,7 +18,8 @@ ROOT = Path(__file__).parent
 QUEUE = Path(os.environ.get("QUEUE", "/requests"))
 GAME = os.environ.get("GAME_URL", "http://game:8090")
 OWNER = "mc-requests.rupan.dev"
-NAME = re.compile(r"[a-zA-Z0-9_]{3,16}")
+# A leading dot marks a Bedrock gamertag, as Floodgate names them in game.
+NAME = re.compile(r"\.?[a-zA-Z0-9_]{3,16}")
 lock = Lock()
 recent: dict[str, list[float]] = {}
 
@@ -40,7 +41,7 @@ def submit(name: str, source: str) -> int:
             return 202
         if sum(1 for p in QUEUE.iterdir() if NAME.fullmatch(p.name)) >= 1000:
             return 503
-        temporary = QUEUE / ".new"
+        temporary = QUEUE / ".new-"
         temporary.write_text(name)
         temporary.replace(path)
         return 202
@@ -89,7 +90,7 @@ def inbox() -> str:
         date = datetime.fromtimestamp(stamp / 1e9, timezone.utc)
         body += (
             f'<form method="post"><div><strong>{html.escape(name)}</strong>'
-            f"<small>{date:%d %b %Y · %H:%M} UTC</small></div>"
+            f"<small>{'Bedrock' if name.startswith('.') else 'Java'} · {date:%d %b %Y · %H:%M} UTC</small></div>"
             f'<input type="hidden" name="name" value="{name}">'
             '<button formaction="/approve">Approve</button>'
             '<button class="deny" formaction="/dismiss">Reject</button></form>'
@@ -105,7 +106,7 @@ def inbox() -> str:
         ".perf{color:#afc8d7;background:#1d3140;padding:10px 18px}</style>"
         f'<p class="perf">{html.escape(perf)}</p>'
         "<h1>Join requests</h1><p>Confirm each name with your friend. Approving adds "
-        "their Java account to the live allowlist. Rejecting clears the request.</p>"
+        "their Java or Bedrock account to the live allowlist. Rejecting clears the request.</p>"
         + (body or "<p>No pending requests.</p>")
     )
 
@@ -125,6 +126,11 @@ def decide(name: str, approve: bool) -> tuple[int, str]:
                     return 503, "Approval unconfirmed. Please retry."
         except HTTPError as exc:
             if exc.code == 404:
+                if name.startswith("."):
+                    return 404, (
+                        "Xbox ID not known yet. Ask your friend to try joining once "
+                        "from Bedrock, then approve again."
+                    )
                 return 404, "Java profile not found. Check the spelling and try again."
             return 503, "Server unavailable. Your request is still pending."
         except OSError:
@@ -259,7 +265,7 @@ class Mail(Handler):
         self.reply(200, json.dumps(items[:25]), "application/json")
 
     def do_POST(self) -> None:
-        match = re.fullmatch(r"/sent/([0-9]{1,22})/([a-zA-Z0-9_]{3,16})", self.path)
+        match = re.fullmatch(r"/sent/([0-9]{1,22})/(\.?[a-zA-Z0-9_]{3,16})", self.path)
         if not match:
             return self.reply(400)
         stamp, name = match.groups()

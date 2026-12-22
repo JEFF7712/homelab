@@ -25,6 +25,12 @@ class Requests(unittest.TestCase):
         self.assertEqual(len(list(join.QUEUE.iterdir())), 1)
         self.assertIn("Hello_123", join.inbox())
 
+    def test_bedrock_names_are_queued_apart_from_java(self) -> None:
+        self.assertEqual(join.submit("New", "a"), 202)
+        self.assertEqual(join.submit(".New", "a"), 202)
+        self.assertEqual({name for _, name in join.pending()}, {"New", ".New"})
+        self.assertIn("<small>Bedrock", join.inbox())
+
     def test_rate_limit_per_source(self) -> None:
         for _ in range(5):
             self.assertEqual(join.submit("TestUser", "a"), 202)

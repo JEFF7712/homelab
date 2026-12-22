@@ -1,0 +1,24 @@
+bedrock:
+  address: 0.0.0.0
+  port: 19132
+  transport: nethernet
+  signaling:
+    mode: nxs
+    advertise-addresses:
+      - 147.185.221.220:46357
+    stun-discovery: false
+    nxs:
+      token: file:/credentials/token
+      endpoint: https://nethernet.playit.gg
+java:
+  auth-type: floodgate
+motd:
+  passthrough-motd: true
+  passthrough-player-counts: true
+gameplay:
+  server-name: goops server
+log-player-ip-addresses: false
+enable-metrics: false
+advanced:
+  floodgate-key-file: /floodgate/key.pem
+config-version: 12
