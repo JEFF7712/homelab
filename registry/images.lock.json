@@ -3337,6 +3337,45 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/media/registry-sources.yaml:24"
+      ],
+      "destination_repository": "upstream/ghcr.io/doezer/questarr",
+      "destination_tags": [
+        "retention-deployed-17a733e62640075f",
+        "v1.7.2"
+      ],
+      "digest": "sha256:17a733e62640075fec9e53806b82fcb21b0fd3b02383cdd8e7e800e760a96be8",
+      "id": "upstream-doezer-questarr-aaffad8cf92d",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:17a733e62640075fec9e53806b82fcb21b0fd3b02383cdd8e7e800e760a96be8",
+        "reference": "ghcr.io/doezer/questarr:v1.7.2@sha256:17a733e62640075fec9e53806b82fcb21b0fd3b02383cdd8e7e800e760a96be8",
+        "registry": "ghcr.io",
+        "repository": "doezer/questarr",
+        "tag": "v1.7.2"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "gitops/platform/registry-sources.yaml:18"
       ],
       "destination_repository": "upstream/ghcr.io/external-secrets/external-secrets",
