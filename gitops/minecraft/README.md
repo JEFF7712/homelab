@@ -22,7 +22,11 @@ snapshots that claim (48 hourly, 30 daily, 12 monthly). `backup-complete`
 holds the time of the last finished copy. To restore, scale the deployment to
 zero, empty `/persist/minecraft` and start it again.
 
-On the first Fabric start `game.py` asks Chunky to pregenerate a circle with a
+To start a new world, change `WORLD` in `world.py`. The next start renames the
+old world to `world-before-<id>` on both volumes and generates a random seed.
+The allowlist stays. Delete old copies by hand when nobody wants them.
+
+On the first start of a world `game.py` asks Chunky to pregenerate a circle with a
 3,000-block radius around spawn. It pauses while players are online and resumes
 after restarts. `.pregen-done` in the world volume marks completion. Empty-server
 pausing is disabled because it stalls pregeneration.
