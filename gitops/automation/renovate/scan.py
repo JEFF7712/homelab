@@ -1,13 +1,14 @@
-"""Retry a GHCR-limited scan once, without pruning the deferred images' PRs."""
+"""Retry a rate-limited scan once, without pruning the deferred images' PRs."""
 
 import json
 import os
 import subprocess
 import sys
 
-IMMICH = (
+DEFERRED_IMAGES = (
     "ghcr.io/immich-app/immich-server",
     "ghcr.io/immich-app/immich-machine-learning",
+    "lscr.io/linuxserver/radarr",
 )
 
 
@@ -31,9 +32,14 @@ def scan(extra: dict[str, str]) -> tuple[int, bool]:
             print(json.dumps(event), flush=True)
             if not isinstance(event, dict):
                 continue
-            if event.get("msg") == "Host error" and event.get("packageName") in IMMICH:
+            if (
+                event.get("msg") == "Host error"
+                and event.get("packageName") in DEFERRED_IMAGES
+            ):
                 message = (event.get("err") or {}).get("message", "")
-                if message.endswith("failed with status 429"):
+                if message.startswith("Registry auth probe ") and message.endswith(
+                    "failed with status 429"
+                ):
                     limited = True
             if event.get("result") == "external-host-error":
                 failed = True
@@ -45,12 +51,12 @@ def main() -> int:
     if not retry:
         return status
     print(
-        "GHCR rate limited Immich. Deferring both images until the next full scan.",
+        "Registry rate limit. Deferring Immich and Radarr until the next full scan.",
         flush=True,
     )
     return scan(
         {
-            "RENOVATE_IGNORE_DEPS": ",".join(IMMICH),
+            "RENOVATE_IGNORE_DEPS": ",".join(DEFERRED_IMAGES),
             "RENOVATE_PRUNE_STALE_BRANCHES": "false",
         }
     )[0]

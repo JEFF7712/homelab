@@ -62,9 +62,26 @@ class RenovateScanTest(unittest.TestCase):
         self.assertEqual(retry["RENOVATE_PRUNE_STALE_BRANCHES"], "false")
         self.assertEqual(
             retry["RENOVATE_IGNORE_DEPS"],
-            "ghcr.io/immich-app/immich-server,ghcr.io/immich-app/immich-machine-learning",
+            "ghcr.io/immich-app/immich-server,ghcr.io/immich-app/immich-machine-learning,"
+            "lscr.io/linuxserver/radarr",
         )
         self.assertNotEqual(self.run_scan(failed, failed)[0], 0)
+
+    def test_radarr_auth_probe_only_retries_on_rate_limit(self) -> None:
+        for code in (429, 401):
+            failed = [
+                {
+                    "msg": "Host error",
+                    "packageName": "lscr.io/linuxserver/radarr",
+                    "err": {
+                        "message": f"Registry auth probe https://lscr.io/v2/ failed with status {code}"
+                    },
+                },
+                {"result": "external-host-error"},
+            ]
+            status, attempts, _ = self.run_scan(failed, [{"result": "done"}])
+            self.assertEqual(status == 0, code == 429)
+            self.assertEqual(len(attempts), 2 if code == 429 else 1)
 
     def test_unrelated_failure_stays_visible_without_a_retry(self) -> None:
         status, attempts, _ = self.run_scan(
