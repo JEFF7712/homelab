@@ -34,6 +34,7 @@
       "notes": [
         "registry-drift-check reads every locked image back from the registry (about four minutes), so it runs once a day; registry-lock-import and registry-retention-reconcile repair the registry every 30 minutes.",
         "deploy-fleet delivers main to the fleet, including the night's nixpkgs update. It builds every changed host and previews each activation before switching any, so it needs no separate dry run, and it runs only when the deployed authorization baseline admits main (held_schedule_targets).",
+        "home-assistant-drift-nightly compares live Home Assistant with Git and posts to ntfy when a managed resource differs: an app update can remove a device overnight, and every later deploy then fails its verify step (Music Assistant 2.11.0, 2026-12-22).",
         "nixos-deploy retries the open laptop lock update and delivers new main commits."
       ],
       "operations": [
@@ -47,7 +48,7 @@
         "nas-proof",
         "deploy-fleet",
         "deploy-agent-workspace-host-dry-run",
-        "deploy-home-assistant-dry-run",
+        "home-assistant-drift-nightly",
         "nixos-deploy"
       ]
     },

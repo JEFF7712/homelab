@@ -27,7 +27,7 @@ import yaml
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
-from scripts.ci import build_users
+from scripts.ci import build_users, notify
 from scripts.ci.authority import select
 from scripts.ci.deployment_risk import host_operation
 from scripts.ci.operation import SupersededSource, current_source, pack, unpack
@@ -1045,6 +1045,53 @@ class PolicyTest(unittest.TestCase):
         command = self.catalog["deploy-home-assistant"]["commands"][-1].split()
         self.assertIn("verify", command)
         self.assertIn("--checkpoint", command)
+
+    def test_home_assistant_drift_check_alerts_and_keeps_its_exit_status(self) -> None:
+        operation = self.catalog["home-assistant-drift-nightly"]
+        self.assertFalse(operation["mutation"])
+        self.assertNotIn("--checkpoint", " ".join(operation["commands"]))
+        for name, operations in SCHEDULES.items():
+            self.assertEqual(
+                operations.count("home-assistant-drift-nightly"), int(name == "nightly")
+            )
+        for verify_exit, notify_exit in [(0, 0), (1, 0), (1, 5), (3, 0)]:
+            with (
+                self.subTest(verify=verify_exit, notify=notify_exit),
+                tempfile.TemporaryDirectory() as tmp,
+            ):
+                stub = Path(tmp) / "python"
+                stub.write_text(
+                    '#!/bin/sh\necho "$2" >> calls\n'
+                    'case "$2" in scripts.ci.notify) exit "$NOTIFY_EXIT";; esac\n'
+                    'exit "$VERIFY_EXIT"\n'
+                )
+                stub.chmod(0o755)
+                result = subprocess.run(
+                    ["bash", "-euo", "pipefail", "-c"]
+                    + ["\n".join(operation["commands"][-2:])],
+                    cwd=tmp,
+                    env={
+                        "PATH": f"{tmp}:{os.environ['PATH']}",
+                        "VERIFY_EXIT": str(verify_exit),
+                        "NOTIFY_EXIT": str(notify_exit),
+                    },
+                    check=False,
+                )
+                self.assertEqual(result.returncode, verify_exit)
+                calls = (Path(tmp) / "calls").read_text().split()
+                self.assertEqual("scripts.ci.notify" in calls, verify_exit != 0)
+
+    def test_home_assistant_drift_notice_names_resources_or_the_failure(self) -> None:
+        title, message = notify.summarise_home_assistant(
+            {"status": "drift_detected", "mismatches": ["device/collection"]}
+        )
+        self.assertEqual(title, "Home Assistant drift: 1 resource(s)")
+        self.assertIn("device/collection", message)
+        title, message = notify.summarise_home_assistant(
+            {"status": "unavailable", "error": "timed out"}
+        )
+        self.assertEqual(title, "Home Assistant check failed")
+        self.assertIn("timed out", message)
 
     def test_home_assistant_dry_run_passes_pending_changes_but_not_conflicts(
         self,

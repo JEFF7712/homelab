@@ -454,8 +454,9 @@ path. Promotion opens a PR and, when the diff only moves first-party digests
 (`CI_AUTO_MERGE_PROMOTION=first-party`), merges it after required validation.
 `nightly`
 runs the slow proofs once a day: the GC fixture, OPNsense plan, dataplane
-and inventory, NAS proof, and the fleet, agent-workspace, and Home Assistant
-dry runs, plus `nixos-deploy`. `weekly` runs `nixos-lock-update`, the
+and inventory, NAS proof, the agent-workspace dry run, the fleet deploy and the
+Home Assistant drift check (`home-assistant-drift-nightly`, which posts to ntfy
+when live differs from Git), plus `nixos-deploy`. `weekly` runs `nixos-lock-update`, the
 `registry-cve-audit` trivy scan of every locked image,
 `uwagent-grades-refresh` ([uwagent](uwagent.md)) and the read-only
 `wled-drift-weekly` check (`skills/wled-controller/SKILL.md`); both

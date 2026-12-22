@@ -412,11 +412,13 @@ automation referencing them.
      ducks the stream to 50% with `pactl` (`stream_ducker.py`, matched by
      `MUSIC_STREAM_MATCH=sendspin` against the `Sendspin` stream name set in the
      module). Check with `systemctl status sendspin-player` and, from the
-     satellite pod, `pactl list sink-inputs`. The client's `aiosendspin` must
-     match MA's: MA 2.10.4 bundles 9.1.1, so the module builds `sendspin` 8.0.0
-     on `aiosendspin` 9.1.1. The nixpkgs `sendspin` 9.1.0 (on 10.x) loops on
-     `HandshakeAbortedError` in `journalctl -u sendspin-player` and MA logs
-     nothing. Bump the pin together with any MA upgrade.
+     satellite pod, `pactl list sink-inputs`. The module pins `sendspin` 8.0.0 on
+     `aiosendspin` 9.1.1. MA 2.11.0 bundles `aiosendspin` 14.0.0 and logs that
+     client as "non-compliant" on connect, but plays to it (checked 2026-12-22).
+     No `sendspin` release supports 14.x yet; against MA 2.10.4 (9.1.1), the
+     nixpkgs `sendspin` 9.1.0 (on 10.x) looped on `HandshakeAbortedError` in
+     `journalctl -u sendspin-player` while MA logged nothing. After an MA
+     upgrade, check that the soundbar still plays before changing the pin.
    - MA's Wikipedia metadata provider is disabled (live MA setting, changed
      2026-11-17 through `config/providers/save`): it failed every request
      every 30 s.

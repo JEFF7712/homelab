@@ -2,8 +2,9 @@
 
 Labels: `registry-drift` (a registry verify report) and `vip-dataplane` (an
 `opnsense_reconciler.dataplane --report` result), `switch-drift` (the
-read-only managed-switch check) and `wled-drift` (`scripts.wled check
---report`). The report is the artifact of
+read-only managed-switch check), `wled-drift` (`scripts.wled check
+--report`) and `home-assistant-drift` (`scripts.home_assistant verify --json`).
+The report is the artifact of
 record; this only summarises it, using the same ntfy transport as
 `scripts.deploy_fleet` so failures reach one channel.
 """
@@ -157,11 +158,36 @@ def summarise_wled(report: dict) -> tuple[str, str]:
     return f"WLED drift: {len(failing)} controller(s)", "\n".join(lines)[:MAX_MESSAGE]
 
 
+def summarise_home_assistant(report: dict) -> tuple[str, str]:
+    if report.get("status") == "verified":
+        return "Home Assistant drift: none", "Every managed resource matches Git."
+    mismatches = [str(key) for key in report.get("mismatches", [])]
+    if not mismatches:
+        return (
+            "Home Assistant check failed",
+            f"Could not compare with Git: {report.get('error') or report.get('status')}",
+        )
+    lines = ["Live Home Assistant differs from Git:", ""]
+    lines.extend(mismatches[:MAX_LISTED])
+    if len(mismatches) > MAX_LISTED:
+        lines.append(f"... and {len(mismatches) - MAX_LISTED} more")
+    lines += [
+        "",
+        "Read-only check; nothing was changed. Deploys fail verification until Git "
+        "and live agree. docs/runbooks/home-assistant-configuration.md",
+    ]
+    return (
+        f"Home Assistant drift: {len(mismatches)} resource(s)",
+        "\n".join(lines)[:MAX_MESSAGE],
+    )
+
+
 SUMMARISERS = {
     "registry-drift": summarise,
     "vip-dataplane": summarise_dataplane,
     "switch-drift": summarise_switches,
     "wled-drift": summarise_wled,
+    "home-assistant-drift": summarise_home_assistant,
 }
 
 
