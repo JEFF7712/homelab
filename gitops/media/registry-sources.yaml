@@ -21,7 +21,7 @@ items:
   - image: ghcr.io/jessepesse/jellyfin-ai-recommender-frontend:latest@sha256:02eebd905f59e5d136188fb648e80f21614a668f1ac6b92a3b16d7401ec50d30  # yamllint disable-line rule:line-length
   # Questarr (*arr-style game manager: IGDB discovery, Prowlarr indexers,
   # qBittorrent downloads)
-  - image: ghcr.io/doezer/questarr:v1.7.1@sha256:503af612f9eba796707585bdf83b7db1d65a53a95d325bb44f5c31e47150624e  # yamllint disable-line rule:line-length
+  - image: ghcr.io/doezer/questarr:v1.7.2@sha256:17a733e62640075fec9e53806b82fcb21b0fd3b02383cdd8e7e800e760a96be8  # yamllint disable-line rule:line-length
   # Gameyfin (web library for /tank/media/games with per-user downloads)
   - image: ghcr.io/gameyfin/gameyfin:2.8.2@sha256:c5645e82904cf86b291eb31ecc72441b88e2774fc2a49d9619d0601971180503  # yamllint disable-line rule:line-length
   # Sonarr (arr.yaml)
