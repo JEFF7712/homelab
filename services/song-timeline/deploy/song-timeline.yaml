@@ -40,6 +40,18 @@ spec:
       labels:
         app: song-timeline
     spec:
+      # The image takes about 10 GiB unpacked; homelab-02 and homelab-03
+      # have 58 GiB disks and evict pods below 15 GiB free.
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                      - homelab-02
+                      - homelab-03
       serviceAccountName: song-timeline
       securityContext:
         runAsNonRoot: true

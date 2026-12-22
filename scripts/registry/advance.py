@@ -312,6 +312,29 @@ def workloads(
     return found
 
 
+def pod_digests(pod: Mapping[str, Any]) -> set[str]:
+    """Digests a running pod's containers report, init containers included.
+
+    A container's imageID is a bare config digest when containerd no longer
+    holds the image under its name; its spec's pinned digest is then what it
+    was created from. Reading the config digest reverted a healthy update (#3006).
+    """
+    spec = pod.get("spec") or {}
+    pinned = {
+        container["name"]: container.get("image", "")
+        for key in ("initContainers", "containers")
+        for container in spec.get(key) or []
+    }
+    found = set()
+    for key in ("initContainerStatuses", "containerStatuses"):
+        for status in (pod.get("status") or {}).get(key) or []:
+            image = status.get("imageID", "")
+            if image and "@" not in image:
+                image = pinned.get(status.get("name"), "")
+            found.add(image.rsplit("@", 1)[-1])
+    return found
+
+
 def verify(root: pathlib.Path, paths: list[str], timeout: str = "10m") -> list[str]:
     """Wait for each changed workload and require its pods to run the new digests."""
     import os
@@ -341,23 +364,19 @@ def verify(root: pathlib.Path, paths: list[str], timeout: str = "10m") -> list[s
             if rollout.returncode:
                 failures.append(f"{namespace}/{target}: {rollout.stderr.strip()[:200]}")
                 continue
-            selector = subprocess.run(
-                [
-                    kubectl,
-                    "-n",
-                    namespace,
-                    "get",
-                    target,
-                    "-o",
-                    "jsonpath={.spec.selector.matchLabels}",
-                ],
-                capture_output=True,
-                text=True,
-                cwd="/tmp",
-                check=True,
-            ).stdout
+            spec = json.loads(
+                subprocess.run(
+                    [kubectl, "-n", namespace, "get", target, "-o", "json"],
+                    capture_output=True,
+                    text=True,
+                    cwd="/tmp",
+                    check=True,
+                ).stdout
+            )["spec"]
+            if spec.get("replicas") == 0:
+                continue  # Scaled to zero on purpose: no pod can report.
             labels = ",".join(
-                f"{k}={v}" for k, v in json.loads(selector or "{}").items()
+                f"{k}={v}" for k, v in spec["selector"]["matchLabels"].items()
             )
             pods = json.loads(
                 subprocess.run(
@@ -378,13 +397,11 @@ def verify(root: pathlib.Path, paths: list[str], timeout: str = "10m") -> list[s
                     check=True,
                 ).stdout
             )
-            # Init containers report separately and have finished by now.
             running = {
-                status.get("imageID", "").rsplit("@", 1)[-1]
+                digest
                 for pod in pods["items"]
                 if (pod.get("status") or {}).get("phase") == "Running"
-                for key in ("initContainerStatuses", "containerStatuses")
-                for status in (pod.get("status") or {}).get(key, [])
+                for digest in pod_digests(pod)
             }
             if not digests <= running:
                 failures.append(
