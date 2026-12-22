@@ -226,9 +226,6 @@
   labels:
     - shared_space
   name: Living Room Tulip Lamp
-- entity_id: media_player.homelab_05_satellite_media_player_2
-  labels: []
-  name: Satellite Relay
 - entity_id: media_player.homelab_05_speaker
   labels: []
   name: Soundbar
