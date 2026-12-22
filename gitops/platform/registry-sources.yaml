@@ -18,7 +18,7 @@ items:
   - image: ghcr.io/external-secrets/external-secrets:v2.15.0@sha256:6888f243e5f8f7592c6d7fae2a5547c9e33531441b47b53807b9093b25a00e31  # yamllint disable-line rule:line-length
   # reloader 2.2.20
   - image: ghcr.io/stakater/reloader:v1.4.25@sha256:db8b1818f5da373ab85c05b30220fcae80a9ac0532052e6d68a6a5999111f18f  # yamllint disable-line rule:line-length
-  # cilium 1.20.5 (k3s bootstraps the chart from flake/modules/k3s-server.nix)
-  - image: quay.io/cilium/cilium:v1.20.5@sha256:aa72499f075ad729947ea91b026218aceba24f1a8e4534bf36b8368c7c561526  # yamllint disable-line rule:line-length
-  - image: quay.io/cilium/operator-generic:v1.20.5@sha256:c6e7de6665aa9701db86c4fe46828a75a0d167afe084a9ffb5bce34b2c4fa8c4  # yamllint disable-line rule:line-length
-  - image: quay.io/cilium/cilium-envoy:v1.39.6-1794557904-dee711ff0e84b106edd0abcdd71961af1b870359@sha256:bdef13043ebaa7b9dcd8e3a86be41080bb5369e017cd759a12daf89e2b8fafe7  # yamllint disable-line rule:line-length
+  # cilium 1.20.6 (k3s bootstraps the chart from flake/modules/k3s-server.nix)
+  - image: quay.io/cilium/cilium:v1.20.6@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7  # yamllint disable-line rule:line-length
+  - image: quay.io/cilium/operator-generic:v1.20.6@sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c  # yamllint disable-line rule:line-length
+  - image: quay.io/cilium/cilium-envoy:v1.39.6-1797429936-be3ad306cce229ce1db92133f22896ce20ebaae8@sha256:1e8c95f83ea8b4837790e8277d0cacf585e8dfca29bcb0807967bc1a2c6e8411  # yamllint disable-line rule:line-length
