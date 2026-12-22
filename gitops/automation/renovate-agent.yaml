@@ -35,8 +35,9 @@ spec:
               image: registry.rupan.dev/upstream/ghcr.io/renovatebot/renovate@sha256:b6e6cead9ea9302c44ef6e3ac1bb7a7b2ffba83d03b18d896f7aa92eead8667d  # yamllint disable-line rule:line-length
               resources:
                 requests:
-                  cpu: 250m
-                  memory: 512Mi
+                  # The reviewer runs the Python API client only.
+                  cpu: 25m
+                  memory: 128Mi
                 limits:
                   memory: 2Gi
               command:
