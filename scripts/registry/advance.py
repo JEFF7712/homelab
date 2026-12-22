@@ -257,7 +257,40 @@ def adopt(root: pathlib.Path) -> tuple[list[str], list[str]]:
 WORKLOADS = {"Deployment", "StatefulSet", "DaemonSet"}
 
 
-def workloads(text: str) -> list[tuple[str, str, str, set[str]]]:
+def kustomize_namespaces(files: Iterable[tuple[str, str]]) -> dict[str, str]:
+    """{directory: namespace} for each kustomization.yaml that sets one."""
+    import yaml
+
+    found = {}
+    for path, text in files:
+        directory, _, name = path.rpartition("/")
+        if name != "kustomization.yaml":
+            continue
+        namespace = (yaml.safe_load(text) or {}).get("namespace")
+        if namespace:
+            found[directory] = namespace
+    return found
+
+
+def overriding_namespace(path: str, namespaces: Mapping[str, str]) -> str | None:
+    """The namespace kustomize puts on a manifest, from the nearest directory
+    that sets one. It replaces whatever the manifest itself says."""
+    for parent in pathlib.PurePosixPath(path).parents:
+        if parent.as_posix() in namespaces:
+            return namespaces[parent.as_posix()]
+    return None
+
+
+def tree_namespaces(root: pathlib.Path) -> dict[str, str]:
+    return kustomize_namespaces(
+        (path.relative_to(root).as_posix(), path.read_text())
+        for path in sorted((root / "gitops").rglob("kustomization.yaml"))
+    )
+
+
+def workloads(
+    text: str, override: str | None = None
+) -> list[tuple[str, str, str, set[str]]]:
     """(kind, namespace, name, mirror digests) for each workload in a manifest."""
     import yaml
 
@@ -271,7 +304,7 @@ def workloads(text: str) -> list[tuple[str, str, str, set[str]]]:
             found.append(
                 (
                     document["kind"],
-                    metadata.get("namespace", "default"),
+                    override or metadata.get("namespace", "default"),
                     metadata["name"],
                     digests,
                 )
@@ -285,8 +318,11 @@ def verify(root: pathlib.Path, paths: list[str], timeout: str = "10m") -> list[s
 
     kubectl = os.environ.get("KUBECTL", "kubectl")
     failures = []
+    namespaces = tree_namespaces(root)
     for path in paths:
-        for kind, namespace, name, digests in workloads((root / path).read_text()):
+        for kind, namespace, name, digests in workloads(
+            (root / path).read_text(), overriding_namespace(path, namespaces)
+        ):
             target = f"{kind.lower()}/{name}"
             rollout = subprocess.run(
                 [
@@ -357,7 +393,7 @@ def verify(root: pathlib.Path, paths: list[str], timeout: str = "10m") -> list[s
     return failures
 
 
-def cronjobs(text: str) -> list[tuple[str, str, set[str]]]:
+def cronjobs(text: str, override: str | None = None) -> list[tuple[str, str, set[str]]]:
     """(namespace, name, mirror digests) for each CronJob in a manifest."""
     import yaml
 
@@ -369,7 +405,11 @@ def cronjobs(text: str) -> list[tuple[str, str, set[str]]]:
         digests = {match[2] for match in MIRROR.finditer(yaml.safe_dump(document))}
         if digests:
             found.append(
-                (metadata.get("namespace", "default"), metadata["name"], digests)
+                (
+                    override or metadata.get("namespace", "default"),
+                    metadata["name"],
+                    digests,
+                )
             )
     return found
 
@@ -391,8 +431,11 @@ def scheduled_runs(
     kubectl = os.environ.get("KUBECTL", "kubectl")
     failures: list[str] = []
     waiting: list[str] = []
+    namespaces = tree_namespaces(root)
     for path in paths:
-        for namespace, name, digests in cronjobs((root / path).read_text()):
+        for namespace, name, digests in cronjobs(
+            (root / path).read_text(), overriding_namespace(path, namespaces)
+        ):
             jobs = json.loads(
                 subprocess.run(
                     [kubectl, "-n", namespace, "get", "jobs", "-o", "json"],

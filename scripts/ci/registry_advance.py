@@ -76,7 +76,9 @@ from scripts.registry.advance import (
     adoptions,
     declarations,
     declared,
+    kustomize_namespaces,
     mirror,
+    overriding_namespace,
     scheduled_runs,
     source_tags,
     verify,
@@ -150,12 +152,21 @@ def renovate_bump(files: list[str], diff: str) -> tuple[str, str] | None:
 def workloads_using(
     files: Iterable[tuple[str, str]], reference: str
 ) -> list[tuple[str, dict]]:
+    """Documents using a reference, in the namespace kustomize deploys them to."""
+    files = list(files)
+    namespaces = kustomize_namespaces(files)
     found = []
     for path, text in files:
         if reference not in text:
             continue
+        override = overriding_namespace(path, namespaces)
         for document in yaml.safe_load_all(text):
             if isinstance(document, dict) and reference in yaml.safe_dump(document):
+                if override:
+                    document["metadata"] = {
+                        **(document.get("metadata") or {}),
+                        "namespace": override,
+                    }
                 found.append((path, document))
     return found
 
