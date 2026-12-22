@@ -25,6 +25,62 @@ def embedded(config_map_name: str, key: str) -> dict:
     return scope
 
 
+class RenovateScanTest(unittest.TestCase):
+    def run_scan(self, *attempts: list[dict]) -> tuple[int, list[dict], str]:
+        scope = embedded("renovate-scan", "scan.py")
+        processes = []
+        for events in attempts:
+            process = Mock(returncode=0, stdout=[json.dumps(event) for event in events])
+            process.__enter__ = Mock(return_value=process)
+            process.__exit__ = Mock(return_value=False)
+            processes.append(process)
+        with (
+            patch("subprocess.Popen", side_effect=processes) as start,
+            patch("sys.stdout", new_callable=io.StringIO) as log,
+        ):
+            status = scope["main"]()
+        return (
+            status,
+            [call.kwargs["env"] for call in start.call_args_list],
+            log.getvalue(),
+        )
+
+    def test_immich_limit_retries_once_and_preserves_the_sentinel_result(self) -> None:
+        failed = [
+            {
+                "msg": "Host error",
+                "packageName": "ghcr.io/immich-app/immich-server",
+                "err": {"message": "Registry auth probe failed with status 429"},
+            },
+            {"result": "external-host-error"},
+        ]
+        status, attempts, log = self.run_scan(failed, [{"result": "done"}])
+        self.assertEqual(status, 0)
+        self.assertIn('"result": "done"', log)
+        first, retry = attempts
+        self.assertNotIn("RENOVATE_IGNORE_DEPS", first)
+        self.assertEqual(retry["RENOVATE_PRUNE_STALE_BRANCHES"], "false")
+        self.assertEqual(
+            retry["RENOVATE_IGNORE_DEPS"],
+            "ghcr.io/immich-app/immich-server,ghcr.io/immich-app/immich-machine-learning",
+        )
+        self.assertNotEqual(self.run_scan(failed, failed)[0], 0)
+
+    def test_unrelated_failure_stays_visible_without_a_retry(self) -> None:
+        status, attempts, _ = self.run_scan(
+            [
+                {
+                    "msg": "Host error",
+                    "packageName": "ghcr.io/other/image",
+                    "err": {"message": "Registry auth probe failed with status 429"},
+                },
+                {"result": "external-host-error"},
+            ]
+        )
+        self.assertNotEqual(status, 0)
+        self.assertEqual(len(attempts), 1)
+
+
 class AutomationTest(unittest.TestCase):
     def test_api_accepts_an_empty_success_response(self) -> None:
         response = Mock()

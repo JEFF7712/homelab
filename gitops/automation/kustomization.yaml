@@ -33,6 +33,12 @@ configMapGenerator:
     files:
       - website-monitor/healthcheck.sh
       - website-monitor/image-watch.sh
+  - name: renovate-scan
+    namespace: automation
+    options:
+      disableNameSuffixHash: true
+    files:
+      - renovate/scan.py
   - name: renovate-reviewer-script
     namespace: automation
     options:

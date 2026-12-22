@@ -75,7 +75,18 @@ spec:
                   values:
                     - homelab-02
                     - homelab-03
+    extraVolumes:
+      - name: scan
+        configMap:
+          name: renovate-scan
+    extraVolumeMounts:
+      - name: scan
+        mountPath: /opt/scan
+        readOnly: true
     cronjob:
+      commandOverride: ["python3", "/opt/scan/scan.py"]
+      # The wrapper handles one retry. A string zero survives Helm's truth test.
+      jobBackoffLimit: "0"
       schedule: "0 * * * *"
       concurrencyPolicy: Forbid
     envList:
