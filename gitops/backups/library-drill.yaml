@@ -157,7 +157,7 @@ spec:
                   mountPath: /tmp
           containers:
             - name: record
-              image: registry.rupan.dev/upstream/docker.io/alpine/k8s@sha256:cab28545efcaa712d0493994d01040683f625ee4db65aa43c37d8e666a65a887  # yamllint disable-line rule:line-length
+              image: registry.rupan.dev/upstream/docker.io/alpine/k8s@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9  # yamllint disable-line rule:line-length
               resources:
                 requests:
                   cpu: 50m

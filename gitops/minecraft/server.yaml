@@ -109,7 +109,7 @@ spec:
           securityContext: *restricted
           resources:
             requests:
-              cpu: "1"
+              cpu: 250m
               memory: 4608Mi
             limits:
               memory: 5500Mi
