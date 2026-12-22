@@ -8,6 +8,8 @@ import tarfile
 from pathlib import Path
 from urllib.request import urlopen
 
+from world import WORLD, renew, restore
+
 runtime = Path("/runtime")
 data = Path("/data")
 backup = Path("/backup")
@@ -46,18 +48,6 @@ def download(path, url, digest):
     return path
 
 
-def restore(source: Path, target: Path) -> None:
-    """Seed an empty world volume from the NFS copy, keeping the copy intact."""
-    if (target / "world/level.dat").exists() or not (source / "world").is_dir():
-        return
-    partial = target / "world.partial"
-    shutil.rmtree(partial, ignore_errors=True)
-    shutil.copytree(source / "world", partial)
-    for path in source.glob("*.json"):
-        shutil.copy2(path, target / path.name)
-    partial.rename(target / "world")
-
-
 archive = download(
     runtime / "java.tar.gz",
     "https://github.com/adoptium/temurin25-binaries/releases/download/"
@@ -80,6 +70,7 @@ download(
     "https://github.com/playit-cloud/playit-agent/releases/download/v2.1.1/playit-linux-amd64",
     "b7ec3d5894257881b47b0955f67c5e23961338c934e5fdbbabfe44ad9330eb09",
 ).chmod(0o755)
+renew(data, backup, WORLD)
 restore(backup, data)
 mods = data / "mods"
 shutil.rmtree(mods, ignore_errors=True)

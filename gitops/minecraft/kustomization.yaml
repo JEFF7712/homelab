@@ -9,6 +9,7 @@ configMapGenerator:
   - name: minecraft-config
     files:
       - install.py
+      - world.py
       - game.py
       - icon.png.b64
       - server.properties

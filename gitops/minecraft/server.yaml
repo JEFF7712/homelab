@@ -79,7 +79,7 @@ spec:
       initContainers:
         - name: install
           image: &image registry.rupan.dev/upstream/docker.io/library/python@sha256:011aa1ec1331c5ebb4a68eb52c64fe5c8d086f3cd7c2b3ea059cf73e17a7a054  # yamllint disable-line rule:line-length
-          command: [python, /config/install.py]
+          command: [python, -B, /config/install.py]
           securityContext: &restricted
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -100,7 +100,6 @@ spec:
               mountPath: /data
             - name: backup
               mountPath: /backup
-              readOnly: true
       containers:
         - name: minecraft
           image: *image
