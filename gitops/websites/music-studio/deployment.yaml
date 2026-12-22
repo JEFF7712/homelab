@@ -11,7 +11,7 @@ spec:
   template:
     metadata:
       annotations:
-        studio.rupan.dev/assets: 1e7d6f9ed2b82f2e0c75eeed032e74e131de141c06abf3e36b0f4c0baf30fc8e
+        studio.rupan.dev/assets: 764ff61ceca957c3fcdc95e70851fd46961ff163942a3528b446499012c516cf
       labels:
         app: music-studio-web
     spec:
@@ -75,11 +75,71 @@ spec:
             - name: programs-3
               mountPath: /programs/3
               readOnly: true
-            - name: seating
-              mountPath: /seating
+            - name: assets-1
+              mountPath: /assets/1
               readOnly: true
-            - name: furnishings
-              mountPath: /furnishings
+            - name: assets-2
+              mountPath: /assets/2
+              readOnly: true
+            - name: assets-3
+              mountPath: /assets/3
+              readOnly: true
+            - name: assets-4
+              mountPath: /assets/4
+              readOnly: true
+            - name: assets-5
+              mountPath: /assets/5
+              readOnly: true
+            - name: assets-6
+              mountPath: /assets/6
+              readOnly: true
+            - name: assets-7
+              mountPath: /assets/7
+              readOnly: true
+            - name: assets-8
+              mountPath: /assets/8
+              readOnly: true
+            - name: assets-9
+              mountPath: /assets/9
+              readOnly: true
+            - name: assets-10
+              mountPath: /assets/10
+              readOnly: true
+            - name: assets-11
+              mountPath: /assets/11
+              readOnly: true
+            - name: assets-12
+              mountPath: /assets/12
+              readOnly: true
+            - name: assets-13
+              mountPath: /assets/13
+              readOnly: true
+            - name: assets-14
+              mountPath: /assets/14
+              readOnly: true
+            - name: assets-15
+              mountPath: /assets/15
+              readOnly: true
+            - name: assets-16
+              mountPath: /assets/16
+              readOnly: true
+            - name: assets-17
+              mountPath: /assets/17
+              readOnly: true
+            - name: assets-18
+              mountPath: /assets/18
+              readOnly: true
+            - name: assets-19
+              mountPath: /assets/19
+              readOnly: true
+            - name: assets-20
+              mountPath: /assets/20
+              readOnly: true
+            - name: assets-21
+              mountPath: /assets/21
+              readOnly: true
+            - name: assets-22
+              mountPath: /assets/22
               readOnly: true
             - name: visual
               mountPath: /visual
@@ -121,12 +181,72 @@ spec:
         - name: programs-3
           configMap:
             name: studio-programs-3
-        - name: seating
+        - name: assets-1
           configMap:
-            name: studio-seating
-        - name: furnishings
+            name: studio-assets-1
+        - name: assets-2
           configMap:
-            name: studio-furnishings
+            name: studio-assets-2
+        - name: assets-3
+          configMap:
+            name: studio-assets-3
+        - name: assets-4
+          configMap:
+            name: studio-assets-4
+        - name: assets-5
+          configMap:
+            name: studio-assets-5
+        - name: assets-6
+          configMap:
+            name: studio-assets-6
+        - name: assets-7
+          configMap:
+            name: studio-assets-7
+        - name: assets-8
+          configMap:
+            name: studio-assets-8
+        - name: assets-9
+          configMap:
+            name: studio-assets-9
+        - name: assets-10
+          configMap:
+            name: studio-assets-10
+        - name: assets-11
+          configMap:
+            name: studio-assets-11
+        - name: assets-12
+          configMap:
+            name: studio-assets-12
+        - name: assets-13
+          configMap:
+            name: studio-assets-13
+        - name: assets-14
+          configMap:
+            name: studio-assets-14
+        - name: assets-15
+          configMap:
+            name: studio-assets-15
+        - name: assets-16
+          configMap:
+            name: studio-assets-16
+        - name: assets-17
+          configMap:
+            name: studio-assets-17
+        - name: assets-18
+          configMap:
+            name: studio-assets-18
+        - name: assets-19
+          configMap:
+            name: studio-assets-19
+        - name: assets-20
+          configMap:
+            name: studio-assets-20
+        - name: assets-21
+          configMap:
+            name: studio-assets-21
+        - name: assets-22
+          configMap:
+            name: studio-assets-22
         - name: visual
           configMap:
             name: studio-visual

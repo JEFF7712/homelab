@@ -18,12 +18,6 @@ from director import choreo, palette, rules, sections
 
 GENRES = ("House", "Ambient", "Hip-hop", "Rock", "Soul", "Pop")
 ASSETS = {
-    "/bounce.bin": ("/visual/bounce.bin.gz", "application/octet-stream"),
-    "/bounce.js": ("/visual/bounce.js", "text/javascript"),
-    "/visibility.rgba": ("/visual/visibility.rgba.gz", "application/octet-stream"),
-    "/seating.glb": ("/seating/seating.glb.gz", "model/gltf-binary"),
-    "/textiles.glb": ("/furnishings/textiles.glb.gz", "model/gltf-binary"),
-    "/joinery.glb": ("/furnishings/joinery.glb.gz", "model/gltf-binary"),
     "/score": ("index.html", "text/html; charset=utf-8"),
     "/score.js": ("/scores/score.js", "text/javascript"),
     "/installation.js": ("/scores/installation.js", "text/javascript"),
@@ -43,7 +37,8 @@ ASSETS = {
     "/stage.js": ("stage.js", "text/javascript"),
     "/diffusion.js": ("/visual/diffusion.js", "text/javascript"),
     "/surfaces.js": ("/visual/surfaces.js", "text/javascript"),
-    "/interior.js": ("/visual/interior.js", "text/javascript"),
+    "/pack.js": ("/visual/pack.js", "text/javascript"),
+    "/shell.js": ("/visual/shell.js", "text/javascript"),
     "/optics.js": ("/visual/optics.js", "text/javascript"),
     "/library.js": ("library.js", "text/javascript"),
     "/walk.js": ("walk.js", "text/javascript"),
@@ -52,6 +47,15 @@ ASSETS = {
     "/stream.js": ("stream.js", "text/javascript"),
     "/room.json": ("/model/room.json", "application/json"),
 }
+
+# The traced room is one file, split over ConfigMaps mounted at /assets/<n>.
+PACK = "/room.zip"
+
+
+def room_pack(root: Path = Path("/assets")) -> bytes:
+    parts = sorted(root.glob("*/room.part"), key=lambda p: int(p.parent.name))
+    return b"".join(part.read_bytes() for part in parts)
+
 
 # The show renderer compiles effect programs to functions, so only its
 # worker may evaluate code. A worker takes the policy of its own response.
@@ -288,7 +292,7 @@ def application():
 
     def asset(path: str) -> tuple[bytes, str]:
         if path not in cache:
-            body = (ROOT / path).read_bytes()
+            body = room_pack() if path == PACK else (ROOT / path).read_bytes()
             cache[path] = (body, '"' + hashlib.sha256(body).hexdigest()[:32] + '"')
         return cache[path]
 
@@ -332,7 +336,7 @@ def application():
                 )
             except (KeyError, ValueError):
                 raise web.HTTPBadRequest()
-        path, mime = ASSETS[request.path]
+        path, mime = ASSETS.get(request.path, (PACK, "application/zip"))
         if request.path == WORKER:
             headers["Content-Security-Policy"] = WORKER_POLICY
         body, etag = asset(path)
@@ -346,7 +350,7 @@ def application():
         return web.Response(body=body, headers=headers)
 
     app = web.Application(client_max_size=2048)
-    for path in (*ASSETS, "/director"):
+    for path in (*ASSETS, PACK, "/director"):
         app.router.add_get(path, get)
     app.router.add_get("/frames", stream)
     app.router.add_get("/programs.json", published)
