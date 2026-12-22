@@ -10,6 +10,7 @@ import struct
 import subprocess
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import yaml
@@ -18,6 +19,7 @@ from scripts.verifier.websites import MAX_FILE_BYTES
 from scripts.websites.studio import (
     ROOT,
     SITE,
+    asset_maps,
     manifests,
     package,
     programs,
@@ -166,78 +168,55 @@ class MusicStudioTests(unittest.TestCase):
         )
         self.assertEqual(service["spec"]["ports"][0]["port"], 8081)
 
-    def test_blender_assets(self) -> None:
-        for name, required in {
-            "seating": {"fabric-pine", "fabric-fog", "fabric-linen"},
-            "textiles": {"fabric-rust", "fabric-knit"},
-            "joinery": {"wood-oak", "metal-chrome", "stone-quartz"},
-        }.items():
-            with self.subTest(collection=name):
-                blob = gzip.decompress((SITE / f"{name}.glb.gz").read_bytes())
-                magic, version, length, size, kind = struct.unpack_from(
-                    "<4sIII4s", blob
-                )
-                self.assertEqual(
-                    (magic, version, length, kind), (b"glTF", 2, len(blob), b"JSON")
-                )
-                model = json.loads(blob[20 : 20 + size])
-                self.assertTrue(required <= {m["name"] for m in model["materials"]})
-                self.assertEqual(len(model["buffers"]), 1)
-                self.assertNotIn("uri", model["buffers"][0])
-                self.assertNotIn("images", model)
-                for node in model["nodes"]:
-                    # The browser imports flat, independently selectable pieces.
-                    self.assertIn("mesh", node)
-                    self.assertNotIn("children", node)
-                    self.assertFalse(
-                        node["name"].startswith(("Wall", "Window", "Door", "Floor"))
-                    )
-                for mesh in model["meshes"]:
-                    self.assertEqual(len(mesh["primitives"]), 1)
-                    primitive = mesh["primitives"][0]
-                    if model["materials"][primitive["material"]]["name"].startswith(
-                        "fabric-"
-                    ):
-                        self.assertIn("COLOR_0", primitive["attributes"])
-        atlas = gzip.decompress((SITE / "visibility.rgba.gz").read_bytes())
-        self.assertEqual(len(atlas), 192 * 320 * 4)
-        for channel in range(4):
-            self.assertLess(min(atlas[channel::4]), 125)
-            self.assertEqual(max(atlas[channel::4]), 255)
+    def room_pack(self) -> tuple[zipfile.ZipFile, dict]:
+        pack = zipfile.ZipFile(SITE / "assets/room.zip")
+        mesh = gzip.decompress(pack.read("room.mesh"))
+        size = struct.unpack_from("<I", mesh)[0]
+        return pack, json.loads(mesh[4 : 4 + size])
 
-    def test_grey_sectional_turns_at_the_window(self) -> None:
-        blob = gzip.decompress((SITE / "seating.glb.gz").read_bytes())
-        size = struct.unpack_from("<I", blob, 12)[0]
-        model = json.loads(blob[20 : 20 + size])
-        seats = []
-        backs = []
-        for node in model["nodes"]:
-            primitive = model["meshes"][node["mesh"]]["primitives"][0]
-            if model["materials"][primitive["material"]]["name"] != "fabric-fog":
-                continue
-            if node["name"].startswith("seat"):
-                seats.append(node)
-            elif node["name"].startswith("back"):
-                backs.append(node["translation"])
+    def test_room_pack_is_split_over_config_maps(self) -> None:
+        joined = b""
+        for k in range(1, len(asset_maps()) + 1):
+            doc = yaml.safe_load((SITE / f"assets-{k}.yaml").read_text())
+            self.assertEqual(doc["metadata"]["name"], f"studio-assets-{k}")
+            joined += base64.b64decode(doc["binaryData"]["room.part"])
+        self.assertEqual(joined, (SITE / "assets/room.zip").read_bytes())
+        # The server joins the mounted parts in numeric order.
+        spec = importlib.util.spec_from_file_location("studio", SITE / "server.py")
+        assert spec and spec.loader
+        server = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(server)
+        with tempfile.TemporaryDirectory() as directory:
+            for k in range(1, 13):
+                part = Path(directory) / str(k)
+                part.mkdir()
+                (part / "room.part").write_bytes(bytes([k]))
+            self.assertEqual(server.room_pack(Path(directory)), bytes(range(1, 13)))
 
-        # The window row and return meet at seat height. Each has a back,
-        # and the open quadrant towards the coffee table stays clear.
-        row = [n for n in seats if n["translation"][2] < -1.36]
-        side = [n for n in seats if n not in row]
-        self.assertTrue(row and side)
-        corner = max(row, key=lambda n: n["translation"][0])
-        adjacent = min(side, key=lambda n: n["translation"][2])
-        x, y, z = corner["translation"]
-        u, v, w = adjacent["translation"]
-        self.assertAlmostEqual(y, v, delta=0.01)
-        self.assertLess(abs(x - u), 0.2)
-        # Side seats turn 90 degrees, so their local width runs along Z.
-        self.assertAlmostEqual(
-            z + corner["scale"][2], w - adjacent["scale"][0], delta=0.025
+    def test_room_pack_has_light_for_every_source(self) -> None:
+        pack, model = self.room_pack()
+        names = set(pack.namelist())
+        light = json.loads(pack.read("light.json"))
+        self.assertEqual(
+            light["strips"],
+            ["left", "right", "dining", "counter", *(f"bar{i}" for i in range(8))],
         )
-        self.assertTrue(all(n["translation"][0] > -2.3 for n in side))
-        self.assertTrue(any(z < -1.9 for _, _, z in backs))
-        self.assertTrue(any(z > -0.7 for _, _, z in backs))
+        for target in ("furniture", "shell"):
+            for layer in light["layers"]:
+                self.assertIn(f"{target}-{layer}.webp", names)
+                self.assertGreater(light["scales"][f"{target}-{layer}"], 0)
+            for strip in light["strips"]:
+                self.assertIn(f"{target}-{strip}-seen.webp", names)
+        for name, finish in model["finishes"].items():
+            if "map" in finish:
+                self.assertTrue(
+                    {f"{finish['map']}.webp", f"{finish['map']}-d.webp"} & names, name
+                )
+        # The scan stays in its Secret. Only furnishings are published.
+        used = {group["finish"] for group in model["groups"]}
+        self.assertFalse(used & {"floor", "ceiling", "tile"})
+        self.assertNotIn("room.json", names)
+        self.assertTrue({"teal", "grey", "rug", "bronze", "oak"} <= used)
 
     def test_preview(self) -> None:
         spec = importlib.util.spec_from_file_location("studio", SITE / "server.py")
@@ -289,6 +268,7 @@ class MusicStudioTests(unittest.TestCase):
                 "check_fx.mjs",
                 "check_golden.mjs",
                 "check_production.mjs",
+                "check_pack.mjs",
             ],
             cwd=SITE,
             capture_output=True,
@@ -312,8 +292,6 @@ class MusicStudioTests(unittest.TestCase):
             "/fx": "fx.yaml",
             "/visual": "visual.yaml",
             "/vendor": "vendor.yaml",
-            "/seating": "seating.yaml",
-            "/furnishings": "furnishings.yaml",
         }
         generated = manifests()
         for route, (path, _) in server.ASSETS.items():

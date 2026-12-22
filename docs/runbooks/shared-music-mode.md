@@ -1330,97 +1330,90 @@ near black, in both modes. Studio opens in Lounge. The top bar’s **Graphics** 
 defaults to **High**. Choose **Low** for a lighter GPU load. Live and
 Rehearse share the selection. The browser saves it locally when storage
 is available. Frame rate never changes the selection or resolution.
-High adds multisample
-antialiasing, a higher resolution budget and live reflections on the TV,
-window glass and walnut coffee table. Each surface samples a filtered
-reflection at a blur level chosen for its finish. Reflections get stronger
-at shallow viewing angles. The mirrors exclude each other to bound the
-cost of each frame. High caps the image at 2.3 million pixels and Low at
-960,000 pixels, both limited by the display’s native resolution.
-Both use contact shading, bloom and soft shadow
-filtering for the floor lamp and sunlight. Wood, plaster, stone and fabrics
-use linear relief and roughness maps alongside their colour textures.
-The upholstery also catches light along the pile at grazing angles.
-The room generates its surface maps while the models download, then
-compiles every shader and uploads every texture before the loading veil
-lifts, so the first frames do not stall.
+High adds multisample antialiasing, a higher resolution budget, and live
+mirrors in the TV and window glass. The mirrors exclude each other to bound
+the cost of each frame. High caps the image at 2.3 million pixels and Low at
+960,000 pixels, both limited by the display’s native resolution. Three
+relit probes give metal, varnish and glass their surroundings at either
+setting. The page compiles every shader before the loading veil lifts, so
+the first frames do not stall.
+
+The furnishings follow photos of the room, tidied up. The wall art is drawn
+for the simulator and only resembles the real posters. The room needs
+WebGL 2 with float render targets.
 
 The renderer applies WLED colour gamma 2.8 and an approximate 4 A window
 limiter. A five-tap filter models frosted covers in linear RGB, stopping at
 each physical rail end. The same light drives the cover and surrounding
 surfaces. Run `node --test gitops/websites/music-studio/check_diffusion.mjs` to check
-light spread, end caps and power limiting. Surface textures are generated
-locally. The scan supplies room geometry. Decorative detail, diffuser width,
+light spread, end caps and power limiting. The scan supplies the walls,
+floor and openings. Decorative detail, diffuser width,
 light falloff, brightness and fixture placement are estimates.
 
-### Rebuilding the Blender furniture
+### Rebuilding the traced room
 
-The browser loads three compressed GLBs. Seating and textiles contain
-vertex occlusion. Joinery includes the dining set and kitchen cabinetry.
-The Blender script traces against the furniture to estimate LED visibility
-and ambient shading on the floor and three living room walls. Each channel
-in the 192 × 320 texture stores a visibility fraction for a bank of lights
-(windows and dining, bars, counter) or ambient light. The four-bar layout
-shares the eight-bar visibility estimate. The browser applies animated
-per-pixel light separately. This is a static shadow approximation.
+The room is static and light adds up, so Blender path-traces every light
+source once and the browser mixes the results in live colours. Each strip
+has a map of bounced light and a map of how much of its direct light the
+furniture lets through. The browser works out the unblocked direct light
+from the individual LEDs, so a moving dot moves its glow on the wall. The
+floor lamp, window lamp, neon sign, sky and sun each have one whole map.
+Bounced light uses a strip's mean colour, so a dot moving within one strip
+only changes the direct light.
 
-Edit `gitops/websites/music-studio/model.py` to change the geometry. Rebuild
-when furniture or strip positions change. Use Blender 5.2.1 with glTF
-support and Node 24. Keep the working directory private and outside Git.
-Place the existing RoomPlan `room.json` in that directory. Rebuilding
-writes a new `Living_Room.blend` there, so save hand edits separately.
-The exported GLBs exclude the reference scan, camera and channel curves.
+The scripts live in `gitops/websites/music-studio/bake`:
 
-```sh
-work="$HOME/music-studio"
-site=gitops/websites/music-studio
-node --input-type=module -e "import {stripPaths} from './$site/score.js'; console.log(JSON.stringify(stripPaths()))" >"$work/paths.json"
-blender -b --factory-startup --python-exit-code 1 --python "$site/model.py" -- "$work"
-python -m scripts.websites.studio
-python -m unittest tests.test_music_studio
-```
+| Script | Output |
+| --- | --- |
+| `model.py`, `kit.py` | The furnished room, modelled in Studio metres. Soft goods run Blender's cloth solver and are cached in `$work/cache`. |
+| `shell.mjs` | Bare walls, floor and ceiling from the private scan. Uses the page's own `shell.js`, so the atlas layouts agree. |
+| `preview.py` | Cycles stills for checking shapes. |
+| `atlas.py` | One light atlas for the furnishings, and `room.mesh.gz`. |
+| `light.py` | The traced layers, in `$work/light`. Skips layers that exist. |
+| `maps.mjs`, `draw.js` | Finish maps, from Poly Haven scans (CC0) and drawings made here. |
+| `pack.py` | `assets/room.zip`, the one file the page downloads. |
 
-Inspect Lounge, Sofa and Bars on High with daylight at zero and again
-at full intensity. From the green couch, check that the grey sectional
-turns continuously from the windows towards the sideboard, with back
-cushions under the throw. Its two frame sections meet at the corner to
-keep the inside of the L clear for Walk. Verify that the feet touch the
-floor and the TV, window and tabletop reflections follow the camera.
-Low disables all three reflection passes. Verify that switching back to High
-restores them and that a reload preserves the selection.
-
-### Baking reflected LED light
-
-The browser integrates direct light per LED. For diffuse reflections it
-combines each visible strip's mean linear RGB after power limiting and
-diffusion with a transport grid. Each bar has its own contribution. This
-preserves fast colour changes, but a moving dot within one strip only
-changes the position of direct light. A half-metre grid covers the lounge
-and dining area, fading out towards the back of the kitchen.
-
-Rebake after changing the furnished model or LED paths. Use the private,
-fully assembled `Studio.blend` with updated furniture, hidden reference
-collection, active walls and ceiling, and channel curves. The furniture
-export above creates a separate project with a reference shell only.
-Use the same `site` and `work` variables and regenerate `paths.json` above.
-The Blender script traces 16,000 rays per strip, recording two diffuse
-bounces, surface colours and incoming directions. It uses material base
-colours and excludes the animated direct path. Only the compressed grid
-belongs in Git.
+Use Blender 5.2, Node 24 and Open Image Denoise (`nixpkgs#openimagedenoise`),
+which cleans the traced layers. Set `OIDN` to its `oidnDenoise` program, and
+`PLAYWRIGHT` and `CHROME` for `maps.mjs`. Keep the working directory private and outside
+Git, with the RoomPlan `room.json` inside. The published mesh holds only the
+furnishings. The scan and everything `shell.mjs` writes stay private.
 
 ```sh
-blender -b "$work/Studio.blend" --python-exit-code 1 --python "$site/bounce.py" -- "$work/paths.json"
-node --test "$site/check_bounce.mjs"
-python -m scripts.websites.studio
+work="$HOME/music-studio/v2/work" maps="$HOME/music-studio/v2/maps"
+cd gitops/websites/music-studio
+run() { blender -b "$1" --python-exit-code 1 --python "bake/$2" -- "$work" "${@:3}"; }
+node bake/shell.mjs "$work"
+run --factory-startup model.py
+run "$work/room.blend" preview.py Lounge,Corner day
+run "$work/room.blend" atlas.py
+rm -rf "$work/light"            # after any change of shape or strip position
+run "$work/atlas.blend" light.py 0.45
+node bake/maps.mjs "$HOME/music-studio/v2/tex/src" "$maps"
+run --factory-startup pack.py "$maps"
+node --test check_pack.mjs
 ```
 
-Compare at fixed exposure, room light and camera. Test a blackout, a single
-bar, then the full layout. Switching layouts must clear hidden bars' light.
-The Cycles still is a visual reference. It does not measure real LED output.
+The last argument of `light.py` scales the sample count. 0.12 gives a
+usable draft in ten minutes on the agent VM and 0.45, the shipped quality,
+takes about an hour. Run it detached. The atlas and the layers must come
+from the same `atlas.py` run.
+Changing a colour, roughness or map in `model.py` needs `model.py`,
+`atlas.py` and `pack.py`. Retrace too when a large surface changes colour,
+because its bounce does.
+
+`python -m scripts.websites.studio` splits `room.zip` over the
+`studio-assets-<n>` ConfigMaps, and the server joins them as `/room.zip`.
+
+Check Lounge, Sofa, Bars, Dining and Kitchen on High with the strips lit,
+with everything off, and with full daylight. Check that a single lit bar
+throws a soft shadow behind the sofa, and that the windows and TV mirror
+the bars. Low drops those mirrors and the reflections of dull surfaces.
+The traced light is a close simulation, not a measurement of the real LEDs.
 
 After editing Studio assets or the director’s pure modules, run
 `python -m scripts.websites.studio` and `python -m unittest tests.test_music_studio`.
-The studio-visual ConfigMap carries the material, interior, diffusion and optics modules.
+The studio-visual ConfigMap carries the asset reader, shell, material, diffusion and optics modules.
 The deterministic zip carries the pure modules into the website ConfigMap.
 After a LedFx upgrade, also exercise all effects, segment order and copy
 interpolation from gitops/websites/music-studio in the pinned LedFx image.

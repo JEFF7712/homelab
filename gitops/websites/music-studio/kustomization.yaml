@@ -14,7 +14,27 @@ resources:
   - programs-3.yaml
   - vendor.yaml
   - visual.yaml
-  - seating.yaml
-  - furnishings.yaml
+  - assets-1.yaml
+  - assets-2.yaml
+  - assets-3.yaml
+  - assets-4.yaml
+  - assets-5.yaml
+  - assets-6.yaml
+  - assets-7.yaml
+  - assets-8.yaml
+  - assets-9.yaml
+  - assets-10.yaml
+  - assets-11.yaml
+  - assets-12.yaml
+  - assets-13.yaml
+  - assets-14.yaml
+  - assets-15.yaml
+  - assets-16.yaml
+  - assets-17.yaml
+  - assets-18.yaml
+  - assets-19.yaml
+  - assets-20.yaml
+  - assets-21.yaml
+  - assets-22.yaml
   - room.yaml
   - room-show.yaml

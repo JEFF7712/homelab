@@ -1,15 +1,15 @@
-// Freeze the room footprint before adding LED sprites and other light effects.
-export function obstacles(scene) {
-  scene.updateMatrixWorld(true);
+// Footprints of the bare shell. The furnishings bring theirs in the room pack.
+export function obstacles(scan) {
   const blocks = [];
-  for (const mesh of scene.children) {
-    if (!mesh.isMesh) continue;
-    const g = mesh.geometry;
-    if (!g.boundingBox) g.computeBoundingBox();
-    const { min, max } = g.boundingBox.clone().applyMatrix4(mesh.matrixWorld);
-    if (max.y < 0.08 || min.y > 1.8) continue;
-    const radius = g.type === "CylinderGeometry" ? g.parameters.radiusTop : 0;
-    blocks.push({ min, max, radius });
+  for (const [name, [vertices]] of Object.entries(scan)) {
+    if (!/^(Wall|Door|Window)/.test(name)) continue;
+    const range = (k, pick) => pick(...vertices.map((p) => p[k]));
+    const at = (pick) => ({
+      x: range(0, pick),
+      y: range(1, pick),
+      z: range(2, pick),
+    });
+    blocks.push({ min: at(Math.min), max: at(Math.max), radius: 0 });
   }
   return blocks;
 }
@@ -34,8 +34,7 @@ export function move(pos, blocks, dx, dz) {
   }
 }
 
-export function installWalk(scene, camera, orbit, ceiling, canvas) {
-  const blocks = obstacles(scene);
+export function installWalk(blocks, camera, orbit, ceiling, canvas) {
   const button = document.querySelector("#walk"),
     stick = document.querySelector("#stick"),
     hint = document.querySelector("footer"),
