@@ -37,7 +37,7 @@ items:
   # Calibre-Web Automated (books.yaml)
   - image: docker.io/crocodilestick/calibre-web-automated:v4.0.8@sha256:5e00373854247750cc3e4479b492ae09293ff5e06ed10177f226634d97888679  # yamllint disable-line rule:line-length
   # Navidrome (music.yaml)
-  - image: docker.io/deluan/navidrome:0.65.0@sha256:9e53a54af883627d7c4ca54a7a11c804e4b89844544eb715656fa93badce0ce4
+  - image: docker.io/deluan/navidrome:0.66.0@sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f
   # beets (music.yaml)
   - image: lscr.io/linuxserver/beets:2.15.0-ls366@sha256:83cc57e302570cfb5d4ec88172e9b1d92f8b4972ef22ed2ef3b1ba540e710363  # yamllint disable-line rule:line-length
   # File Browser (frontend.yaml)
