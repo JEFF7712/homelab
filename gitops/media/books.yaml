@@ -28,7 +28,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: fix-permissions
-          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5  # yamllint disable-line rule:line-length
           command: ["sh", "-c", "chown -R 1000:1000 /config"]
           securityContext:
             allowPrivilegeEscalation: false
@@ -100,7 +100,7 @@ spec:
                 - test -d /books/handoff && test -w /books/handoff && test -d /books/ingest && test -w /books/ingest
             periodSeconds: 10
             timeoutSeconds: 3
-          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5  # yamllint disable-line rule:line-length
           command: ["sh", "/books-handoff/ingest-mover.sh"]
           securityContext:
             allowPrivilegeEscalation: false
@@ -178,7 +178,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: fix-permissions
-          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5  # yamllint disable-line rule:line-length
           command: ["sh", "-c", "chown -R 1000:1000 /config"]
           securityContext:
             allowPrivilegeEscalation: false
