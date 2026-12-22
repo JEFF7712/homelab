@@ -6,6 +6,9 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Any
+
+from scripts.registry.gc_fixture import build_config
 
 ROOT = Path(__file__).resolve().parents[1]
 MODULE = ROOT / "flake/modules/zot-registry.nix"
@@ -123,12 +126,18 @@ class ZotRegistryModuleTests(unittest.TestCase):
         self.assertEqual(self.evaluated["packageVersion"], "2.1.20")
         self.assertEqual(service["requires"], ["tank-registry.mount"])
         self.assertIn("tank-registry.mount", service["after"])
-        self.assertEqual(service["unitConfig"]["RequiresMountsFor"], "/tank/registry")
+        self.assertEqual(
+            service["unitConfig"]["RequiresMountsFor"],
+            ["/tank/registry", "/persist/zot-sync"],
+        )
         self.assertEqual(
             service["unitConfig"]["ConditionPathIsMountPoint"], "/tank/registry"
         )
         self.assertEqual(service["serviceConfig"]["Restart"], "on-failure")
-        self.assertEqual(service["serviceConfig"]["ReadWritePaths"], ["/tank/registry"])
+        self.assertEqual(
+            service["serviceConfig"]["ReadWritePaths"],
+            ["/tank/registry", "/persist/zot-sync"],
+        )
         self.assertTrue(self.evaluated["storageSetup"].startswith("+/nix/store/"))
 
     def test_secrets_are_loaded_as_runtime_credentials(self) -> None:
@@ -239,6 +248,27 @@ class ZotRegistryModuleTests(unittest.TestCase):
         self.assertIn("gc = true;", module)
         self.assertIn('gcInterval = "24h";', module)
 
+    def assert_sync_covers_the_lock(self, sync: dict[str, Any]) -> None:
+        self.assertTrue(sync["enable"])
+        # Staged on NVMe: staging on the storage disk stalled every pull.
+        self.assertEqual(sync["downloadDir"], "/persist/zot-sync")
+        destinations = set()
+        for registry in sync["registries"]:
+            self.assertTrue(registry["onDemand"])
+            self.assertTrue(registry["tlsVerify"])
+            self.assertTrue(registry["preserveDigest"])
+            # No poll: a scheduled sync would mirror whole registries.
+            self.assertNotIn("pollInterval", registry)
+            (content,) = registry["content"]
+            destinations.add(content["destination"].removeprefix("/"))
+        lock = json.loads((ROOT / "registry/images.lock.json").read_text())
+        needed = {
+            f"upstream/{record['source']['registry']}"
+            for record in lock["images"]
+            if record["kind"] == "upstream"
+        }
+        self.assertLessEqual(needed, destinations)
+
     def test_runtime_assembly_verifies_valid_config_and_rejects_anonymous_access(
         self,
     ) -> None:
@@ -310,6 +340,14 @@ class ZotRegistryModuleTests(unittest.TestCase):
             self.assertTrue(rendered["storage"]["gc"])
             self.assertTrue(rendered["storage"]["fastRestart"])
             self.assertTrue(rendered["extensions"]["ui"]["enable"])
+            # The GC fixture proves collection against exactly this policy.
+            self.assertEqual(
+                rendered["storage"]["retention"],
+                build_config(runtime, credentials / "htpasswd", 5000, "x")["storage"][
+                    "retention"
+                ],
+            )
+            self.assert_sync_covers_the_lock(rendered["extensions"]["sync"])
 
             rejected_credentials = temporary / "rejected-credentials"
             rejected_runtime = temporary / "rejected-runtime"

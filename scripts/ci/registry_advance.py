@@ -6,17 +6,19 @@ registry change, so a Renovate branch goes stale as soon as anything else
 merges and the merge policy refuses it (35 sat for a week in 2026-11). The
 schedule therefore takes only Renovate's declaration change and rebuilds it
 on current main, adding just that image's records (scripts/registry/advance.py
-`mirror`); merging that mirrors the image through registry-lock-import and
-Renovate closes its own PR. Workloads then move in a separate change
-(scripts/registry/ordering.py). Each run takes one step:
+`mirror`), and Renovate closes its own PR once it merges. The run has the
+registry fetch the image first, so the eligible workloads move in the same
+change (scripts/registry/ordering.py). Each run takes one step:
 
 - adopt: a consumer references an upstream mirror digest no longer declared,
   and the declared replacement (the one sharing its upstream tag, when the
   repository is declared several times) is locked and served by the registry:
   open a PR that moves the eligible consumers of that replacement and merge it
   on the required checks; ineligible ones stay where they are for a person;
-- mirror: otherwise rebuild the oldest eligible open Renovate image bump on
-  current main as its own PR and merge it on the required checks. Every run
+- update: otherwise rebuild the oldest eligible open Renovate image bump on
+  current main as its own PR and merge it on the required checks. It moves the
+  consumers too, except those outside their hours, those still settling an
+  earlier update and the PostgreSQL clients: a later adopt moves these. Every run
   rebuilds from main and force-pushes the schedule's branch, so a PR left
   stale by an interrupted run is refreshed rather than stuck.
 
@@ -74,17 +76,20 @@ from scripts.registry.advance import (
     adoptions,
     declarations,
     declared,
+    kustomize_namespaces,
     mirror,
+    overriding_namespace,
     scheduled_runs,
     source_tags,
     verify,
 )
+from scripts.registry.ordering import TRAILER
 
 FORGEJO = "https://git.rupan.dev/api/v1/repos/JEFF7712/homelab"
 REGISTRY = "https://registry.rupan.dev"
 RENOVATE = "homelab-renovate"
 POLICY = Path("config/registry/advance-policy.json")
-DECLARATION = re.compile(r"^gitops/[^/]+/(registry-sources|base-images)\.ya?ml$")
+DECLARATION = re.compile(r"^gitops/(?:[^/]+/)+(registry-sources|base-images)\.ya?ml$")
 BASE_IMAGES = Path("gitops/producer-base-images/base-images.yaml")
 CONTRACTS = "config/ci/projectctl-contracts.json"
 RECORDS = {"registry/images.lock.json"}
@@ -101,6 +106,9 @@ SETTLE_WINDOW = 8 * 24 * 3600
 # revalidated 440 times in five days and blocked every update behind it
 # (#2662, 2026-12); a flake or a fix on main still clears within hours.
 FAILED_RETRY = 6 * 3600
+# Deployments one change may restart. A busybox update restarted 11 at once,
+# which filled homelab-03's disk with their images and evicted them (#3006).
+MAX_RESTARTS = 4
 CONTENT_KEY = re.compile(r"^Content-Key: ([0-9a-f]{64})$", re.MULTILINE)
 MIRROR_REFERENCE = re.compile(r"registry\.rupan\.dev/[^\s\"'@]+@sha256:[0-9a-f]{64}")
 REVERTED_DIGEST = re.compile(r"^reverted: (\S+@sha256:[0-9a-f]{64})$", re.MULTILINE)
@@ -147,12 +155,21 @@ def renovate_bump(files: list[str], diff: str) -> tuple[str, str] | None:
 def workloads_using(
     files: Iterable[tuple[str, str]], reference: str
 ) -> list[tuple[str, dict]]:
+    """Documents using a reference, in the namespace kustomize deploys them to."""
+    files = list(files)
+    namespaces = kustomize_namespaces(files)
     found = []
     for path, text in files:
         if reference not in text:
             continue
+        override = overriding_namespace(path, namespaces)
         for document in yaml.safe_load_all(text):
             if isinstance(document, dict) and reference in yaml.safe_dump(document):
+                if override:
+                    document["metadata"] = {
+                        **(document.get("metadata") or {}),
+                        "namespace": override,
+                    }
                 found.append((path, document))
     return found
 
@@ -228,6 +245,33 @@ def ineligible(
     return None
 
 
+def mirror_reason(
+    old: str,
+    new: str,
+    files: list[tuple[str, str]],
+    policy: Mapping[str, Any],
+    bases: str,
+) -> str | None:
+    """Permit selected inventory-only imports without widening workload adoption."""
+    repository = repository_of(new)
+    reference = f"{repository}@{old.split('@')[1]}"
+    documents = workloads_using(files, reference)
+
+    def tag(source: str) -> str | None:
+        name = source.split("@")[0]
+        return name.rsplit(":", 1)[-1] if ":" in name.rsplit("/", 1)[-1] else None
+
+    return ineligible(
+        repository,
+        tag(old),
+        tag(new),
+        documents,
+        reference,
+        policy,
+        base=old in bases or repository in policy.get("mirror_without_workload", []),
+    )
+
+
 def effective_policy(policy: Mapping[str, Any], now: datetime) -> dict[str, Any]:
     """The policy an adopt is judged by at `now`: windowed namespaces are held
     outside their hours (start inclusive, end exclusive, in their timezone)."""
@@ -242,6 +286,32 @@ def effective_policy(policy: Mapping[str, Any], now: datetime) -> dict[str, Any]
             for namespace in window.get("namespaces", [])
         }
     return effective
+
+
+def first_batch(
+    files: Iterable[tuple[str, str]], rewrites: Mapping[str, dict[str, str]]
+) -> dict[str, dict[str, str]]:
+    """The consumer files one change moves: at most MAX_RESTARTS Deployments,
+    but always one file. A later run moves the rest once this batch settles, so
+    files with CronJobs, which can take a week to settle, go last."""
+    texts = dict(files)
+    kinds = {
+        path: [
+            document.get("kind")
+            for document in yaml.safe_load_all(texts[path])
+            if isinstance(document, dict)
+            and any(old in yaml.safe_dump(document) for old in pairs)
+        ]
+        for path, pairs in rewrites.items()
+    }
+    batch: dict[str, dict[str, str]] = {}
+    restarts = 0
+    for path in sorted(rewrites, key=lambda path: ("CronJob" in kinds[path], path)):
+        restarts += kinds[path].count("Deployment")
+        if batch and restarts > MAX_RESTARTS:
+            break
+        batch[path] = rewrites[path]
+    return batch
 
 
 def adopt_candidates(
@@ -297,7 +367,7 @@ def adopt_candidates(
                 continue
             eligible[path] = pairs
         if eligible:
-            candidates.append((repository, eligible, new))
+            candidates.append((repository, first_batch(files, eligible), new))
     return candidates
 
 
@@ -312,7 +382,13 @@ def api(token: str, path: str, *, data: dict | None = None, raw: bool = False) -
     return body.decode() if raw else (json.loads(body) if body else {})
 
 
+# The first request for a digest makes zot fetch the whole image. Nginx gives
+# up after 15 minutes; zot carries on, and a later run finds the image there.
+FETCH_TIMEOUT = 14 * 60
+
+
 def registry_serves(repository: str, digest: str) -> bool:
+    """Whether the registry holds this digest, fetching it when it does not."""
     password = Path(os.environ["REGISTRY_NODE_PASSWORD_FILE"]).read_text().strip()
     auth = base64.b64encode(f"node:{password}".encode()).decode()
     request = urllib.request.Request(
@@ -331,10 +407,12 @@ def registry_serves(repository: str, digest: str) -> bool:
         },
     )
     try:
-        with urllib.request.urlopen(request, timeout=30):
+        with urllib.request.urlopen(request, timeout=FETCH_TIMEOUT):
             return True
+    except TimeoutError:
+        return False
     except urllib.error.HTTPError as error:
-        if error.code == 404:
+        if error.code in {404, 502, 504}:
             return False
         raise
 
@@ -346,8 +424,8 @@ def bump_declaration(root: Path, old: str, new: str) -> str | None:
     past it, and Renovate closes its PR once main declares the new one.
     """
     candidates = [
-        *(root / "gitops").glob("*/registry-sources.y*ml"),
-        *(root / "gitops").glob("*/base-images.y*ml"),
+        *(root / "gitops").rglob("registry-sources.y*ml"),
+        *(root / "gitops").rglob("base-images.y*ml"),
     ]
     for path in sorted(candidates):
         text = path.read_text()
@@ -515,14 +593,71 @@ def publish(token: str, branch: str, title: str, body: str, paths: list[str]) ->
     return True
 
 
+def adopt_branch(repository: str, digest: str) -> str:
+    key = hashlib.sha256((repository + digest).encode()).hexdigest()[:12]
+    return f"{ADOPT_BRANCH}{key}"
+
+
 def publish_adopt(token: str, repository: str, digest: str, changed: list[str]) -> bool:
-    branch = f"registry-advance/adopt-{hashlib.sha256((repository + digest).encode()).hexdigest()[:12]}"
     title = f"apps: move {repository.removeprefix('upstream/')} to {digest[:19]}"
     body = (
         "Point the consumers at the mirror main already imports "
         "(scheduled registry-advance, scripts/ci/registry_advance.py)."
     )
-    return publish(token, branch, title, body, changed)
+    return publish(token, adopt_branch(repository, digest), title, body, changed)
+
+
+def rewrite(root: Path, rewrites: Mapping[str, Mapping[str, str]]) -> None:
+    """Move each consumer file from its old mirror references to the new ones."""
+    for path, pairs in rewrites.items():
+        text = (root / path).read_text()
+        for old, new in pairs.items():
+            text = text.replace(old, new)
+        (root / path).write_text(text)
+
+
+def movable_consumers(
+    root: Path,
+    files: list[tuple[str, str]],
+    repository: str,
+    digest: str,
+    policy: Mapping[str, Any],
+    held: set[str],
+) -> dict[str, dict[str, str]]:
+    """Consumers that may move with the declaration already rebuilt in this tree.
+
+    Empty when there are none, when a later adopt must move them, or when the
+    registry could not fetch the image yet.
+    """
+    if (
+        repository == postgres_backup_canary.REPOSITORY
+        or repository in held
+        or f"{repository}@{digest}" in held
+    ):
+        return {}
+    lock = json.loads((root / "registry/images.lock.json").read_text())
+    for candidate, rewrites, new in adopt_candidates(
+        files, declarations(root), lock, policy
+    ):
+        if (candidate, new) == (repository, digest):
+            return rewrites if registry_serves(repository, digest) else {}
+    return {}
+
+
+def publish_update(
+    token: str, number: int, repository: str, new: str, paths: list[str]
+) -> bool:
+    """Publish a declaration, its lock records and its consumers together."""
+    name, digest = new.split("@")
+    title = f"apps: update {name.removeprefix('docker.io/')}"
+    body = (
+        f"Renovate #{number}'s declaration change, rebuilt on current main with "
+        "only its new lock records, and its consumers moved to it (scheduled "
+        "registry-advance, scripts/ci/registry_advance.py). The registry already "
+        "holds the image.\n\n"
+        f"{TRAILER}: {repository}@{digest}"
+    )
+    return publish(token, adopt_branch(repository, digest), title, body, paths)
 
 
 def publish_mirror(
@@ -800,11 +935,7 @@ def main() -> int:
             if result != "ready":
                 continue
             cleanup = postgres_backup_canary.clear(root, series)
-        for path, pairs in rewrites.items():
-            text = (root / path).read_text()
-            for old, new in pairs.items():
-                text = text.replace(old, new)
-            (root / path).write_text(text)
+        rewrite(root, rewrites)
         if publish_adopt(token, repository, digest, sorted([*rewrites, *cleanup])):
             return 0
     for pull in sorted(
@@ -819,15 +950,8 @@ def main() -> int:
             continue
         old, new = found
         repository = repository_of(new)
-        old_digest = old.split("@")[1]
-        reason = ineligible(
-            repository,
-            old.split("@")[0].rsplit(":", 1)[-1] if ":" in old.split("@")[0] else None,
-            new.split("@")[0].rsplit(":", 1)[-1] if ":" in new.split("@")[0] else None,
-            workloads_using(files, f"{repository}@{old_digest}"),
-            f"{repository}@{old_digest}",
-            policy,
-            base=old in (root / BASE_IMAGES).read_text(),
+        reason = mirror_reason(
+            old, new, files, policy, (root / BASE_IMAGES).read_text()
         )
         if reason:
             print(f"mirror #{number} {repository}: not eligible: {reason}")
@@ -835,6 +959,22 @@ def main() -> int:
         paths = rebuild_mirror(root, old, new)
         if paths is None:
             print(f"mirror #{number} {repository}: main no longer declares {old}")
+            continue
+        consumers = movable_consumers(
+            root,
+            files,
+            repository,
+            new.split("@")[1],
+            effective_policy(policy, datetime.now(UTC)),
+            busy | blocked,
+        )
+        if consumers:
+            print(f"update #{number} {repository}: moving {', '.join(consumers)}")
+            rewrite(root, consumers)
+            if publish_update(
+                token, number, repository, new, sorted({*paths, *consumers})
+            ):
+                return 0
             continue
         print(f"mirror #{number} {repository}: rebuilding on main")
         if publish_mirror(token, number, old, new, paths):

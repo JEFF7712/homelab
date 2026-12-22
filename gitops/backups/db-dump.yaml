@@ -21,7 +21,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: pg-dump
-              image: registry.rupan.dev/upstream/docker.io/library/postgres@sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf  # yamllint disable-line rule:line-length
+              image: registry.rupan.dev/upstream/docker.io/library/postgres@sha256:e7642ac3e515e24afb33f63eb6a21f3326e4c0ae6110129f5ef206ee48502c93  # yamllint disable-line rule:line-length
               resources:
                 requests:
                   cpu: 100m

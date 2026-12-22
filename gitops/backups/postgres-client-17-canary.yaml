@@ -1,0 +1,330 @@
+# yamllint disable rule:line-length
+{
+  "apiVersion": "batch/v1",
+  "kind": "Job",
+  "metadata": {
+    "name": "pg-client-home-assistant-41fa20b62e8ade1d",
+    "namespace": "backups"
+  },
+  "spec": {
+    "activeDeadlineSeconds": 1200,
+    "backoffLimit": 0,
+    "template": {
+      "spec": {
+        "automountServiceAccountToken": false,
+        "restartPolicy": "Never",
+        "securityContext": {
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          },
+          "fsGroup": 70
+        },
+        "initContainers": [
+          {
+            "name": "pg-dump",
+            "image": "registry.rupan.dev/upstream/docker.io/library/postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
+            "resources": {
+              "requests": {
+                "cpu": "100m",
+                "memory": "256Mi"
+              },
+              "limits": {
+                "memory": "1Gi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "readOnlyRootFilesystem": true,
+              "runAsNonRoot": true,
+              "runAsUser": 70,
+              "runAsGroup": 70
+            },
+            "env": [
+              {
+                "name": "PGHOST",
+                "value": "home-assistant-postgres.home-assistant"
+              },
+              {
+                "name": "PGUSER",
+                "value": "homeassistant"
+              },
+              {
+                "name": "PGDATABASE",
+                "value": "homeassistant"
+              },
+              {
+                "name": "PGPASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "backup-secrets",
+                    "key": "home-assistant-db-password"
+                  }
+                }
+              }
+            ],
+            "command": [
+              "/bin/sh",
+              "-ec",
+              "trap 'rm -f /dumps/check.dump' EXIT\npg_dump --format=custom --file=/dumps/check.dump\ngzip /dumps/check.dump"
+            ],
+            "volumeMounts": [
+              {
+                "name": "dumps",
+                "mountPath": "/dumps"
+              },
+              {
+                "name": "tmp",
+                "mountPath": "/tmp"
+              }
+            ]
+          }
+        ],
+        "containers": [
+          {
+            "name": "verify-postgres",
+            "image": "registry.rupan.dev/upstream/docker.io/library/postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
+            "resources": {
+              "requests": {
+                "cpu": "250m",
+                "memory": "512Mi"
+              },
+              "limits": {
+                "memory": "2Gi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "readOnlyRootFilesystem": true,
+              "runAsNonRoot": true,
+              "runAsUser": 70,
+              "runAsGroup": 70
+            },
+            "command": [
+              "/bin/sh",
+              "-ec",
+              "trap 'rm -f /dumps/check.dump.gz' EXIT\nmkdir -p /work/results\nsh /scripts/verify-dump.sh home-assistant-db /dumps/check.dump.gz /work/results\ngrep -q \"^pass:\" /work/results/home-assistant-db"
+            ],
+            "volumeMounts": [
+              {
+                "name": "work",
+                "mountPath": "/work"
+              },
+              {
+                "name": "tmp",
+                "mountPath": "/tmp"
+              },
+              {
+                "name": "scripts",
+                "mountPath": "/scripts",
+                "readOnly": true
+              },
+              {
+                "name": "dumps",
+                "mountPath": "/dumps"
+              }
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "dumps",
+            "emptyDir": {
+              "sizeLimit": "4Gi"
+            }
+          },
+          {
+            "name": "work",
+            "emptyDir": {
+              "sizeLimit": "8Gi"
+            }
+          },
+          {
+            "name": "tmp",
+            "emptyDir": {}
+          },
+          {
+            "name": "scripts",
+            "configMap": {
+              "name": "restore-drill-script"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
+---
+{
+  "apiVersion": "batch/v1",
+  "kind": "Job",
+  "metadata": {
+    "name": "pg-client-umami-2fbea29e74942dc4",
+    "namespace": "backups"
+  },
+  "spec": {
+    "activeDeadlineSeconds": 1200,
+    "backoffLimit": 0,
+    "template": {
+      "spec": {
+        "automountServiceAccountToken": false,
+        "restartPolicy": "Never",
+        "securityContext": {
+          "seccompProfile": {
+            "type": "RuntimeDefault"
+          },
+          "fsGroup": 70
+        },
+        "initContainers": [
+          {
+            "name": "pg-dump",
+            "image": "registry.rupan.dev/upstream/docker.io/library/postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
+            "resources": {
+              "requests": {
+                "cpu": "100m",
+                "memory": "256Mi"
+              },
+              "limits": {
+                "memory": "1Gi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "readOnlyRootFilesystem": true,
+              "runAsNonRoot": true,
+              "runAsUser": 70,
+              "runAsGroup": 70
+            },
+            "env": [
+              {
+                "name": "PGHOST",
+                "value": "umami-cluster-rw.analytics"
+              },
+              {
+                "name": "PGUSER",
+                "value": "umami"
+              },
+              {
+                "name": "PGDATABASE",
+                "value": "umami"
+              },
+              {
+                "name": "PGPASSWORD",
+                "valueFrom": {
+                  "secretKeyRef": {
+                    "name": "umami-db-credentials",
+                    "key": "password"
+                  }
+                }
+              }
+            ],
+            "command": [
+              "/bin/sh",
+              "-ec",
+              "trap 'rm -f /dumps/check.dump' EXIT\npg_dump --format=custom --file=/dumps/check.dump\ngzip /dumps/check.dump"
+            ],
+            "volumeMounts": [
+              {
+                "name": "dumps",
+                "mountPath": "/dumps"
+              },
+              {
+                "name": "tmp",
+                "mountPath": "/tmp"
+              }
+            ]
+          }
+        ],
+        "containers": [
+          {
+            "name": "verify-postgres",
+            "image": "registry.rupan.dev/upstream/docker.io/library/postgres@sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325",
+            "resources": {
+              "requests": {
+                "cpu": "250m",
+                "memory": "512Mi"
+              },
+              "limits": {
+                "memory": "2Gi"
+              }
+            },
+            "securityContext": {
+              "allowPrivilegeEscalation": false,
+              "capabilities": {
+                "drop": [
+                  "ALL"
+                ]
+              },
+              "readOnlyRootFilesystem": true,
+              "runAsNonRoot": true,
+              "runAsUser": 70,
+              "runAsGroup": 70
+            },
+            "command": [
+              "/bin/sh",
+              "-ec",
+              "trap 'rm -f /dumps/check.dump.gz' EXIT\nmkdir -p /work/results\nsh /scripts/verify-dump.sh umami-db /dumps/check.dump.gz /work/results\ngrep -q \"^pass:\" /work/results/umami-db"
+            ],
+            "volumeMounts": [
+              {
+                "name": "work",
+                "mountPath": "/work"
+              },
+              {
+                "name": "tmp",
+                "mountPath": "/tmp"
+              },
+              {
+                "name": "scripts",
+                "mountPath": "/scripts",
+                "readOnly": true
+              },
+              {
+                "name": "dumps",
+                "mountPath": "/dumps"
+              }
+            ]
+          }
+        ],
+        "volumes": [
+          {
+            "name": "dumps",
+            "emptyDir": {
+              "sizeLimit": "4Gi"
+            }
+          },
+          {
+            "name": "work",
+            "emptyDir": {
+              "sizeLimit": "8Gi"
+            }
+          },
+          {
+            "name": "tmp",
+            "emptyDir": {}
+          },
+          {
+            "name": "scripts",
+            "configMap": {
+              "name": "restore-drill-script"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

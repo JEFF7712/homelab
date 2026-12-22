@@ -187,6 +187,11 @@ registry-check-auth report="artifacts/registry/auth-report.json":
 registry-gc-fixture report="artifacts/registry/gc-fixture-report.json":
     python -m scripts.registry.gc_fixture --report {{report}}
 
+# Pulls upstream mirror digests through the registry with a short-lived pod and
+# prints the commit trailer a same-change update needs.
+registry-prefetch +references:
+    HOMELAB_AUTHORIZED=1 python -m scripts.registry.prefetch {{references}}
+
 # Creates or rotates scoped publisher credentials for repositories whose
 # lock-rendered policy already grants a publisher, and installs their
 # deployment-scoped Woodpecker secrets. Restarts zot once.

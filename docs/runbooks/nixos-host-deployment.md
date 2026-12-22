@@ -342,7 +342,11 @@ and the kubelet can delete only its own images (about 10 GiB), so at 70% it
 failed every five minutes with `Image garbage collection failed multiple times
 in a row`. 95% (about 48 GiB free) still starts before the
 `imagefs.available<15Gi` eviction threshold. The 58 GiB disks of homelab-02
-and homelab-03 keep 70%, which is below their 74% eviction point.
+and homelab-03 start at 65%, below their 74% eviction point. Collection cannot
+remove images in use, so lowering the threshold does not make room there: keep
+workloads with images over about 1 GiB compressed off those two nodes with a
+`NotIn` hostname affinity (song-timeline and Renovate). `KubeNodeImageDiskLow`
+fires below 18 GiB free.
 
 Persistent data is not collected by policy: the Monero chain, agent workspace
 disk images (qcow2 without discard, so they grow to their virtual size),

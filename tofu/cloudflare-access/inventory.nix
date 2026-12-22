@@ -574,9 +574,12 @@
       type = "self_hosted";
     };
     games = {
-      allowed_idps = [ "d052562e-7c79-4bcc-bb0c-1808eb5e9c66" ];
+      allowed_idps = [
+        "b634ec6c-c46c-485e-9fcc-fe996f3bb5b7"
+        "d052562e-7c79-4bcc-bb0c-1808eb5e9c66"
+      ];
       app_launcher_visible = true;
-      auto_redirect_to_identity = true;
+      auto_redirect_to_identity = false;
       destinations = [
         {
           type = "public";

@@ -4,7 +4,16 @@ import json
 import unittest
 from pathlib import Path
 
-from scripts.registry.ordering import gitops_files, imported, premature, references
+from scripts.registry.ordering import (
+    BATCH,
+    MAX_IMAGES,
+    TRAILER,
+    arriving,
+    gitops_files,
+    imported,
+    premature,
+    references,
+)
 
 ROOT = Path(__file__).resolve().parents[1]
 OLD = "sha256:" + "a" * 64
@@ -51,6 +60,19 @@ class ImportOrderingTest(unittest.TestCase):
             },
         )
 
+    def test_a_prefetched_digest_may_move_in_the_same_change(self) -> None:
+        repository = "upstream/ghcr.io/home-assistant/home-assistant"
+        files = [manifest(f"{HA}@{NEW}")]
+        said = f"apps: update\n\nBody.\n\n{TRAILER}: {repository}@{NEW}\n"
+        self.assertEqual(premature(lock(), files, said), {})
+        for other in (
+            f"{TRAILER}: {repository}@{OLD}",
+            f"{TRAILER}: upstream/docker.io/library/postgres@{NEW}",
+            f"see {TRAILER}: {repository}@{NEW}",
+        ):
+            with self.subTest(other=other):
+                self.assertTrue(premature(lock(), files, other))
+
     def test_same_digest_in_another_repository_does_not_count(self) -> None:
         base = lock(("upstream/docker.io/library/postgres", NEW))
         self.assertTrue(premature(base, [manifest(f"{HA}@{NEW}")]))
@@ -65,6 +87,26 @@ class ImportOrderingTest(unittest.TestCase):
         files = list(gitops_files(ROOT))
         self.assertTrue(references(files), "no upstream references were parsed")
         self.assertEqual(premature(current, files), {})
+
+    def test_new_images_are_counted_against_the_base(self) -> None:
+        def app(index: int, kind: str = "Deployment") -> tuple[str, str]:
+            image = f"registry.rupan.dev/upstream/docker.io/a/app{index}@{NEW}"
+            return (f"gitops/a/{index}.yaml", f"kind: {kind}\nimage: {image}\n")
+
+        files = [app(index) for index in range(MAX_IMAGES + 1)]
+        self.assertEqual(len(arriving(set(), files)), MAX_IMAGES + 1)
+        # An image main already runs, or a second consumer of one, is not new.
+        self.assertEqual(arriving(set(references(files)), files), set())
+        self.assertEqual(len(arriving(set(), [files[0], ("b", files[0][1])])), 1)
+        # One chart moves all its images together.
+        chart = "".join(app(index, "HelmRelease")[1] for index in range(9))
+        self.assertEqual(
+            arriving(set(), [("gitops/a/c.yaml", chart)]), {"gitops/a/c.yaml"}
+        )
+
+    def test_a_batch_needs_a_stated_reason(self) -> None:
+        self.assertTrue(BATCH.search("x\n\nImage-Batch: one security release\n"))
+        self.assertFalse(BATCH.search("x\n\nImage-Batch: \n"))
 
 
 if __name__ == "__main__":

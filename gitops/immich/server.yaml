@@ -13,7 +13,7 @@ spec:
   template:
     metadata:
       annotations:
-        homelab.rupan.dev/oidc-config-revision: "2"
+        homelab.rupan.dev/oidc-config-revision: "3"
       labels:
         app: immich-server
     spec:

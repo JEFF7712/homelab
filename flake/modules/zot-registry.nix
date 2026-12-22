@@ -14,6 +14,21 @@ let
     supported
     ;
 
+  # Registries zot fetches from on first use. `docker.io/library/redis` is
+  # stored as `upstream/docker.io/library/redis`, the path every lock record
+  # and manifest already uses.
+  upstreamRegistries = {
+    "docker.io" = "https://registry-1.docker.io";
+    "ghcr.io" = "https://ghcr.io";
+    "lscr.io" = "https://lscr.io";
+    "nvcr.io" = "https://nvcr.io";
+    "quay.io" = "https://quay.io";
+    "registry.k8s.io" = "https://registry.k8s.io";
+  };
+
+  # On the NVMe pool, and outside /persist/zot, which registry-backup copies.
+  syncStagePath = "/persist/zot-sync";
+
   baseConfig = pkgs.writeText "zot-base-config.json" (
     builtins.toJSON {
       distSpecVersion = "1.1.1";
@@ -24,6 +39,16 @@ let
         gc = true;
         gcInterval = "24h";
         fastRestart = cfg.fastRestart;
+        # A digest fetched on demand has no tag, and zot collects untagged
+        # manifests unless a policy says otherwise. Repositories that match no
+        # policy (apps/**) keep that default.
+        retention.policies = [
+          {
+            repositories = [ "upstream/**" ];
+            deleteReferrers = false;
+            deleteUntagged = false;
+          }
+        ];
       };
       http = {
         address = "127.0.0.1";
@@ -39,6 +64,32 @@ let
       extensions = {
         search.enable = true;
         ui.enable = true;
+        # A digest is looked up locally first and fetched only when missing.
+        # A tag asks upstream first and follows it, so nothing may rely on a
+        # tag under upstream/** (docs/runbooks/local-registry.md).
+        sync = {
+          enable = true;
+          # A fetch is staged here and then copied into storage. By default
+          # the stage is on the storage disk too, so a burst of fetches writes
+          # everything twice to one hard disk while GC holds zot's
+          # storage-wide lock, and every pull waits.
+          downloadDir = syncStagePath;
+          registries = lib.mapAttrsToList (name: url: {
+            urls = [ url ];
+            onDemand = true;
+            tlsVerify = true;
+            preserveDigest = true;
+            maxRetries = 2;
+            retryDelay = "10s";
+            syncTimeout = "1h";
+            content = [
+              {
+                prefix = "**";
+                destination = "/upstream/${name}";
+              }
+            ];
+          }) upstreamRegistries;
+        };
       };
     }
   );
@@ -76,6 +127,9 @@ let
   ensureStoragePermissions = pkgs.writeShellScript "ensure-zot-storage-permissions" ''
     set -eu
     ${pkgs.coreutils}/bin/install -d -m 0750 -o zot -g zot ${lib.escapeShellArg cfg.storagePath}
+    # A switch can restart zot before tmpfiles runs, and ReadWritePaths needs
+    # the directory to exist.
+    ${pkgs.coreutils}/bin/install -d -m 0700 -o zot -g zot ${syncStagePath}
   '';
 
   writeMetrics = pkgs.writeShellScript "write-zot-platform-metrics" ''
@@ -263,7 +317,10 @@ in
       requires = [ "tank-registry.mount" ];
       unitConfig = {
         ConditionPathIsMountPoint = cfg.storagePath;
-        RequiresMountsFor = cfg.storagePath;
+        RequiresMountsFor = [
+          cfg.storagePath
+          syncStagePath
+        ];
       };
       serviceConfig = {
         Type = "simple";
@@ -291,7 +348,10 @@ in
         ProtectKernelModules = true;
         ProtectKernelTunables = true;
         ProtectSystem = "strict";
-        ReadWritePaths = [ cfg.storagePath ];
+        ReadWritePaths = [
+          cfg.storagePath
+          syncStagePath
+        ];
         RestrictAddressFamilies = [
           "AF_INET"
           "AF_INET6"
@@ -408,6 +468,8 @@ in
     systemd.tmpfiles.rules = [
       "d ${cfg.storagePath} 0750 zot zot -"
       "d /persist/zot 0750 root zot -"
+      # The age removes what an interrupted fetch left behind.
+      "d ${syncStagePath} 0700 zot zot 2d"
       "d ${cfg.statusPath} 0750 zot zot -"
     ];
   };

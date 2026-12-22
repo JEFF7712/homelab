@@ -7,6 +7,11 @@
   "deny_repositories": [
     "upstream/docker.io/getmeili/meilisearch"
   ],
+  "mirror_without_workload": [
+    "upstream/docker.io/library/python",
+    "upstream/lscr.io/linuxserver/beets",
+    "upstream/ghcr.io/cloudnative-pg/cloudnative-pg"
+  ],
   "postgres_backup_clients": true,
   "hold_charts": [
     "automation/renovate-forgejo",

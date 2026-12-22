@@ -13,6 +13,18 @@ spec:
     spec:
       template:
         spec:
+          # The Renovate image takes several GiB unpacked, too much for the
+          # 58 GiB disks of homelab-02 and homelab-03.
+          affinity:
+            nodeAffinity:
+              requiredDuringSchedulingIgnoredDuringExecution:
+                nodeSelectorTerms:
+                  - matchExpressions:
+                      - key: kubernetes.io/hostname
+                        operator: NotIn
+                        values:
+                          - homelab-02
+                          - homelab-03
           serviceAccountName: automation-runner
           restartPolicy: OnFailure
           securityContext:

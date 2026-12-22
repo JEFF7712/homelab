@@ -10,9 +10,9 @@ main push's `registry-lock-import` mirror the image. Workloads still move to
 the new mirror digest in their own change.
 
 Records are only appended: existing IDs and order stay put (a full
-regeneration renamed first-party IDs once, #570). A tag the mirror already
-holds on another digest is left off the new record, because the import never
-repoints a destination tag; the retention tag still protects the digest.
+regeneration renamed first-party IDs once, #570). A tag another
+record already names is left off the new one, because the lock allows each
+repository tag once.
 """
 
 from __future__ import annotations

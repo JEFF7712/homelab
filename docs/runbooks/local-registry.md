@@ -4,7 +4,7 @@
 
 `registry.rupan.dev` is the only container registry endpoint for the new homelab. Zot runs as a native NixOS service on `nas-01`, stores data in `tank/registry`, and is reverse proxied with host-managed TLS. niks3 (`http://10.0.30.20:8090`) is the Nix binary cache. NixOS owns the host service, storage, DNS client configuration, and k3s runtime configuration. Flux owns Kubernetes consumers. CI owns image import and host deployment.
 
-The registry uses explicit imports, not pull-through synchronization. An imported image is addressed by its destination digest before a consumer is changed. Public registries, Helm repositories, Git repositories, ACME, and application egress remain separate dependencies.
+Upstream images are fetched on first use. `registry.rupan.dev/upstream/<registry>/<repository>@sha256:...` is served from local storage, and zot fetches the digest from its public registry when it is missing (`extensions.sync` in `flake/modules/zot-registry.nix`). First-party images (`apps/**`) are only ever published. See [Upstream images on demand](#upstream-images-on-demand). Public registries, Helm repositories, Git repositories, ACME, and application egress remain separate dependencies.
 
 ## Isolated service contract
 
@@ -166,17 +166,59 @@ or storage changes retain the [approval holds](approvals.md).
 
 `registry/images.lock.json` is the authoritative mapping for import, policy, update discovery, retention, and node mirror rewrites.
 
-### Import before reference
+### Upstream images on demand
 
-An upstream image moves in two changes. The first adds its lock entry; its
-`just ship` routes `registry-lock-import` and waits for the import (route
-`registry-import` in `config/ci/ship-routes.json`). Only a later change may
-point a workload at the new digest. `scripts/registry/ordering.py`, run by
+- **Pin digests, never tags.** Zot answers a digest from local storage without
+  contacting upstream. It answers a tag by asking upstream first and moving the
+  local tag to match, so an `upstream/**` tag means whatever upstream serves
+  today. `verify`, `copy` and `reconcile-retention` therefore ignore the tags of
+  upstream lock records.
+- **Offline.** A digest fetched once is served while upstream is down. One never
+  fetched is a 404 then.
+- **Retention.** Fetched digests carry no tag. The `upstream/**` policy sets
+  `deleteUntagged: false`, so collection keeps them. Nothing removes old upstream
+  digests; watch `tank/registry`.
+- **Access.** Any identity that can read `upstream/**` can make zot fetch a public
+  image from the six configured registries. Anonymous requests still get 401.
+- **A new registry** needs an entry in `upstreamRegistries` and a
+  `deploy-registry-platform` run. `tests/test_zot_registry_module.py` fails when
+  the lock names a registry without one.
+- **Large images.** The first request waits for the whole image. Nginx gives up
+  after 15 minutes; zot continues for up to an hour, and a retry finds it done.
+- **Staging.** A fetch lands in `/persist/zot-sync` (NVMe) and is then copied into
+  `tank/registry`, which is one hard disk. Zot has one storage-wide lock, and
+  collection holds it while it scans a repository, so heavy writes to that disk
+  make every pull wait, first-party ones included. Keep the import concurrency at
+  3. Each zot restart starts a collection pass, so do not run
+  `deploy-registry-platform` during a large import.
+- `registry-lock-import` reads every locked digest, which prefetches a missing
+  one. It copies an image itself, under a `retention-deployed-*` tag, only when
+  zot cannot serve it.
+
+To roll back, revert the `sync` block and run `deploy-registry-platform`. Keep the
+retention policy, or collection deletes every digest that was fetched untagged.
+
+### Prefetch before reference
+
+An upstream image moves in one change: declaration, lock record and workload.
+Fetch the image first:
+
+```sh
+just registry-prefetch registry.rupan.dev/upstream/<registry>/<repository>@sha256:<digest>
+```
+
+It runs one short-lived pod in `default` that pulls the image through the
+registry without starting its program, then prints a
+`Registry-Prefetched: <repository>@<digest>` line. Put that line in a commit
+message of the change. `scripts/registry/ordering.py`, run by
 `scripts/checks/registry.sh`, fails a pull request that references a
-`registry.rupan.dev/upstream/...@sha256:` digest absent from the lock at its
-merge base. Flux applies a merged manifest at once, so referencing a digest
-in the same change as its import let a Recreate deployment stop its old pod
-and then fail to pull the new one (Home Assistant, 2026-10-27).
+`registry.rupan.dev/upstream/...@sha256:` digest when it is neither in the lock
+at the merge base nor named by such a line. The check trusts the line; it does
+not ask the registry.
+
+Zot would fetch the image on first use anyway, but Flux applies a merged
+manifest at once. A Recreate deployment stops its old pod, then waits for the
+fetch, or cannot start at all if upstream is down (Home Assistant, 2026-10-27).
 
 ### CI bootstrap image
 
@@ -326,7 +368,7 @@ Key rules:
 - **Constraints:** `--constraint patch`, `--constraint minor` (default), or `--constraint major`.
 - **Non-automerge policy:** In `renovate.json`, container images managed by `flux`, `kubernetes`, and `dockerfile` have `"automerge": false`. Discovered candidates report `"automerge_permitted": false` because container image updates require manual review and mirroring to `registry.rupan.dev` before gitops manifests can consume them.
 - **No mirror lookups:** Renovate skips every `registry.rupan.dev/**` reference. Mirror tags never repoint (below), so a lookup could never find a newer digest, and Renovate holds no registry credential. An image is tracked only through its tagged upstream declaration in a `registry-sources.yaml` or `base-images.yaml`; images used across several areas are declared in `gitops/shared-images/registry-sources.yaml`. A pin whose upstream tag has since moved is declared under that tag with the pinned digest, so Renovate proposes the current build. Its lock record carries only the retention tag, because the digest is already mirrored and the floating tag may already point elsewhere. LinuxServer images use regex versioning in `renovate.json`, because docker versioning never moves past their `-lsN` suffix. PostgreSQL majors are disabled, including the CNPG `postgresql` and `cloudnative-vectorchord` images.
-- **Declaration bumps carry their lock records:** a Renovate bump to a declaration file runs `python3 -m scripts.registry.declarations` as a post-upgrade task. It resolves each newly declared reference from its upstream registry and appends its lock records to the same branch, leaving every existing record in place, and omits a destination tag the mirror already holds on another digest. Without this, a bump fails the registry check ("consumer is not an exact locked local digest"), and declaration PRs piled up unmerged. Merging such a PR mirrors the image through the main push's `registry-lock-import`; moving the workload to the new mirror digest is still a separate change, made after that import succeeds. Run the same command locally after editing a declaration by hand.
+- **Declaration bumps carry their lock records:** a Renovate bump to a declaration file runs `python3 -m scripts.registry.declarations` as a post-upgrade task. It resolves each newly declared reference from its upstream registry and appends its lock records to the same branch, leaving every existing record in place, and omits a destination tag the mirror already holds on another digest. Without this, a bump fails the registry check ("consumer is not an exact locked local digest"), and declaration PRs piled up unmerged. Merging such a PR does not move the workload; the scheduled `registry-advance` rebuilds it with its consumers (below). Run the same command locally after editing a declaration by hand.
 - **One PR per chart or image:** Flux and Kubernetes manifest updates are not grouped. A `registry-sources.yaml` or `base-images.yaml` bump needs its import and consumer digest before it does anything, so a combined PR (#95) stalled on its slowest item. Producer base images also stay on Python 3.12 and Node 24; their release pins live outside `base-images.yaml` and move together. No Helm chart bump automerges, and the observability and platform `registry-sources.yaml` files are not tracked at all, because each chart upgrade moves with its images (below).
 
 ### Advancing an upstream image (agents)
@@ -339,23 +381,27 @@ with `scripts/registry/advance.py`:
    force-pushes), then run
    `python -m scripts.registry.advance mirror --base origin/main`. It resolves
    only the declarations the change added and merges their records into the
-   lock, keeping every other record ID. Commit and `just ship`;
-   the `registry-import` route waits for `registry-lock-import`. Renovate
-   closes its PR once main carries the update.
-2. Branch from the new main and run `python -m scripts.registry.advance adopt`.
-   It moves each consumer whose mirror digest is no longer declared to the one
-   locked declaration of that repository, and reports anything ambiguous
-   instead of guessing (exit 1). Commit and `just ship`.
-3. After Flux applies it, run
+   lock, keeping every other record ID.
+2. Run `python -m scripts.registry.advance adopt`. It moves each consumer whose
+   mirror digest is no longer declared to the one locked declaration of that
+   repository, and reports anything ambiguous instead of guessing (exit 1).
+3. Run `just registry-prefetch` on each new mirror reference, commit with the
+   lines it prints, and `just ship`. Renovate closes its PR once main carries
+   the update.
+4. After Flux applies it, run
    `python -m scripts.registry.advance verify <changed manifests>`. It waits
    for each workload's rollout and requires its running pods, init containers
-   included, to report the new digests. On failure revert the adopt change with
-   `just ship`; the mirrored image stays harmlessly in the registry.
+   included, to report the new digests. On failure revert the workload's digest
+   with `just ship`; the mirrored image stays harmlessly in the registry.
 
 Helm chart images and producer base images keep their own procedures below.
 
 The scheduled `registry-advance` operation (`promote` schedule,
-`scripts/ci/registry_advance.py`) does all three steps without an agent.
+`scripts/ci/registry_advance.py`) does all of this without an agent, in one change per image: its registry request
+fetches the image before it publishes. When the consumers may not move yet
+(outside their hours, an earlier update still settling, PostgreSQL clients, or a
+fetch that has not finished) it lands the declaration and lock alone and a later
+run moves the consumers.
 Eligible updates keep the same major version, outside the namespaces and
 repositories `config/registry/advance-policy.json` denies (kube-system,
 flux-system, PostgreSQL). Its windowed namespaces (home-assistant,
@@ -370,6 +416,12 @@ only outside `gitops/` (the nix image in CI and voice-supply builds) stay
 manual: their consumers include `scripts/ci/policy.py`, which is enforcement
 code.
 
+Nested registry declarations are eligible for the same mirror checks. The
+`mirror_without_workload` list in `config/registry/advance-policy.json` allows
+same-major imports for shared Python, Beets and the chart-managed CNPG
+operator even when no workload uses the previous digest. Existing consumers
+still pass the usual checks. Chart pins and backup clients keep their own gates.
+
 Producer base images (`gitops/producer-base-images/base-images.yaml`) need no
 consumer to be mirrored. In this repository, their adopters are projectctl's
 CI step images (`config/ci/projectctl-contracts.json`), where a bad image fails
@@ -377,6 +429,12 @@ a project build without touching a running service. Producer Dockerfiles in
 other repositories update there. The Woodpecker clone image pinned in
 `flake/modules/woodpecker.nix` is enforcement code: it is mirrored, but the
 pin moves only with the operator's approval.
+
+One change restarts at most four Deployments (`MAX_RESTARTS`); an image shared
+by more, such as busybox, moves in batches, each settled before the next. The
+registry check refuses any PR that brings more than five new upstream images
+(`MAX_IMAGES` in `scripts/registry/ordering.py`; a HelmRelease's images count
+once) unless a commit message carries `Image-Batch: <reason>`.
 
 Each run settles what is pending, then publishes at most one change. When a
 change's PR fails the required checks, that run fails; later runs print
@@ -388,7 +446,8 @@ clears by itself. The steps:
 1. **Settle.** Every adopt the schedule merged in the last eight days without
    a verdict is checked, oldest first, once the Flux Kustomization owning each
    changed path has applied a revision
-   at least as new as the merge. `verify` must pass for Deployments. A CronJob
+   at least as new as the merge. `verify` must pass for Deployments, except
+   those scaled to zero. A CronJob
    is never run off schedule: its first scheduled run on the new image after
    the merge decides (`scheduled_runs`), and until it has completed or failed
    the adopt stays unsettled. A healthy adopt gets a
@@ -423,10 +482,8 @@ Each run's log says why every other update waits.
 
 ### Refreshing an image under the same tag
 
-`registry-lock-import` never repoints an existing destination tag ("refusing
-to overwrite conflicting destination tag"), so a floating tag such as
-`1.4-debian` stays on the first digest imported under it. When a rebuild
-keeps its tag (a digest refresh), merge the new lock record with only its
+A lock may name each repository tag once. When a rebuild keeps its tag (a
+digest refresh), merge the new lock record with only its
 `retention-deployed-*` tag and leave the floating tag on the old record;
 consumers pin digests, so nothing reads the floating tag.
 
@@ -444,17 +501,17 @@ had drifted to app v2.10 under chart 2.12). For each chart upgrade:
    translation.
 2. Add the new images as `tag@digest` to the area's inventory-only
    `registry-sources.yaml`, generate the inventory and lock into scratch
-   files, merge in only the new records, ship, and confirm
-   `registry-lock-import` copied them.
-3. Then bump the chart version and its post-renderer digests in one change and
-   verify the HelmRelease and the running digests.
+   files, and merge in only the new records.
+3. In the same change bump the chart version and its post-renderer digests. Run
+   `just registry-prefetch` on each new mirror reference and commit with the
+   lines it prints. Ship, then verify the HelmRelease and the running digests.
 
 The scheduled `registry-advance` run does these steps itself for a Renovate
 chart PR whose render, with the release's values, differs only in
 post-renderer-pinned image tags, labels and annotations, and CRD schemas that
-only grow (`scripts/ci/chart_advance.py`): a `registry-advance/chart-mirror-*`
-PR declares and locks the new images, then, once the registry serves them, a
-`registry-advance/chart-bump-*` PR moves the chart and digests together. It
+only grow (`scripts/ci/chart_advance.py`): once the registry has fetched the new
+images, one `registry-advance/chart-bump-*` PR declares and locks them and moves
+the chart and digests together. It
 settles on pods (the schedule cannot read HelmReleases): within two hours no
 pod may run a moved image's old digest and a Ready pod must run each new one,
 or `registry-advance/chart-revert-<pr>` puts both back. Pod spec, RBAC, config
@@ -654,11 +711,11 @@ Do not disrupt the production router to simulate an outage. Do not enable age-ba
 
 Verified against zot 2.1.20 on 2026-09-29. This section previously claimed the opposite of the first two points; the correction matters because it changes what can delete a deployed image.
 
-- **Untagged manifests are deleted by default.** `pkg/retention/retention.go` `HasDeleteUntagged` returns true when `storage.retention.policies` is unset and `gc` is enabled. The current config has `policies: null`, so that default applies. An absent retention policy is not the safe state; it is the permissive one.
+- **Untagged manifests are deleted by default.** `pkg/retention/retention.go` `HasDeleteUntagged` returns true when `storage.retention.policies` is unset and `gc` is enabled. A repository that matches no policy gets the same default, which is the case for `apps/**`; `upstream/**` has a policy with `deleteUntagged: false`. An absent retention policy is not the safe state; it is the permissive one.
 - `storage.gc` is true with `GCInterval` 24h and `GCDelay` 1h, so an image that loses its tag is collectable after about an hour. A pass starts shortly after the service comes up and then follows the interval.
 - Blob GC and untagged-manifest deletion are separate. An untagged manifest reachable from an index is retained, so seeing one untagged manifest survive does not show that untagged deletion is off. Only a `keepUntagged` rule or `deleteUntagged: false` in a repository policy prevents it.
 - The `mgmt` extension is compiled in unconditionally and cannot be enabled or disabled: zot logs `mgmt extensions configuration option has been made redundant and will be ignored`, and `GET /v2/_zot/ext/mgmt?resource=config` already answers 200. It exposes no collection trigger, so it offers no way to provoke a pass on demand.
-- The `retention-*` tags in `registry/images.lock.json` are the only thing keeping a deployed digest reachable once its promotion tag moves on. A tag repointed at the wrong manifest therefore makes the correct manifest collectable.
+- For `apps/**`, the `retention-*` tags in `registry/images.lock.json` are the only thing keeping a deployed digest reachable once its promotion tag moves on. A tag repointed at the wrong manifest therefore makes the correct manifest collectable.
 
 **Hypothesis for the ledfx incident of 2026-09-29, not an established cause.** The default cleanup above makes this sequence possible: the
 index `sha256:a5ff8549...` was served at some point, the tag
@@ -672,15 +729,15 @@ Settling it needs the `registry_lock_import` reports from 2026-09-23 to 2026-09-
 `copied` or `reused` for that tag and when the destination first diverged, or `journalctl -u zot` retention-module lines for the repository.
 Until one of those is checked, treat the sequence as a hypothesis and do not build on it.
 
-The lock and copy guards cover this. The copy step refuses to overwrite a tag whose digest differs from the lock. `scripts.registry verify` fails
-when a locked digest is absent from the destination, and since `812739a` it also resolves every `destination_tags` entry and compares it to
+The lock and copy guards cover this for first-party images. The copy step refuses to overwrite a tag whose digest differs from the lock. `scripts.registry verify` fails
+when a locked digest is absent from the destination, and for `apps/**` it also resolves every `destination_tags` entry and compares it to
 the locked digest, so a repointed tag is caught even when the manifest itself is intact. `registry-drift-check` runs verification over the whole lock in Woodpecker's
 nightly schedule, using node credentials because the importer only reads `upstream/**`,
 and notifies ntfy while preserving a failing result.
 
 The disposable collection fixture is implemented in `scripts/registry/gc_fixture.py`
 and exposed as `just registry-gc-fixture` and the `registry-gc-fixture` CI operation.
-It tests retention-tag survival, untagged collection and repointed-tag loss using
+It tests retention-tag survival, untagged collection, the `upstream/**` exemption and repointed-tag loss using
 the pinned binary. Read its report for the exact covered cases; this does not
 establish complete index, referrer or backup recovery coverage. Never provoke
 collection on production as a test.

@@ -72,6 +72,22 @@ class ChartBumpTest(unittest.TestCase):
             ),
         )
 
+    def test_the_images_records_in_the_same_change_are_ignored(self) -> None:
+        moved = DIFF + (f"-            digest: {OLD}\n+            digest: {NEW}\n")
+        declared = "gitops/observability/registry-sources.yaml"
+        records = (
+            f"--- a/{declared}\n+++ b/{declared}\n"
+            f"-  - image: docker.io/grafana/alloy:v1@{OLD}\n"
+            f"+  - image: docker.io/grafana/alloy:v2@{NEW}\n"
+            "--- a/registry/images.lock.json\n+++ b/registry/images.lock.json\n"
+            f'+      "digest": "{NEW}",\n+      "child": "sha256:{"3" * 64}",\n'
+        )
+        expected = ca.bump_changes(moved)
+        assert expected is not None
+        self.assertEqual(expected[3], {OLD: NEW})
+        self.assertEqual(ca.bump_changes(moved + records), expected)
+        self.assertEqual(ca.bump_changes(records + moved), expected)
+
     def test_other_changes_or_files_are_not_a_chart_bump(self) -> None:
         self.assertIsNone(
             ca.chart_bump(7, ["gitops/a/release.yaml", "gitops/b/release.yaml"], DIFF)
