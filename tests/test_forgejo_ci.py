@@ -1040,6 +1040,12 @@ class PolicyTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.deployment()
 
+    def test_home_assistant_deploy_checkpoints_the_baseline_last(self) -> None:
+        # Apply leaves already-converged resources out of the baseline.
+        command = self.catalog["deploy-home-assistant"]["commands"][-1].split()
+        self.assertIn("verify", command)
+        self.assertIn("--checkpoint", command)
+
     def test_home_assistant_dry_run_passes_pending_changes_but_not_conflicts(
         self,
     ) -> None:
