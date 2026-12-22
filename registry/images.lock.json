@@ -12821,6 +12821,45 @@
       ],
       "destination_repository": "upstream/docker.io/oven/bun",
       "destination_tags": [
+        "1.5-debian",
+        "retention-deployed-5093ee12bc622d7a"
+      ],
+      "digest": "sha256:5093ee12bc622d7a9bff71ead39a6f248e68d4161646ed6a208daa9464464709",
+      "id": "upstream-oven-bun-89b6b63be47a",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:5093ee12bc622d7a9bff71ead39a6f248e68d4161646ed6a208daa9464464709",
+        "reference": "docker.io/oven/bun:1.5-debian@sha256:5093ee12bc622d7a9bff71ead39a6f248e68d4161646ed6a208daa9464464709",
+        "registry": "docker.io",
+        "repository": "oven/bun",
+        "tag": "1.5-debian"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/producer-base-images/base-images.yaml:27"
+      ],
+      "destination_repository": "upstream/docker.io/oven/bun",
+      "destination_tags": [
         "retention-deployed-3dddea58e1f8f224"
       ],
       "digest": "sha256:3dddea58e1f8f2240eca906b023fedb944f9a8352515a35309fd0c879fe00aaa",
