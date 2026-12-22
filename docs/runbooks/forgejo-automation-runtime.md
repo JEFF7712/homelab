@@ -14,6 +14,11 @@ variant supplies Python, Git and the Renovate CLI. Its mounted ConfigMap remains
 application behavior. Neither workload requires its old GitLab-produced
 custom image. Those image digests remain available for rollback.
 
+Renovate limits GHCR requests to one per second and one in flight. A 429
+during a Docker registry authentication probe can abort the entire repository
+scan even when the Kubernetes Job succeeds. Check the final repository result
+in the `renovate-forgejo` Job logs before treating a run as successful.
+
 Before rollout, verify the pinned images with networking disabled, compile
 and import the real scripts, and confirm Python timezone handling and CLI
 versions. After rollout, probe the dashboard, verify its Forgejo backend,
