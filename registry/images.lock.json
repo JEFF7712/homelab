@@ -10836,6 +10836,45 @@
       ],
       "destination_repository": "upstream/lscr.io/linuxserver/beets",
       "destination_tags": [
+        "2.15.0-ls366",
+        "retention-deployed-83cc57e302570cfb"
+      ],
+      "digest": "sha256:83cc57e302570cfb5d4ec88172e9b1d92f8b4972ef22ed2ef3b1ba540e710363",
+      "id": "upstream-linuxserver-beets-5a3a53f27044",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:83cc57e302570cfb5d4ec88172e9b1d92f8b4972ef22ed2ef3b1ba540e710363",
+        "reference": "lscr.io/linuxserver/beets:2.15.0-ls366@sha256:83cc57e302570cfb5d4ec88172e9b1d92f8b4972ef22ed2ef3b1ba540e710363",
+        "registry": "lscr.io",
+        "repository": "linuxserver/beets",
+        "tag": "2.15.0-ls366"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:42"
+      ],
+      "destination_repository": "upstream/lscr.io/linuxserver/beets",
+      "destination_tags": [
         "2.15.0-ls365",
         "retention-deployed-76f171fd0fc6cef7"
       ],
