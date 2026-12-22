@@ -219,6 +219,24 @@ class ScheduledRunTest(unittest.TestCase):
                 self.assertEqual(failures, [])
                 self.assertIn("no scheduled run", waiting[0])
 
+    def test_a_kustomize_namespace_is_where_the_run_is_looked_up(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            app = root / "gitops/app"
+            app.mkdir(parents=True)
+            (app / "kustomization.yaml").write_text("namespace: automation\n")
+            (app / "cron.yaml").write_text(
+                "kind: CronJob\nmetadata:\n  name: sweep\nspec:\n"
+                f"  image: {self.IMAGE}@{self.NEW}\n"
+            )
+            listing = subprocess.CompletedProcess([], 0, stdout='{"items": []}')
+            with patch.object(advance.subprocess, "run", return_value=listing) as run:
+                _, waiting = advance.scheduled_runs(
+                    root, ["gitops/app/cron.yaml"], self.SINCE
+                )
+        self.assertEqual(run.call_args.args[0][1:3], ["-n", "automation"])
+        self.assertIn("automation/cronjob/sweep", waiting[0])
+
     def test_a_running_job_waits(self) -> None:
         failures, waiting = self.check([self.job("a", self.NEW, self.SINCE + 60)])
         self.assertEqual(failures, [])
@@ -270,6 +288,58 @@ metadata:
         self.assertEqual(
             workloads(manifest), [("Deployment", "media", "radarr", {NEW, INIT})]
         )
+
+    def test_rollouts_are_checked_in_the_kustomize_namespace(self) -> None:
+        # lan-gateway names no namespace; looking in "default" found nothing
+        # and reverted a healthy update (#2993).
+        root = pathlib.Path(__file__).resolve().parents[1]
+        missing = subprocess.CompletedProcess([], 1, stdout="", stderr="NotFound")
+        with patch.object(advance.subprocess, "run", return_value=missing) as run:
+            advance.verify(root, ["gitops/lan-gateway/deployment.yaml"])
+        self.assertEqual(run.call_args.args[0][1:3], ["-n", "cloudflare"])
+
+    def verified(self, replicas: int, image_id: str, pinned: str) -> list[str]:
+        """Failures when one running pod pins `pinned` and reports `image_id`."""
+        name = "registry.rupan.dev/upstream/docker.io/library/busybox"
+        spec = {"replicas": replicas, "selector": {"matchLabels": {"app": "a"}}}
+        pod = {
+            "spec": {"containers": [{"name": "a", "image": f"{name}@{pinned}"}]},
+            "status": {
+                "phase": "Running",
+                "containerStatuses": [{"name": "a", "imageID": image_id}],
+            },
+        }
+
+        def run(command, **_):
+            if "rollout" in command:
+                reply = {}
+            elif "pods" in command:
+                reply = {"items": [pod] if replicas else []}
+            else:
+                reply = {"spec": spec}
+            return subprocess.CompletedProcess(command, 0, json.dumps(reply), "")
+
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+            (root / "gitops").mkdir()
+            (root / "gitops/a.yaml").write_text(
+                "kind: Deployment\nmetadata: {name: a, namespace: media}\n"
+                f"spec: {{image: '{name}@{NEW}'}}\n"
+            )
+            with patch.object(advance.subprocess, "run", side_effect=run):
+                return advance.verify(root, ["gitops/a.yaml"])
+
+    def test_a_bare_image_id_falls_back_to_the_pinned_digest(self) -> None:
+        # Regression: calibre-web and qbittorrent reported config digests and
+        # a healthy busybox update was reverted (#3006).
+        config = "sha256:" + "c" * 64
+        self.assertEqual(self.verified(1, config, NEW), [])
+        self.assertTrue(self.verified(1, config, OLD))
+        self.assertTrue(self.verified(1, f"registry.rupan.dev/x@{OLD}", NEW))
+        self.assertTrue(self.verified(1, "", NEW))
+
+    def test_a_deployment_scaled_to_zero_has_nothing_to_report(self) -> None:
+        self.assertEqual(self.verified(0, "", NEW), [])
 
 
 if __name__ == "__main__":

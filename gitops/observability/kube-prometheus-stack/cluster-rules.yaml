@@ -64,6 +64,21 @@ spec:
             summary: "Node root filesystem is below 5% free"
             description: "Root filesystem on {{ $labels.instance }} has less than 5% disk space remaining."
 
+        # The kubelet's images live on /nix's filesystem; / is a tmpfs. Below
+        # 15 GiB free it evicts pods, and image collection frees nothing once
+        # every image left is in use.
+        - alert: KubeNodeImageDiskLow
+          expr: node_filesystem_avail_bytes{job="node-exporter",mountpoint="/nix"} < 18 * 1024^3
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Node {{ $labels.instance }} is close to evicting pods"
+            description: >-
+              {{ $labels.instance }} has {{ $value | humanize1024 }}B free on its
+              image disk; the kubelet evicts pods below 15 GiB. Move workloads
+              with large images off the node.
+
         - alert: KubeNodeDiskPressure
           expr: kube_node_status_condition{condition="DiskPressure",status="true"} == 1
           for: 5m

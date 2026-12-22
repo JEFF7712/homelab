@@ -25,7 +25,7 @@ spec:
           type: RuntimeDefault
       initContainers:
         - name: copy-config
-          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:a46257e06c82ad85242d0d38077d0a52d9896389ca60a1a59d3463db586e5fa4  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5  # yamllint disable-line rule:line-length
           command:
             - sh
             - -c
@@ -52,7 +52,7 @@ spec:
               port: 5984
             periodSeconds: 10
             timeoutSeconds: 3
-          image: registry.rupan.dev/upstream/docker.io/library/couchdb@sha256:0ba6b4b8dd823232185fa2c7de04634b925be62f97c9b7cbece7dd9119470e17  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/docker.io/library/couchdb@sha256:7a230ebf27b5889f263108ea3d3bb37ae3337302c4a40520ded6571690425214  # yamllint disable-line rule:line-length
           imagePullPolicy: IfNotPresent
           securityContext:
             allowPrivilegeEscalation: false

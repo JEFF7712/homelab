@@ -57,6 +57,17 @@ spec:
             "^python3 -m scripts\\.registry\\.declarations$"
           ]
         }
+    # Too large for the 58 GiB disks of homelab-02 and homelab-03.
+    affinity:
+      nodeAffinity:
+        requiredDuringSchedulingIgnoredDuringExecution:
+          nodeSelectorTerms:
+            - matchExpressions:
+                - key: kubernetes.io/hostname
+                  operator: NotIn
+                  values:
+                    - homelab-02
+                    - homelab-03
     cronjob:
       schedule: "0 * * * *"
       concurrencyPolicy: Forbid

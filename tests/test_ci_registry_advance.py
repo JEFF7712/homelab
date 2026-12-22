@@ -192,6 +192,19 @@ class EligibilityTest(unittest.TestCase):
         self.assertIsNone(check(cronjob(schedule="0 6 * * 0")))
         self.assertIsNone(check(cronjob(schedule="@weekly")))
 
+    def test_a_namespace_set_by_kustomize_is_the_one_judged(self) -> None:
+        documents = workloads_using(
+            [
+                ("gitops/app/kustomization.yaml", "namespace: home-assistant\n"),
+                ("gitops/app/server.yaml", deployment(namespace="media")),
+            ],
+            f"{REPOSITORY}@{OLD}",
+        )
+        self.assertEqual(
+            [doc["metadata"]["namespace"] for _, doc in documents],
+            ["home-assistant"],
+        )
+
     def test_windowed_namespaces_adopt_only_inside_their_hours(self) -> None:
         import datetime
 
@@ -562,6 +575,22 @@ class CombinedUpdateTest(unittest.TestCase):
             self.assertFalse(outcome(error))
         with self.assertRaises(urllib.error.HTTPError):
             outcome(http(401))
+
+
+class BatchTest(unittest.TestCase):
+    def test_a_shared_image_moves_in_batches_with_cronjobs_last(self) -> None:
+        pairs = {OLD: NEW}
+        files = [("gitops/a-cron.yaml", deployment(kind="CronJob"))] + [
+            (f"gitops/{name}.yaml", "---\n".join([deployment()] * count))
+            for name, count in (("b", 2), ("c", 2), ("d", 1), ("e", 9))
+        ]
+        left = {path: pairs for path, _ in files}
+        batches = []
+        while left:
+            batch = registry_advance.first_batch(files, left)
+            batches.append([path[7:-5] for path in batch])
+            left = {path: left[path] for path in left if path not in batch}
+        self.assertEqual(batches, [["b", "c"], ["d"], ["e"], ["a-cron"]])
 
 
 class SettleTest(unittest.TestCase):

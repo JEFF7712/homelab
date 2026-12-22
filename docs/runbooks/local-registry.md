@@ -185,6 +185,12 @@ or storage changes retain the [approval holds](approvals.md).
   the lock names a registry without one.
 - **Large images.** The first request waits for the whole image. Nginx gives up
   after 15 minutes; zot continues for up to an hour, and a retry finds it done.
+- **Staging.** A fetch lands in `/persist/zot-sync` (NVMe) and is then copied into
+  `tank/registry`, which is one hard disk. Zot has one storage-wide lock, and
+  collection holds it while it scans a repository, so heavy writes to that disk
+  make every pull wait, first-party ones included. Keep the import concurrency at
+  3. Each zot restart starts a collection pass, so do not run
+  `deploy-registry-platform` during a large import.
 - `registry-lock-import` reads every locked digest, which prefetches a missing
   one. It copies an image itself, under a `retention-deployed-*` tag, only when
   zot cannot serve it.
@@ -424,6 +430,12 @@ other repositories update there. The Woodpecker clone image pinned in
 `flake/modules/woodpecker.nix` is enforcement code: it is mirrored, but the
 pin moves only with the operator's approval.
 
+One change restarts at most four Deployments (`MAX_RESTARTS`); an image shared
+by more, such as busybox, moves in batches, each settled before the next. The
+registry check refuses any PR that brings more than five new upstream images
+(`MAX_IMAGES` in `scripts/registry/ordering.py`; a HelmRelease's images count
+once) unless a commit message carries `Image-Batch: <reason>`.
+
 Each run settles what is pending, then publishes at most one change. When a
 change's PR fails the required checks, that run fails; later runs print
 `held <pr>`, leave the PR as it is and take the next candidate. The same
@@ -434,7 +446,8 @@ clears by itself. The steps:
 1. **Settle.** Every adopt the schedule merged in the last eight days without
    a verdict is checked, oldest first, once the Flux Kustomization owning each
    changed path has applied a revision
-   at least as new as the merge. `verify` must pass for Deployments. A CronJob
+   at least as new as the merge. `verify` must pass for Deployments, except
+   those scaled to zero. A CronJob
    is never run off schedule: its first scheduled run on the new image after
    the merge decides (`scheduled_runs`), and until it has completed or failed
    the adopt stays unsettled. A healthy adopt gets a

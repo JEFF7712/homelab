@@ -27,7 +27,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: player
-          image: registry.rupan.dev/upstream/docker.io/library/node@sha256:c20202e30389495313c0525dea9595a486ff2b09dda6bdf40bf95706e2498a54  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/docker.io/library/node@sha256:deb5d6677935319519001805859a80efb24b45a7e9e291f574809f3b938eba6f  # yamllint disable-line rule:line-length
           command: ["node", "/app/room-show.mjs"]
           env:
             # WLED reports the node address as the realtime source.

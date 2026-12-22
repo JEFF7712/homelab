@@ -76,7 +76,9 @@ from scripts.registry.advance import (
     adoptions,
     declarations,
     declared,
+    kustomize_namespaces,
     mirror,
+    overriding_namespace,
     scheduled_runs,
     source_tags,
     verify,
@@ -104,6 +106,9 @@ SETTLE_WINDOW = 8 * 24 * 3600
 # revalidated 440 times in five days and blocked every update behind it
 # (#2662, 2026-12); a flake or a fix on main still clears within hours.
 FAILED_RETRY = 6 * 3600
+# Deployments one change may restart. A busybox update restarted 11 at once,
+# which filled homelab-03's disk with their images and evicted them (#3006).
+MAX_RESTARTS = 4
 CONTENT_KEY = re.compile(r"^Content-Key: ([0-9a-f]{64})$", re.MULTILINE)
 MIRROR_REFERENCE = re.compile(r"registry\.rupan\.dev/[^\s\"'@]+@sha256:[0-9a-f]{64}")
 REVERTED_DIGEST = re.compile(r"^reverted: (\S+@sha256:[0-9a-f]{64})$", re.MULTILINE)
@@ -150,12 +155,21 @@ def renovate_bump(files: list[str], diff: str) -> tuple[str, str] | None:
 def workloads_using(
     files: Iterable[tuple[str, str]], reference: str
 ) -> list[tuple[str, dict]]:
+    """Documents using a reference, in the namespace kustomize deploys them to."""
+    files = list(files)
+    namespaces = kustomize_namespaces(files)
     found = []
     for path, text in files:
         if reference not in text:
             continue
+        override = overriding_namespace(path, namespaces)
         for document in yaml.safe_load_all(text):
             if isinstance(document, dict) and reference in yaml.safe_dump(document):
+                if override:
+                    document["metadata"] = {
+                        **(document.get("metadata") or {}),
+                        "namespace": override,
+                    }
                 found.append((path, document))
     return found
 
@@ -274,6 +288,32 @@ def effective_policy(policy: Mapping[str, Any], now: datetime) -> dict[str, Any]
     return effective
 
 
+def first_batch(
+    files: Iterable[tuple[str, str]], rewrites: Mapping[str, dict[str, str]]
+) -> dict[str, dict[str, str]]:
+    """The consumer files one change moves: at most MAX_RESTARTS Deployments,
+    but always one file. A later run moves the rest once this batch settles, so
+    files with CronJobs, which can take a week to settle, go last."""
+    texts = dict(files)
+    kinds = {
+        path: [
+            document.get("kind")
+            for document in yaml.safe_load_all(texts[path])
+            if isinstance(document, dict)
+            and any(old in yaml.safe_dump(document) for old in pairs)
+        ]
+        for path, pairs in rewrites.items()
+    }
+    batch: dict[str, dict[str, str]] = {}
+    restarts = 0
+    for path in sorted(rewrites, key=lambda path: ("CronJob" in kinds[path], path)):
+        restarts += kinds[path].count("Deployment")
+        if batch and restarts > MAX_RESTARTS:
+            break
+        batch[path] = rewrites[path]
+    return batch
+
+
 def adopt_candidates(
     files: list[tuple[str, str]],
     current: Mapping[str, set[str]],
@@ -327,7 +367,7 @@ def adopt_candidates(
                 continue
             eligible[path] = pairs
         if eligible:
-            candidates.append((repository, eligible, new))
+            candidates.append((repository, first_batch(files, eligible), new))
     return candidates
 
 
