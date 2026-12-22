@@ -45,6 +45,13 @@ spec:
           "platform": "forgejo",
           "endpoint": "https://git.rupan.dev/api/v1/",
           "binarySource": "global",
+          "hostRules": [
+            {
+              "matchHost": "ghcr.io",
+              "concurrentRequestLimit": 1,
+              "maxRequestsPerSecond": 1
+            }
+          ],
           "autodiscover": true,
           "autodiscoverFilter": [
             "jeff7712/homelab",
