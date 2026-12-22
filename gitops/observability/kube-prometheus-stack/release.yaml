@@ -14,7 +14,7 @@ spec:
   chart:
     spec:
       chart: kube-prometheus-stack
-      version: 94.7.1
+      version: 96.7.0
       sourceRef:
         kind: HelmRepository
         name: prometheus-community
@@ -30,7 +30,7 @@ spec:
             digest: sha256:37829ee2ea964422ab07eaac6b33d81245918173e69f0db9396724f48895672d
           - name: quay.io/kiwigrid/k8s-sidecar
             newName: registry.rupan.dev/upstream/quay.io/kiwigrid/k8s-sidecar  # yamllint disable-line rule:line-length
-            digest: sha256:52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880
+            digest: sha256:50fd64ea92f7b1091c221f5185db7566ef27e39e63277ff14cec5c1bed3b41c9
           - name: quay.io/prometheus-operator/prometheus-config-reloader
             newName: registry.rupan.dev/upstream/quay.io/prometheus-operator/prometheus-config-reloader  # yamllint disable-line rule:line-length
             digest: sha256:142a1f11df8dd165f00375b0b1826aecb9c9adeb05c39855893138d7c7575ff7

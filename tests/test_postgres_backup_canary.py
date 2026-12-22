@@ -4,6 +4,8 @@ from tempfile import TemporaryDirectory
 from unittest import TestCase
 from unittest.mock import patch
 
+import yaml
+
 from scripts.ci import postgres_backup_canary as canary
 from scripts.ci.registry_advance import adopt_candidates, ineligible
 
@@ -59,14 +61,15 @@ class BackupCanaryTest(TestCase):
 
     def test_selects_same_series_and_keeps_servers_ineligible(self):
         path = "gitops/backups/home-assistant-db-dump.yaml"
-        text = (
-            (ROOT / path)
-            .read_text()
-            .replace(
-                "f9cf3e1f0066f0eb0c48707d864f0ac5941e9ff454a072077d97a4d278d07d73",
-                OLD.removeprefix("sha256:"),
-            )
+        cron = yaml.safe_load((ROOT / path).read_text())
+        pod = cron["spec"]["jobTemplate"]["spec"]["template"]["spec"]
+        container = next(
+            c
+            for c in pod["containers"]
+            if c["image"].startswith(f"registry.rupan.dev/{REPO}@")
         )
+        container["image"] = f"registry.rupan.dev/{REPO}@{OLD}"
+        text = yaml.safe_dump(cron)
         lock = {
             "images": [
                 {

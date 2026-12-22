@@ -9,6 +9,8 @@
 - area_id: kitchen
   id: 1923373a39b170aac04046b3754b3e6f
   name_by_user: Kitchen Ceiling Light 2
+- area_id: living_room
+  id: 3feaaeacf10acdeb6c430ce22e54df9f
 - area_id: kitchen
   id: 3f7e34015a3ad4c9017dafb46d877923
   name_by_user: Exit Sign

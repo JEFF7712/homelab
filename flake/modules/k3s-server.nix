@@ -315,19 +315,19 @@ in
           createNamespace = false;
           repo = "https://helm.cilium.io";
           targetNamespace = "kube-system";
-          version = "1.20.5";
+          version = "1.20.6";
           # operator.replicas stays at the chart default (2): the image
           # overrides used to replace the whole operator attribute set.
           valuesContent = builtins.toJSON {
             bgpControlPlane.enabled = true;
-            envoy.image.override = "registry.rupan.dev/upstream/quay.io/cilium/cilium-envoy@sha256:bdef13043ebaa7b9dcd8e3a86be41080bb5369e017cd759a12daf89e2b8fafe7";
-            image.override = "registry.rupan.dev/upstream/quay.io/cilium/cilium@sha256:aa72499f075ad729947ea91b026218aceba24f1a8e4534bf36b8368c7c561526";
+            envoy.image.override = "registry.rupan.dev/upstream/quay.io/cilium/cilium-envoy@sha256:1e8c95f83ea8b4837790e8277d0cacf585e8dfca29bcb0807967bc1a2c6e8411";
+            image.override = "registry.rupan.dev/upstream/quay.io/cilium/cilium@sha256:1c74d06a0214bb81b427a4b1f975834664348aad8519b0a1b070b90a0db6fee7";
             ipam.operator.clusterPoolIPv4PodCIDRList = [ "10.42.0.0/16" ];
             ipv4NativeRoutingCIDR = "10.42.0.0/16";
             k8sServiceHost = "127.0.0.1";
             k8sServicePort = 6443;
             kubeProxyReplacement = true;
-            operator.image.override = "registry.rupan.dev/upstream/quay.io/cilium/operator-generic@sha256:c6e7de6665aa9701db86c4fe46828a75a0d167afe084a9ffb5bce34b2c4fa8c4";
+            operator.image.override = "registry.rupan.dev/upstream/quay.io/cilium/operator-generic@sha256:f921e4fa5085f5b9f4d58778e41abe523c67ddc06903968c28554506fb37ad6c";
             securityContext.capabilities.ciliumAgent = [
               "CHOWN"
               "KILL"

@@ -16,13 +16,13 @@ metadata:
 items:
   # kube-prometheus-stack 93.4.1
   - image: docker.io/grafana/grafana:13.3.2-distroless@sha256:d9425e704fa9dff189966b827fbc9b63befc5b443999c7b82193f1b1a73c74f7  # yamllint disable-line rule:line-length
-  - image: quay.io/kiwigrid/k8s-sidecar:2.14.3@sha256:52d311dcedd587421a236c4d6c621f05614c40a51386e955e0699dca97ec0880  # yamllint disable-line rule:line-length
+  - image: quay.io/kiwigrid/k8s-sidecar:2.18.0@sha256:50fd64ea92f7b1091c221f5185db7566ef27e39e63277ff14cec5c1bed3b41c9  # yamllint disable-line rule:line-length
   - image: quay.io/prometheus-operator/prometheus-operator:v0.95.2@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29  # yamllint disable-line rule:line-length
   - image: ghcr.io/jkroepke/kube-webhook-certgen:1.11.1@sha256:8009b04f9873f7279b5adee37fdd03b6a9aa7b6751d4f69fde2683010e41cd1f  # yamllint disable-line rule:line-length
   # loki 7.7.0
   - image: docker.io/grafana/loki-canary:3.6.20@sha256:4f38ce9f80d0fcc2cbc2d823b14b434e46f58a4780e9500da5c5d37b7cb31621  # yamllint disable-line rule:line-length
-  # alloy 1.16.0
-  - image: docker.io/grafana/alloy:v1.22.0@sha256:9acc2529bc1edb7f5b2bd801dd8334ebc80c158e3a9e5526ecd7c9a273d43189  # yamllint disable-line rule:line-length
+  # alloy 1.17.0
+  - image: docker.io/grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74  # yamllint disable-line rule:line-length
   # ntfy 1.7.0
   - image: docker.io/binwiederhier/ntfy:v2.38.1@sha256:038da2be5e668fee6d36a62884eea48975e1b71c29a56964e5298c1b9165a573  # yamllint disable-line rule:line-length
   - image: quay.io/prometheus/node-exporter:v1.13.1-distroless@sha256:dbc46b5381ae47c5634a6ad16d7b4862191979b0ba4f4cfbdee85e5aa2fcd1e3  # yamllint disable-line rule:line-length
