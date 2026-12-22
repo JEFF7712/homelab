@@ -18,6 +18,12 @@ Renovate limits GHCR requests to one per second and one in flight. A 429
 during a Docker registry authentication probe can abort the entire repository
 scan even when the Kubernetes Job succeeds. Check the final repository result
 in the `renovate-forgejo` Job logs before treating a run as successful.
+If a tag probe for Immich server, Immich machine learning or Radarr returns 429 and aborts
+the repository, `gitops/automation/renovate/scan.py` retries once without
+those three images. The retry disables stale branch pruning to protect
+their PRs. Every scheduled run starts with all images enabled. The
+wrapper reports a second external host failure to Kubernetes. Check
+the first attempt as well if Immich or Radarr updates stop appearing.
 
 Before rollout, verify the pinned images with networking disabled, compile
 and import the real scripts, and confirm Python timezone handling and CLI
