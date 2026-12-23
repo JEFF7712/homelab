@@ -54,6 +54,7 @@ export function installWalk(blocks, camera, orbit, ceiling, canvas) {
   function leave() {
     if (!previous) return;
     reset();
+    if (document.pointerLockElement === canvas) document.exitPointerLock();
     button.classList.remove("active");
     button.setAttribute("aria-pressed", "false");
     stick.hidden = true;
@@ -83,11 +84,51 @@ export function installWalk(blocks, camera, orbit, ceiling, canvas) {
     button.classList.add("active");
     button.setAttribute("aria-pressed", "true");
     hint.classList.add("walking");
-    hint.textContent = matchMedia("(pointer: coarse)").matches
-      ? "Stick to move · Drag to look"
-      : "WASD / arrows to move · Drag to look · Esc to exit";
-    stick.hidden = false;
+    // Space belongs to the player now, not to this button.
+    button.blur();
+    stick.hidden = !touch.matches;
+    describe();
+    look();
   };
+  // With the pointer locked, moving the mouse looks around. Where locking is
+  // missing or refused, dragging still works.
+  const touch = matchMedia("(pointer: coarse)");
+  const looking = () => document.pointerLockElement === canvas;
+  function describe() {
+    hint.textContent = touch.matches
+      ? "Stick to move · Drag to look"
+      : looking()
+        ? "WASD to move · Mouse to look · F for full screen · Esc to free the mouse"
+        : "Click the room to look around · WASD to move · Esc to exit";
+    canvas.parentElement.classList.toggle("looking", looking());
+  }
+  async function look() {
+    if (touch.matches || looking()) return;
+    try {
+      await canvas.requestPointerLock?.();
+    } catch {
+      // Browsers refuse for a moment after Esc. The next click asks again.
+    }
+  }
+  function turn(dx, dy, sensitivity) {
+    yaw -= dx * sensitivity;
+    pitch = Math.max(-1.53, Math.min(1.53, pitch - dy * sensitivity));
+    orient();
+  }
+  document.addEventListener("pointerlockchange", () => {
+    if (!previous) return canvas.parentElement.classList.remove("looking");
+    if (!looking()) reset();
+    describe();
+  });
+  document.addEventListener("mousemove", (e) => {
+    if (!previous || !looking()) return;
+    // Some browsers report one huge jump as the lock takes hold.
+    if (Math.abs(e.movementX) > 400 || Math.abs(e.movementY) > 400) return;
+    turn(e.movementX, e.movementY, 0.0021);
+  });
+  canvas.addEventListener("click", (e) => {
+    if (previous && e.pointerType !== "touch") look();
+  });
   window.addEventListener("keydown", (e) => {
     if (!previous) return;
     if (e.key === "Escape") return leave();
@@ -126,6 +167,7 @@ export function installWalk(blocks, camera, orbit, ceiling, canvas) {
       y;
     element.addEventListener("pointerdown", (e) => {
       if (!previous || id !== null || e.button !== 0) return;
+      if (document.pointerLockElement) return;
       element.setPointerCapture(e.pointerId);
       id = e.pointerId;
       x = e.clientX;
@@ -145,10 +187,7 @@ export function installWalk(blocks, camera, orbit, ceiling, canvas) {
     });
   }
   drag(canvas, (_, dx, dy) => {
-    const sensitivity = (camera.fov * Math.PI) / 180 / canvas.clientHeight;
-    yaw -= dx * sensitivity;
-    pitch = Math.max(-1.53, Math.min(1.53, pitch - dy * sensitivity));
-    orient();
+    turn(dx, dy, (camera.fov * Math.PI) / 180 / canvas.clientHeight);
   });
   drag(
     stick,
