@@ -202,6 +202,14 @@ real 3D room. *Flashing Lights* was rewritten from a treatment (one motif, one
 picture per section, each developing) and is the reference for the skill. The
 other six shows still use the old rig.
 
+The band (2026-12-23): rupan found that rewrite "ambient": it read two sounds
+and ran the rest off the beat grid. *Flashing Lights* now gives kick, clap,
+bass, strings and voice one large move each. Its parts are cleaned from the
+song's 32-beat loop (ten string hits a bar, identical in all nine repeats; six
+bass notes with their lengths), and the voice uses amplitude rather than
+decibels. `production.mjs react` measures the share of a part's hits the room
+answers: for the strings, 0.45 at best in the first show, over 0.9 now.
+
 ## Milestones and acceptance tests
 
 1. **Next — commission the dining strip.** The [player](../../scripts/music_score/player.mjs)

@@ -1,4 +1,5 @@
 import { test } from "node:test";
+import { react } from "./react.mjs";
 import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
 import { inspect, validate, revise, preview, clip, warm } from "./production.mjs";
@@ -277,4 +278,16 @@ test("a light moving one way reads as travel in that direction", async () => {
   const { room } = measure(show, geometry(8), 1, 7);
   assert.ok(room.across.oneWay > 0.8, JSON.stringify(room.across));
   assert.ok(room.across.speed > 0.05);
+});
+
+test("react tells a gesture that follows a sound from one that ignores it", () => {
+  const beats = Array.from({ length: 33 }, (_, k) => k * 0.5);
+  const hits = beats.slice(1, 32).map((t) => [t + 0.2, 1]);
+  const flat = Buffer.alloc(170, 128).toString("base64");
+  const song = { version: 2, duration: 16.5, beats, stems: { fps: 10, vocals: flat, bass: flat, drums: flat, other: flat }, sections: [], drops: [], events: { knock: hits } };
+  const run = (effect) => react(createShow(`title("T"); clip(0, 32, ${effect}, { on: "bars" });`, song, { bars: 8 }), song.events, 1, 15).knock;
+  const follows = run('WHITE * 0.6 * exp(-8 * since("knock"))');
+  assert.equal(follows.best.group, "bars");
+  assert.equal(follows.best.answered, 1);
+  assert.ok(run("WHITE * 0.6 * exp(-8 * ph * 0.5)").best.answered < 0.2);
 });
