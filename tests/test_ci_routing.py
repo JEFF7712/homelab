@@ -13,7 +13,7 @@ from unittest.mock import patch
 
 from scripts.ci.contract import REPORT_BEGIN, REPORT_END, build_report
 from scripts.ci.scope import _GATE_MODULES, Scope, classify, determine, reading_tests
-from scripts.ci.validate import main
+from scripts.ci.validate import main, matrix_inputs_changed
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -647,6 +647,19 @@ class ValidationLaneTest(unittest.TestCase):
             self.assertEqual(
                 self.invoke("repository", "scoped", paths=(path,)), (0, [], 0)
             )
+
+    def test_full_gate_skips_the_matrix_only_when_its_inputs_are_unchanged(
+        self,
+    ) -> None:
+        for paths, expected in (
+            ((), True),
+            (("scripts/ci/policy.py",), False),
+            (("scripts/ci/policy.py", "services/led-matrix/app.py"), True),
+            (("flake/flake.lock",), True),
+        ):
+            with self.subTest(paths=paths):
+                scope = Scope("full", "test", paths)
+                self.assertEqual(matrix_inputs_changed(scope), expected)
 
     def test_application_runs_the_unit_suite_in_the_repository_lane(self) -> None:
         """No flake lane runs for an application change; deferring the suite to

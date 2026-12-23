@@ -98,10 +98,14 @@ class MergePolicyService(unittest.TestCase):
             ROOT / "gitops/websites",
             self.remote / "gitops/websites",
             copy_function=shutil.copyfile,
+            # 14 MB of asset manifests no test here touches.
+            ignore=shutil.ignore_patterns("music-studio"),
         )
         for path in (self.remote / "gitops").rglob("*"):
             path.chmod(0o755 if path.is_dir() else 0o644)
         (self.remote / "gitops").chmod(0o755)
+        listing = self.remote / "gitops/websites/kustomization.yaml"
+        listing.write_text(listing.read_text().replace("  - music-studio\n", ""))
         git(self.remote, "add", "-A")
         git(self.remote, "commit", "-q", "-m", "base")
         self.base = git(self.remote, "rev-parse", "HEAD")

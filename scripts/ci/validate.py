@@ -30,6 +30,26 @@ def matrix_checks() -> int:
     return 0
 
 
+# What the LED matrix gate reads: the service, its check and its tools.
+MATRIX_INPUTS = (
+    "services/led-matrix/",
+    "scripts/checks/led-matrix.sh",
+    "scripts/ci/validate.py",
+    "flake/flake.nix",
+    "flake/flake.lock",
+)
+
+
+def matrix_inputs_changed(scope: Scope) -> bool:
+    """Whether a full gate must run the matrix checks, about 25 s before all else.
+
+    A scope without paths (a schedule, a tag, an unknown range) always does.
+    """
+    return not scope.paths or any(
+        path.startswith(MATRIX_INPUTS) for path in scope.paths
+    )
+
+
 # Unit test workers for a lane that runs the whole suite outside the Nix
 # sandbox. The modules that evaluate the flake peak near 0.8 GB each, so four
 # stay well inside the 8 GiB job container beside pyright.
@@ -151,7 +171,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         return _repository_scoped(scope)
     if args.gate == "repository":
-        if Path("services/led-matrix").is_dir():
+        if Path("services/led-matrix").is_dir() and matrix_inputs_changed(scope):
             code = matrix_checks()
             if code:
                 return code
