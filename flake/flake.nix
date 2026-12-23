@@ -144,7 +144,8 @@
           k9s
           niks3.packages.${system}.niks3
           (pkgs.writeShellScriptBin "nix-fast-build" ''exec ${pkgs.nix-fast-build}/bin/nix-fast-build "$@"'')
-          nixos-rebuild-ng
+          # Wrapped like yamllint below: the package puts Python 3.14 on PYTHONPATH.
+          (pkgs.writeShellScriptBin "nixos-rebuild" ''exec ${pkgs.nixos-rebuild-ng}/bin/nixos-rebuild "$@"'')
           oras
           skopeo
           tea
@@ -182,7 +183,12 @@
           sops
           # The full gate's matrix check syncs the frozen service env with uv.
           uv
-          yamllint
+          # Exposed as a wrapper: the package put Python 3.14's site-packages
+          # on PYTHONPATH, so the shell's Python 3.13 imported Python 3.14's
+          # sitecustomize and, as root in a CI container, wrote its .pyc into
+          # that store path; niks3 then served the altered python3-3.14.10
+          # under its original hash (2026-12-16 to 23).
+          (pkgs.writeShellScriptBin "yamllint" ''exec ${pkgs.yamllint}/bin/yamllint "$@"'')
           # The registry serves this exact build and the GC fixture asserts
           # the version it runs, so both share nix/zot-release.nix.
           (import ../nix/zot-release.nix { inherit pkgs lib; }).zotPackage
@@ -257,9 +263,12 @@
             ];
           };
 
+        # CI jobs run as root over a writable /nix/store, where any bytecode
+        # Python writes beside a store module alters that path.
         devShells.ci = pkgs.mkShell {
           HOMELAB_DEV_SHELL = "ci";
           MATRIX_LD_LIBRARY_PATH = matrixLibraryPath;
+          PYTHONDONTWRITEBYTECODE = "1";
           packages = ciPackages;
         };
 
@@ -270,6 +279,7 @@
         devShells.ops = pkgs.mkShell {
           HOMELAB_DEV_SHELL = "ops";
           MATRIX_LD_LIBRARY_PATH = matrixLibraryPath;
+          PYTHONDONTWRITEBYTECODE = "1";
           packages = ciPackages ++ opsPackages;
         };
 
