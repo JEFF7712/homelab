@@ -8,7 +8,7 @@ and fallback AP password live in a SOPS Secret per controller
 only their lengths, so those are what the check compares. A controller's
 `presets` must be contained in its presets.json (keys not listed are free),
 so a boot preset survives a factory reset. The shared `library` adds the
-same named looks (Sunset, Movie, ...) to every controller under the same IDs,
+same named looks (Evening, Movie, ...) to every controller under the same IDs,
 so Home Assistant can pick them by name; each library preset's `seg` is
 written once and applied to every segment the controller lists in
 `segments` (default [0]).
