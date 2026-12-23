@@ -113,177 +113,99 @@ class AutomationTest(unittest.TestCase):
             )
         self.assertEqual(result, {})
 
-    def test_auto_merge_waits_for_the_required_homelab_status(self) -> None:
-        pull = {
-            "number": 42,
-            "head": {"sha": SHA},
-            "base": {"sha": "base-sha"},
-        }
-        with patch.object(
-            promote_commit,
-            "_api",
-            side_effect=[
-                {},
-                pull,
-                pull,
-                {
-                    "statuses": [
-                        {
-                            "context": "ci/woodpecker/validation-v2",
-                            "status": "success",
-                            "updated_at": "2026-10-12T00:00:00Z",
-                        },
-                        {
-                            "context": "policy/merge",
-                            "status": "success",
-                            "updated_at": "2026-10-12T00:00:00Z",
-                        },
-                    ]
-                },
-                {},
-            ],
-        ) as api:
-            promote_commit._auto_merge_pull("fixture-token", pull)
-        self.assertEqual(api.call_count, 5)
-        self.assertEqual(
-            api.call_args_list[0].args,
-            ("fixture-token", "/pulls/42/update?style=rebase"),
-        )
-        self.assertEqual(
-            api.call_args_list[-1].args,
-            ("fixture-token", "/pulls/42/merge"),
-        )
-        self.assertEqual(api.call_args_list[-1].kwargs["data"], {"Do": "merge"})
-
-    def test_auto_merge_waits_through_a_null_status_list(self) -> None:
-        pull = {"number": 42, "head": {"sha": SHA}, "base": {"sha": "base-sha"}}
-        success = {
+    @staticmethod
+    def statuses(validation: str, policy: str = "success") -> dict:
+        return {
             "statuses": [
                 {
                     "context": "ci/woodpecker/validation-v2",
-                    "status": "success",
+                    "status": validation,
                     "updated_at": "2026-10-12T00:00:00Z",
                 },
                 {
                     "context": "policy/merge",
-                    "status": "success",
+                    "status": policy,
                     "updated_at": "2026-10-12T00:00:00Z",
                 },
             ]
         }
-        with (
-            patch.object(
-                promote_commit,
-                "_api",
-                side_effect=[{}, pull, pull, {"statuses": None}, pull, success, {}],
-            ) as api,
-            patch.object(promote_commit.time, "sleep"),
-        ):
-            promote_commit._auto_merge_pull("fixture-token", pull)
-        self.assertEqual(api.call_args_list[-1].args[1], "/pulls/42/merge")
 
-    def test_auto_merge_refuses_when_the_merge_policy_fails(self) -> None:
-        pull = {"number": 42, "head": {"sha": SHA}, "base": {"sha": "base-sha"}}
-        statuses = {
-            "statuses": [
-                {
-                    "context": "ci/woodpecker/validation-v2",
-                    "status": "success",
-                    "updated_at": "1",
-                },
-                {"context": "policy/merge", "status": "failure", "updated_at": "1"},
-            ]
-        }
-        with (
-            patch.object(
-                promote_commit, "_api", side_effect=[{}, pull, pull, statuses]
-            ),
-            self.assertRaisesRegex(ValueError, "Required homelab validation failed"),
-        ):
-            promote_commit._auto_merge_pull("fixture-token", pull)
-
-    def test_auto_merge_rejects_a_failed_required_status(self) -> None:
-        pull = {
-            "number": 42,
-            "head": {"sha": SHA},
-            "base": {"sha": "base-sha"},
-        }
-        with (
-            patch.object(
-                promote_commit,
-                "_api",
-                side_effect=[
-                    {},
-                    pull,
-                    pull,
-                    {
-                        "statuses": [
-                            {
-                                "context": "ci/woodpecker/validation-v2",
-                                "status": "failure",
-                                "updated_at": "2026-10-12T00:00:00Z",
-                            }
-                        ]
-                    },
-                ],
-            ) as api,
-            self.assertRaisesRegex(ValueError, "validation failed"),
-        ):
-            promote_commit._auto_merge_pull("fixture-token", pull)
-        self.assertEqual(api.call_count, 4)
-
-    def test_auto_merge_rebases_when_main_advances_and_waits_for_new_status(
-        self,
-    ) -> None:
-        pull = {
-            "number": 42,
-            "head": {"sha": SHA},
-            "base": {"sha": "old-base"},
-        }
-        updated = {
-            "number": 42,
-            "head": {"sha": "rebased-sha"},
-            "base": {"sha": "new-base"},
-        }
-        advanced = {
-            "number": 42,
-            "head": {"sha": SHA},
-            "base": {"sha": "new-base"},
-        }
-        with (
-            patch.object(
-                promote_commit,
-                "_api",
-                side_effect=[
-                    {},
-                    pull,
-                    advanced,
-                    {},
-                    updated,
-                    updated,
-                    {
-                        "statuses": [
-                            {
-                                "context": promote_commit.REQUIRED_CONTEXT,
-                                "status": "success",
-                            },
-                            {"context": "policy/merge", "status": "success"},
-                        ]
-                    },
-                    {},
-                ],
-            ) as api,
-            patch.object(promote_commit.time, "sleep"),
-        ):
-            promote_commit._auto_merge_pull("fixture-token", pull)
+    def test_a_validated_pull_is_merged_in_one_pass(self) -> None:
+        pull = {"number": 42, "head": {"sha": SHA}}
+        with patch.object(
+            promote_commit,
+            "_api",
+            side_effect=[pull, self.statuses("success"), {}],
+        ) as api:
+            self.assertEqual(
+                promote_commit.advance_pull("fixture-token", pull), "merged"
+            )
         self.assertEqual(
-            api.call_args_list[3].args,
-            ("fixture-token", "/pulls/42/update?style=rebase"),
+            [call.args[1] for call in api.call_args_list],
+            ["/pulls/42", f"/commits/{SHA}/status", "/pulls/42/merge"],
         )
-        self.assertEqual(
-            api.call_args_list[-1].args,
-            ("fixture-token", "/pulls/42/merge"),
-        )
+        self.assertEqual(api.call_args_list[-1].kwargs["data"], {"Do": "merge"})
+
+    def test_running_or_unreported_checks_leave_the_pull_for_a_later_run(self) -> None:
+        pull = {"number": 42, "head": {"sha": SHA}}
+        for status in ({"statuses": None}, self.statuses("pending")):
+            with (
+                self.subTest(status=status),
+                patch.object(promote_commit, "_api", side_effect=[pull, status]) as api,
+            ):
+                self.assertEqual(
+                    promote_commit.advance_pull("fixture-token", pull), "pending"
+                )
+                self.assertEqual(api.call_count, 2)
+
+    def test_a_failed_required_check_is_an_error(self) -> None:
+        pull = {"number": 42, "head": {"sha": SHA}}
+        for status in (
+            self.statuses("failure"),
+            self.statuses("success", policy="failure"),
+        ):
+            with (
+                self.subTest(status=status),
+                patch.object(promote_commit, "_api", side_effect=[pull, status]),
+                self.assertRaisesRegex(
+                    ValueError, "Required homelab validation failed"
+                ),
+            ):
+                promote_commit.advance_pull("fixture-token", pull)
+
+    def test_an_outdated_head_is_rebased_or_reported(self) -> None:
+        pull = {"number": 42, "head": {"sha": SHA}}
+
+        def behind(*args, **kwargs):
+            raise promote_commit.urllib.error.HTTPError(
+                "url",
+                405,
+                "Method Not Allowed",
+                {},  # type: ignore[arg-type]
+                io.BytesIO(b"head branch is behind the base branch"),
+            )
+
+        for rebase, step in ((True, "pending"), (False, "behind")):
+            calls: list[str] = []
+
+            def api(token, path, *, data=None, method=None):
+                calls.append(path)
+                if path == "/pulls/42":
+                    return pull
+                if path.endswith("/status"):
+                    return self.statuses("success")
+                if path == "/pulls/42/merge":
+                    behind()
+                return {}
+
+            with self.subTest(rebase=rebase), patch.object(promote_commit, "_api", api):
+                self.assertEqual(
+                    promote_commit.advance_pull("fixture-token", pull, rebase=rebase),
+                    step,
+                )
+                self.assertEqual(
+                    "/pulls/42/update?style=rebase" in calls, rebase, calls
+                )
 
     def test_auto_promotion_lock_scope_rejects_unrelated_records(self) -> None:
         previous = {
