@@ -192,6 +192,16 @@ frontier agents on the user's subscriptions get the full language. Next
 optimisation if bakes grow slow: cache values that vary per frame but not per
 pixel at each call site.
 
+Stage pictures (2026-12-22): rupan found the published shows alike and
+unimpressive. Measured, one rig ran through most of Flashing Lights with only
+its palette changing, and the eight bars often moved as one. Two tool faults
+hid it: `check` and `preview` rendered four bars while Studio shows eight, and
+images showed raw values without the LEDs' 2.8 gamma, which removes most soft
+layers. Both are fixed, and `sim.mjs` renders contact sheets of a show in the
+real 3D room. *Flashing Lights* was rewritten from a treatment (one motif, one
+picture per section, each developing) and is the reference for the skill. The
+other six shows still use the old rig.
+
 ## Milestones and acceptance tests
 
 1. **Next — commission the dining strip.** The [player](../../scripts/music_score/player.mjs)
