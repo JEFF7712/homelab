@@ -805,7 +805,9 @@ class HeldChangeTest(unittest.TestCase):
             text=True,
         ).stdout
 
-    def publish(self, state: str, hours_ago: float, key: str) -> tuple[bool, list]:
+    def publish(
+        self, state: str, hours_ago: float, key: str, step: str = "pending"
+    ) -> tuple[bool, list]:
         import datetime
         import os
 
@@ -820,7 +822,12 @@ class HeldChangeTest(unittest.TestCase):
             if path.startswith("/pulls?"):
                 return [pull]
             if path.startswith("/git/commits/"):
-                return {"commit": {"message": f"title\n\nbody\n\nContent-Key: {key}"}}
+                return {
+                    "commit": {
+                        "message": f"title\n\nbody\n\nContent-Key: {key}",
+                        "committer": {"date": stamp.isoformat()},
+                    }
+                }
             return {
                 "statuses": [
                     {
@@ -852,13 +859,16 @@ class HeldChangeTest(unittest.TestCase):
                     "scripts.ci.promote_commit._required_contexts",
                     return_value=["ci/woodpecker/validation-v2"],
                 ),
-                patch("scripts.ci.promote_commit._auto_merge_pull"),
+                patch(
+                    "scripts.ci.promote_commit.advance_pull", return_value=step
+                ) as advance,
             ):
                 result = registry_advance.publish(
                     "t", self.BRANCH, "title", "body", ["a.yaml"]
                 )
         finally:
             os.chdir(previous)
+        self.advanced = advance.call_count
         return result, pushed
 
     def test_the_same_failed_content_is_held_and_the_tree_restored(self) -> None:
@@ -866,11 +876,20 @@ class HeldChangeTest(unittest.TestCase):
         self.assertEqual((self.root / "a.yaml").read_text(), "image: old\n")
         self.assertEqual(self.git("status", "--porcelain"), "")
 
+    def test_running_checks_are_left_to_finish_without_a_new_push(self) -> None:
+        for step in ("pending", "merged"):
+            with self.subTest(step):
+                result, pushed = self.publish("pending", 1, self.key, step)
+                self.assertEqual((result, pushed, self.advanced), (True, [], 1))
+                self.assertEqual((self.root / "a.yaml").read_text(), "image: old\n")
+                self.assertEqual(self.git("status", "--porcelain"), "")
+
     def test_it_is_retried_later_or_when_the_content_or_verdict_differs(self) -> None:
         for name, arguments in {
             "after the hold": ("failure", 7, self.key),
             "new content": ("failure", 1, "0" * 64),
-            "still running": ("pending", 1, self.key),
+            "stale while running": ("pending", 3, self.key),
+            "validated but behind main": ("success", 1, self.key, "behind"),
         }.items():
             with self.subTest(name):
                 self.git("reset", "-q", "--hard", "HEAD")

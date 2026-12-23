@@ -273,6 +273,12 @@ def run_operation(name: str, catalog: dict[str, Any]) -> None:
                     "Operation receipt expired; run new validation"
                 ) from error
         else:
+            if environment.get("CI_PIPELINE_EVENT") == "cron":
+                # A restarted schedule workflow finds its own receipt: the
+                # work is done and the replay still does not run, but the
+                # schedule is not red for it. Deployments keep the error.
+                print(f"{name} already completed for this validation; skipping")
+                return
             raise ValueError("Operation already completed for this validation")
         prerequisites = list(operation["needs"])
         if operation["prerequisite"] and operation["prerequisite"] not in prerequisites:

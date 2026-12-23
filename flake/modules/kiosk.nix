@@ -55,7 +55,12 @@ let
       --app="${bootUrl}"
   '';
   swayBrowser = pkgs.writeShellScript "sway-kiosk-browser" ''
-    export PATH="${lib.makeBinPath [ pkgs.coreutils ]}:$PATH"
+    export PATH="${
+      lib.makeBinPath [
+        pkgs.coreutils
+        pkgs.jq
+      ]
+    }:$PATH"
     set -- ${pkgs.sway}/bin/swaymsg ${kioskBrowser}
     ${builtins.readFile ./kiosk-sway-browser.sh}
   '';

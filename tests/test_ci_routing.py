@@ -674,8 +674,42 @@ class ValidationLaneTest(unittest.TestCase):
                 if mode == "application":
                     self.assertEqual(check.get("SKIP_FLAKE_CHECK"), "1")
                     self.assertNotIn("CI_UNIT_TESTS_EXTERNAL", check)
+                    self.assertEqual(check.get("CI_UNIT_TEST_JOBS"), "4")
                 else:
                     self.assertEqual(check.get("CI_UNIT_TESTS_EXTERNAL"), "1")
+
+    def test_scoped_python_lane_runs_the_suite_in_parallel(self) -> None:
+        environments = {}
+
+        def call(command, env=None, **kwargs):
+            environments[" ".join(command)] = env or {}
+            return 0
+
+        for modules in ((), ("tests.test_example",)):
+            with (
+                tempfile.TemporaryDirectory() as temporary,
+                contextlib.chdir(temporary),
+                # A scope inherited from an enclosing scoped lane, as when
+                # this suite itself runs in CI, must not leak into the lane.
+                patch.dict(
+                    os.environ,
+                    {"CI_JOB_ID": "test", "CI_SCOPED_TEST_MODULES": "tests.stale"},
+                ),
+                patch(
+                    "scripts.ci.validate.determine",
+                    return_value=Scope(
+                        "scoped", "test", checks=("python",), test_modules=modules
+                    ),
+                ),
+                patch("scripts.ci.validate.subprocess.call", side_effect=call),
+            ):
+                self.assertEqual(main(["repository"]), 0)
+            with self.subTest(modules=modules):
+                lane = environments["bash scripts/checks/python.sh"]
+                self.assertEqual(lane.get("CI_UNIT_TEST_JOBS"), "4")
+                self.assertEqual(
+                    lane.get("CI_SCOPED_TEST_MODULES"), " ".join(modules) or None
+                )
 
     def test_application_keeps_sandbox_tests_and_repository_validation(self) -> None:
         self.assertEqual(self.invoke("flake", "application"), (0, [], 1))
@@ -717,7 +751,11 @@ class ValidationLaneTest(unittest.TestCase):
 
 class PythonGateTest(unittest.TestCase):
     def run_gate(
-        self, external: str, pyright_status: int = 0, scoped_modules: str = ""
+        self,
+        external: str,
+        pyright_status: int = 0,
+        scoped_modules: str = "",
+        jobs: str = "",
     ) -> tuple[int, list[str]]:
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
@@ -743,6 +781,7 @@ class PythonGateTest(unittest.TestCase):
                 CI_UNIT_TESTS_EXTERNAL=external,
                 CI_SCOPED_TEST_MODULES=scoped_modules,
                 CI_TEST_REPORT="",
+                CI_UNIT_TEST_JOBS=jobs,
                 PYRIGHT_STATUS=str(pyright_status),
             )
             result = subprocess.run(
@@ -776,3 +815,23 @@ class PythonGateTest(unittest.TestCase):
         code, args = self.run_gate("0")
         self.assertEqual(code, 0)
         self.assertEqual(args, ["-m", "unittest", "discover", "-s", "tests", "-v"])
+
+    def test_ci_python_gate_runs_the_complete_suite_on_its_workers(self) -> None:
+        code, args = self.run_gate("0", jobs="4")
+        self.assertEqual(code, 0)
+        self.assertEqual(
+            args,
+            [
+                "-m",
+                "scripts.ci.tests",
+                "--jobs",
+                "4",
+                "--output",
+                "artifacts/ci/unit-tests.xml",
+            ],
+        )
+        # Named modules stay a direct run; partitioning stays with its lane.
+        _, args = self.run_gate("0", scoped_modules="tests.test_example", jobs="4")
+        self.assertEqual(args, ["-m", "unittest", "tests.test_example", "-v"])
+        _, args = self.run_gate("1", jobs="4")
+        self.assertIn("--nix-integration", args)

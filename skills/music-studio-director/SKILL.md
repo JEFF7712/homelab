@@ -55,29 +55,60 @@ only choose them. Work in `gitops/websites/music-studio` with Node 24 and set
 
 ## Compose
 
-The listener should see every instrument they hear. Shows that put a slow
-atmospheric field in front and instrument accents behind looked like the same
-thing over and over (rupan's verdict on the first Nights and Flashing Lights).
+Aim for a show someone would describe to a friend. The first eight shows gave
+every instrument a fixture and let it flash there; rupan found them
+interchangeable and unimpressive (2026-12-22), the voice drawn as a line on
+the bars most of all. `shows/flashing-lights.fx` is the reference for the
+method that replaced them. Copy the method, never its pictures.
 
-1. **Instruments first: build the rig.** For each section, list what plays
+**A. Write the treatment before any code.**
+
+- One motif tied to the song's most recognisable moment, that travels through
+  the room and develops on every return (reversed, colder, faster, last).
+- One stage picture per section, nameable in three words: a night drive, a
+  tide, two people drifting apart. Lyrics, cover, story and sound suggest
+  them. If two sections could swap pictures unnoticed, one needs a new idea.
+- In each picture, one lead gesture and what changes between its first and
+  last bar (`cp`): a tide rises, a gap widens, a city speeds up. Nothing holds
+  still for eight bars without a reason.
+- Where the room is dark, where it is one solid colour, where it peaks.
+
+Instruments then animate the picture (the clap swaps the columns, the kick
+swells the sea). They are not each owed a fixture of their own.
+
+**B. Compose for a room, not a screen.**
+
+- Walls and ceiling lit by the strips are most of what is seen. Whole bars,
+  whole fixtures and solid fields read; lines a few pixels wide, sparkles and
+  soft beds vanish. Eight bars side by side make a coarse picture: horizons,
+  skylines, blocks and columns work.
+- Give facing walls different, saturated colours. Many layers screened
+  together turn to pastel: at a climax use one bold field, not every layer.
+- LEDs emit value^2.8, so 0.5 gives 14% of the light. Compose in linear light
+  and encode once per clip:
+  `const led = (c) => pow(clamp(c), 1 / 2.8);`, with colours written as
+  linear RGB (`[1, 0.13, 0]` orange, `[0.24, 0.01, 1]` violet).
+- Do not use `contour` for the voice. Let singing breathe through a whole
+  shape (a figure, a colour, the width of a gap), or let the words place
+  events on the beat grid.
+
+**C. Look at it in the 3D room** (`sim.mjs`, below) before judging it.
+
+The numbered notes below are the craft for animating a picture with the music.
+
+1. **Know what plays.** For each section, list what plays
    (the document's stem columns and events: kick, snare, hat, bass, vocal,
-   other, plus guitar, piano and note events when present). Give every audible
-   instrument a home and a gesture that is always visible while it plays and
-   scaled by its own loudness or hit strength. One possible mapping (do not
-   default to it; see 5):
+   other, plus guitar, piano and note events when present) and choose which
+   of them move the section's picture. Library gestures to borrow from (do not
+   assemble a show out of them):
    - kick: `punch` on the counter and dining strip (the floor)
    - snare or clap: `slap` on the bars
    - hats: `sparkle` on the windows
    - bass: `bassline` along the counter
    - guitar, keys, synth riffs: `riff` (or `melody` with a pitch signal) on
      the window and dining rails, `trail(...)` for tails
-   - voice: `contour(col, "vocals.pitch", lo, hi)` across the bars: the
-     last second or so of melody drawn bar by bar, newest on the right, over
-     the singer's range in MIDI (the Instrumentation section lists it per
-     section)
-   These layers carry the brightness. When the arrangement changes (an
-   instrument enters, drops out, switches pattern) the rig changes with it,
-   and that is where most of the variety comes from.
+   When the arrangement changes (an instrument enters, drops out, switches
+   pattern) the picture should answer.
    Events version 2 separate guitar, piano and `remainder` (strings, synths,
    pads) from `other`, and add note starts (`bass_note`, `guitar_note`,
    `piano_note`, `other_note`) and pitch signals (`bass.pitch`,
@@ -196,6 +227,17 @@ node production.mjs preview "$work/show.json" > "$work/overview.png"
 node production.mjs clip "$work/show.json" FROM_S TO_S 12 8 > "$work/drop.png"
 node production.mjs measure "$work/show.json" FROM_S TO_S [--without "Clip name"]
 ```
+
+Then render the moments that matter in the real 3D room, as rupan sees them:
+
+```sh
+ROOM=~/music-studio/room.json PLAYWRIGHT=... CHROME=... \
+  node sim.mjs "$work/show.json" "$work/room.jpg" Bars,Lounge 12,22.6,57,168 0 0 4 480
+```
+
+It takes about six seconds a frame. Look at one frame per section side by
+side: each should be recognisable as its own picture, and the climax should
+be the strongest. A few dense frames through the motif show whether it reads.
 
 `check` bakes the show and reports warnings (dim passages, a low peak, no dark
 moment, peaks barely brighter than the rest, too much white, more than three

@@ -143,7 +143,62 @@ spec:
               memory: 192Mi
             limits:
               memory: 1Gi
+        # Two-minute RomM reconciliation (docs/runbooks/games.md). A sidecar
+        # shares Questarr's NFS client, which its SQLite WAL readers need,
+        # without the 720 pods a day a */2 CronJob created. It reuses
+        # Questarr's encrypted token and import root; no extra credentials.
+        - name: romm-rescan
+          image: registry.rupan.dev/upstream/ghcr.io/doezer/questarr@sha256:17a733e62640075fec9e53806b82fcb21b0fd3b02383cdd8e7e800e760a96be8  # yamllint disable-line rule:line-length
+          command:
+            - sh
+            - -c
+            - >-
+              trap 'exit 0' TERM;
+              while :; do
+              timeout 110 node /scripts/questarr-romm-rescan.mjs || echo "rescan failed: $?" >&2;
+              sleep 120 & wait $!;
+              done
+          workingDir: /tmp
+          env:
+            - name: SQLITE_DB_PATH
+              value: /app/data/sqlite.db
+            - name: HOME
+              value: /tmp
+            - name: ROMM_IMPORT_ROOT
+              value: /data/games/pc
+            # Match RomM's Git-managed scanning exclusions.
+            - name: EXCLUDED_PLATFORMS
+              value: '["PC","Linux","Mac","Windows","win","linux","mac",".*"]'
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 911
+            runAsGroup: 1001
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: data
+              mountPath: /app/data
+            - name: media
+              mountPath: /data
+            - name: rescan-script
+              mountPath: /scripts
+              readOnly: true
+            - name: rescan-tmp
+              mountPath: /tmp
       volumes:
+        - name: rescan-script
+          configMap:
+            name: questarr-romm-rescan
+        - name: rescan-tmp
+          emptyDir: {}
         - name: data
           persistentVolumeClaim:
             claimName: questarr-data

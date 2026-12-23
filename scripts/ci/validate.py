@@ -30,6 +30,12 @@ def matrix_checks() -> int:
     return 0
 
 
+# Unit test workers for a lane that runs the whole suite outside the Nix
+# sandbox. The modules that evaluate the flake peak near 0.8 GB each, so four
+# stay well inside the 8 GiB job container beside pyright.
+UNIT_TEST_JOBS = "4"
+
+
 def _scoped_commands(scope: Scope) -> list[tuple[list[str], dict[str, str] | None]]:
     commands: list[tuple[list[str], dict[str, str] | None]] = []
     provisioned = False
@@ -38,9 +44,9 @@ def _scoped_commands(scope: Scope) -> list[tuple[list[str], dict[str, str] | Non
         if kind == "agent":
             commands.append((["bash", "scripts/checks/agent-workflows.sh"], None))
         elif kind == "python":
-            env = None
+            env = {"CI_UNIT_TEST_JOBS": UNIT_TEST_JOBS}
             if scope.test_modules:
-                env = {"CI_SCOPED_TEST_MODULES": " ".join(scope.test_modules)}
+                env["CI_SCOPED_TEST_MODULES"] = " ".join(scope.test_modules)
             commands.append((["bash", "scripts/checks/python.sh"], env))
         elif kind == "registry":
             commands.append((["bash", "scripts/checks/registry.sh"], None))
@@ -72,6 +78,9 @@ def _repository_scoped(scope: Scope) -> int:
         # Scoped lanes run their own tests; the full-gate partition flag
         # would otherwise shrink python.sh to the Nix-integration subset.
         env.pop("CI_UNIT_TESTS_EXTERNAL", None)
+        # Each lane states its own module scope; an inherited one (this code
+        # running inside another scoped lane) would shrink a full suite.
+        env.pop("CI_SCOPED_TEST_MODULES", None)
         if extra_env:
             env.update(extra_env)
         print(f"CI scoped: {' '.join(command)}", flush=True)
@@ -156,6 +165,7 @@ def main(argv: list[str] | None = None) -> int:
             # the flake check ran no unit tests at all, and two such changes
             # (0ecf9c30, 067a9dc2) merged with tests that read them failing.
             env["SKIP_FLAKE_CHECK"] = "1"
+            env["CI_UNIT_TEST_JOBS"] = UNIT_TEST_JOBS
             del env["CI_UNIT_TESTS_EXTERNAL"]
         return subprocess.call(["just", "check"], env=env)
     code = build_report(args.flake, Path("artifacts/ci/tests.xml"))
