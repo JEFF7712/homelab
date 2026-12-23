@@ -78,6 +78,9 @@ def _repository_scoped(scope: Scope) -> int:
         # Scoped lanes run their own tests; the full-gate partition flag
         # would otherwise shrink python.sh to the Nix-integration subset.
         env.pop("CI_UNIT_TESTS_EXTERNAL", None)
+        # Each lane states its own module scope; an inherited one (this code
+        # running inside another scoped lane) would shrink a full suite.
+        env.pop("CI_SCOPED_TEST_MODULES", None)
         if extra_env:
             env.update(extra_env)
         print(f"CI scoped: {' '.join(command)}", flush=True)

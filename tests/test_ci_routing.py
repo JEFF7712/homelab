@@ -689,7 +689,12 @@ class ValidationLaneTest(unittest.TestCase):
             with (
                 tempfile.TemporaryDirectory() as temporary,
                 contextlib.chdir(temporary),
-                patch.dict(os.environ, {"CI_JOB_ID": "test"}),
+                # A scope inherited from an enclosing scoped lane, as when
+                # this suite itself runs in CI, must not leak into the lane.
+                patch.dict(
+                    os.environ,
+                    {"CI_JOB_ID": "test", "CI_SCOPED_TEST_MODULES": "tests.stale"},
+                ),
                 patch(
                     "scripts.ci.validate.determine",
                     return_value=Scope(
