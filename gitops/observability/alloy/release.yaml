@@ -35,13 +35,33 @@ spec:
             level = "info"
           }
 
-          loki.source.kubernetes "pods" {
-            targets    = discovery.relabel.pod_logs.output
-            forward_to = [loki.write.local.receiver]
-          }
-
+          // Each DaemonSet pod tails only its own node's container log files.
+          // Streaming logs through the API server for every pod in the
+          // cluster made all five pods ship every line, five times over.
           discovery.kubernetes "pods" {
             role = "pod"
+
+            selectors {
+              role  = "pod"
+              field = "spec.nodeName=" + sys.env("K8S_NODE_NAME")
+            }
+          }
+
+          local.file_match "pod_logs" {
+            path_targets = discovery.relabel.pod_logs.output
+          }
+
+          // Start new files at their end so the first rollout does not
+          // replay every retained log file into Loki.
+          loki.source.file "pods" {
+            targets       = local.file_match.pod_logs.targets
+            forward_to    = [loki.process.pod_logs.receiver]
+            tail_from_end = true
+          }
+
+          loki.process "pod_logs" {
+            stage.cri {}
+            forward_to = [loki.write.local.receiver]
           }
 
           discovery.relabel "pod_logs" {
@@ -60,6 +80,13 @@ spec:
             rule {
               source_labels = ["__meta_kubernetes_pod_container_name"]
               target_label  = "container"
+            }
+
+            rule {
+              source_labels = ["__meta_kubernetes_pod_uid", "__meta_kubernetes_pod_container_name"]
+              separator     = "/"
+              target_label  = "__path__"
+              replacement   = "/var/log/pods/*$1/*.log"
             }
           }
 
