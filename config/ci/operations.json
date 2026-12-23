@@ -1901,9 +1901,6 @@
       "rc=0; python -m scripts.home_assistant diff --instance homelab-01 || rc=$?; test \"$rc\" -le 1"
     ],
     "environment": {
-      "HASS_TOKEN": {
-        "from_secret": "hass_token"
-      },
       "TF_HTTP_USERNAME": "plan",
       "TF_HTTP_PASSWORD": {
         "from_secret": "state_plan_password"
@@ -1945,9 +1942,6 @@
       "rc=0; python -m scripts.home_assistant verify --instance homelab-01 --json > artifacts/home-assistant/drift.json || rc=$?; cat artifacts/home-assistant/drift.json; if [ \"$rc\" -ne 0 ]; then python -m scripts.ci.notify home-assistant-drift artifacts/home-assistant/drift.json || true; fi; exit \"$rc\""
     ],
     "environment": {
-      "HASS_TOKEN": {
-        "from_secret": "hass_token"
-      },
       "TF_HTTP_USERNAME": "plan",
       "TF_HTTP_PASSWORD": {
         "from_secret": "state_plan_password"
@@ -1997,9 +1991,6 @@
       "python -m scripts.home_assistant verify --instance homelab-01 --checkpoint"
     ],
     "environment": {
-      "HASS_TOKEN": {
-        "from_secret": "hass_token"
-      },
       "TF_HTTP_USERNAME": "deploy",
       "TF_HTTP_PASSWORD": {
         "from_secret": "state_deploy_password"
@@ -2041,9 +2032,6 @@
       "python -m scripts.home_assistant plan --instance homelab-01 --select dashboard/bedroom-lights --json"
     ],
     "environment": {
-      "HASS_TOKEN": {
-        "from_secret": "hass_token"
-      },
       "TF_HTTP_USERNAME": "plan",
       "TF_HTTP_PASSWORD": {
         "from_secret": "state_plan_password"
@@ -2087,9 +2075,6 @@
       "python -m scripts.home_assistant diff --instance homelab-01 --select dashboard/bedroom-lights"
     ],
     "environment": {
-      "HASS_TOKEN": {
-        "from_secret": "hass_token"
-      },
       "TF_HTTP_USERNAME": "deploy",
       "TF_HTTP_PASSWORD": {
         "from_secret": "state_deploy_password"
