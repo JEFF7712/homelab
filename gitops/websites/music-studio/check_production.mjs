@@ -43,15 +43,18 @@ test("revise an existing cue while preserving its clock, siblings and recording 
     assert.throws(() => revise(source, bad));
 });
 
-test("preview is a lossless time slice of the same fixture data used by playback", () => {
+// Images show LED values (gamma 2.8) as a screen (gamma 2.2) must draw them.
+const seen = (rgb) => Array.from(rgb, (v) => Math.round(255 * (v / 255) ** (2.8 / 2.2)));
+
+test("preview is a gamma-correct time slice of the same fixture data used by playback", () => {
   const png = preview(bundle, 130, 134);
   assert.equal(png.readUInt32BE(16), 1024);
   const raw = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
-  const { rgb } = compile(timeline, score).frame(132);
+  const rgb = seen(compile(timeline, score, 8).frame(132).rgb);
   const pixel = (x, y) =>
     raw.subarray(y * 3073 + 1 + x * 3, y * 3073 + 4 + x * 3);
   assert.deepEqual([...pixel(512, 12)], [...rgb.slice(0, 3)]);
-  const last = 12 + 641 + 7 * 3 - 1;
+  const last = 12 + 881 + 11 * 3 - 1;
   assert.deepEqual([...pixel(512, last)], [...rgb.slice(-3)]);
   assert.throws(() => preview(bundle, -1, 3));
 });
@@ -151,14 +154,14 @@ test("clip frames show the room plan at the rendered values and mark cue starts"
   const raw = inflateSync(png.subarray(41, 41 + png.readUInt32BE(33)));
   const red = (x, y) => raw[y * (1 + 3 * width) + 1 + 3 * x];
   // Brightest LED red in each tile, skipping the cue edge and time bar.
-  const show = compile(timeline, score);
+  const show = compile(timeline, score, 8);
   for (let f = 0; f < 8; f++) {
     const ox = (f % 4) * 300,
       oy = Math.floor(f / 4) * 240;
     let high = 0;
     for (let y = 3; y < 226; y++)
       for (let x = 0; x < 300; x++) high = Math.max(high, red(ox + x, oy + y));
-    const { rgb } = show.frame(186 + (4 * f) / 7);
+    const rgb = seen(show.frame(186 + (4 * f) / 7).rgb);
     let expected = 30;
     for (let j = 0; j < rgb.length; j += 3)
       expected = Math.max(expected, rgb[j]);

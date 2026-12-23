@@ -137,6 +137,10 @@
   const EYE_GAP = 12;
   const GAZE_X = 10; // max horizontal gaze offset (Cozmo uses 10px on 128 wide)
   const GAZE_Y = 5;  // vertical gaze damped, like Cozmo's Y_FACTOR
+  // Both canvases draw at most 30 fps: a full-screen redraw on every 60 Hz
+  // vsync kept Chromium and Sway near a core between them on the kiosk.
+  // The 2 ms slack lets every second 60 Hz vsync through despite jitter.
+  const MIN_FRAME_S = 1 / 30 - 0.002;
 
   // Lid angles are magnitudes in degrees; the left eye mirrors them
   // (Cozmo anger: left upper -30, right upper +30).
@@ -183,7 +187,11 @@
     let W = 0, H = 0;
     let fillColor = '#00f0ff';
     let glowColor = 'rgba(0, 240, 255, 0.45)';
-    let vigGrad = null;
+    // Scanlines and vignette never change between resizes, so they are
+    // painted once into this canvas and composited with one drawImage.
+    let overlay = null;
+    // Set when the next frame must draw even if no parameter moved.
+    let dirty = true;
 
     const cur = { cx: 0, cy: 0, sx: 1, sy: 1,
       upperY: 0, upperAngle: 0, upperBend: 0,
@@ -210,6 +218,7 @@
       const glow = (cs.getPropertyValue('--primary-glow') || '').trim();
       if (fill) fillColor = fill;
       if (glow) glowColor = glow;
+      dirty = true;
     }
 
     function resize() {
@@ -220,11 +229,25 @@
       canvas.width = Math.max(1, Math.round(W * dpr));
       canvas.height = Math.max(1, Math.round(H * dpr));
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-      // Cache the vignette for this size (old-display feel, rebuilt on resize)
-      vigGrad = ctx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35,
+      // Old-hardware display feel: scanlines (invisible over black, darken
+      // the lit shapes) plus a vignette, rebuilt for each size.
+      overlay = document.createElement('canvas');
+      overlay.width = canvas.width;
+      overlay.height = canvas.height;
+      const octx = overlay.getContext('2d');
+      octx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      const u = Math.min(W, H) / 100;
+      octx.fillStyle = 'rgba(0,0,0,0.28)';
+      const pitch = Math.max(3, u * 0.45);
+      const lineH = Math.max(1, pitch * 0.35);
+      for (let y = 0; y < H; y += pitch) octx.fillRect(0, y, W, lineH);
+      const vigGrad = octx.createRadialGradient(W / 2, H / 2, Math.min(W, H) * 0.35,
         W / 2, H / 2, Math.max(W, H) * 0.75);
       vigGrad.addColorStop(0, 'rgba(0,0,0,0)');
       vigGrad.addColorStop(1, 'rgba(0,0,0,0.32)');
+      octx.fillStyle = vigGrad;
+      octx.fillRect(0, 0, W, H);
+      dirty = true;
     }
 
     function setExpression(state) {
@@ -248,6 +271,7 @@
       }
       nextLookAt = 0;
       nextBlinkAt = 0;
+      dirty = true;
     }
 
     function pickLookTarget(now) {
@@ -304,9 +328,18 @@
         }
       }
       const k = function (rate) { return 1 - Math.exp(-rate * dt); };
+      let moving = false;
       for (const key of Object.keys(PARAM_RATES)) {
-        cur[key] += (tgt[key] - cur[key]) * k(PARAM_RATES[key]);
+        const step = (tgt[key] - cur[key]) * k(PARAM_RATES[key]);
+        cur[key] += step;
+        if (Math.abs(tgt[key] - cur[key]) > 1e-3) moving = true;
       }
+      // A settled face between saccades and blinks, and the black music
+      // backdrop, are identical frame to frame: keep the last one.
+      const animated = moving || blinkStart >= 0 ||
+        (exprName !== 'music' && (bounce || pulse));
+      if (!animated && !dirty) return;
+      dirty = animated;
       render(now);
     }
 
@@ -403,17 +436,8 @@
           upperY: cur.upperY + cur.rUpperA, upperAngle: cur.upperAngle, upperBend: cur.upperBend,
           lowerY: cur.lowerY + cur.rLowerA, lowerAngle: cur.lowerAngle, lowerBend: cur.lowerBend
         });
-      } // end non-music eye branch; scanlines apply to both modes
-      // Old-hardware display feel: scanlines (invisible over black, darken
-      // the lit shapes) plus a cached vignette.
-      ctx.fillStyle = 'rgba(0,0,0,0.28)';
-      const pitch = Math.max(3, u * 0.45);
-      const lineH = Math.max(1, pitch * 0.35);
-      for (let y = 0; y < H; y += pitch) ctx.fillRect(0, y, W, lineH);
-      if (vigGrad) {
-        ctx.fillStyle = vigGrad;
-        ctx.fillRect(0, 0, W, H);
-      }
+      } // end non-music eye branch; the overlay applies to both modes
+      if (overlay) ctx.drawImage(overlay, 0, 0, W, H);
     }
 
     let lastT = 0;
@@ -421,6 +445,7 @@
       if (!rafStarted) return;
       requestAnimationFrame(loop);
       const now = tms / 1000;
+      if (lastT && now - lastT < MIN_FRAME_S) return;
       const dt = Math.min(0.05, lastT ? now - lastT : 0.016);
       lastT = now;
       frame(now, dt);
@@ -472,6 +497,11 @@
     let liveBars = null;
     let liveAt = 0;
     let smooth = [];
+    // Per-frame bar easing tuned at 60 fps (0.6 rise, 0.25 fall), applied
+    // twice per drawn frame now that drawing runs at 30 fps.
+    const RISE = 1 - Math.pow(1 - 0.6, 2);
+    const FALL = 1 - Math.pow(1 - 0.25, 2);
+    let lastDrawS = 0;
 
     // Parse one spectrum SSE payload ({"bars":[...], "max":N} or a bare
     // array) into 0..1 levels. Returns null on any malformed payload.
@@ -652,7 +682,7 @@
         for (let i = 0; i < nBars; i++) {
           const src = live[Math.min(live.length - 1, Math.floor(i * live.length / nBars))];
           const prev = (typeof smooth[i] === 'number') ? smooth[i] : src;
-          smooth[i] = prev + (src - prev) * (src > prev ? 0.6 : 0.25);
+          smooth[i] = prev + (src - prev) * (src > prev ? RISE : FALL);
           const bh = Math.max(2, H * smooth[i]);
           ctx.fillRect(i * step + (step - barW) / 2, H - bh, barW, bh);
         }
@@ -672,7 +702,10 @@
         running = false;
         return;
       }
-      drawFrame(tms / 1000);
+      const now = tms / 1000;
+      if (lastDrawS && now - lastDrawS < MIN_FRAME_S) return;
+      lastDrawS = now;
+      drawFrame(now);
     }
 
     function start() {

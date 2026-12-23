@@ -79,13 +79,15 @@ spec:
                     chmod +x /usr/local/bin/go-librespot
           # Steady playback reaches ~1.5Gi; 2Gi was OOM-killed four times
           # between 2026-11-15 and 2026-11-17 (MA plus its AirPlay children).
+          # By 2026-12-22 it sat at ~2.9Gi for days, 96% of the old 3Gi
+          # limit, so the request now reserves what it really holds.
           resources:
             requests:
               cpu: 250m
-              memory: 1Gi
+              memory: 3Gi
             limits:
               cpu: "2"
-              memory: 3Gi
+              memory: 4Gi
           volumeMounts:
             - name: player-recovery
               mountPath: /opt/homelab

@@ -524,9 +524,12 @@ to add or replace a controller.
 #### Preset library
 
 `library` in `config/wled/controllers.json` gives every controller the same
-named looks under the same IDs (10-22): Sunset, Sunrise, Bedtime, Night
-Light, Relax, Bright, Movie, Party, Pink, and the matrix themes Vinyl,
-Clock, Fireworks and Arcade. Each is written once and applied to every
+named looks under the same IDs (10-24): the time-of-day looks Evening
+(10), Golden Hour (23) and Wind Down (24), Sunrise, Bedtime, Night Light,
+Relax, Bright, Movie, Party, Pink, and the matrix themes Vinyl, Clock,
+Fireworks and Arcade. Evening replaced Sunset on 2026-12-22: WLED's Sunset
+palette runs into magenta, purple and blue, which turned the rooms purple
+all evening. Each is written once and applied to every
 segment the controller lists in `segments` (the living room strip has two);
 `apply` saves missing or changed ones and the weekly check reports drift.
 Home Assistant picks them by name through each strip's preset select
@@ -542,9 +545,14 @@ Users of the library:
 - Scenes: the bedroom scenes (Bright, Movie, Night Light, Party, Pink,
   Relax) and the living room Movie scene set their strip's preset; the shared
   Party script sets Party on all shared strips.
-- `script.evening_strips`: the lighting director's evening switch-on
-  (sunset, or arriving after dark) gives each strip it lit the Sunset look,
-  unless that room's Music Mode is on.
+- `script.evening_strips`, run by the lighting director, unless that
+  room's Music Mode is on: 45 minutes before sunset, with someone home, it
+  lights the strips with Golden Hour (slow amber Noise Pal on Orangery); the
+  evening switch-on (sunset, or arriving after dark) gives each strip it lit
+  Evening (solid bright warm white), or Wind Down after 22:30; at 22:30
+  strips still on Golden Hour or Evening move to Wind Down (a soft amber
+  Candle Multi flicker, matching the bulbs' sleep mode). Golden Hour and
+  Wind Down skip strips showing a look picked by hand or by a scene.
 - The bedroom wake-up fade starts the Sunrise preset (WLED's Sunrise effect,
   speed 20 = 20 minutes) instead of ramping the strip like a lamp.
 - `script.bedroom_bedtime_nudge`: the phone bedtime reminder breathes the
@@ -554,7 +562,7 @@ Users of the library:
   on, the bedroom strip follows `sensor.bedroom_matrix_active_mode` (published
   by the matrix, see `services/led-matrix/DEPLOYMENT.md`): Spotify gives Vinyl,
   Clock & Weather gives Clock, Fireworks gives Fireworks, and Arcade or AI
-  Arcade give Arcade. It replaces only Sunset or another theme, so a look
+  Arcade give Arcade. It replaces only a time-of-day look or another theme, so a look
   picked by hand or by a scene stays.
 
 The bedroom strip left Adaptive Lighting on 2026-11-30: its interval

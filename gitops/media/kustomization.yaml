@@ -23,7 +23,6 @@ resources:
   - frontend.yaml
   - recommender.yaml
   - games.yaml
-  - questarr-romm-rescan.yaml
   - clamav.yaml
   - song-timeline.yaml
   - musicir-lab.yaml

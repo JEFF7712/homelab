@@ -34,7 +34,7 @@
     "ota.same-subnet": true
   },
   "library": {
-    "10": {"n": "Sunset", "on": true, "bri": 150, "transition": 10, "seg": {"fx": 67, "pal": 13, "sx": 40, "ix": 128}},
+    "10": {"n": "Evening", "on": true, "bri": 255, "transition": 10, "seg": {"fx": 0, "pal": 0, "sx": 128, "ix": 128, "col": [[255, 220, 180]]}},
     "11": {"n": "Sunrise", "on": true, "bri": 255, "transition": 10, "seg": {"fx": 104, "pal": 0, "sx": 20, "ix": 128}},
     "12": {"n": "Bedtime", "on": true, "bri": 90, "transition": 10, "seg": {"fx": 2, "pal": 0, "sx": 40, "ix": 128, "col": [[255, 70, 10]]}},
     "13": {"n": "Night Light", "on": true, "bri": 12, "transition": 10, "seg": {"fx": 0, "pal": 0, "sx": 128, "ix": 128, "col": [[255, 60, 0]]}},
@@ -46,7 +46,9 @@
     "19": {"n": "Vinyl", "on": true, "bri": 120, "transition": 10, "seg": {"fx": 110, "pal": 47, "sx": 60, "ix": 128}},
     "20": {"n": "Clock", "on": true, "bri": 70, "transition": 10, "seg": {"fx": 101, "pal": 0, "sx": 128, "ix": 128}},
     "21": {"n": "Fireworks", "on": true, "bri": 200, "transition": 10, "seg": {"fx": 42, "pal": 6, "sx": 128, "ix": 128}},
-    "22": {"n": "Arcade", "on": true, "bri": 180, "transition": 10, "seg": {"fx": 8, "pal": 56, "sx": 120, "ix": 128}}
+    "22": {"n": "Arcade", "on": true, "bri": 180, "transition": 10, "seg": {"fx": 8, "pal": 56, "sx": 120, "ix": 128}},
+    "23": {"n": "Golden Hour", "on": true, "bri": 170, "transition": 10, "seg": {"fx": 107, "pal": 47, "sx": 30, "ix": 100}},
+    "24": {"n": "Wind Down", "on": true, "bri": 110, "transition": 10, "seg": {"fx": 102, "pal": 0, "sx": 50, "ix": 80, "col": [[255, 176, 80]]}}
   },
   "controllers": {
     "living-room": {
