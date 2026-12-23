@@ -479,9 +479,16 @@ validation of the commit is still running, a schedule runs only its ungated
 watchdog and defers the rest to its next run rather than starting a second
 full validation beside it. When the previous run
 of the same schedule (Woodpecker records the cron name as the sender) is
-still pending or running, the new run emits only a failing
-`schedule-overlap` workflow: the schedule outlives its interval and needs
-attention, and the repository monitor alerts on it. A run created more than
+still pending or running, the new run emits only a `schedule-overlap`
+workflow. It passes while the earlier run is younger than an hour
+(`STUCK_SCHEDULE_SECONDS`): that run does the work, and until 2026-12-22 a
+red skip every 15 minutes made about 80% of schedule runs fail. Once the
+earlier run is an hour old the skip fails, because the schedule is stuck,
+and the repository monitor alerts on it. Schedules look for main's
+validation among main's own pipelines of the last day
+(`main_pipelines`), not the 50 newest of every branch, which a Renovate
+burst had filled so that `fleet-reboot` queued its own full validation and
+missed its window. A run created more than
 six hours earlier (`STRANDED_SCHEDULE_SECONDS`) does not count: an agent
 restart, such as homelab-04 switching itself, kills the job but leaves the
 pipeline marked running, and on 2026-11-21 such a run failed every later
