@@ -232,6 +232,27 @@ spec:
           - action: drop
             sourceLabels: [__name__]
             regex: '(apiserver|etcd|scheduler)_.*'
+          # No rule or dashboard reads it (2026-12-23); 3.7k series.
+          - action: drop
+            sourceLabels: [__name__]
+            regex: prober_probe_duration_seconds_bucket
+    kubeApiServer:
+      serviceMonitor:
+        metricRelabelings:
+          # The chart's two default bucket filters, kept because Helm
+          # replaces lists rather than appending to them.
+          - action: drop
+            sourceLabels: [__name__, le]
+            regex: '(etcd_request|apiserver_request_slo|apiserver_request_sli|apiserver_request)_duration_seconds_bucket;(0\.15|0\.2|0\.3|0\.35|0\.4|0\.45|0\.6|0\.7|0\.8|0\.9|1\.25|1\.5|1\.75|2|3|3\.5|4|4\.5|6|7|8|9|15|20|40|45|50)(\.0)?'  # yamllint disable-line rule:line-length
+          - action: drop
+            sourceLabels: [__name__, le]
+            regex: 'apiserver_watch_events_dispatch_duration_seconds_bucket;(0\.0005|0\.005|0\.025|0\.05|0\.25|0\.5|2\.5)'  # yamllint disable-line rule:line-length
+          # Histograms no rule or dashboard reads (checked 2026-12-23), about
+          # 43k series, a fifth of the TSDB. The SLO rules use
+          # apiserver_request_sli_duration_seconds, which stays.
+          - action: drop
+            sourceLabels: [__name__]
+            regex: '(apiserver_request_duration_seconds|etcd_request_duration_seconds|apiserver_request_body_size_bytes|apiserver_watch_list_duration_seconds|apiserver_watch_cache_read_wait_seconds|apiserver_response_sizes|workqueue_work_duration_seconds)_bucket'  # yamllint disable-line rule:line-length
     kubeControllerManager:
       enabled: false
     kubeScheduler:
