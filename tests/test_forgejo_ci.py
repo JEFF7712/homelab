@@ -35,6 +35,7 @@ from scripts.ci.operation import main as operation_main
 from scripts.ci.platform_backup import snapshot_database
 from scripts.ci.policy import (
     DEPLOY_AUTHORS,
+    MAIN_PIPELINE_PAGES,
     SCHEDULES,
     STRANDED_SCHEDULE_SECONDS,
     VALIDATION,
@@ -46,8 +47,10 @@ from scripts.ci.policy import (
     find_reusable_validation,
     grant_approved,
     held_schedule_targets,
+    main_pipelines,
     resolve_configuration,
     schedule_state,
+    schedule_stuck,
     scheduled_target_allowed,
     verify_request,
 )
@@ -708,7 +711,64 @@ class PolicyTest(unittest.TestCase):
             [item["name"] for item in overlap["configs"]], ["schedule-overlap.yaml"]
         )
         step = yaml.safe_load(overlap["configs"][0]["data"])["steps"][0]
+        # A skipped overlap passes: the run still going does the work.
+        self.assertNotIn("exit 1", step["commands"])
+        stuck = configuration(
+            self.request,
+            self.catalog,
+            current=SHA,
+            schedule_overlap=True,
+            schedule_stuck=True,
+        )
+        step = yaml.safe_load(stuck["configs"][0]["data"])["steps"][0]
         self.assertEqual(step["commands"][-1], "exit 1")
+
+    def test_only_an_hour_old_overlapping_run_is_stuck(self) -> None:
+        request = {"pipeline": {"cron": "promote", "number": 9, "event": "cron"}}
+        now = 100_000
+
+        def run(age: int, **fields: Any) -> dict[str, Any]:
+            item = {
+                "event": "cron",
+                "sender": "promote",
+                "status": "running",
+                "number": 8,
+                "created": now - age,
+            }
+            return item | fields
+
+        self.assertFalse(schedule_stuck(request, [run(1200)], now))
+        self.assertTrue(schedule_stuck(request, [run(3600)], now))
+        for other in (
+            run(4000, sender="maintenance"),
+            run(4000, status="success"),
+            run(4000, number=9),
+            run(STRANDED_SCHEDULE_SECONDS + 1),
+        ):
+            self.assertFalse(schedule_stuck(request, [other], now), other)
+
+    def test_schedules_read_main_pipelines_past_a_branch_burst(self) -> None:
+        """fleet-reboot ran 74 minutes late on 2026-12-22: 52 Renovate pipelines
+        hid main's validated push from the 50 newest of every branch."""
+        urls: list[str] = []
+
+        def get(url: str) -> list[dict]:
+            urls.append(url)
+            page = int(url.rpartition("&page=")[2])
+            return [
+                {"number": page * 100 + index} for index in range(50 if page < 3 else 7)
+            ]
+
+        now = 1_798_000_000
+        pipelines = main_pipelines(get, now)
+        self.assertEqual(len(pipelines), 107)
+        self.assertEqual(len(urls), 3)
+        for url in urls:
+            self.assertIn("branch=main", url)
+            self.assertIn("event=push,manual,cron", url)
+            self.assertIn("after=2026-12-22T04:26:40Z", url)
+        endless = main_pipelines(lambda url: [{}] * 50, now)
+        self.assertEqual(len(endless), 50 * MAIN_PIPELINE_PAGES)
 
     def test_schedule_state_reads_sender_and_validation(self) -> None:
         request = {
