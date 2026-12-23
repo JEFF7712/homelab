@@ -426,6 +426,52 @@ def cut_side(normal):
     return 2 * axis + (normal[axis] > 0)
 
 
+def piping(mesh, sides, mat, radius):
+    """Sew a welt along the seams around the given cuts of cloth."""
+    number = [0] * len(mesh.polygons)
+    mesh.attributes["panel"].data.foreach_get("value", number)
+    owners = {}
+    for poly in mesh.polygons:
+        for key in poly.edge_keys:
+            owners.setdefault(key, []).append(number[poly.index])
+    for side in sides:
+        links = {}
+        for (a, b), who in owners.items():
+            if len(who) == 2 and (who[0] == side) != (who[1] == side):
+                links.setdefault(a, []).append(b)
+                links.setdefault(b, []).append(a)
+        if not links or any(len(v) != 2 for v in links.values()):
+            continue
+        start = here = next(iter(links))
+        loop, before = [], None
+        while True:
+            loop.append(here)
+            onward = [v for v in links[here] if v != before]
+            before, here = here, onward[0]
+            if here == start:
+                break
+        points = [
+            mesh.vertices[v].co + mesh.vertices[v].normal * radius * 0.35 for v in loop
+        ]
+        # Even out the grid's staircase before sweeping the cord.
+        for _ in range(3):
+            points = [
+                (points[i - 1] + points[i] * 2 + points[(i + 1) % len(points)]) / 4
+                for i in range(len(points))
+            ]
+        points = points[::2] if len(points) > 90 else points
+        tube(
+            mat,
+            [(q.x, q.z, -q.y) for q in points],
+            radius,
+            5,
+            1,
+            closed=True,
+            name="Welt",
+            sharp=0,
+        )
+
+
 def cushion(
     mat, c, size, seed=0, step=0.03, corner=0.05, frames=26, name="Cushion", **kw
 ):
@@ -455,8 +501,12 @@ def cushion(
     post = sim.pop("post", 2)
     mesh = settle(mesh, f"cushion{seed}", frames, post=post, **sim)
     fit(mesh, size)
+    welt = kw.pop("welt", None)
     with at(*c, **angles):
-        return emit(name, mesh, mat, sharp=0, **kw)
+        ob = emit(name, mesh, mat, sharp=0, **kw)
+        if welt:
+            piping(mesh, *welt)
+        return ob
 
 
 def pillow(mat, c, w, h, puff, seed=0, step=0.022, name="Pillow", **kw):

@@ -30,7 +30,7 @@ function texture(data, w, h, space) {
   map.minFilter = T.LinearMipmapLinearFilter;
   map.magFilter = T.LinearFilter;
   map.generateMipmaps = true;
-  map.anisotropy = 8;
+  map.anisotropy = 16;
   map.colorSpace = space;
   map.needsUpdate = true;
   return map;
@@ -91,6 +91,9 @@ export async function installSurfaces(renderer, files, table, light) {
     probe2: { value: probes[2].texture },
     glow: { value: new T.Vector3() },
     fine: { value: true },
+    floorMap: { value: null },
+    floorMatrix: { value: null },
+    floorLive: { value: false },
   };
   const materials = {};
   const albedo = {};
@@ -108,12 +111,14 @@ export async function installSurfaces(renderer, files, table, light) {
           ...tint.toArray().map((t, k) => t / Math.max(0.02, map.mean[k])),
         );
       const make = (atlas) => {
-        const turned = ["floor", "oak", "elm", "birch"].includes(name);
+        const ground = name === "floor" || name === "tile";
         const defines = {};
         if (map) defines.MAP = 1;
         if (grain) defines.GRAIN = 1;
         if (f.glass) defines.GLASS = 1;
-        if (turned) defines.TURNED = 1;
+        if (f.turn) defines.TURNED = 1;
+        if (ground) defines.GROUND = 1;
+        if (name === "wall") defines.WALL = 1;
         if (f.rough < 0.66 || f.metal) defines.SHINY = 1;
         if (f.sheen) defines.SHEEN = 1;
         return new T.ShaderMaterial({
@@ -134,7 +139,11 @@ export async function installSurfaces(renderer, files, table, light) {
             relief: { value: f.relief ?? 0 },
             sheen: { value: f.sheen ?? 0 },
             glass: { value: f.glass ?? 1 },
-            tile: { value: f.tile ?? 1 },
+            tile: {
+              value: new T.Vector2(
+                ...[f.tile ?? 1, f.tile ?? 1].flat().slice(-2),
+              ),
+            },
           },
           vertexShader,
           fragmentShader: `
@@ -144,8 +153,11 @@ export async function installSurfaces(renderer, files, table, light) {
           uniform sampler2D map,grain,bounced,probe0,probe1,probe2;
           uniform highp sampler2DArray sunMap,seen;
           uniform vec3 tint,glow,sunTint;
-          uniform float rough,metal,relief,sheen,glass,tile,sunScale;
+          uniform float rough,metal,relief,sheen,glass,sunScale;uniform vec2 tile;
           uniform bool fine;
+          #ifdef GROUND
+          uniform sampler2D floorMap;uniform mat4 floorMatrix;uniform bool floorLive;
+          #endif
           ${lightCode(light.count)}
           ${octahedron}
           ${squash}
@@ -185,6 +197,12 @@ export async function installSurfaces(renderer, files, table, light) {
             base*=texture(map,${["rug", "art"].includes(f.map) ? "uv" : "uv/tile"}).rgb;
             #endif
             float roughness=rough;
+            #ifdef WALL
+            // Years of living: faint clouding, and scuffs along the skirting.
+            float cloud=sin(world.x*3.1+2.*sin(world.y*2.3))*sin(world.z*2.7+1.7*sin(world.y*3.1));
+            float scuff=smoothstep(.55,.08,world.y)*(.5+.5*sin(world.x*17.+world.z*13.+5.*sin(world.y*9.)));
+            base*=1.-.022*cloud-.05*scuff;
+            #endif
             #ifdef GRAIN
             vec3 g=texture(grain,uv/tile${f.map === "rug" ? "*vec2(3.02,2.12)" : ""}).rgb;
             base*=${f.map && files.has(f.map + ".webp") && f.map !== "rug" ? "1." : "g.b*2."};
@@ -205,13 +223,17 @@ export async function installSurfaces(renderer, files, table, light) {
             float ne=max(1e-3,dot(n,eye));
             vec3 irradiance=texture(bounced,lightUV).rgb;
             vec3 s=texture(sunMap,vec3(lightUV,0.)).rgb;
-            irradiance+=s*s*sunScale*sunTint;
+            irradiance+=s*s*s*sunScale*sunTint;
             #ifdef GLASS
             irradiance=vec3(0.);
             #endif
             vec3 direct=vec3(0.),gloss=vec3(0.),f0=mix(vec3(.04),base,metal);
             #ifdef SHINY
             bool shiny=fine||roughness<.3;
+            #ifdef GROUND
+            // The planar reflection already holds the strips.
+            shiny=shiny&&!floorLive;
+            #endif
             #else
             bool shiny=false;
             #endif
@@ -231,6 +253,23 @@ export async function installSurfaces(renderer, files, table, light) {
             vec3 env=around(reflect(-eye,n),roughness*6.);
             // Corners that see little light also reflect little.
             float shade=clamp(dot(irradiance,vec3(.33))/(3.1416*max(1e-5,dot(env,vec3(.33)))),0.,1.);
+            #ifdef GROUND
+            if(floorLive){
+              vec4 m=floorMatrix*vec4(world,1.);
+              vec2 at=m.xy/m.w+(n.xz-normalW.xz)*.035;
+              // Reflected height sits in alpha: contacts stay sharp and tall
+              // things blur, as on satin laminate.
+              float tall=textureLod(floorMap,at,2.).a*2.6;
+              float lod=clamp(1.+3.4*sqrt(tall)*roughness*2.6,0.,5.2);
+              vec2 step_=exp2(lod)*vec2(.0008,.0022);
+              vec3 seenThere=vec3(0.);
+              for(int i=0;i<4;i++){
+                vec2 o=vec2(i<2?-.5:.5,i%2==0?-1.:1.)*step_;
+                seenThere+=.25*unsquash(textureLod(floorMap,at+o,lod).rgb);
+              }
+              env=seenThere;shade=1.;
+            }
+            #endif
             radiance+=(env*(f0*ab.x+ab.y))*mix(.35,1.,shade)+gloss;
             #endif
             radiance+=glow;
@@ -238,7 +277,8 @@ export async function installSurfaces(renderer, files, table, light) {
             float f=f0.x+(1.-f0.x)*pow(1.-ne,5.);
             color=vec4(squash(radiance),clamp(glass+f,0.,1.));
             #else
-            color=vec4(squash(radiance),1.);
+            // Alpha carries height for the floor reflection.
+            color=vec4(squash(radiance),clamp(world.y/2.6,0.,1.));
             #endif
           }`,
         });
@@ -300,11 +340,11 @@ export async function installSurfaces(renderer, files, table, light) {
         vec3 e=vec3(0.),g=vec3(0.),n=normalize(t.xyz);
         if(b.a<1.5){
           vec3 s=texture(furnituresunMap,vec3(uv,0.)).rgb;
-          e=texture(furniturebounced,uv).rgb+s*s*furnituresunScale*furnituresunTint;
+          e=texture(furniturebounced,uv).rgb+s*s*s*furnituresunScale*furnituresunTint;
           railLight(furnitureseen,p.xyz,n,n,1.,vec3(0.),uv,false,e,g);
         }else{
           vec3 s=texture(shellsunMap,vec3(uv,0.)).rgb;
-          e=texture(shellbounced,uv).rgb+s*s*shellsunScale*shellsunTint;
+          e=texture(shellbounced,uv).rgb+s*s*s*shellsunScale*shellsunTint;
           railLight(shellseen,p.xyz,n,n,1.,vec3(0.),uv,false,e,g);
         }
         color=vec4(b.rgb*e*.31831,1.);
@@ -423,49 +463,26 @@ function mirror(geometry, width, height, finish) {
   return plane;
 }
 
+// One panorama by day and the same city by night (bake/view.py), looked up by
+// bearing and elevation so the view shifts correctly with every step.
 const outdoors = `
-  float hash(vec2 p){return fract(sin(dot(p,vec2(17.13,43.71)))*17914.47);}
-  float roofs(float b,float scale,float seed){return hash(vec2(floor(b*scale),seed));}
-  float cloud(vec2 p){
-    vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
-    return mix(mix(hash(i),hash(i+vec2(1.,0.)),f.x),mix(hash(i+vec2(0.,1.)),hash(i+1.),f.x),f.y);
-  }
+  uniform sampler2D viewDay,viewNight;
   vec3 outside(vec3 ray){
-    float b=atan(ray.x,-ray.z),up=ray.y/max(.2,length(ray.xz));
-    // Winter sky by day; sodium haze over the street by night.
-    vec3 noon=mix(vec3(2.5,2.6,2.7),vec3(.75,1.35,2.4),smoothstep(-.02,.6,up));
-    vec3 dusk=mix(vec3(.0013,.0009,.0010),vec3(.00012,.00022,.0006),smoothstep(-.02,.42,up));
-    vec3 c=mix(dusk,noon,day);
-    for(int i=0;i<3;i++){
-      // Far towers first, then nearer and lower blocks.
-      float k=float(i),scale=8.+4.*k,cell=floor(b*scale),x=fract(b*scale);
-      float size=roofs(b,scale,k);
-      float roof=(.115-.04*k)*size*size-.012-.028*k+.008*step(.62,x)*roofs(b,scale,k+9.);
-      if(up<roof&&size>.22){
-        vec2 grid=vec2(x*(11.-2.*k),(up+.4)*(118.-26.*k)),w=fract(grid);
-        float pane=step(.3,w.x)*step(w.x,.7)*step(.3,w.y)*step(w.y,.72);
-        float tone=hash(vec2(cell,k+3.));
-        vec3 wall=mix(vec3(.62,.62,.64),mix(vec3(.46,.33,.27),vec3(.52,.49,.45),step(.45,tone)),.4+.25*k);
-        float busy=hash(vec2(cell,k+17.));
-        float on=step(.97-.3*busy*busy,hash(floor(grid)+cell*7.+k*31.));
-        vec3 lamp=mix(vec3(1.,.52,.2),vec3(.7,.82,1.),step(.82,hash(floor(grid)+5.)));
-        vec3 night=wall*.0005+pane*on*lamp*.02*(.3+hash(floor(grid)+2.));
-        // Winter haze keeps the distance pale.
-        c=mix(night,mix(wall*(1.1-.22*pane),noon,.42-.16*k),day);
-      }
-    }
-    // Bare treetops and the street behind them fill the lower panes.
-    vec2 q=vec2(b,up)*26.;
-    float crown=-.045+.05*(cloud(vec2(b*9.,1.))-.5)+.05*(cloud(vec2(b*38.,4.))-.5);
-    float twig=cloud(q*vec2(1.6,1.))*.6+cloud(q*vec2(5.3,3.1))*.4;
-    float cover=smoothstep(crown+.03,crown-.05,up+.05*(twig-.5));
-    vec3 light=vec3(.0065,.0032,.0011)*pow(max(0.,1.-9.*length(vec2(fract(b*2.3)-.5,.55*(up+.33)*2.3))),2.);
-    c=mix(c,mix(vec3(.00022,.0002,.00022)*(1.+twig)+light,mix(vec3(.56,.49,.41),noon,.18)*(.55+.62*twig),day),cover*.96);
-    return c;
+    float bearing=degrees(atan(ray.x,-ray.z)),up=degrees(asin(clamp(ray.y,-1.,1.)));
+    vec2 uv=vec2((bearing+190.)/270.,(up+38.)/70.);
+    vec3 noon=texture2D(viewDay,uv).rgb,dark=texture2D(viewNight,uv).rgb;
+    return mix(dark*.05,noon*.075,day);
   }`;
 
-export function glazing(scene, scan) {
-  const faces = { north: [], west: [], other: [] };
+export async function glazing(renderer, scene, scan, files, shared) {
+  const [viewDay, viewNight] = await Promise.all(
+    ["view-day.webp", "view-night.webp"].map(async (name) => {
+      const { map } = colour(await pixels(files.get(name)));
+      map.wrapS = map.wrapT = T.ClampToEdgeWrapping;
+      return { value: map };
+    }),
+  );
+  const faces = { north: [], west: [] };
   for (const [name, [vertices]] of Object.entries(scan)) {
     if (!name.startsWith("Window") && name !== "Door3") continue;
     const box = new T.Box3().setFromPoints(
@@ -477,7 +494,7 @@ export function glazing(scene, scan) {
       faces.north.push(new T.PlaneGeometry(s.x, s.y).translate(c.x, c.y, 0));
     else if (c.x < 0)
       faces.west.push(new T.PlaneGeometry(s.z, s.y).translate(-c.z, c.y, 0));
-    else faces.other.push([c, s]);
+    // The scan's east "window" is a staircase, built in bake/model.py.
   }
   const pane = `
     ${outdoors}
@@ -511,45 +528,65 @@ export function glazing(scene, scan) {
   tv.rotation.y = Math.PI / 2;
   tv.position.set(-5.1752, 0.806, -0.92);
   const mirrors = [north, west, tv];
-  // The hallway window is far from every strip; it only shows the street.
-  for (const [c, s] of faces.other) {
-    const m = new T.Mesh(
-      new T.PlaneGeometry(s.z, s.y),
-      new T.ShaderMaterial({
-        uniforms: { day: { value: 0 } },
-        side: T.DoubleSide,
-        vertexShader:
-          "varying vec3 point;void main(){point=(modelMatrix*vec4(position,1.)).xyz;gl_Position=projectionMatrix*viewMatrix*vec4(point,1.);}",
-        fragmentShader: `varying vec3 point;uniform float day;${squash}${outdoors}
-        void main(){gl_FragColor=vec4(squash(.8*outside(normalize(point-cameraPosition))),1.);}`,
-      }),
-    );
-    m.position.copy(c);
-    m.rotation.y = -Math.PI / 2;
-    scene.add(m);
-    faces.sheet = m;
-  }
+  for (const plane of [north, west])
+    Object.assign(plane.material.uniforms, { viewDay, viewNight });
+  // The floor is a mirror too, sampled by its own material rather than drawn.
+  const floor = new T.Reflector(new T.PlaneGeometry(1, 1), {
+    textureWidth: 896,
+    textureHeight: 512,
+    multisample: 0,
+    clipBias: 0.001,
+  });
+  floor.rotation.x = -Math.PI / 2;
+  floor.position.y = 0.0045;
+  floor.updateMatrixWorld();
+  const image = floor.getRenderTarget().texture;
+  image.type = T.HalfFloatType;
+  image.generateMipmaps = true;
+  image.minFilter = T.LinearMipmapLinearFilter;
+  const matrix = floor.material.uniforms.textureMatrix.value;
+  const toLocal = floor.matrixWorld.clone().invert();
+  shared.floorMap.value = image;
+  shared.floorMatrix.value = matrix.clone();
+  // Flat things on the floor would hide the room from below.
+  const flat = [];
+  scene.traverse((m) => {
+    if (["floor", "tile", "rug"].includes(m.userData.finish)) flat.push(m);
+  });
+  let nested = false;
   for (const plane of mirrors) {
     const render = plane.onBeforeRender;
     // Never nest reflection renders.
     plane.onBeforeRender = function (...args) {
-      if (!plane.material.uniforms.live.value) return;
-      const visible = mirrors.map((m) => m.visible);
-      for (const m of mirrors) m.visible = false;
+      // Inside another mirror, show what this one last held.
+      if (nested || !plane.material.uniforms.live.value) return;
+      nested = true;
       try {
         render.apply(this, args);
       } finally {
-        mirrors.forEach((m, i) => (m.visible = visible[i]));
+        nested = false;
       }
     };
     scene.add(plane);
   }
-  return (live, day) => {
+  return (live, day, camera) => {
+    // Bound while it is drawn, the reflection may not also be sampled.
+    shared.floorLive.value = false;
+    if (live) {
+      const seen = flat.map((m) => m.visible);
+      for (const m of flat) m.visible = false;
+      nested = true;
+      camera.updateMatrixWorld();
+      floor.onBeforeRender(renderer, scene, camera);
+      nested = false;
+      flat.forEach((m, i) => (m.visible = seen[i]));
+      shared.floorMatrix.value.multiplyMatrices(matrix, toLocal);
+      shared.floorLive.value = true;
+    }
     for (const plane of mirrors) {
       plane.material.uniforms.live.value = live ? 1 : 0;
       plane.material.uniforms.day.value = day;
     }
-    if (faces.sheet) faces.sheet.material.uniforms.day.value = day;
   };
 }
 

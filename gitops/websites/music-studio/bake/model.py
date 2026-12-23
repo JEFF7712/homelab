@@ -46,11 +46,11 @@ rng = np.random.default_rng(12)
 for name, color, rough, extra in [
     ("wall", 0xDCD4C8, 0.86, {"map": "plaster", "tile": 0.7, "relief": 0.16}),
     ("ceiling", 0xE2DCD2, 0.93, {"map": "plaster", "tile": 0.55, "relief": 0.22}),
-    ("floor", 0x9A6B45, 0.36, {"map": "laminate", "tile": 2.4, "relief": 0.35}),
+    ("floor", 0x8C6748, 0.3, {"map": "laminate", "tile": 2.07, "relief": 0.5}),
     ("tile", 0xA79A87, 0.42, {"map": "vinyl", "tile": 1.22, "relief": 0.5}),
     (
         "rug",
-        0x6F7077,
+        0x70727B,
         0.97,
         {
             "map": "rug",
@@ -62,27 +62,32 @@ for name, color, rough, extra in [
     ),
     (
         "teal",
-        0x124B47,
+        0x1E4749,
         0.84,
-        {"map": "velour", "tile": 0.24, "relief": 0.8, "sheen": 0.9},
+        {"map": "velour", "tile": 0.156, "relief": 1.0, "sheen": 0.9},
     ),
     (
         "grey",
-        0x8F919C,
+        0x868892,
         0.92,
-        {"map": "weave", "tile": 0.2, "relief": 0.7, "sheen": 0.35},
+        {"map": "weave", "tile": 0.2, "relief": 1.1, "sheen": 0.4},
     ),
-    ("rust", 0xB63E17, 0.88, {"map": "cord", "tile": 0.2, "relief": 1.5, "sheen": 0.7}),
+    (
+        "rust",
+        0xB63E17,
+        0.88,
+        {"map": "cord", "tile": 0.176, "relief": 1.3, "sheen": 0.7},
+    ),
     (
         "throw",
         0xBE7355,
         0.95,
-        {"map": "chenille", "tile": 0.16, "relief": 1.6, "sheen": 0.6},
+        {"map": "chenille", "tile": 0.19, "relief": 1.0, "sheen": 0.6},
     ),
     ("cream", 0xE0D2B8, 0.5, {"map": "leather", "tile": 0.4, "relief": 0.35}),
     ("ebony", 0x1D1C1F, 0.42, {"map": "ashgrain", "tile": 0.9, "relief": 0.9}),
-    ("oak", 0xB06B36, 0.4, {"map": "oak", "tile": 1.0, "relief": 0.4}),
-    ("elm", 0xAA7C50, 0.45, {"map": "oak", "tile": 0.9, "relief": 0.4}),
+    ("oak", 0xB4662F, 0.36, {"map": "oak", "tile": 1.0, "relief": 0.4, "turn": True}),
+    ("elm", 0x8E6343, 0.45, {"map": "zebra", "tile": [0.41, 0.283], "turn": True}),
     (
         "bronze",
         0x6A5030,
@@ -104,11 +109,11 @@ for name, color, rough, extra in [
     ("laminate", 0xC7B79E, 0.38, {"map": "vinyl", "tile": 0.7, "relief": 0.1}),
     ("terracotta", 0xB8694A, 0.85, {"map": "plaster", "tile": 0.3, "relief": 0.6}),
     ("soil", 0x2E211B, 1.0, {}),
-    ("leaf", 0x4B7032, 0.5, {}),
+    ("leaf", 0x46603A, 0.5, {}),
     ("ivy", 0x2F5A2C, 0.5, {}),
-    ("lime", 0x7D9F35, 0.5, {}),
+    ("lime", 0x66793A, 0.5, {}),
     ("leather", 0xA85F36, 0.5, {"map": "leather", "tile": 0.5, "relief": 0.6}),
-    ("birch", 0xD6B27F, 0.5, {"map": "oak", "tile": 0.6, "relief": 0.2}),
+    ("birch", 0xD6B27F, 0.5, {"map": "oak", "tile": 0.6, "relief": 0.2, "turn": True}),
     (
         "curtain",
         0x9A3F2A,
@@ -134,6 +139,18 @@ for name, color, rough, extra in [
     ("smoke", 0x0B0D10, 0.05, {"glass": 0.62}),
     ("clear", 0xBFD0CC, 0.06, {"glass": 0.16}),
     ("aluminium", 0xB4B7BB, 0.3, {"metal": 1}),
+    ("cable", 0x141416, 0.5, {}),
+    ("ivory", 0xDAD4C6, 0.5, {}),
+    ("foil", 0xE3B21F, 0.24, {"metal": 0.55}),
+    ("kraft", 0xA9825A, 0.85, {"map": "plaster", "tile": 0.3, "relief": 0.3}),
+    ("mat", 0x7E7A72, 0.9, {"map": "plaster", "tile": 0.12, "relief": 1.2}),
+    (
+        "stain",
+        0x70452A,
+        0.4,
+        {"map": "oak", "tile": 1.0, "relief": 0.4, "turn": True},
+    ),
+    ("blue", 0x2C5AA0, 0.4, {}),
 ]:
     material(name, color, rough, **extra)
 
@@ -163,22 +180,23 @@ def sofa():
                 corner=0.07,
                 shrink=-0.1,
                 bend=0.4,
+                welt=((4, 5), "teal", 0.003),
             )
             cushion(
                 "teal",
                 (x * 1.01, 0.70, -0.2),
                 (0.66, 0.50, 0.33),
                 seed=int(x * 10) + 40,
-                step=0.026,
+                step=0.021,
                 corner=0.12,
-                shrink=-0.22,
-                pressure=1.4,
+                shrink=-0.27,
+                pressure=1.15,
                 bend=0.05,
                 stiff=10,
-                gravity=0.5,
+                gravity=0.9,
                 pitch=-0.24,
-                frames=22,
-                post=2,
+                frames=26,
+                post=1,
             )
         for s in (-1, 1):
             # Rolled arm: an upholstered slab under a soft roll.
@@ -223,6 +241,7 @@ def sectional():
             pressure=2.6,
             bend=1.2,
             name="Seat",
+            welt=((4, 5), "grey", 0.0022),
         )
     for x, w, seed, lean in [(-2.98, 0.86, 7, -0.22), (-2.08, 0.9, 8, -0.2)]:
         cushion(
@@ -237,6 +256,7 @@ def sectional():
             bend=0.5,
             pitch=lean,
             name="Back",
+            welt=((2, 3), "grey", 0.0022),
         )
     for z, w, seed in [(-1.52, 0.72, 9), (-0.82, 0.74, 10), (-0.12, 0.68, 11)]:
         cushion(
@@ -252,6 +272,7 @@ def sectional():
             yaw=-pi / 2,
             pitch=-0.2,
             name="Back",
+            welt=((2, 3), "grey", 0.0022),
         )
     for x, z in [
         (-3.4, -1.36),
@@ -1754,8 +1775,6 @@ def windows():
         unit(-2.43, 0.71, 2.2, 0.76)
     with at(-5.38, 0, 0.785, yaw=pi / 2):
         unit(0, 0.68, 2.05, 0.83)
-    with at(3.74, 0, 3.455, yaw=-pi / 2):
-        unit(0, 0.53, 2.29, 0.77)
     sprig(-4.36, 0.707, -2.25, 1)
     sprig(-3.88, 0.707, -2.25, 2, 0.85)
     # Slim ledges that carry the window and dining strips.
@@ -1769,17 +1788,17 @@ def slider():
     x0, x1, top = -1.25, 0.8, 2.24
     z = -2.28
     for x in (x0 - 0.03, x1 + 0.03):
-        box("oak", (x, 1.12, z + 0.01), (0.075, 2.25, 0.024), 0.004, grain="y")
+        box("stain", (x, 1.12, z + 0.01), (0.075, 2.25, 0.024), 0.004, grain="y")
     for x in (x0 + 0.02, x1 - 0.02):
-        box("oak", (x, 1.11, z - 0.06), (0.04, 2.22, 0.12), 0.003, grain="y")
-    box("oak", (-0.225, top - 0.02, z - 0.06), (2.0, 0.04, 0.12), 0.003, grain="x")
-    box("oak", (-0.225, 0.015, z - 0.06), (2.0, 0.03, 0.14), 0.003, grain="x")
+        box("stain", (x, 1.11, z - 0.06), (0.04, 2.22, 0.12), 0.003, grain="y")
+    box("stain", (-0.225, top - 0.02, z - 0.06), (2.0, 0.04, 0.12), 0.003, grain="x")
+    box("stain", (-0.225, 0.015, z - 0.06), (2.0, 0.03, 0.14), 0.003, grain="x")
     for a, b, dz in ((x0 + 0.04, -0.19, -0.035), (-0.26, x1 - 0.04, -0.085)):
         for x in (a + 0.04, b - 0.04):
-            box("oak", (x, 1.115, z + dz), (0.08, 2.15, 0.038), 0.004, grain="y")
+            box("stain", (x, 1.115, z + dz), (0.08, 2.15, 0.038), 0.004, grain="y")
         for y in (0.085, 2.145):
             box(
-                "oak",
+                "stain",
                 ((a + b) / 2, y, z + dz),
                 (b - a - 0.16, 0.11, 0.038),
                 0.004,
@@ -2346,20 +2365,393 @@ def appliances():
 
 
 def hall():
-    # Pleated curtain over the closet at the far end.
-    def curtain(u, v):
-        fold = 0.03 * sin(u * 2 * pi * 9) * (0.6 + 0.4 * (1 - v)) + 0.008 * sin(
-            u * 47 + 3 * v
-        )
-        return (3.64 + fold, 0.03 + 2.17 * v, 2.02 + 0.95 * u)
+    """The staircase to the upper bedroom, behind its curtain, and the door."""
 
-    surface("curtain", curtain, 110, 6, "Curtain", sharp=0)
-    tube("black", [(3.64, 2.22, 1.95), (3.64, 2.22, 3.03)], 0.008, 8, 1)
+    # Rust curtain from ceiling to floor across the opening.
+    def curtain(u, v):
+        fold = 0.026 * sin(u * 2 * pi * 8 + 0.6 * sin(3 * v)) * (0.65 + 0.35 * (1 - v))
+        fold += 0.008 * sin(u * 47 + 3 * v)
+        return (
+            3.655 + fold,
+            0.02 + 2.36 * v,
+            2.93 + 1.08 * u + 0.012 * sin(5 * v + 9 * u),
+        )
+
+    surface("curtain", curtain, 120, 10, "Curtain", sharp=0)
+    tube("black", [(3.655, 2.4, 2.88), (3.655, 2.4, 4.04)], 0.008, 8, 1)
+    # Enclosed flight rising away from the kitchen; the scan took it for a
+    # window. Only its first steps show past the curtain's edge.
+    for i in range(6):
+        y = 0.19 * (i + 1)
+        x = 3.93 + 0.255 * i
+        box("mat", (x + 0.13, y - 0.02, 3.455), (0.285, 0.04, 0.80), 0.012, 3)
+        box("trim", (x + 0.012, y - 0.115, 3.455), (0.02, 0.15, 0.80), 0)
+    for z in (3.035, 3.875):
+        box("wall", (4.68, 1.25, z), (1.54, 2.5, 0.04), 0)
+        box(
+            "oak",
+            (4.68, 1.02, z + (0.045 if z < 3.4 else -0.045)),
+            (1.5, 0.05, 0.035),
+            0.012,
+            3,
+            roll=0.64,
+        )
+    box("wall", (5.46, 1.25, 3.455), (0.04, 2.5, 0.88), 0)
+    # Entrance: exit sign over the door and a mat in front of it.
+    box("ivory", (3.085, 2.27, 4.98), (0.31, 0.19, 0.05), 0.008, 3)
+    with at(3.085, 2.27, 4.953, yaw=pi):
+        card("print", (0, 0, 0), 0.28, 0.14, art(840, 560, 180, 90))
+    box("matte", (3.06, 0.008, 4.62), (0.76, 0.014, 0.46), 0.004)
+    with at(3.06, 0.0158, 4.62, yaw=pi):
+        card("print", (0, 0, 0), 0.72, 0.42, art(840, 660, 180, 105), pitch=-pi / 2)
     # Ceiling panel light and detectors.
     box("trim", (0.75, 2.49, 2.65), (1.25, 0.04, 0.33), 0.004)
     box("milk", (0.75, 2.469, 2.65), (1.19, 0.004, 0.27), 0)
     for x, z in ((2.4, 0.6), (-1.0, 0.2)):
         lathe("trim", (x, 2.478, z), [(0.03, 0), (0.06, 0.008), (0.066, 0.032)], 32)
+
+
+def cord(points, r=0.0028, mat="cable", steps=6):
+    tube(mat, points, r, 6, steps, name="Cord")
+
+
+def plug(x, y, z, mat="cable", size=(0.028, 0.036, 0.04)):
+    box(mat, (x, y, z), size, 0.006, 2, name="Plug")
+
+
+def snaking(start, end, sag, wander, seed, n=9, y=0.006):
+    """A slack cable lying on the floor between two points."""
+    r = np.random.default_rng(seed)
+    a, b = np.array(start), np.array(end)
+    side = np.array([-(b - a)[1], (b - a)[0]])
+    side = side / max(1e-6, np.linalg.norm(side))
+    out = []
+    for t in np.linspace(0, 1, n):
+        p = (
+            a
+            + (b - a) * t
+            + side * (sag * sin(pi * t) + wander * r.normal() * sin(pi * t))
+        )
+        out.append((p[0], y, p[1]))
+    return out
+
+
+def cables():
+    """What powers everything: the giveaway of a room people live in."""
+    # Window lamp: over the sill, down the wall, along the skirting.
+    cord(
+        [
+            (-5.42, 0.72, 0.93),
+            (-5.36, 0.715, 0.86),
+            (-5.31, 0.69, 0.82),
+            (-5.35, 0.5, 0.72),
+            (-5.362, 0.36, 0.56),
+            (-5.365, 0.345, 0.46),
+        ],
+        mat="ivory",
+    )
+    plug(-5.36, 0.345, 0.44, "ivory")
+    # Power strip beside the floor lamp with its knot of leads.
+    with at(-4.62, 0.02, -2.03, yaw=0.12):
+        box("ivory", (0, 0, 0), (0.32, 0.034, 0.055), 0.006, 2)
+        for i in range(4):
+            box(
+                "cable" if i % 3 else "ivory",
+                (-0.11 + i * 0.065, 0.032, 0),
+                (0.034, 0.04, 0.042),
+                0.007,
+                2,
+            )
+    for i, (end, sag) in enumerate(
+        [
+            ((-4.96, -1.92), 0.10),
+            ((-5.14, -1.72), -0.16),
+            ((-5.18, -1.25), 0.12),
+            ((-4.95, -2.2), 0.05),
+        ]
+    ):
+        cord(
+            [
+                (-4.7 + i * 0.05, 0.05, -2.03),
+                (-4.7 + i * 0.05, 0.075, -2.0),
+                *snaking((-4.72 + i * 0.05, -1.95), end, sag, 0.05, 40 + i),
+            ],
+            0.0032,
+        )
+    loop = [
+        (-4.42 + 0.075 * cos(a) + 0.01 * a, 0.008 + 0.0035 * a, -1.93 + 0.06 * sin(a))
+        for a in np.linspace(0, 15, 34)
+    ]
+    tube("cable", loop, 0.003, 6, 2, name="Cord")
+    cord(
+        [
+            (-4.47, 0.022, -2.03),
+            *snaking((-4.4, -2.05), (-3.72, -2.24), -0.05, 0.03, 9),
+        ],
+        0.004,
+        "ivory",
+    )
+    cord(
+        [(-3.72, 0.02, -2.24), (-3.7, 0.2, -2.262), (-3.695, 0.35, -2.27)],
+        0.004,
+        "ivory",
+    )
+    plug(-3.695, 0.36, -2.262, "ivory")
+    # Window strip: receiver, supply and drooping lead, as in the photo.
+    box("ivory", (-4.58, 1.96, -2.268), (0.05, 0.14, 0.022), 0.004)
+    cord(
+        [(-4.555, 2.215, -2.2), (-4.575, 2.16, -2.255), (-4.58, 2.02, -2.262)],
+        0.0022,
+        "ivory",
+    )
+    cord(
+        [
+            (-4.58, 1.9, -2.266),
+            (-4.592, 1.6, -2.268),
+            (-4.57, 1.3, -2.268),
+            (-4.585, 1.05, -2.268),
+        ],
+        0.0022,
+    )
+    box("cable", (-4.585, 0.98, -2.262), (0.044, 0.13, 0.032), 0.006, 2)
+    cord(
+        [
+            (-4.585, 0.92, -2.266),
+            (-4.62, 0.7, -2.262),
+            (-4.70, 0.48, -2.25),
+            (-4.66, 0.33, -2.24),
+            (-4.56, 0.30, -2.25),
+            (-4.53, 0.36, -2.268),
+        ],
+        0.003,
+    )
+    plug(-4.53, 0.36, -2.262)
+    # Fine lead bridging the two window strips.
+    cord(
+        [
+            (-3.7, 2.21, -2.2),
+            (-3.55, 2.24, -2.266),
+            (-3.29, 2.215, -2.268),
+            (-3.03, 2.24, -2.266),
+            (-2.88, 2.215, -2.2),
+        ],
+        0.0018,
+        "sage",
+    )
+    # Couch bars: one feed drops behind the cushions.
+    cord(
+        [
+            (-4.6, 1.23, 1.645),
+            (-4.62, 1.12, 1.668),
+            (-4.63, 0.98, 1.67),
+            (-4.62, 0.8, 1.665),
+        ],
+        0.003,
+        "ivory",
+    )
+    box("ivory", (-4.62, 1.13, 1.668), (0.06, 0.03, 0.018), 0.004)
+    # Counter strip supply on the outer half wall.
+    cord([(-0.545, 1.09, 2.02), (-0.512, 1.03, 2.0), (-0.508, 0.92, 2.0)], 0.0022)
+    box("cable", (-0.52, 0.85, 2.0), (0.028, 0.12, 0.044), 0.006, 2)
+    cord(
+        [
+            (-0.512, 0.79, 2.0),
+            (-0.51, 0.5, 1.98),
+            (-0.55, 0.12, 1.94),
+            (-0.62, 0.008, 1.86),
+            (-0.60, 0.007, 1.74),
+        ],
+        0.003,
+    )
+    # Television aerial and leads.
+    with at(-5.2, 0.392, -1.6):
+        lathe(
+            "cable",
+            (0, 0, 0),
+            [(0.045, 0), (0.05, 0.004), (0.045, 0.02), (0.015, 0.026)],
+            24,
+        )
+        for dz in (-0.05, 0.03):
+            tube("nickel", [(0, 0.02, dz * 0.2), (0.0, 0.52, dz)], 0.0016, 5, 1)
+        tube(
+            "nickel",
+            [
+                (0.0, 0.1 + 0.075 * sin(a), 0.075 * cos(a) + 0.07)
+                for a in np.linspace(0, 2 * pi, 18, endpoint=False)
+            ],
+            0.0016,
+            5,
+            2,
+            closed=True,
+        )
+    cord(
+        [
+            (-5.27, 0.6, -0.7),
+            (-5.33, 0.45, -0.72),
+            (-5.35, 0.3, -0.62),
+            (-5.345, 0.12, -0.52),
+            (-5.3, 0.008, -0.38),
+            (-5.34, 0.007, -0.2),
+        ]
+    )
+
+
+def lived_in():
+    """Tidy, but not staged."""
+    # Half-eaten bag of crisps on the return.
+    pillow(
+        "foil",
+        (-2.02, 0.545, -0.36),
+        0.23,
+        0.33,
+        0.075,
+        31,
+        step=0.016,
+        pitch=-pi / 2 + 0.06,
+        yaw=1.15,
+        roll=0.1,
+    )
+    # Coffee table: glass, coaster and a mug.
+    with at(-3.1, 0.465, -0.42):
+        cyl("kraft", (0.12, 0.003, -0.27), 0.047, 0.006, 32)
+        mug(0.12, 0.007, -0.27)
+        tumbler(-0.33, 0, 0.1, 0.034, 0.12)
+        cyl("terracotta", (-0.33, 0.028, 0.1), 0.029, 0.05, 20)
+    # Phone and a folded receipt on the couch arm.
+    box("gloss", (-4.71, 0.643, 0.97), (0.075, 0.008, 0.155), 0.003, 2, yaw=0.35)
+    # Bins at the end of the breakfast bar.
+    for x, w, d, h, lid in (
+        (-0.18, 0.40, 0.29, 0.62, True),
+        (0.19, 0.25, 0.27, 0.56, False),
+    ):
+
+        def side(u, v, w=w, d=d, h=h, x=x):
+            a = 2 * pi * u
+            c, q = cos(a), sin(a)
+            k = 0.86 + 0.14 * v
+            return (
+                x + w / 2 * k * np.sign(c) * abs(c) ** 0.35,
+                h * v,
+                0.93 + d / 2 * k * np.sign(q) * abs(q) ** 0.35,
+            )
+
+        surface("matte", side, 40, 6, "Bin", close_u=True, sharp=0)
+        if lid:
+
+            def dome(u, v, w=w, d=d, h=h, x=x):
+                a = 2 * pi * u
+                c, q = cos(a), sin(a)
+                k = 1.04 * (1 - v**3) + 0.001
+                return (
+                    x + w / 2 * k * np.sign(c) * abs(c) ** 0.4,
+                    h - 0.02 + 0.075 * sin(pi / 2 * min(1, v * 1.4)),
+                    0.93 + d / 2 * k * np.sign(q) * abs(q) ** 0.4,
+                )
+
+            surface("black", dome, 40, 7, "Bin lid", close_u=True, sharp=50)
+    pillow("paper", (0.19, 0.57, 0.93), 0.24, 0.25, 0.10, 33, step=0.02, pitch=-pi / 2)
+
+    # A paper bag for the recycling, slightly slumped.
+    def bag(u, v):
+        a = 2 * pi * u
+        c, q = cos(a), sin(a)
+        crease = 0.006 * sin(9 * a + 6 * v) + 0.004 * sin(23 * v + 3 * a)
+        return (
+            -0.62 + (0.135 + crease) * np.sign(c) * abs(c) ** 0.25 + 0.02 * v * v,
+            0.40 * v,
+            0.98 + (0.085 + crease) * np.sign(q) * abs(q) ** 0.25,
+        )
+
+    surface("kraft", bag, 48, 16, "Bag", close_u=True, sharp=35)
+    # Dining table: post, a woven caddy and spray cleaner.
+    y = 0.781
+    for i in range(7):
+        box(
+            ["paper", "ivory", "paper", "kraft"][i % 4],
+            (0.24, y + 0.002 + i * 0.0034, -0.95),
+            (0.23 - 0.012 * (i % 3), 0.0028, 0.17 + 0.02 * (i % 2)),
+            0,
+            yaw=0.5 + 0.13 * sin(i * 2.4),
+        )
+    with at(0.92, y, -1.38, yaw=-0.2):
+        for s in (-1, 1):
+            box("mat", (0, 0.05, s * 0.09), (0.28, 0.1, 0.007), 0.002)
+            box("mat", (s * 0.14, 0.05, 0), (0.007, 0.1, 0.18), 0.002)
+        box("mat", (0, 0.005, 0), (0.28, 0.008, 0.18), 0)
+        for i, m in enumerate(["red", "sage", "ivory", "blue"]):
+            box(
+                m,
+                (-0.09 + i * 0.058, 0.075, 0.01 * (-1) ** i),
+                (0.045, 0.12, 0.10),
+                0.004,
+                yaw=0.1 * i,
+            )
+    lathe(
+        "yellow",
+        (1.17, y, -0.98),
+        [(0.034, 0), (0.038, 0.01), (0.038, 0.11), (0.016, 0.16), (0.014, 0.185)],
+        24,
+    )
+    box("ivory", (1.165, y + 0.2, -0.98), (0.075, 0.032, 0.022), 0.006, 2)
+    box("red", (1.145, y + 0.175, -0.98), (0.012, 0.04, 0.012), 0.003)
+    # Kitchen: cereal and noodle boxes above the cabinets, bread on the fridge.
+    for i in range(5):
+        box(
+            ["green", "red", "yellow", "green", "blue"][i],
+            (0.99 + i * 0.13, 2.36, 3.76),
+            (0.115, 0.17, 0.2),
+            0.002,
+            yaw=0.05 * sin(i * 3),
+        )
+    pillow("kraft", (1.92, 1.79, 3.5), 0.30, 0.16, 0.13, 35, step=0.018, pitch=-pi / 2)
+    box("red", (2.18, 1.80, 3.55), (0.17, 0.15, 0.2), 0.003)
+    # Dish rack, soap and a sponge by the sink.
+    with at(0.02, 0.94, 1.83):
+        for i in range(9):
+            tube(
+                "cable",
+                [
+                    (-0.16 + i * 0.04, 0.012, -0.14),
+                    (-0.16 + i * 0.04, 0.012, 0.14),
+                    (-0.16 + i * 0.04, 0.1, 0.16),
+                ],
+                0.0017,
+                5,
+                1,
+            )
+        for z_ in (-0.14, 0.16):
+            tube(
+                "cable",
+                [
+                    (-0.18, 0.1 if z_ > 0 else 0.012, z_),
+                    (0.18, 0.1 if z_ > 0 else 0.012, z_),
+                ],
+                0.0025,
+                5,
+                1,
+            )
+        for i in range(4):
+            with at(-0.1 + i * 0.045, 0.115, 0.0, roll=pi / 2 - 0.16):
+                plate((0, 0, 0), 0.1)
+        mug(0.12, 0.016, -0.05)
+    lathe(
+        "blue",
+        (0.28, 0.938, 1.6),
+        [(0.027, 0), (0.03, 0.01), (0.028, 0.13), (0.012, 0.16), (0.012, 0.18)],
+        20,
+    )
+    box("yellow", (0.42, 0.95, 1.585), (0.1, 0.028, 0.066), 0.006, 2)
+    box("mat", (0.6, 0.008, 2.92), (0.98, 0.016, 0.46), 0.007, 2)
+    # Patterned mat by the bedroom door.
+    r = np.random.default_rng(77)
+    for i in range(6):
+        for j in range(4):
+            box(
+                ["kraft", "terracotta", "birch", "elm"][int(r.integers(0, 4))],
+                (2.02 + i * 0.2 + 0.1 * (j % 2), 0.005, 0.18 + j * 0.24),
+                (0.2, 0.01, 0.24),
+                0.002,
+            )
 
 
 def lighting_rails():
@@ -2406,6 +2798,8 @@ for build in (
     sink,
     appliances,
     hall,
+    cables,
+    lived_in,
     lighting_rails,
 ):
     before = len(bpy.data.objects)

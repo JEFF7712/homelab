@@ -11,7 +11,7 @@ import { installWalk, obstacles } from "/walk.js";
 import * as T from "/three.js";
 
 // Camera exposure. Tubes sit well above the display's white, as on camera.
-const EXPOSURE = 34;
+const EXPOSURE = 40;
 
 export async function createRoom({
   walking = true,
@@ -97,7 +97,7 @@ export async function createRoom({
     parts["shell-" + finish] = add(finish, "shell", group);
   const ceiling = parts["shell-ceiling"];
   tubes(scene, strips, light);
-  const glass = glazing(scene, scan);
+  const glass = await glazing(renderer, scene, scan, files, finishes.shared);
 
   const walk = walking
     ? installWalk(
@@ -226,13 +226,13 @@ export async function createRoom({
     sky.setRGB(0.55, 0.7, 1).lerp(white, Math.min(1, day * 4));
     const dusk = 0.0009 * ambient;
     light.set("sky", sky, dusk + day * 0.15);
-    light.set("sun", white, day * 0.17);
+    light.set("sun", white, day * 0.12);
     for (const { core } of strips)
       core.material.uniforms.ambient.value = 0.0004 * ambient + day * 0.05;
-    glass(settings.high && camera.position.y < 2.5, day * 0.075);
     finishes.shared.fine.value = settings.high;
     light.update();
     finishes.update();
+    glass(settings.high && camera.position.y < 2.5, day, camera);
     locate();
     render(
       level * EXPOSURE,

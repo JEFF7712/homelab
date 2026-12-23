@@ -1334,9 +1334,11 @@ near black, in both modes. Studio opens in Lounge. The top bar’s **Graphics** 
 defaults to **High**. Choose **Low** for a lighter GPU load. Live and
 Rehearse share the selection. The browser saves it locally when storage
 is available. Frame rate never changes the selection or resolution.
-High adds multisample antialiasing, a higher resolution budget, and live
-mirrors in the TV and window glass. The mirrors exclude each other to bound
-the cost of each frame. High caps the image at 2.3 million pixels and Low at
+High adds multisample antialiasing, a higher resolution budget, fine crevice
+shading, light film grain, and live mirrors in the TV, window glass and
+floor. A mirror seen in another mirror shows its last image, which bounds the
+cost of each frame. Floor reflections stay sharp at contact and blur with
+height, like satin laminate. High caps the image at 2.3 million pixels and Low at
 960,000 pixels, both limited by the display’s native resolution. Three
 relit probes give metal, varnish and glass their surroundings at either
 setting. The page compiles every shader before the loading veil lifts, so
@@ -1374,17 +1376,21 @@ The scripts live in `gitops/websites/music-studio/bake`:
 | `preview.py` | Cycles stills for checking shapes. |
 | `atlas.py` | One light atlas for the furnishings, and `room.mesh.gz`. |
 | `light.py` | The traced layers, in `$work/light`. Skips layers that exist. |
-| `maps.mjs`, `draw.js` | Finish maps, from Poly Haven scans (CC0) and drawings made here. |
+| `photos.py` | The rug, laminate, velour, chenille and zebra wood, cut from the room's own photos. |
+| `view.py` | The city outside by day and night, graded from one CC0 panorama. It stands in for the real view, which would show where the flat is. |
+| `maps.mjs`, `draw.js` | The other finish maps, from Poly Haven scans (CC0) and drawings made here. |
 | `pack.py` | `assets/room.zip`, the one file the page downloads. |
 
 Use Blender 5.2, Node 24 and Open Image Denoise (`nixpkgs#openimagedenoise`),
 which cleans the traced layers. Set `OIDN` to its `oidnDenoise` program, and
-`PLAYWRIGHT` and `CHROME` for `maps.mjs`. Keep the working directory private and outside
+`PLAYWRIGHT` and `CHROME` for `maps.mjs`. `photos.py` and `view.py` need Python
+with NumPy, SciPy and OpenCV, and `$photos` holds the full-size JPEG previews
+inside the iPhone DNG files. Only the flattened swatches are published. Keep the working directory private and outside
 Git, with the RoomPlan `room.json` inside. The published mesh holds only the
 furnishings. The scan and everything `shell.mjs` writes stay private.
 
 ```sh
-work="$HOME/music-studio/v2/work" maps="$HOME/music-studio/v2/maps"
+work="$HOME/music-studio/v2/work" maps="$HOME/music-studio/v2/maps3"
 cd gitops/websites/music-studio
 run() { blender -b "$1" --python-exit-code 1 --python "bake/$2" -- "$work" "${@:3}"; }
 node bake/shell.mjs "$work"
@@ -1393,6 +1399,8 @@ run "$work/room.blend" preview.py Lounge,Corner day
 run "$work/room.blend" atlas.py
 rm -rf "$work/light"            # after any change of shape or strip position
 run "$work/atlas.blend" light.py 0.45
+python bake/photos.py "$photos" "$maps"
+python bake/view.py "$HOME/music-studio/v2/tex/src/sunset_jhbcentral_4k.hdr" "$maps"
 node bake/maps.mjs "$HOME/music-studio/v2/tex/src" "$maps"
 run --factory-startup pack.py "$maps"
 node --test check_pack.mjs

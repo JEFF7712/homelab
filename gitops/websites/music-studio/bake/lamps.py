@@ -55,7 +55,6 @@ OPENINGS = [
     (-4.49, -3.77, 0.68, 2.12, -2.6, -2.36),
     (-2.81, -2.05, 0.71, 2.2, -2.6, -2.36),
     (-1.25, 0.8, 0.0, 2.24, -2.6, -2.36),
-    (3.82, 4.1, 0.53, 2.29, 3.07, 3.84),
     (-5.7, -5.46, 0.68, 2.05, 0.37, 1.2),
 ]
 
@@ -81,8 +80,8 @@ def seal():
         ob.rotation_euler[2] = yaw
         ob.data.materials.append(dark)
 
-    solid(-6, 4.4, 2.515, 2.8, -2.7, 5.6)
-    solid(-6, 4.4, -0.5, -0.17, -2.7, 5.6)
+    solid(-6, 5.8, 2.515, 2.8, -2.7, 5.6)
+    solid(-6, 5.8, -0.5, -0.17, -2.7, 5.6)
     for box in [
         (1.995, 4.4, -2.7, -0.56),
         (-6, -1.79, 1.85, 5.6),
@@ -112,8 +111,10 @@ def seal():
     )
     west = [(o[4], o[5], o[2], o[3]) for o in OPENINGS if o[1] < -5]
     wall(-2.7, 1.85, west, lambda a, b, y0, y1: solid(-5.7, -5.545, y0, y1, a, b))
-    east = [(o[4], o[5], o[2], o[3]) for o in OPENINGS if o[0] > 3]
-    wall(0.6, 5.6, east, lambda a, b, y0, y1: solid(3.905, 4.1, y0, y1, a, b))
+    # The staircase leaves a sealed pocket in the east wall.
+    for z0, z1 in ((0.6, 3.01), (3.9, 5.6)):
+        solid(3.905, 5.6, -0.2, 2.6, z0, z1)
+    solid(5.485, 5.8, -0.2, 2.6, 3.01, 3.9)
 
 
 def portals():
