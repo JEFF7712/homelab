@@ -44,7 +44,6 @@ switch bypasses the EQ (all gains 0 dB) without losing the settings.
 ## Checks
 
 ```sh
-python -m unittest tests.test_soundbar_eq -v
 ssh agent-observer@10.0.30.15 journalctl -u soundbar-eq -u soundbar-eq-filter -n 50
 ```
 

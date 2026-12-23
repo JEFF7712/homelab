@@ -191,8 +191,8 @@ pinned:
   pod runs with `HF_HUB_OFFLINE=1` and loads only these files.
 
 The release runs `test_timeline.py` and `test_jobs.py` inside the image with
-no network before pushing. `tests/test_song_timeline.py` runs them with the
-repository suite.
+no network before pushing. Run them locally with
+`python -m unittest discover -s services/song-timeline`.
 
 ## First publication
 

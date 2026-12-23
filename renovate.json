@@ -198,6 +198,17 @@
       }
     },
     {
+      "description": "Renovate releases several times a day; taking each one made its own bumps about half of all branch validations, so collect them weekly",
+      "matchPackageNames": [
+        "ghcr.io/renovatebot/renovate",
+        "renovate"
+      ],
+      "schedule": [
+        "before 6am on monday"
+      ],
+      "updateNotScheduled": false
+    },
+    {
       "description": "Never rebase declaration bumps: registry-advance takes only their declaration change and rebuilds it on current main (scripts/ci/registry_advance.py), so a rebased branch only reruns a whole-suite validation nothing merges",
       "matchFileNames": [
         "gitops/**/registry-sources.yaml",

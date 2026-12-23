@@ -46,7 +46,7 @@ just check          # full offline gate, defined by scripts/checks/all.sh
 just fmt-check      # formatting gate before handoff
 ```
 
-Format changed Nix files with `nixfmt`. Test observable behavior and failure paths in `test_*.py` files. Add meaningful regression tests for bugs. Prefer evaluated configuration and rendered manifests over source-string assertions. Keep routine tests offline and credential-free. Match verification to risk; static success does not prove deployment. Report missing checks explicitly.
+Format changed Nix files with `nixfmt`. Test observable behavior and failure paths in `test_*.py` files. Add a regression test when a failure could weaken a merge or deployment gate, expose a credential or the network, lose data, contact people or spend money, or break fleet, registry or backup operations unnoticed. Do not test cosmetic or hobby behavior, one-off scripts, or that a file contains the text it contains. Prefer evaluated configuration and rendered manifests over source-string assertions. Keep routine tests offline and credential-free. Match verification to risk; static success does not prove deployment. Report missing checks explicitly.
 
 Agent workspaces share about 8 GiB of RAM across every concurrent session, and one full `repository-contract` build peaks near 5 GiB. Validate locally with `just check-changed` and focused `python -m unittest` modules; leave `just check` and full flake check builds to CI. To diagnose a CI failure, read the pipeline log or run only the failing test modules. Close idle agent sessions; each holds about 300 MB.
 

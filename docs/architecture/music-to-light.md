@@ -153,8 +153,8 @@ event-heavy show needs programs split across ConfigMaps.
 
 Engineering round (2026-12-14):
 
-- **Frame regression.** `check_golden.mjs` (run by `tests.test_music_studio`)
-  renders every published show with an analysis in `goldens/`, Stateside on
+- **Frame regression.** `check_golden.mjs` (run by hand after an engine or
+  library change; it takes minutes, so CI does not) renders every published show with an analysis in `goldens/`, Stateside on
   four bars and a sampler of all library effects, and compares a fingerprint
   (mean colour per fixture quarter every 0.37 s, off any beat grid) with
   `goldens/frames.json` within one level. A 2% change to one library default

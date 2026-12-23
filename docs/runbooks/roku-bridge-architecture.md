@@ -131,8 +131,7 @@ Bluetooth attached to `nas-01`, so the audio physically exists there;
 homelab-05's local tap never sees it. Running the instance next to the audio
 is what makes the effect work at all.
 
-Isolation is enforced in three places, all covered by
-`tests/test_ledfx_bedroom_isolation.py`:
+Isolation is enforced in three places:
 
 - **Deployment**: `flake/modules/ledfx-bedroom.nix` is imported only by
   `flake/hosts/nas-01`, never by a shared-spaces host.

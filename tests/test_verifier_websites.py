@@ -13,8 +13,13 @@ from scripts.verifier.websites import (
     load_tree,
     verify,
 )
+from tests.yaml_cache import cached_yaml
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def setUpModule() -> None:
+    unittest.enterModuleContext(cached_yaml())
 
 
 def reader(files: dict[str, str]):

@@ -204,18 +204,6 @@ class HostSecretsTest(unittest.TestCase):
             with self.subTest(template=template):
                 self.assertEqual(config["templates"][template]["restartUnits"], [unit])
 
-    def test_retired_shared_light_writer_has_no_unit_or_credential(self) -> None:
-        config = self.evaluated["adguard-netbird-01"]
-        self.assertNotIn("ledfx-zigbee-bridge", config["units"])
-        self.assertNotIn("ledfx-zigbee-bridge-mqtt.env", config["templates"])
-        # The Roku light strip was replaced by a WLED strip; its cloud bridge
-        # and both secrets went with it.
-        self.assertNotIn("roku-cloud-bridge", config["units"])
-        self.assertNotIn("roku-cloud-bridge-mqtt.env", config["templates"])
-        self.assertNotIn("roku-cloud-bulbs", config["secrets"])
-        self.assertNotIn("roku-cloud-cookies", config["secrets"])
-        self.assertIn("ledfx-roku-bridge", config["units"])
-
     def test_bridges_read_owned_secrets_directly(self) -> None:
         config = self.evaluated["adguard-netbird-01"]
         self.assertEqual(config["secrets"]["roku-bridge-bulbs"]["owner"], "roku-bridge")

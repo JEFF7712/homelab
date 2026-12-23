@@ -125,7 +125,7 @@
           pythonPackages.pyyaml
           pythonPackages.jinja2
           pythonPackages.cryptography
-          # tests/test_matrix_audio.py exercises the numpy fireworks mixer.
+          # scripts/musicir analyses audio features with numpy.
           pythonPackages.numpy
           pythonPackages.webauthn
           pythonPackages.websockets

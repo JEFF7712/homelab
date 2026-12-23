@@ -26,9 +26,7 @@ provider write and do not interrupt existing sessions.
 
 Observed failure before this fix: YAML folding joined a Python `if` statement
 after a semicolon in the inline command. The process failed before calling MA,
-while the helper/card still changed color. Preserve the literal multiline block
-and run `python -m unittest tests.test_spotify_connect_toggle -v`; these tests
-execute the rendered command for every speaker combination and failure paths.
+while the helper/card still changed color. Preserve the literal multiline block.
 After deployment, exercise both helpers, compare MA's `connected_players`, and
 confirm the corresponding daemon disappears/reappears. Restore the initial
 helper states afterwards. Use idle players and do not start playback.
@@ -65,9 +63,7 @@ the entire track ahead, and keeps pause/stop requests responsive. The wrapper
 retains the existing distinct discovery/API port ranges and LAN interface.
 Kustomize generates a hashed ConfigMap so relay edits replace the pod.
 
-Validate with `python -m unittest tests.test_spotify_connect_relay -v`, then
-`just check-changed` and `just fmt-check`. The subprocess tests cover exact PCM
-delivery, exit status, pacing, stalled-reader control and child cleanup.
+Validate with `just check-changed` and `just fmt-check`, then live as below.
 
 For live verification, obtain playback permission, set the satellite volume
 to 1%, and verify that value before starting. Test play, pause, resume and

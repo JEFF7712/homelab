@@ -246,18 +246,6 @@ class TestManifests(unittest.TestCase):
         mounts = {m["mountPath"]: m["name"] for m in container["volumeMounts"]}
         self.assertEqual(mounts["/lidarr-config"], "lidarr-config")
 
-    def test_pvc_mount_matches_defined_claim(self):
-        volumes_yaml = (ROOT / "gitops" / "media" / "volumes.yaml").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("name: lidarr-config", volumes_yaml)
-
-    def test_kustomization_includes_manifest(self):
-        kust = (ROOT / "gitops" / "media" / "kustomization.yaml").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("arr-queue-hygiene.yaml", kust)
-
 
 if __name__ == "__main__":
     unittest.main()
