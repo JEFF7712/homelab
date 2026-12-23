@@ -50,6 +50,10 @@ spec:
                   import json,time;
                   assert time.time()-json.load(open('/state/state.json'))['last_probe']['time'] < 120
             periodSeconds: 30
+            timeoutSeconds: 5
+          # Starting Python can exceed the default 1 s exec timeout while
+          # homelab-03 runs nightly jobs; three such timeouts killed a healthy
+          # monitor 13 times in a week (exit 137, 2026-12-22).
           livenessProbe:
             exec:
               command:
@@ -60,6 +64,7 @@ spec:
                   assert time.time()-json.load(open('/state/state.json'))['last_probe']['time'] < 120
             initialDelaySeconds: 60
             periodSeconds: 30
+            timeoutSeconds: 5
           env:
             - name: PYTHONDONTWRITEBYTECODE
               value: '1'
