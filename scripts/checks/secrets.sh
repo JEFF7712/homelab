@@ -2,6 +2,20 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+# On a push, CI's shallow clone holds one commit whose diff is the whole tree;
+# scanning all 40 MB took 30 s of a two-minute gate. The policy service lists
+# the files changed since main, so scan those; every other file was scanned by
+# the push that changed it, and scheduled and tag runs still scan everything.
+if [[ "${CI_PIPELINE_SOURCE:-${CI_PIPELINE_EVENT:-}}" == push && -z "${CI_COMMIT_TAG:-}" &&
+  -n "${CI_SCOPE_FILES:-}" && $(git rev-parse --is-shallow-repository) == true ]]; then
+  if changed=$(jq -er 'if all(.[]; test("^[A-Za-z0-9_.][A-Za-z0-9_@+=,./-]*$")) then join(" ") else error end' <<<"$CI_SCOPE_FILES" 2>/dev/null) &&
+    [[ -n "$changed" && " $changed " != *" .gitleaks"* ]]; then
+    gitleaks detect --source . --redact --log-opts="HEAD -- $changed"
+    exit $?
+  fi
+  echo "changed files unusable for a scoped secret scan; scanning the whole tree" >&2
+fi
+
 base=""
 source="${CI_PIPELINE_SOURCE:-${CI_PIPELINE_EVENT:-}}"
 case "$source" in
