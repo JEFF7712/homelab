@@ -11,7 +11,7 @@ spec:
   template:
     metadata:
       annotations:
-        studio.rupan.dev/assets: 764ff61ceca957c3fcdc95e70851fd46961ff163942a3528b446499012c516cf
+        studio.rupan.dev/assets: 5f01374583f48162d25079e1784af65dd5c619033ad7468b5a8f304a79bf39c3
       labels:
         app: music-studio-web
     spec:
@@ -71,9 +71,6 @@ spec:
               readOnly: true
             - name: programs-2
               mountPath: /programs/2
-              readOnly: true
-            - name: programs-3
-              mountPath: /programs/3
               readOnly: true
             - name: assets-1
               mountPath: /assets/1
@@ -178,9 +175,6 @@ spec:
         - name: programs-2
           configMap:
             name: studio-programs-2
-        - name: programs-3
-          configMap:
-            name: studio-programs-3
         - name: assets-1
           configMap:
             name: studio-assets-1

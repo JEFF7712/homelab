@@ -26,6 +26,10 @@ import { motion } from "./motion.mjs";
 import { craftIssues, timingIssues } from "./craft.mjs";
 import { contribution, measure } from "./measure.mjs";
 
+// LEDs emit value^2.8 (WLED gamma) while a screen shows value^2.2: images
+// convert, so a dim layer looks as dim here as it does in the room.
+const SEEN = Uint8Array.from({ length: 256 }, (_, v) => Math.round(255 * (v / 255) ** (2.8 / 2.2)));
+
 async function json(path) {
   return JSON.parse(await readFile(path, "utf8"));
 }
@@ -272,7 +276,7 @@ const MUSIC_ROWS = [
 ];
 const MUSIC_ROW = 10;
 
-export function preview(bundle, start, end, bars = 4) {
+export function preview(bundle, start, end, bars = 8) {
   const show = playable(bundle.timeline, bundle.score, Number(bars));
   const [a, b] = range(show.duration, start, end);
   const width = 1024,
@@ -294,7 +298,7 @@ export function preview(bundle, start, end, bars = 4) {
     for (const value of rgb) total += value;
     for (const [, count] of show.fixtures) {
       for (let n = 0; n < count; n++)
-        line(x, y++, rgb[j++], rgb[j++], rgb[j++]);
+        line(x, y++, SEEN[rgb[j++]], SEEN[rgb[j++]], SEEN[rgb[j++]]);
       for (let n = 0; n < 3; n++) line(x, y++, 35, 38, 45);
     }
     // The room at a mean of 0.6 (the power cap) reads full.
@@ -324,7 +328,7 @@ export function preview(bundle, start, end, bars = 4) {
 // right, windows and dining at the top, bars and counter at the bottom.
 // Bars rise upward from their base. The bar under each frame shows its
 // position in the interval; a white top edge marks the first frame of a cue.
-export function clip(bundle, start, end, frames = 12, bars = 4) {
+export function clip(bundle, start, end, frames = 12, bars = 8) {
   const show = playable(bundle.timeline, bundle.score, Number(bars));
   const [a, b] = range(show.duration, start, end);
   frames = Number(frames);
@@ -365,7 +369,7 @@ export function clip(bundle, start, end, frames = 12, bars = 4) {
     for (const [j, p] of points.entries()) {
       const [px, py] = p.map(Math.round);
       // Dim pixels stay visible as outlines of the fixture.
-      const c = [0, 1, 2].map((k) => Math.max(rgb[j * 3 + k], 30));
+      const c = [0, 1, 2].map((k) => Math.max(SEEN[rgb[j * 3 + k]], 30));
       for (let dy = -1; dy <= 1; dy++)
         for (let dx = -1; dx <= 1; dx++) put(ox + px + dx, oy + py + dy, ...c);
     }
@@ -464,12 +468,12 @@ async function main([action, file, ...args]) {
   if (action === "revise") return revise(await json(file), await json(args[0]));
   if (action === "preview") {
     const bundle = await json(file);
-    await warm(bundle, Number(args[2] ?? 4));
+    await warm(bundle, Number(args[2] ?? 8));
     return preview(bundle, ...args);
   }
   if (action === "clip") {
     const bundle = await json(file);
-    await warm(bundle, Number(args[3] ?? 4));
+    await warm(bundle, Number(args[3] ?? 8));
     return clip(bundle, ...args);
   }
   // Numbers for a passage on Studio's eight bars: per group brightness, lit
@@ -494,11 +498,11 @@ async function main([action, file, ...args]) {
   }
   if (action === "check") {
     const bundle = validate(await json(file));
-    await warm(bundle, 4);
-    const show = playable(bundle.timeline, bundle.score, 4);
+    await warm(bundle, 8);
+    const show = playable(bundle.timeline, bundle.score, 8);
     return {
       warnings: [...review(bundle), ...craftIssues(show), ...timingIssues(show, bundle.timeline.events?.arrival ?? [], barSeconds(bundle.timeline))],
-      motion: motion(bundle),
+      motion: motion(bundle, 8),
       ...(show.stats ? { output: show.stats } : {}),
       cues: show.scenes.map(({ name, beat, start, end: stop }, i) => {
         const end = stop ?? show.scenes[i + 1]?.start ?? show.duration;

@@ -873,6 +873,9 @@ main nav button.active {
   background: var(--on);
   color: var(--on-ink);
 }
+main nav #full[aria-pressed="true"] {
+  color: var(--live);
+}
 main nav #walk {
   color: var(--ok);
 }
@@ -893,11 +896,35 @@ main footer {
   border: 1px solid #ffffff1c;
 }
 main footer.walking {
-  left: 128px;
   pointer-events: none;
+}
+@media (pointer: coarse) {
+  main footer.walking {
+    left: 128px;
+  }
 }
 body[data-mode="rehearse"] main footer {
   display: none;
+}
+/* The room alone, edge to edge */
+main:fullscreen {
+  width: 100vw;
+  height: 100vh;
+}
+main:fullscreen :is(.hud, .levels) {
+  display: none;
+}
+main.looking > canvas {
+  cursor: none;
+}
+/* Fade the controls once the mouse steers the view */
+main:fullscreen.looking :is(nav, footer) {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.6s 3.5s;
+}
+body[data-mode="rehearse"] main footer.walking {
+  display: block;
 }
 #stick {
   position: absolute;

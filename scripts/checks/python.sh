@@ -74,6 +74,13 @@ elif [[ "${CI_UNIT_TESTS_EXTERNAL:-0}" == "1" ]]; then
     --output "${CI_TEST_REPORT:-artifacts/ci/nix-integration.xml}" &
 elif [[ -n "${CI_TEST_REPORT:-}" ]]; then
   python -m scripts.ci.tests --output "$CI_TEST_REPORT" &
+elif [[ "${CI_UNIT_TEST_JOBS:-1}" -gt 1 ]]; then
+  # CI validation (scripts/ci/validate.py) sets the worker count: run
+  # serially, the whole suite took about six of a branch push's nine minutes
+  # on one CPU (2026-12-22). Local runs stay serial inside the agent
+  # workspaces' shared memory.
+  python -m scripts.ci.tests --jobs "$CI_UNIT_TEST_JOBS" \
+    --output artifacts/ci/unit-tests.xml &
 else
   python -m unittest discover -s tests -v &
 fi

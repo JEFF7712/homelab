@@ -18,9 +18,15 @@ change (scripts/registry/ordering.py). Each run takes one step:
 - update: otherwise rebuild the oldest eligible open Renovate image bump on
   current main as its own PR and merge it on the required checks. It moves the
   consumers too, except those outside their hours, those still settling an
-  earlier update and the PostgreSQL clients: a later adopt moves these. Every run
-  rebuilds from main and force-pushes the schedule's branch, so a PR left
-  stale by an interrupted run is refreshed rather than stuck.
+  earlier update and the PostgreSQL clients: a later adopt moves these.
+
+No run waits for the required checks. A run that finds the same content
+already pushed within STALE_PENDING merges it if those checks passed and
+otherwise leaves it running; it rebuilds from main and force-pushes the
+schedule's branch only for new content, a validated change main moved past,
+or one stale beyond STALE_PENDING, so an interrupted run cannot leave a PR
+stuck. Until 2026-12-22 every run rebuilt and then polled for up to 30
+minutes, outliving the 15-minute promote schedule.
 
 Before either step, a run settles every adopt it merged in the last eight days
 that has no verdict yet: once Flux has applied it, the moved workloads must
@@ -106,6 +112,9 @@ SETTLE_WINDOW = 8 * 24 * 3600
 # revalidated 440 times in five days and blocked every update behind it
 # (#2662, 2026-12); a flake or a fix on main still clears within hours.
 FAILED_RETRY = 6 * 3600
+# How long a pushed change may wait for its required checks before a run
+# rebuilds it anyway, so a lost status or webhook cannot hold it forever.
+STALE_PENDING = 2 * 3600
 # Deployments one change may restart. A busybox update restarted 11 at once,
 # which filled homelab-03's disk with their images and evicted them (#3006).
 MAX_RESTARTS = 4
@@ -382,9 +391,11 @@ def api(token: str, path: str, *, data: dict | None = None, raw: bool = False) -
     return body.decode() if raw else (json.loads(body) if body else {})
 
 
-# The first request for a digest makes zot fetch the whole image. Nginx gives
-# up after 15 minutes; zot carries on, and a later run finds the image there.
-FETCH_TIMEOUT = 14 * 60
+# The first request for a digest makes zot fetch the whole image. Zot carries
+# on when the request is dropped (nginx drops it after 15 minutes), and a
+# later run finds the image there, so a run asks briefly and moves on: waiting
+# 14 minutes held the 15-minute promote schedule past its next run.
+FETCH_TIMEOUT = 4 * 60
 
 
 def registry_serves(repository: str, digest: str) -> bool:
@@ -514,14 +525,29 @@ def failed_recently(token: str, pull: Mapping[str, Any], key: str, now: float) -
     return False
 
 
+def awaiting(token: str, pull: Mapping[str, Any], key: str, now: float) -> bool:
+    """Whether this PR already carries the same content, pushed within
+    STALE_PENDING, so the run should settle it rather than rebuild it.
+
+    Rebuilding force-pushes a new head and restarts its validation, so a run
+    that rebuilt whenever main moved could keep a change from ever merging.
+    """
+    sha = pull["head"]["sha"]
+    commit = api(token, f"/git/commits/{sha}").get("commit") or {}
+    if key not in CONTENT_KEY.findall(commit.get("message", "")):
+        return False
+    pushed = parse_time((commit.get("committer") or {}).get("date"))
+    return pushed is not None and now - pushed < STALE_PENDING
+
+
 def publish(token: str, branch: str, title: str, body: str, paths: list[str]) -> bool:
-    """Commit paths on the current tree, force-push the schedule's branch, and
-    merge its PR on the required checks.
+    """Commit paths on the current tree and force-push the schedule's branch
+    for a later run to merge, or settle the same content already pushed.
 
     False, with the tree back at HEAD, when the same content failed those
     checks recently: the caller moves on to its next candidate.
     """
-    from scripts.ci.promote_commit import _auto_merge_pull
+    from scripts.ci.promote_commit import advance_pull
 
     subprocess.run(["git", "add", "--", *paths], check=True)
     key = content_key(
@@ -547,6 +573,12 @@ def publish(token: str, branch: str, title: str, body: str, paths: list[str]) ->
             f"retrying {FAILED_RETRY // 3600}h after the failure"
         )
         return False
+    if pull is not None and awaiting(token, pull, key, time.time()):
+        if advance_pull(token, pull, rebase=False) != "behind":
+            subprocess.run(["git", "reset", "-q", "--hard", "HEAD"], check=True)
+            return True
+        # Validated but main moved on: rebuild on it, as Forgejo cannot
+        # rebase lock records that other registry changes touched.
     subprocess.run(
         [
             "git",
@@ -589,7 +621,7 @@ def publish(token: str, branch: str, title: str, body: str, paths: list[str]) ->
         print(f"opened {pull['html_url']}")
     else:
         print(f"refreshed {pull['html_url']}")
-    _auto_merge_pull(token, pull)
+    print("a later run merges it once the required checks pass")
     return True
 
 
