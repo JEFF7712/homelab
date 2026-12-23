@@ -25,6 +25,7 @@ import { interpretation } from "./musicir.mjs";
 import { motion } from "./motion.mjs";
 import { craftIssues, timingIssues } from "./craft.mjs";
 import { contribution, measure } from "./measure.mjs";
+import { react } from "./react.mjs";
 
 // LEDs emit value^2.8 (WLED gamma) while a screen shows value^2.2: images
 // convert, so a dim layer looks as dim here as it does in the room.
@@ -496,6 +497,17 @@ async function main([action, file, ...args]) {
     }
     return result;
   }
+  // Whether the room answers each sound in a passage (names default to every
+  // event stream): node production.mjs react SHOW FROM TO [name,name]
+  if (action === "react") {
+    const bundle = validate(await json(file));
+    const [from, to] = [Number(args[0]), Number(args[1])];
+    if (!(to > from)) throw Error("react needs FROM and TO seconds");
+    await warm(bundle, 8);
+    const events = { ...bundle.timeline.events, ...bundle.score.events };
+    const names = args[2] ? args[2].split(",") : Object.keys(events);
+    return react(playable(bundle.timeline, bundle.score, 8), Object.fromEntries(names.map((name) => [name, events[name] ?? []])), from, to);
+  }
   if (action === "check") {
     const bundle = validate(await json(file));
     await warm(bundle, 8);
@@ -527,7 +539,7 @@ async function main([action, file, ...args]) {
       }),
     };
   }
-  throw Error("Choose ref, lib, inspect, id, try, build, check, measure, preview, clip, publish or revise");
+  throw Error("Choose ref, lib, inspect, id, try, build, check, measure, react, preview, clip, publish or revise");
 }
 if (
   process.argv[1] &&

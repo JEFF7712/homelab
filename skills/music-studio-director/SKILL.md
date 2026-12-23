@@ -61,20 +61,33 @@ interchangeable and unimpressive (2026-12-22), the voice drawn as a line on
 the bars most of all. `shows/flashing-lights.fx` is the reference for the
 method that replaced them. Copy the method, never its pictures.
 
-**A. Write the treatment before any code.**
+**A. The room is the band.** rupan's verdict on the first rewrite, which told
+the lyrics as pictures over the beat grid (2026-12-23): it must "react to the
+music and make it feel like the lights are a part of the music", not "some
+ambient narrative". Before any code:
 
-- One motif tied to the song's most recognisable moment, that travels through
-  the room and develops on every return (reversed, colder, faster, last).
-- One stage picture per section, nameable in three words: a night drive, a
-  tide, two people drifting apart. Lyrics, cover, story and sound suggest
-  them. If two sections could swap pictures unnoticed, one needs a new idea.
-- In each picture, one lead gesture and what changes between its first and
-  last bar (`cp`): a tide rises, a gap widens, a city speeds up. Nothing holds
-  still for eight bars without a reason.
-- Where the room is dark, where it is one solid colour, where it peaks.
+- Pick the four to six sounds a listener would hum or tap. Give each one big
+  move with its own place, direction, colour and decay, so hearing it and
+  seeing it are one event (kick up from the floor, clap down from the ceiling,
+  a riff striking whole bars like keys, the bass owning the room's colour).
+- Keep the rules all song. Sections change who plays, in which colours and how
+  large, never which move a sound owns. Leave darkness between hits.
+- When one part leads, thin the others out of its fixtures.
+- One motif for the most recognisable sung line, returning with it.
+- Design moves for this song's sounds. Do not reuse another show's set.
 
-Instruments then animate the picture (the clap swaps the columns, the kick
-swells the sea). They are not each owed a fixture of their own.
+Get the parts right first; raw detector events are too leaky to play:
+
+- Most songs loop. Find the loop, average events over its repeats and keep the
+  steps nearly every repeat has; a median spectrum across repeats removes the
+  voice and shows notes and lengths. Give each part its own event stream.
+- Envelopes (`env("vocals")`) are in decibels and sit near 0.8 whenever a part
+  plays, so lights on them hardly move. Pass amplitudes scaled to the passage
+  (Flashing Lights' `voice.punch`), or use `pow(10, 3 * (env("vocals") - 1))`.
+- Prove it: `node production.mjs react SHOW FROM TO boom,clap,riff` reports, per
+  part, the share of its hits the room `answered` and the group that did. Aim
+  for 0.9 on the bars, windows or dining rail; the counter is hardly seen from
+  the lounge.
 
 **B. Compose for a room, not a screen.**
 
@@ -94,7 +107,7 @@ swells the sea). They are not each owed a fixture of their own.
 
 **C. Look at it in the 3D room** (`sim.mjs`, below) before judging it.
 
-The numbered notes below are the craft for animating a picture with the music.
+The numbered notes below are further craft.
 
 1. **Know what plays.** For each section, list what plays
    (the document's stem columns and events: kick, snare, hat, bass, vocal,
@@ -235,9 +248,8 @@ ROOM=~/music-studio/room.json PLAYWRIGHT=... CHROME=... \
   node sim.mjs "$work/show.json" "$work/room.jpg" Bars,Lounge 12,22.6,57,168 0 0 4 480
 ```
 
-It takes about six seconds a frame. Look at one frame per section side by
-side: each should be recognisable as its own picture, and the climax should
-be the strongest. A few dense frames through the motif show whether it reads.
+It takes about six seconds a frame. Step through one bar hit by hit:
+each sound should be recognisable from the frame alone.
 
 `check` bakes the show and reports warnings (dim passages, a low peak, no dark
 moment, peaks barely brighter than the rest, too much white, more than three
