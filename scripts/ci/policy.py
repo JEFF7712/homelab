@@ -289,8 +289,12 @@ def find_reusable_validation(
 # mutations the catalog grants to agents (scheduled_target_allowed), so a
 # schedule never runs an operator-only operation. A schedule that outlives its
 # interval queues behind itself and every queued operation then fails the
-# current-main check, so an overlapping run reports a failing
-# schedule-overlap workflow instead of queueing more work.
+# current-main check, so an overlapping run reports a schedule-overlap
+# workflow instead of queueing more work. It passes while the earlier run is
+# only slow: that run does the work, and a red skip every 15 minutes (about
+# 80% of schedule runs from 2026-12-16 to 21) hid the failures that needed
+# someone. It fails, and the repository monitor alerts, once the earlier run
+# has been active for STUCK_SCHEDULE_SECONDS.
 SCHEDULES_PATH = Path(__file__).resolve().parents[2] / "config/ci/schedules.json"
 
 
@@ -312,6 +316,9 @@ def scheduled_target_allowed(operation: dict[str, Any]) -> bool:
 # pipeline. Counting it as an overlap failed every promote run after
 # pipeline #19804 was stranded by the homelab-04 switch on 2026-11-21.
 STRANDED_SCHEDULE_SECONDS = 6 * 3600
+# Four intervals of the fastest schedule: an active run this old is stuck,
+# not slow.
+STUCK_SCHEDULE_SECONDS = 3600
 # A red main commit was revalidated by every schedule run: four full
 # validations an hour on the sandbox tier, each failing the same test, which
 # held a sandbox slot ten minutes in fifteen and queued agents' PRs behind
@@ -323,6 +330,33 @@ FAILED_VALIDATION_RETRY = 3600
 # that every validation substitutes from warm, so gating either on main
 # hides or prolongs the outage it serves.
 UNGATED_SCHEDULED = ("webhook-watchdog", "cache-publish")
+
+
+# Main's pipelines a schedule reads, newest first: up to this many pages of 50
+# from the last day, which holds about 200 (four promote and two maintenance
+# runs an hour plus merges).
+MAIN_PIPELINE_PAGES = 6
+
+
+def main_pipelines(get: Callable[[str], Any], now: int) -> list[dict[str, Any]]:
+    """Main's push, manual and cron pipelines from the last 24 hours.
+
+    schedule_state looks for main's validation of the current commit here.
+    The 50 newest pipelines of any branch hid it behind 52 Renovate pipelines
+    on 2026-12-22, so fleet-reboot queued its own full validation behind them
+    and ran 74 minutes late, after its reboot window.
+    """
+    after = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 86400))
+    pipelines: list[dict[str, Any]] = []
+    for page in range(1, MAIN_PIPELINE_PAGES + 1):
+        batch = get(
+            "http://127.0.0.1:8000/api/repos/1/pipelines?branch=main"
+            f"&event=push,manual,cron&after={after}&perPage=50&page={page}"
+        )
+        pipelines += batch
+        if len(batch) < 50:
+            break
+    return pipelines
 
 
 def schedule_state(
@@ -378,6 +412,24 @@ def schedule_state(
         ):
             state = "failed"
     return overlap, state
+
+
+def schedule_stuck(
+    request: dict[str, Any], pipelines: list[dict[str, Any]], now: int
+) -> bool:
+    """Whether the overlapping earlier run has been active STUCK_SCHEDULE_SECONDS,
+    short of STRANDED_SCHEDULE_SECONDS, after which it no longer overlaps."""
+    pipeline = request["pipeline"]
+    return any(
+        item.get("event") == "cron"
+        and item.get("sender") == pipeline.get("cron")
+        and item.get("status") in {"pending", "running"}
+        and item.get("number") != pipeline.get("number")
+        and STUCK_SCHEDULE_SECONDS
+        <= now - item.get("created", 0)
+        <= STRANDED_SCHEDULE_SECONDS
+        for item in pipelines
+    )
 
 
 def defers_to_branch_push(pipeline: dict[str, Any], pull: dict[str, Any]) -> bool:
@@ -656,6 +708,7 @@ def configuration(
     merge_base: str = "",
     changed_files: tuple[str, ...] | None = None,
     schedule_overlap: bool = False,
+    schedule_stuck: bool = False,
     main_validation: str = "none",
     branch_files: tuple[str, ...] | None = None,
     authority_changes: list[str] | None = None,
@@ -791,6 +844,18 @@ def configuration(
             return {"configs": configs}
 
         if event == "cron" and schedule_overlap:
+            commands = (
+                [
+                    "echo 'The previous run of this schedule has been active for"
+                    f" over {STUCK_SCHEDULE_SECONDS // 60} minutes; it is stuck' >&2",
+                    "exit 1",
+                ]
+                if schedule_stuck
+                else [
+                    "echo 'The previous run of this schedule is still"
+                    " active; this run skips and the next one proceeds'",
+                ]
+            )
             add(
                 "schedule-overlap",
                 {
@@ -800,11 +865,7 @@ def configuration(
                         {
                             "name": "schedule-overlap",
                             "image": IMAGE,
-                            "commands": [
-                                "echo 'The previous run of this schedule is still active;"
-                                " it outlives its interval' >&2",
-                                "exit 1",
-                            ],
+                            "commands": commands,
                         }
                     ],
                 },
@@ -1182,17 +1243,20 @@ def resolve_configuration(
     merge_base = ""
     changed_files = None
     schedule_overlap = False
+    schedule_stuck_run = False
     main_validation = "none"
     if request["pipeline"].get("event") == "cron":
         token = os.environ["POLICY_API_TOKEN"]
-        recent = api("http://127.0.0.1:8000/api/repos/1/pipelines?perPage=50", token)
+        now = int(time.time())
+        recent = main_pipelines(lambda url: api(url, token), now)
+        schedule_stuck_run = schedule_stuck(request, recent, now)
         schedule_overlap, main_validation = schedule_state(
             request,
             recent,
             lambda number: api(
                 f"http://127.0.0.1:8000/api/repos/1/pipelines/{number}", token
             ),
-            int(time.time()),
+            now,
         )
     if (
         request["pipeline"].get("event") == "push"
@@ -1346,6 +1410,7 @@ def resolve_configuration(
         merge_base=merge_base,
         changed_files=changed_files,
         schedule_overlap=schedule_overlap,
+        schedule_stuck=schedule_stuck_run,
         main_validation=main_validation,
         branch_files=branch_files,
         authority_changes=authority_changes,
