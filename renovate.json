@@ -4,9 +4,9 @@
     "config:recommended",
     "docker:enableMajor",
     ":separateMultipleMajorReleases",
-    ":prHourlyLimitNone",
     ":prConcurrentLimitNone"
   ],
+  "prHourlyLimit": 4,
   "gitAuthor": "Renovate Bot <bot@renovateapp.com>",
   "major": {
     "enabled": true
@@ -196,6 +196,14 @@
         ],
         "executionMode": "branch"
       }
+    },
+    {
+      "description": "Never rebase declaration bumps: registry-advance takes only their declaration change and rebuilds it on current main (scripts/ci/registry_advance.py), so a rebased branch only reruns a whole-suite validation nothing merges",
+      "matchFileNames": [
+        "gitops/**/registry-sources.yaml",
+        "gitops/producer-base-images/base-images.yaml"
+      ],
+      "rebaseWhen": "never"
     },
     {
       "description": "Review every Helm chart bump: post-renderers pin the app images, so the chart and its mirrored image digests move together by hand (docs/runbooks/local-registry.md)",

@@ -190,10 +190,12 @@ spec:
               port: 8080
             initialDelaySeconds: 120
             periodSeconds: 20
+          # Peak 766Mi over 7 days, ~150Mi typical (2026-12-22); the 2Gi
+          # request held memory homelab-03 could not schedule elsewhere.
           resources:
             requests:
               cpu: 500m
-              memory: 2Gi
+              memory: 1Gi
             limits:
               cpu: "2"
               memory: 4Gi
