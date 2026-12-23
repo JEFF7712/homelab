@@ -4,7 +4,10 @@ metadata:
   name: websites
   namespace: flux-system
 spec:
-  interval: 2m0s
+  # A new Git revision reconciles immediately; a shorter interval only
+  # re-applies the same commit and re-polls every health check (2-minute
+  # websites and 1-minute obsidian syncs drove most pod LISTs, 2026-12-23).
+  interval: 10m0s
   path: ./gitops/websites
   prune: true
   sourceRef:
