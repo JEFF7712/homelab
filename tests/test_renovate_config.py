@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import re
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 ROOT = Path(__file__).resolve().parents[1]
 CONFIG = json.loads((ROOT / "renovate.json").read_text())
@@ -119,6 +119,28 @@ class CiliumChartManagerTest(unittest.TestCase):
             for note in rule.get("prBodyNotes", [])
         ]
         self.assertTrue(any("digest" in note and "registry" in note for note in notes))
+
+
+class ValidationLoadTest(unittest.TestCase):
+    """Every Renovate branch push runs a whole-suite validation; a burst of
+    ten at 04:19 on 2026-12-22 queued a fleet-reboot for 74 minutes."""
+
+    def test_new_pull_requests_are_rate_limited(self) -> None:
+        self.assertNotIn(":prHourlyLimitNone", CONFIG["extends"])
+        self.assertGreater(CONFIG["prHourlyLimit"], 0)
+
+    def test_declaration_bumps_are_never_rebased(self) -> None:
+        declaration = "gitops/media/registry-sources.yaml"
+        rules = [
+            rule
+            for rule in CONFIG["packageRules"]
+            if "rebaseWhen" in rule
+            and any(
+                PurePosixPath(declaration).full_match(pattern)
+                for pattern in rule.get("matchFileNames", [])
+            )
+        ]
+        self.assertEqual([rule["rebaseWhen"] for rule in rules], ["never"])
 
 
 if __name__ == "__main__":

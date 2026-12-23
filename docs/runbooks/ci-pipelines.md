@@ -452,6 +452,13 @@ value as `NTFY_TOKEN` in `gitops/secrets/homelab-values.sops.yaml`). `promote` r
 first-party and nix-agent promotion only; it is the application release
 path. Promotion opens a PR and, when the diff only moves first-party digests
 (`CI_AUTO_MERGE_PROMOTION=first-party`), merges it after required validation.
+No run waits for that validation: each checks the open PR once and merges it
+when every required check has passed, rebasing it if main moved, and
+otherwise leaves it for the next run (`advance_pull` in
+`scripts/ci/promote_commit.py`). Until 2026-12-22 a run polled for up to 30
+minutes, outlived the 15-minute interval and failed the next run as a
+`schedule-overlap` while holding a trusted slot; `registry-advance` follows
+the same rule.
 `nightly`
 runs the slow proofs once a day: the GC fixture, OPNsense plan, dataplane
 and inventory, NAS proof, the agent-workspace dry run, the fleet deploy and the

@@ -4,7 +4,6 @@ import os
 import re
 import subprocess
 import tempfile
-import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -177,57 +176,53 @@ def _assert_first_party_digests_only(changed: list[str]) -> None:
             raise ValueError("Automatic promotion changed non-first-party lock policy")
 
 
-def _auto_merge_pull(token: str, pull: dict) -> None:
+def required_states(token: str, sha: str) -> list[str | None]:
+    """The latest state of each required context on a commit, None if unset."""
+    # Forgejo reports "statuses": null before the first status lands.
+    statuses = _api(token, f"/commits/{sha}/status").get("statuses") or []
+    states = []
+    for context in _required_contexts():
+        latest = max(
+            (item for item in statuses if item.get("context") == context),
+            key=lambda item: item.get("updated_at", ""),
+            default=None,
+        )
+        states.append(latest.get("status") if latest else None)
+    return states
+
+
+def advance_pull(token: str, pull: dict, *, rebase: bool = True) -> str:
+    """Take one step toward merging a PR on its required checks.
+
+    Returns "merged", "pending" while checks run, or "behind" when the merge
+    was refused for an outdated head and `rebase` is false. A run used to
+    wait here for up to 30 minutes, past the 15-minute promote schedule, so
+    the next run failed as an overlap while this one held a trusted CI slot
+    (2026-12-16 to 22); now the next run picks the open PR up again.
+    """
     number = int(pull["number"])
-    _api(token, f"/pulls/{number}/update?style=rebase", data={})
     current = _api(token, f"/pulls/{number}")
-    expected_sha = current["head"]["sha"]
-    expected_base_sha = current["base"]["sha"]
-    for _ in range(120):
-        current = _api(token, f"/pulls/{number}")
-        if current.get("head", {}).get("sha") != expected_sha:
-            raise ValueError("Promotion PR head changed while awaiting validation")
-        if current.get("base", {}).get("sha") != expected_base_sha:
-            _api(token, f"/pulls/{number}/update?style=rebase", data={})
-            updated = _api(token, f"/pulls/{number}")
-            expected_sha = updated["head"]["sha"]
-            expected_base_sha = updated["base"]["sha"]
-            time.sleep(15)
-            continue
-        status = _api(token, f"/commits/{expected_sha}/status")
-        states = []
-        for context in _required_contexts():
-            matches = [
-                item
-                # Forgejo reports "statuses": null before the first status lands.
-                for item in status.get("statuses") or []
-                if item.get("context") == context
-            ]
-            latest = max(
-                matches, key=lambda item: item.get("updated_at", ""), default=None
-            )
-            states.append(latest.get("status") if latest else None)
-        if all(state == "success" for state in states):
-            try:
-                _api(token, f"/pulls/{number}/merge", data={"Do": "merge"})
-            except urllib.error.HTTPError as error:
-                if (
-                    error.code != 405
-                    or b"head branch is behind the base branch" not in error.read()
-                ):
-                    raise
-                updated = _api(token, f"/pulls/{number}/update?style=rebase", data={})
-                updated = _api(token, f"/pulls/{number}")
-                expected_sha = updated["head"]["sha"]
-                expected_base_sha = updated["base"]["sha"]
-                time.sleep(15)
-                continue
-            print(f"Required validation passed; merged promotion PR #{number}")
-            return
-        if any(state in {"failure", "error"} for state in states):
-            raise ValueError("Required homelab validation failed for promotion PR")
-        time.sleep(15)
-    raise TimeoutError("Timed out waiting for homelab validation on promotion PR")
+    states = required_states(token, current["head"]["sha"])
+    if any(state in {"failure", "error"} for state in states):
+        raise ValueError("Required homelab validation failed for promotion PR")
+    if not all(state == "success" for state in states):
+        print(f"Awaiting required validation on PR #{number}; a later run merges it")
+        return "pending"
+    try:
+        _api(token, f"/pulls/{number}/merge", data={"Do": "merge"})
+    except urllib.error.HTTPError as error:
+        if (
+            error.code != 405
+            or b"head branch is behind the base branch" not in error.read()
+        ):
+            raise
+        if not rebase:
+            return "behind"
+        _api(token, f"/pulls/{number}/update?style=rebase", data={})
+        print(f"Rebased PR #{number} onto main; a later run merges it once validated")
+        return "pending"
+    print(f"Required validation passed; merged PR #{number}")
+    return "merged"
 
 
 def main() -> None:
@@ -275,7 +270,7 @@ def main() -> None:
     if existing:
         print(f"Promotion is already awaiting review: {existing['html_url']}")
         if auto_merge:
-            _auto_merge_pull(token, existing)
+            advance_pull(token, existing)
         return
     subprocess.run(["git", "add", "--", *changed], check=True)
     subprocess.run(
@@ -330,7 +325,7 @@ def main() -> None:
         pull = json.load(response)
     print(f"Promotion is ready for review: {pull['html_url']}")
     if auto_merge:
-        _auto_merge_pull(token, pull)
+        print("A later promote run merges it once the required checks pass")
 
 
 if __name__ == "__main__":
