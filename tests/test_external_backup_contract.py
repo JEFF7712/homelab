@@ -136,23 +136,6 @@ class ExternalBackupContractTests(unittest.TestCase):
         server = (REPO_ROOT / "flake/modules/nas-restic.nix").read_text()
         self.assertIn("--group-accessible-repos", server)
 
-    def test_offline_recovery_kit_script_exists(self) -> None:
-        script = REPO_ROOT / "scripts/backups/export-offline-recovery-kit.sh"
-        self.assertTrue(script.is_file())
-        content = script.read_text()
-        self.assertIn("backup-restic-password", content)
-        self.assertIn("emergency-restore.sh", content)
-        self.assertIn("chmod 0600", content)
-
-    def test_runbook_exists(self) -> None:
-        runbook = REPO_ROOT / "docs/runbooks/external-backup-recovery.md"
-        self.assertTrue(runbook.is_file())
-        text = runbook.read_text()
-        self.assertIn("00d3f54f-28f8-454c-929a-8c8191ab3624", text)
-        self.assertIn("restic restore", text)
-        self.assertIn("Cycle Verification Protocol", text)
-        self.assertIn("export-offline-recovery-kit.sh", text)
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -163,8 +163,6 @@ volume and 300 ms visual delay, then preserve user adjustments across restarts.
 Bluetooth latency must be calibrated in the room; changing the offset only
 buffers Fireworks frames, bounded to 90 frames and one second of delay.
 
-Validate the receiver with `python -m unittest tests.test_matrix_audio`; its
-loopback integration test uses fake Pulse tools and never reaches a speaker.
 Matrix checks cover actual shell sound events, control parsing, socket
 backpressure, and flushing the visual buffer on disable. Delivery uses
 `just ship`: fleet operations activate the receiver and HA operations install

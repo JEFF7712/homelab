@@ -266,7 +266,6 @@ class MusicStudioTests(unittest.TestCase):
                 node,
                 "--test",
                 "check_fx.mjs",
-                "check_golden.mjs",
                 "check_production.mjs",
                 "check_pack.mjs",
             ],

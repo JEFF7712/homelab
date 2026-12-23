@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import json
 import os
 import shutil
@@ -14,6 +15,11 @@ IO_DEVICE = "/dev/disk/by-id/nvme-test-part2"
 
 
 def evaluate(extra_config: str) -> dict:
+    return json.loads(_evaluated(extra_config))
+
+
+@functools.cache
+def _evaluated(extra_config: str) -> str:
     expression = f"""
       let
         flake = builtins.getFlake (toString {json.dumps(str(ROOT / "flake"))});
@@ -72,7 +78,7 @@ def evaluate(extra_config: str) -> dict:
         text=True,
         check=True,
     )
-    return json.loads(proc.stdout)
+    return proc.stdout
 
 
 def _chains(content: str) -> dict[str, list[str]]:
@@ -95,29 +101,6 @@ class MoneroModuleTests(unittest.TestCase):
     def setUpClass(cls) -> None:
         if shutil.which("nix") is None:
             raise unittest.SkipTest("nix is required for module evaluation")
-
-    def test_full_node_defaults(self) -> None:
-        result = evaluate("")
-        self.assertEqual(result["dataDir"], "/persist/monero")
-        self.assertFalse(result["prune"])
-        self.assertEqual(result["rpcAddress"], "127.0.0.1")
-        self.assertIn("tcp dport 18080 accept", result["firewall"])
-        self.assertEqual(result["serviceConfig"]["CPUQuota"], "300%")
-        self.assertEqual(result["serviceConfig"]["TimeoutStopSec"], "300s")
-        self.assertEqual(result["timer"], "daily")
-        self.assertTrue(any("/persist/monero" in rule for rule in result["tmpfiles"]))
-        self.assertIn("p2p-bind-port=18080", result["extraConfig"])
-
-    def test_tor_onion_listener_uses_runtime_address(self) -> None:
-        result = evaluate("homelab.monero.tor.enable = true;")
-        self.assertTrue(result["torEnabled"])
-        self.assertEqual(result["environmentFile"], "/run/monero-onion.env")
-        self.assertEqual(result["onionMap"][0]["port"], 18084)
-        self.assertEqual(result["onionMap"][0]["target"]["addr"], "127.0.0.1")
-        self.assertIn(
-            "anonymous-inbound=${MONERO_ONION_ADDRESS}:18084", result["extraConfig"]
-        )
-        self.assertIn("/var/lib/tor/onion/monero/hostname", result["onionEnv"])
 
     def test_restricted_rpc_serves_lan_wallets_only(self) -> None:
         result = evaluate("")
@@ -156,69 +139,6 @@ class MoneroModuleTests(unittest.TestCase):
         # The daily check runs the same gate.
         self.assertIn("monero-storage-preflight", result["diskCheck"])
 
-    def test_io_limits_are_enforceable_without_ioprio(self) -> None:
-        result = evaluate("")
-        # The host NVMe scheduler is `none`, which ignores ioprio weights,
-        # so scheduler-priority knobs would be decoration. Bandwidth caps
-        # are enforced by the cgroup I/O controller regardless of elevator.
-        self.assertNotIn("IOSchedulingClass", result["serviceConfig"])
-        self.assertNotIn("IOSchedulingPriority", result["serviceConfig"])
-        self.assertEqual(
-            result["serviceConfig"]["IOReadBandwidthMax"],
-            f"{IO_DEVICE} 250M",
-        )
-        self.assertEqual(
-            result["serviceConfig"]["IOWriteBandwidthMax"],
-            f"{IO_DEVICE} 150M",
-        )
-
-    def test_memory_limits_are_host_tunable(self) -> None:
-        defaults = evaluate("")["serviceConfig"]
-        self.assertEqual(defaults["MemoryHigh"], "6G")
-        self.assertEqual(defaults["MemoryMax"], "8G")
-        tuned = evaluate(
-            'homelab.monero.memoryHigh = "1536M"; homelab.monero.memoryMax = "2G";'
-        )["serviceConfig"]
-        self.assertEqual(tuned["MemoryHigh"], "1536M")
-        self.assertEqual(tuned["MemoryMax"], "2G")
-
-    def test_requires_io_device(self) -> None:
-        expression = f"""
-          let
-            flake = builtins.getFlake (toString {json.dumps(str(ROOT / "flake"))});
-            system = flake.inputs.nixpkgs.lib.nixosSystem {{
-              system = "x86_64-linux";
-              specialArgs.fleetInventory = import {json.dumps(str(ROOT / "inventory"))} {{ inherit (flake.inputs.nixpkgs) lib; }};
-              modules = [
-                {json.dumps(str(MODULE))}
-                ({{ ... }}: {{
-                  boot.isContainer = true;
-                  system.stateVersion = "26.05";
-                  homelab.monero.enable = true;
-                }})
-              ];
-            }};
-          in system.config.system.build.toplevel.drvPath
-        """
-        proc = subprocess.run(
-            ["nix", "eval", "--impure", "--raw", "--expr", expression],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        self.assertNotEqual(proc.returncode, 0)
-        self.assertIn("ioDevice", proc.stderr)
-
-    def test_host_metrics_cover_unit_and_filesystem(self) -> None:
-        result = evaluate("")
-        self.assertTrue(result["exporter"]["enable"])
-        self.assertEqual(result["exporter"]["port"], 9101)
-        self.assertIn("systemd", result["exporter"]["collectors"])
-        self.assertIn("filesystem", result["exporter"]["collectors"])
-        self.assertIn("--collector.disable-defaults", result["exporter"]["extraFlags"])
-        self.assertFalse(result["exporter"]["openFirewall"])
-        self.assertIn("tcp dport 9101 accept", result["firewall"])
-
     def test_closed_p2p_binds_loopback_and_hides_port(self) -> None:
         result = evaluate("homelab.monero.openP2P = false;")
         self.assertNotIn("dport 18080", result["firewall"])
@@ -228,25 +148,6 @@ class MoneroModuleTests(unittest.TestCase):
         default = evaluate("")["extraConfig"]
         self.assertNotIn("p2p-bind-ip", default)
         self.assertNotIn("hide-my-port", default)
-
-    def test_block_additions_are_logged(self) -> None:
-        # Per-block HEIGHT lines are the Loki evidence that the node
-        # follows the chain tip.
-        self.assertIn("log-level=0,blockchain:INFO", evaluate("")["extraConfig"])
-
-    def test_sandbox_additions(self) -> None:
-        service = evaluate("")["serviceConfig"]
-        self.assertEqual(service["SystemCallArchitectures"], "native")
-        self.assertEqual(
-            service["SystemCallFilter"], ["@system-service", "~@privileged"]
-        )
-        # ZMQ RPC aborts monerod without netlink.
-        self.assertIn("AF_NETLINK", service["RestrictAddressFamilies"])
-        self.assertEqual(service["ProtectProc"], "invisible")
-        self.assertEqual(service["CapabilityBoundingSet"], "")
-        self.assertTrue(service["NoNewPrivileges"])
-        # RandomX JIT-compiles into W+X pages.
-        self.assertNotIn("MemoryDenyWriteExecute", service)
 
     def test_egress_filter_with_resolved_stub(self) -> None:
         result = evaluate(

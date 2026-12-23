@@ -129,6 +129,18 @@ class ValidationLoadTest(unittest.TestCase):
         self.assertNotIn(":prHourlyLimitNone", CONFIG["extends"])
         self.assertGreater(CONFIG["prHourlyLimit"], 0)
 
+    def test_renovate_updates_itself_weekly(self) -> None:
+        for package in ("ghcr.io/renovatebot/renovate", "renovate"):
+            with self.subTest(package=package):
+                rules = [
+                    rule
+                    for rule in CONFIG["packageRules"]
+                    if package in rule.get("matchPackageNames", [])
+                ]
+                self.assertEqual(
+                    [rule.get("schedule") for rule in rules], [["before 6am on monday"]]
+                )
+
     def test_declaration_bumps_are_never_rebased(self) -> None:
         declaration = "gitops/media/registry-sources.yaml"
         rules = [

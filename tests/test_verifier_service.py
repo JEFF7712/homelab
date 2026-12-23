@@ -18,8 +18,13 @@ from scripts.verifier.service import (
     operator_approved,
     run_once,
 )
+from tests.yaml_cache import cached_yaml
 
 ROOT = Path(__file__).resolve().parent.parent
+
+
+def setUpModule() -> None:
+    unittest.enterModuleContext(cached_yaml())
 
 
 class FakeForge(Forge):

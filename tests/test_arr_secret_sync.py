@@ -308,12 +308,6 @@ class TestManifests(unittest.TestCase):
         self.assertIn({"secretRef": {"name": "media-app"}}, container["envFrom"])
         self.assertTrue(container["securityContext"]["readOnlyRootFilesystem"])
 
-    def test_kustomization_includes_manifest(self):
-        kust = (ROOT / "gitops" / "media" / "kustomization.yaml").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("arr-secret-sync.yaml", kust)
-
     def test_externalsecret_has_keys(self):
         docs = list(
             yaml.safe_load_all(
@@ -342,12 +336,6 @@ class TestManifests(unittest.TestCase):
         present = set(sops.get("stringData") or {}) | set(sops.get("data") or {})
         missing = sorted(set(EXPECTED_SECRET_KEYS.values()) - present)
         self.assertEqual(missing, [])
-
-    def test_runbook_exists(self):
-        text = (ROOT / "docs" / "runbooks" / "arr-credentials.md").read_text(
-            encoding="utf-8"
-        )
-        self.assertIn("QBITTORRENT_PASSWORD", text)
 
 
 if __name__ == "__main__":

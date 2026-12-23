@@ -126,6 +126,13 @@ Validation steps invoke `python -m scripts.ci.validate repository`:
   main's changes as its own, and both run the full gate. A failed or slow
   mirror fetch (20 second bound) omits the list and falls back to Woodpecker's
   `CI_PIPELINE_FILES`, then to the full gate.
+- **What the unit suite covers**: only failures that matter and would
+  otherwise go unnoticed (the criteria are in `AGENTS.md`, Verification
+  Contract). On 2026-12-23 it lost 55 modules of lighting, media, kiosk and
+  one-off tests, and the 2.5-minute Music Studio frame regression became a
+  manual check. `SLOW_MODULES` in `scripts/ci/tests.py` start first, so a long
+  module does not run alone at the end; add a module there when it takes over
+  ten seconds.
 - **Documentation changes**: When a change modifies only documentation and
   markdown files, only docs and whitespace checks run, completing in ~2 seconds.
 - **Application changes**: When changes are confined to allowlisted application
