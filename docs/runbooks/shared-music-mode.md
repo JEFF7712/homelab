@@ -1281,8 +1281,12 @@ Stop the port-forward when done. Test without the GPU using
 ### Room simulator
 
 Select Walk to start between the lounge and dining table at 1.64 m eye height.
-Use WASD, arrow keys or the on-screen stick to move and drag the scene to look
-around. Escape or Walk returns to the previous view. Any camera preset exits
+Use WASD, arrow keys or the on-screen stick to move. The mouse looks around
+without dragging: Walk locks the pointer, and Escape frees it. Click the room
+to look again. On touch screens, drag to look. **Full screen** or F shows the
+room alone in any view, and Space still plays or pauses there. In full screen
+Escape also closes it, because the browser owns that key. With the mouse free,
+Escape or Walk returns to the previous view. Any camera preset exits
 directly to that view. Movement stays level and uses the rendered walls and
 furniture as approximate obstacles. Run the collision tests with
 `node --test gitops/websites/music-studio/check_walk.mjs` on Node 24.

@@ -62,7 +62,9 @@ const state = (text) =>
           text,
         )
       ? "wait"
-      : /ledfx \d|ready|playing|silent preview|audio|music assistant/i.test(text)
+      : /ledfx \d|ready|playing|silent preview|audio|music assistant/i.test(
+            text,
+          )
         ? "live"
         : "";
 const watch = (el, update) =>
@@ -83,10 +85,7 @@ for (const el of document.querySelectorAll(".status")) {
 // Play state drives the logo equaliser and the transport icons.
 function playing() {
   const button = current();
-  root.toggleAttribute(
-    "data-playing",
-    button?.textContent.trim() === "Pause",
-  );
+  root.toggleAttribute("data-playing", button?.textContent.trim() === "Pause");
 }
 for (const button of document.querySelectorAll("button.play")) {
   const update = () => {
@@ -135,15 +134,29 @@ addEventListener("studio:palette", ({ detail }) => {
   if (body.dataset.mode === "rehearse") paint(detail.map(lift));
 });
 
-// Space plays or pauses; "/" jumps to the active mode's search.
+// Full screen shows the room alone. Walk, orbit and the views keep working.
+const full = $("#full");
+full.hidden = !document.fullscreenEnabled;
+full.onclick = () => {
+  full.blur();
+  if (document.fullscreenElement) document.exitFullscreen();
+  else $("main").requestFullscreen({ navigationUI: "hide" });
+};
+document.addEventListener("fullscreenchange", () => {
+  full.setAttribute("aria-pressed", String(!!document.fullscreenElement));
+});
+
+// F fills the screen; Space plays or pauses; "/" jumps to the active mode's search.
 addEventListener("keydown", (e) => {
   const typing = e.target.closest?.(
     "input, textarea, select, [contenteditable]",
   );
-  if (typing || e.metaKey || e.ctrlKey || e.altKey || $("dialog[open]"))
-    return;
+  if (typing || e.metaKey || e.ctrlKey || e.altKey || $("dialog[open]")) return;
   const play = current();
-  if (e.key === " " && play && !play.disabled && !$("#walk.active")) {
+  if (e.key.toLowerCase() === "f" && !full.hidden) {
+    e.preventDefault();
+    full.click();
+  } else if (e.key === " " && play && !play.disabled) {
     e.preventDefault();
     play.click();
   } else if (e.key === "/") {
