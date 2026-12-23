@@ -335,6 +335,23 @@ stalls) and completely decommissioned on 2026-11-17 (`atticd`, port 8080,
 - Trusted key: `homelab-niks3-1:LXFpoJ6mA2PYYca5dMeXCu+I2Qqt6i8WeOlh5qTUhec=`.
   Rotating `/persist/niks3/signing-key` needs the new public key in every
   substituter list above first.
+- niks3 publishes whatever the pushing store holds under the hash that
+  store registered, so a path altered inside a CI container is served as
+  corrupt: substituters log `hash mismatch importing path` and fall back to
+  `cache.nixos.org` after two failed downloads. From 2026-12-16 that was
+  `python3-3.14.10`, which carried an extra
+  `__pycache__/sitecustomize.cpython-313.pyc`: Python 3.14 packages in the
+  CI shells put that interpreter's site-packages on `PYTHONPATH`, and the
+  shells' Python 3.13, running as root over the container's writable store,
+  wrote bytecode into it (the same path had stalled Attic uploads in
+  2026-11). The CI shells now write no bytecode and expose Python 3.14
+  applications only as wrappers (`tests/test_dev_shell_python.py`). To
+  evict a corrupt path so the next `cache-publish` uploads it again, the
+  operator marks its narinfo and NAR objects GC-deleted on nas-01; niks3
+  treats them as absent and the next push overwrites them:
+  `sudo -u postgres psql -d niks3 -c "UPDATE objects SET deleted_at = timezone('UTC', now()), first_deleted_at = timezone('UTC', now()) WHERE key IN ('<hash>.narinfo', 'nar/<narhash>.nar.zst')"`.
+  Check a path by decompressing its NAR and comparing its sha256 with the
+  narinfo's `NarHash`.
 - The server carries `flake/patches/niks3-garage-multipart-aborts.patch`
   (Mic92/niks3#661). Without it, parallel pushes against Garage can exit 0
   while leaving a narinfo whose NAR is gone. Drop the patch once upstream
