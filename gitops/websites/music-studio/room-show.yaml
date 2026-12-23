@@ -16,7 +16,7 @@ spec:
   template:
     metadata:
       annotations:
-        studio.rupan.dev/room: 1c7c860b855cdbd20e70d82c3a86eb43fdb34b28737fdb2e0233f3af8bdcb83d
+        studio.rupan.dev/room: d2784f01470c873cec14cd0438d8e4c6bd372f2ad1ef1dce63d08ce20bebff19
       labels:
         app: room-show
     spec:
@@ -70,9 +70,6 @@ spec:
             - name: programs-2
               mountPath: /programs/2
               readOnly: true
-            - name: programs-3
-              mountPath: /programs/3
-              readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -94,9 +91,6 @@ spec:
         - name: programs-2
           configMap:
             name: studio-programs-2
-        - name: programs-3
-          configMap:
-            name: studio-programs-3
 ---
 apiVersion: v1
 kind: Service
