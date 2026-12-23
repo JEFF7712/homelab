@@ -29,7 +29,6 @@ spec:
                 operator: In
                 values:
                   - questarr
-                  - questarr-romm-rescan
       ports:
         - protocol: TCP
           port: 8080

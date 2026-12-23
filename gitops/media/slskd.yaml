@@ -31,6 +31,20 @@ spec:
         app: slskd
     spec:
       automountServiceAccountToken: false
+      # The busiest pod in the cluster (~0.4 core); unpinned, the scheduler
+      # put it on 4-core homelab-01 beside etcd and the API server. NFS-backed,
+      # so the 8-core control-plane nodes serve it equally well.
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: In
+                    values:
+                      - homelab-02
+                      - homelab-03
       securityContext:
         fsGroup: 1000
         fsGroupChangePolicy: OnRootMismatch

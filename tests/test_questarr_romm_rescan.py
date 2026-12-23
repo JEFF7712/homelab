@@ -73,17 +73,30 @@ class RommDirectoryRefreshTests(unittest.TestCase):
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("not a symlink", result.stderr)
 
+    def media_resources(self):
+        import yaml
+
+        return list(
+            yaml.safe_load_all(
+                subprocess.check_output(
+                    ["kubectl", "kustomize", str(ROOT / "gitops/media")], text=True
+                )
+            )
+        )
+
+    def questarr_pod_spec(self, resources):
+        deployment = next(
+            r
+            for r in resources
+            if r["kind"] == "Deployment" and r["metadata"]["name"] == "questarr"
+        )
+        return deployment["spec"]["template"]["spec"]
+
     def test_scheduled_exclusions_match_romm_configuration(self):
         import yaml
 
-        documents = list(
-            yaml.safe_load_all(
-                (ROOT / "gitops/media/questarr-romm-rescan.yaml").read_text()
-            )
-        )
-        container = documents[0]["spec"]["jobTemplate"]["spec"]["template"]["spec"][
-            "containers"
-        ][0]
+        spec = self.questarr_pod_spec(self.media_resources())
+        container = next(c for c in spec["containers"] if c["name"] == "romm-rescan")
         env = {entry["name"]: entry["value"] for entry in container["env"]}
         config = yaml.safe_load((ROOT / "gitops/romm/library-config.yml").read_text())
         self.assertEqual(
@@ -91,34 +104,25 @@ class RommDirectoryRefreshTests(unittest.TestCase):
             set(config["exclude"]["platforms"]),
         )
 
-    def test_scheduled_reader_shares_questarr_node_but_not_its_service_selector(self):
-        import yaml
-
-        resources = list(
-            yaml.safe_load_all(
-                subprocess.check_output(
-                    ["kubectl", "kustomize", str(ROOT / "gitops/media")], text=True
-                )
+    def test_reconciliation_shares_questarr_pod_instead_of_a_cronjob(self):
+        resources = self.media_resources()
+        spec = self.questarr_pod_spec(resources)
+        sidecar = next(c for c in spec["containers"] if c["name"] == "romm-rescan")
+        questarr = next(c for c in spec["containers"] if c["name"] == "questarr")
+        # SQLite WAL readers must share the writer's NFS client: same pod,
+        # same image, same data volume.
+        self.assertEqual(sidecar["image"], questarr["image"])
+        mounts = {m["name"]: m["mountPath"] for m in sidecar["volumeMounts"]}
+        self.assertEqual(mounts["data"], "/app/data")
+        script = next(v for v in spec["volumes"] if v["name"] == "rescan-script")
+        self.assertTrue(script["configMap"]["name"].startswith("questarr-romm-rescan"))
+        self.assertFalse(
+            any(
+                r["kind"] == "CronJob"
+                and r["metadata"]["name"] == "questarr-romm-rescan"
+                for r in resources
             )
         )
-        deployment = next(
-            r
-            for r in resources
-            if r["kind"] == "Deployment" and r["metadata"]["name"] == "questarr"
-        )
-        job = next(
-            r
-            for r in resources
-            if r["kind"] == "CronJob"
-            and r["metadata"]["name"] == "questarr-romm-rescan"
-        )
-        template = job["spec"]["jobTemplate"]["spec"]["template"]
-        affinity = template["spec"]["affinity"]["podAffinity"][
-            "requiredDuringSchedulingIgnoredDuringExecution"
-        ][0]
-        self.assertEqual(affinity["topologyKey"], "kubernetes.io/hostname")
-        self.assertEqual(affinity["labelSelector"], deployment["spec"]["selector"])
-        self.assertNotEqual(template["metadata"]["labels"]["app"], "questarr")
 
     def test_projected_configmap_symlink_runs_the_cli_instead_of_silently_exiting(self):
         with tempfile.TemporaryDirectory() as directory:

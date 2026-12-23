@@ -16,6 +16,9 @@ spec:
         app: chrome
     spec:
       automountServiceAccountToken: false
+      # As PID 1, Chrome never reaps the helpers it orphans (92 zombie `cat`
+      # processes after four days); the pause process reaps them instead.
+      shareProcessNamespace: true
       securityContext:
         fsGroup: 1000
         fsGroupChangePolicy: OnRootMismatch
