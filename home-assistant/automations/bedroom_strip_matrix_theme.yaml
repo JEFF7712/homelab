@@ -8,8 +8,8 @@ description: >-
   the Arcade preset (config/wled/controllers.json, library). Other modes
   leave the strip as it is. Only while
   input_boolean.bedroom_strip_follows_matrix is on, the strip is on and
-  Bedroom Music Mode is off, and only over the evening Sunset look or
-  another theme: a look picked by hand or by a scene (Movie, Relax, ...)
+  Bedroom Music Mode is off, and only over the director's time-of-day looks
+  (Golden Hour, Evening, Wind Down) or another theme: a look picked by hand or by a scene (Movie, Relax, ...)
   stays when the matrix cycles.
 triggers:
   - trigger: state
@@ -40,7 +40,9 @@ actions:
         AI Arcade: Arcade
       # Looks the strip may leave for a theme; anything else was chosen.
       replaceable:
-        - Sunset
+        - Golden Hour
+        - Evening
+        - Wind Down
         - Vinyl
         - Clock
         - Fireworks
