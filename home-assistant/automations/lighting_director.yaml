@@ -8,14 +8,25 @@ description: >-
   Guest Mode gates the signs and the exit sign; Vacation Mode gates the bedroom.
   Sunrise turns the bedroom off only when the auto-on flag says the lights
   went on via automation, never when they were turned on by hand.
-  The evening switch-on (sunset, or arriving after dark) hands each WLED
-  strip it lit to the Sunset preset (script.evening_strips).
+  The WLED strips follow the day through script.evening_strips: 45 minutes
+  before sunset they light with Golden Hour while someone is home, the
+  evening switch-on (sunset, or arriving after dark) gives each strip it lit
+  bright warm white (Evening, or Wind Down after 22:30), and at 22:30 strips
+  still on the Golden Hour or Evening look move to Wind Down. Golden Hour
+  and Wind Down never replace a look picked by hand or by a scene.
   Bedroom lights-off on departure is owned by Bedroom: Lights Off While Away,
   which snapshots first, so this director never races that snapshot.
 triggers:
   - trigger: sun
     event: sunset
+    offset: "-00:45:00"
+    id: "golden_hour"
+  - trigger: sun
+    event: sunset
     id: "sunset"
+  - trigger: time
+    at: "22:30:00"
+    id: "wind_down"
   - trigger: sun
     event: sunrise
     id: "sunrise"
@@ -49,6 +60,48 @@ actions:
       vacation_off: "{{ is_state('input_boolean.vacation_mode', 'off') }}"
       dark: "{{ is_state('sun.sun', 'below_horizon') }}"
   - choose:
+      - conditions:
+          - condition: trigger
+            id: "golden_hour"
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ anyone_home }}"
+            then:
+              - action: script.evening_strips
+                data:
+                  room: shared
+                  look: Golden Hour
+                  turn_on: true
+                  keep_chosen: true
+          - if:
+              - condition: template
+                value_template: "{{ rupan_home and vacation_off }}"
+            then:
+              - action: script.evening_strips
+                data:
+                  room: bedroom
+                  look: Golden Hour
+                  turn_on: true
+                  keep_chosen: true
+      - conditions:
+          - condition: trigger
+            id: "wind_down"
+        sequence:
+          - if:
+              - condition: template
+                value_template: "{{ guest_off }}"
+            then:
+              - action: script.evening_strips
+                data:
+                  room: shared
+                  look: Wind Down
+                  keep_chosen: true
+          - action: script.evening_strips
+            data:
+              room: bedroom
+              look: Wind Down
+              keep_chosen: true
       - conditions:
           - condition: trigger
             id: "sunrise"
@@ -86,6 +139,7 @@ actions:
               - action: script.evening_strips
                 data:
                   room: shared
+                  look: Evening
           - if:
               - condition: template
                 value_template: "{{ rupan_home and vacation_off }}"
@@ -94,6 +148,7 @@ actions:
               - action: script.evening_strips
                 data:
                   room: bedroom
+                  look: Evening
           - if:
               - condition: template
                 value_template: "{{ anyone_home and guest_off }}"

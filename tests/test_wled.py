@@ -296,6 +296,10 @@ class LibraryTest(unittest.TestCase):
         variables = theme["actions"][0]["variables"]
         used.update(variables["themes"].values())
         used.update(variables["replaceable"])
+        evening = yaml.safe_load((ha / "scripts/evening_strips.yaml").read_text())
+        looks = evening["fields"]["look"]["selector"]["select"]["options"]
+        self.assertEqual(looks, evening["sequence"][0]["variables"]["automatic"])
+        used.update(looks)
         self.assertGreaterEqual(len(used), 10)
         self.assertLessEqual(used, self.names)
 
