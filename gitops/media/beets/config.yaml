@@ -16,7 +16,8 @@ import:
   copy: false
   write: true
   incremental: true
-  incremental_skip_later: true
+  # Record skipped albums; nightly.py retries them monthly (RETRY_DAY).
+  incremental_skip_later: false
   quiet: true
   quiet_fallback: skip
   log: /data/.beets/import.log
