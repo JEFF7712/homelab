@@ -424,10 +424,12 @@ spec:
               path: /status
               port: http
             periodSeconds: 30
+          # 7-day peak 106Mi (2026-12-23); homelab-05 had too little unrequested
+          # memory left to reschedule immich machine learning.
           resources:
             requests:
               cpu: 100m
-              memory: 512Mi
+              memory: 256Mi
               ephemeral-storage: 30Gi
             limits:
               memory: 4Gi
