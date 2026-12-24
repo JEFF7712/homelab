@@ -33,6 +33,7 @@ configMapGenerator:
     files:
       - website-monitor/healthcheck.sh
       - website-monitor/image-watch.sh
+      - website-monitor/run.sh
   - name: renovate-scan
     namespace: automation
     options:
