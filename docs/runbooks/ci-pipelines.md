@@ -95,16 +95,12 @@ secrets. PRs never receive production workflows, regardless of target branch or 
 
 ### Event deduplication and status preservation
 
-For same-repository PRs, Forgejo sends both branch push and pull request events.
-The branch push owns `ci/woodpecker/validation-v2`; the PR pipeline records the
-lightweight `pr-validation-reused` workflow without overwriting that required
-status. Fork PRs validate in the PR pipeline. This rule does not mean a green
-reuse workflow proves source validation: the required validation context must
-still succeed for the PR head. If branch deferral cannot be established,
-the policy can reuse an eligible same-commit non-fork push, PR or manual
-validation: success within 24 hours, or pending/running within two hours,
-created under the current policy process. Invalid PR metadata or unavailable
-reuse evidence falls back to source validation.
+Forgejo sends a branch push and a pull request event for every PR commit. The
+branch push validates and owns `ci/woodpecker/validation-v2`; the pull request
+event, and PR edits and closes, start no pipeline at all: the policy answers
+with a workflow whose filter matches nothing, which Woodpecker discards before
+it takes a slot. A fork PR, or one whose metadata the policy cannot read,
+validates in its own pipeline.
 
 Cron reuse is a separate mechanism: a successful main validation for the same
 commit can be reused within 24 hours, and a schedule defers gated work while
