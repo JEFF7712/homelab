@@ -67,7 +67,6 @@
         "home-assistant/"
       ],
       "operations": [
-        "deploy-home-assistant-dry-run",
         "deploy-home-assistant"
       ],
       "auto": true

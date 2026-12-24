@@ -581,6 +581,43 @@ class DeployFleetTest(unittest.TestCase):
         self.assertEqual(len(previews), 2)
         self.assertLess(max(previews), min(disruptive))
 
+    def test_only_a_switch_that_disturbs_pods_drains_the_node(self) -> None:
+        done = "would activate the configuration...\n"
+        for preview, drained in (
+            (done, False),
+            (done + "would restart the following units: atuin.service\n", False),
+            (
+                "would stop the following units: a.service, k3s.service\n" + done,
+                True,
+            ),
+            (done + "would restart the following units: k3s-agent.service\n", True),
+            (done + "would start the following units: k3s-check.service\n", False),
+            # Output this does not recognize drains, as before.
+            ("", True),
+        ):
+
+            def mock_runner(
+                argv: list[str], **kwargs: object
+            ) -> subprocess.CompletedProcess[str]:
+                del kwargs
+                executed.append(argv)
+                if argv[0] == "ssh" and "dry-activate" in argv[-1]:
+                    return subprocess.CompletedProcess(argv, 0, "", preview)
+                output = "True" if "node" in argv and "get" in argv else ""
+                return subprocess.CompletedProcess(argv, 0, output, "")
+
+            with self.subTest(preview=preview):
+                executed: list[list[str]] = []
+                self.deployer(
+                    targets=[FLEET_HOSTS["homelab-02"]],
+                    skip_preflight=True,
+                    skip_cooldown=True,
+                    runner=mock_runner,
+                ).execute()
+                verbs = [cmd[:2] for cmd in executed]
+                self.assertEqual(["kubectl", "drain"] in verbs, drained)
+                self.assertEqual(["kubectl", "cordon"] in verbs, drained)
+
     def test_a_failed_preview_stops_before_any_host_is_touched(self) -> None:
         address = FLEET_HOSTS["homelab-03"].ip
         executed, ok = self.preview_run(failing_preview=f"@{address}")

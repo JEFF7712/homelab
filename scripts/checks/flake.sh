@@ -11,9 +11,10 @@ cd "$(dirname "$0")/../.."
 # ignored CI artifacts, changing check derivations between otherwise
 # identical runs and preventing substitution from the published cache.
 flake='./flake'
-# The selection is a Nix expression.
+# The selection is a Nix expression. CI_FLAKE_EXCLUDE names one check to leave
+# out: scoped CI runs the unit tests a change needs outside the sandbox.
 selection='flake: {
-  checks = flake.checks.x86_64-linux;
+  checks = removeAttrs flake.checks.x86_64-linux [ "'"${CI_FLAKE_EXCLUDE:-}"'" ];
   hosts = builtins.mapAttrs (
     _: host: host.config.system.build.toplevel
   ) flake.nixosConfigurations;
@@ -26,8 +27,7 @@ nix-eval-jobs --force-recurse --flake "$flake#" --select "$selection" \
   --workers "${CI_EVAL_WORKERS:-2}" --max-memory-size "${CI_EVAL_MAX_MEMORY_MB:-2048}" |
   python -m scripts.checks.flake_jobs || {
   rc=$?
-  # The encoded JUnit attachment follows the traceback and can fill the tail.
   nix log "$flake#checks.x86_64-linux.repository-contract" 2>/dev/null |
-    sed '/^CI_JUNIT_BEGIN$/,$d' | tail -n 80
+    tail -n 80
   exit "$rc"
 }

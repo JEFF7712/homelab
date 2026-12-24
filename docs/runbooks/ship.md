@@ -19,9 +19,9 @@ just ship --verify 'curl --fail https://service.example/health'
 
 1. Preflight: refuses `main`, a detached HEAD, uncommitted tracked changes, or
    a branch with nothing beyond `origin/main`.
-2. Runs `just fmt-check` (about 20 s). CI runs the scoped checks on the
-   pushed head a minute later, so the local `just check-changed origin/main`
-   (1-4 minutes) runs only with `--full-checks`; `--no-checks` skips both.
+2. Goes straight to CI, which runs formatting and the scoped checks on the
+   pushed head in about a minute. `--full-checks` runs
+   `just check-changed origin/main` locally first.
 3. Pushes `HEAD` through the `git-agent` alias so `homelab-agent` owns the
    branch. A missing alias is an error, never a fallback to `origin`.
 4. Opens the PR, or reuses an open PR for the same branch.
