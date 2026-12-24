@@ -51,17 +51,6 @@
       "auto": true
     },
     {
-      "name": "orchestrator-images",
-      "paths": [
-        "scripts/orchestrator/",
-        "flake/packages/orchestrator-images.nix"
-      ],
-      "operations": [
-        "orchestrator-publish"
-      ],
-      "auto": true
-    },
-    {
       "name": "home-assistant",
       "paths": [
         "home-assistant/"

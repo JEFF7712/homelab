@@ -12,10 +12,6 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
-    # Worker runtimes for the orchestrator images only (pi, codex,
-    # claude-code); pinned apart from the fleet so they can move without
-    # rebuilding hosts.
-    nixpkgs-agents.url = "github:NixOS/nixpkgs/nixos-unstable";
     flake-utils.url = "github:numtide/flake-utils";
     forgejo-release-mirror = {
       url = "github:JEFF7712/forgejo-release-mirror/v0.1.0";
@@ -53,7 +49,6 @@
     {
       self,
       nixpkgs,
-      nixpkgs-agents,
       flake-utils,
       forgejo-release-mirror,
       disko,
@@ -216,22 +211,7 @@
           topology = topology;
           opnsense-config = opnsense.package;
           tofu-config = tofuConfig.package;
-        }
-        // pkgs.lib.optionalAttrs (system == "x86_64-linux") (
-          let
-            images = import ./packages/orchestrator-images.nix {
-              inherit pkgs;
-              agentPkgs = import nixpkgs-agents {
-                inherit system;
-                config.allowUnfreePredicate = pkg: pkgs.lib.getName pkg == "claude-code";
-              };
-            };
-          in
-          {
-            orchestrator-controller-image = images.controller;
-            orchestrator-worker-image = images.worker;
-          }
-        );
+        };
         checks.tofu-types = import ../tofu/tests.nix { inherit pkgs tofunix; };
         checks.tofu-config =
           pkgs.runCommand "tofu-config-check" { nativeBuildInputs = [ pkgs.python3 ]; }

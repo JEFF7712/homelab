@@ -30,7 +30,7 @@ ruff check --select E,F,I,UP --ignore E501 "${ruff_paths[@]}" "${ruff_lint_only_
 # of upstream linux-voice-assistant modules that import its package.
 pyright_paths=(
   scripts/agent scripts/ci scripts/registry scripts/cloudflare scripts/websites
-  scripts/verifier scripts/home_assistant scripts/projectctl scripts/orchestrator
+  scripts/verifier scripts/home_assistant scripts/projectctl
   scripts/agent_workspaces scripts/checks scripts/omarchy_vm scripts/switches scripts/voice
   scripts/deploy_fleet.py scripts/opnsense_config.py scripts/tofu_config.py
   scripts/fleet_reboot.py scripts/jarvis_acoustic_eval.py scripts/jarvis_eval.py

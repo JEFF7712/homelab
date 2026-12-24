@@ -159,7 +159,6 @@ SLOW_MODULES = (
     "test_uptime_monitor",
     "test_cloudflare_ingress_parity",
     "test_nas_activation",
-    "test_orchestrator_slice",
 )
 
 

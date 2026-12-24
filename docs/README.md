@@ -40,9 +40,6 @@ evidence from that time, not permanent health or capacity guarantees.
 - [Local container registry operations](runbooks/local-registry.md)
 - [Node supply](runbooks/node-supply.md)
 - [Matrix releases](runbooks/matrix-release.md)
-- [Orchestrator image release](runbooks/orchestrator-release.md)
-- [Orchestrator rehearsal and gate 4](runbooks/orchestrator-rehearsal.md)
-- [Orchestrator credentials (gate 5)](runbooks/orchestrator-credentials.md)
 - [NixOS host deployment](runbooks/nixos-host-deployment.md)
 - [Planned lab shutdown and startup](runbooks/lab-shutdown.md)
 - [NixOS artifact publication](runbooks/nixos-publication.md)
@@ -114,7 +111,6 @@ evidence from that time, not permanent health or capacity guarantees.
 
 - [Music-to-light project plan](architecture/music-to-light.md) tracks AI choreography, song analysis and physical playback.
 
-- [Persistent agent architecture](architecture/persistent-agent.md) and [task protocol](protocols/agent-tasks.md): controller implementation and deployment gates; not deployed.
 - [Agent workflow specification](agent-workflow-spec.md): historical implementation spec; current behavior belongs to the workflow guide.
 - `docs/research/`: dated investigations and acceptance evidence, including [pod-agent release history](research/2026-10-07-pod-agent-release-history.md).
 - `docs/agent-tasks/`: point-in-time task exports; check file history before using a handoff. Local task state and raw runtime evidence remain in ignored `.agent-state/`.
