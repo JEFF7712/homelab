@@ -254,7 +254,7 @@ spec:
               mountPath: /config
       containers:
         - name: lidarr
-          image: registry.rupan.dev/apps/lidarr-extended@sha256:8d5da9f7ebb46e6d28da2ae904d3ecf18de11c8395e03bf56a802464cd110385  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/apps/lidarr-extended@sha256:116c52eb2c177a8d3b1a88aec56a3010029649ddca3be965ea2267c0fd44da90  # yamllint disable-line rule:line-length
           command: ["bash", "/tmp/lidarr-extended/lidarr-boot.sh"]
           securityContext:
             allowPrivilegeEscalation: false
