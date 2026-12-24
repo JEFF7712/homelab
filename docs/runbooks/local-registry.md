@@ -267,11 +267,10 @@ Promotion enforces observed drift only while the snapshot is under a day old.
 An older snapshot describes itself rather than the cluster, so promotion
 prints a warning naming its age instead of failing; before this, manual digest
 bumps left the snapshot pinning superseded digests and blocked every
-first-party promotion. The scheduled `registry-promote-first-party` and
-`registry-promote-nix-agent` operations pass `--allow-observed-drift`: any
-promotion leaves the snapshot pinning the superseded digest until the next
-refresh, so they report drift in `promote-report.json` instead of failing
-on it. `just doctor --live` flags a snapshot older than a week.
+first-party promotion. The scheduled `registry-promote-first-party` operation
+passes `--allow-observed-drift`: any promotion leaves the snapshot pinning the
+superseded digest until the next refresh, so it reports drift in
+`promote-report.json` instead of failing on it. `just doctor --live` flags a snapshot older than a week.
 
 Provision or rotate a scoped publisher with
 `just registry-provision-publisher apps/<name> [...]`. The lock-rendered
@@ -621,9 +620,8 @@ point at `registry.rupan.dev/apps/<project>` and GHCR stays a backup push from
 the producer pipelines, not a promotion dependency. Promotion migrates
 remaining externally-pointed records to the local registry once the pinned
 digest is verified there. Flux picks the commit up on its normal interval. End
-to end, a site push reaches the public site in roughly: site CI plus image
-build, then the promotion schedule interval, then Flux reconciliation
-(GitRepository `1m`, Kustomizations `10m`).
+to end, a site push reaches the public site after its image build plus about two
+minutes: promotion starts when the release passes and Flux follows the merge.
 
 ```bash
 python -m scripts.registry promote --lock registry/images.lock.json
@@ -633,8 +631,7 @@ python -m scripts.registry promote --lock registry/images.lock.json --only apps/
 
 The maintenance promotion uses the catalog's scoped Forgejo publication
 credential and `scripts/ci/promote_commit.py` to open and merge a promotion PR
-through required checks. The separate
-`registry-promote-nix-agent` operation owns the nix-agent promotion exception.
+through required checks.
 
 After explicitly migrating a producer pin to Woodpecker's `0.0.(1000000 +
 pipeline number)` tag range, promotion stays in that range. Legacy timestamp

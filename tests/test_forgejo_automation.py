@@ -207,57 +207,6 @@ class AutomationTest(unittest.TestCase):
                     "/pulls/42/update?style=rebase" in calls, rebase, calls
                 )
 
-    def test_auto_promotion_lock_scope_rejects_unrelated_records(self) -> None:
-        previous = {
-            "generated_at": "old",
-            "images": [
-                {"destination_repository": "apps/other", "digest": "same"},
-                {"destination_repository": "apps/nix-agent-site", "digest": "old"},
-            ],
-        }
-        current = {
-            "generated_at": "new",
-            "images": [
-                {"destination_repository": "apps/nix-agent-site", "digest": "new"},
-                {"destination_repository": "apps/other", "digest": "same"},
-            ],
-        }
-        old_image = "image: registry.rupan.dev/apps/nix-agent-site@sha256:" + "a" * 64
-        new_image = old_image.replace("a" * 64, "b" * 64)
-        consumers = [
-            "gitops/websites/nixagent/site.yaml",
-            "gitops/websites/nixagent/deployment.yaml",
-        ]
-        changed = ["registry/images.lock.json", *consumers]
-
-        def head(command: list[str], text: bool) -> str:
-            path = command[-1].removeprefix("HEAD:")
-            if path == "registry/images.lock.json":
-                return json.dumps(previous)
-            return f"profile: static\n{old_image}\n"
-
-        with tempfile.TemporaryDirectory() as directory, chdir(directory):
-            path = Path("registry/images.lock.json")
-            path.parent.mkdir()
-            path.write_text(json.dumps(current))
-            for consumer in consumers:
-                Path(consumer).parent.mkdir(parents=True, exist_ok=True)
-                Path(consumer).write_text(f"profile: static\n{new_image}\n")
-            with patch.object(
-                promote_commit.subprocess, "check_output", side_effect=head
-            ):
-                promote_commit._assert_nix_agent_only(changed)
-                with self.assertRaisesRegex(ValueError, "only the nix-agent digest"):
-                    promote_commit._assert_nix_agent_only(changed[:2])
-                Path(consumers[0]).write_text(f"profile: server\n{new_image}\n")
-                with self.assertRaisesRegex(ValueError, "more than digests"):
-                    promote_commit._assert_nix_agent_only(changed)
-                Path(consumers[0]).write_text(f"profile: static\n{new_image}\n")
-                current["images"][1]["digest"] = "changed"
-                path.write_text(json.dumps(current))
-                with self.assertRaisesRegex(ValueError, "unrelated lock policy"):
-                    promote_commit._assert_nix_agent_only(changed)
-
     def test_promotions_use_review_branches_and_forgejo_credentials(self) -> None:
         with tempfile.TemporaryDirectory() as directory, chdir(directory):
             path = Path("registry/images.lock.json")
@@ -589,6 +538,23 @@ class FirstPartyPromotionGuardTest(unittest.TestCase):
                 self.run_guard(root, ["registry/images.lock.json"])
             with self.assertRaisesRegex(ValueError, "may not change"):
                 self.run_guard(root, ["flake/flake.nix"])
+
+
+class PromotionMergeTest(unittest.TestCase):
+    def merge(self, steps: list[str], clock: list[float]) -> int:
+        with (
+            patch.object(promote_commit, "advance_pull", side_effect=steps) as advance,
+            patch.object(promote_commit.time, "sleep"),
+            patch.object(promote_commit.time, "monotonic", side_effect=clock),
+        ):
+            promote_commit.merge_when_validated("t", {"number": 1})
+        return advance.call_count
+
+    def test_a_promotion_merges_in_the_run_that_opened_it(self) -> None:
+        self.assertEqual(self.merge(["pending", "pending", "merged"], [0, 5, 10]), 3)
+
+    def test_slow_checks_are_left_to_the_next_run(self) -> None:
+        self.assertEqual(self.merge(["pending"] * 9, [0, 10, 400]), 2)
 
 
 class PromotionSupersedeTest(unittest.TestCase):

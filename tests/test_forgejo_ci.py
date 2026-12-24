@@ -36,6 +36,7 @@ from scripts.ci.platform_backup import snapshot_database
 from scripts.ci.policy import (
     DEPLOY_AUTHORS,
     MAIN_PIPELINE_PAGES,
+    RELEASE_SCHEDULE,
     SCHEDULES,
     STRANDED_SCHEDULE_SECONDS,
     VALIDATION,
@@ -47,6 +48,8 @@ from scripts.ci.policy import (
     grant_approved,
     held_schedule_targets,
     main_pipelines,
+    promote_after_release,
+    releases,
     resolve_configuration,
     schedule_state,
     schedule_stuck,
@@ -78,6 +81,50 @@ class CloneIdentityPreparationTest(unittest.TestCase):
         for token in ["", "\nOTHER=value", "token\rOTHER=value", "token value"]:
             with self.subTest(token=token), self.assertRaises(ValueError):
                 clone_environment(token)
+
+
+class ReleasePromotionTest(unittest.TestCase):
+    def run_release(
+        self, statuses: list[str], promotions: list[list[dict]]
+    ) -> tuple[bool, list[tuple[str, str]]]:
+        calls: list[tuple[str, str]] = []
+
+        def call(method: str, path: str) -> object:
+            calls.append((method, path))
+            if path == "/repos/4/pipelines/9":
+                return {"status": statuses.pop(0)}
+            if path.startswith("/repos/1/pipelines"):
+                return promotions.pop(0)
+            if method == "GET":
+                return [{"id": 3, "name": "promote"}, {"id": 8, "name": "release"}]
+            return {}
+
+        return promote_after_release(4, 9, call, sleep=lambda _: None), calls
+
+    def test_a_passed_release_starts_the_promotion(self) -> None:
+        other = {"sender": "promote", "status": "running"}
+        started, calls = self.run_release(["pending", "running", "success"], [[other]])
+        self.assertTrue(started)
+        self.assertEqual(calls[-1], ("POST", "/repos/1/cron/8"))
+
+    def test_a_failed_release_promotes_nothing(self) -> None:
+        started, calls = self.run_release(["running", "failure"], [])
+        self.assertFalse(started)
+        self.assertNotIn("POST", [method for method, _ in calls])
+
+    def test_a_release_waits_out_a_promotion_that_may_have_missed_it(self) -> None:
+        busy = [{"sender": "release", "status": "running"}]
+        done = [{"sender": "release", "status": "success"}]
+        started, calls = self.run_release(["success"], [busy, busy, done])
+        self.assertTrue(started)
+        self.assertEqual([method for method, _ in calls].count("POST"), 1)
+
+    def test_only_a_release_pipeline_is_watched(self) -> None:
+        for name, expected in (
+            ("application-release.yaml", True),
+            ("application-validation.yaml", False),
+        ):
+            self.assertEqual(releases({"configs": [{"name": name}]}), expected)
 
 
 class CurrentSourceTest(unittest.TestCase):
@@ -631,7 +678,7 @@ class PolicyTest(unittest.TestCase):
         # sixth of the runners' registry time.
         self.assertNotIn("registry-drift-check", SCHEDULES["maintenance"])
         self.assertIn("registry-drift-check", SCHEDULES["nightly"])
-        self.assertIn("registry-promote-first-party", SCHEDULES["promote"])
+        self.assertEqual(SCHEDULES["release"], ("registry-promote-first-party",))
         # Each promotion leaves the committed live snapshot behind the lock,
         # so enforcing drift would block every later scheduled promotion.
         self.assertIn(
@@ -1366,43 +1413,25 @@ class PolicyTest(unittest.TestCase):
             )
             self.assertNotIn("plan -out", "\n".join(self.catalog[name]["commands"]))
 
-    def test_nix_agent_promotion_is_scoped_and_auto_merges_after_required_ci(
-        self,
-    ) -> None:
-        operation = self.catalog["registry-promote-nix-agent"]
+    def test_the_release_schedule_promotes_application_images(self) -> None:
+        operation = self.catalog["registry-promote-first-party"]
         self.assertTrue(operation["mutation"])
         self.assertEqual(
-            operation["environment"]["FORGEJO_SOURCE_READ_TOKEN"],
-            {"from_secret": "forgejo_source_read_token"},
-        )
-        self.assertEqual(operation["environment"]["TF_HTTP_USERNAME"], "deploy")
-        self.assertEqual(
-            operation["environment"]["TF_HTTP_PASSWORD"],
-            {"from_secret": "state_deploy_password"},
-        )
-        self.assertEqual(
-            operation["environment"]["STATE_CA_FILE"],
-            {"from_secret": "state_ca_file"},
-        )
-        self.assertIn("STATE_CA_FILE", operation["file_secrets"])
-        self.assertEqual(
-            operation["environment"]["CI_AUTO_MERGE_PROMOTION"], "nix-agent-site"
+            operation["environment"]["CI_AUTO_MERGE_PROMOTION"], "first-party"
         )
         command = "\n".join(operation["commands"])
-        self.assertIn("--only apps/nix-agent-site", command)
         self.assertIn("--allow-observed-drift", command)
         self.assertIn("just check-registry", command)
-
         self.request["pipeline"].update(
-            event="cron",
-            ref="refs/heads/main",
-            cron="promote",
-            from_fork=False,
+            event="cron", ref="refs/heads/main", cron=RELEASE_SCHEDULE, from_fork=False
         )
-        result = configuration(self.request, self.catalog, current=SHA)
-        workflows = {item["name"] for item in result["configs"]}
-        self.assertIn("registry-promote-nix-agent.yaml", workflows)
-        self.assertIn("registry-promote-first-party.yaml", workflows)
+        result = configuration(
+            self.request, self.catalog, current=SHA, main_validation="validated"
+        )
+        self.assertEqual(
+            [item["name"] for item in result["configs"]],
+            ["registry-promote-first-party.yaml"],
+        )
 
     def test_signatures_bind_body_target_and_freshness(self) -> None:
         private = Ed25519PrivateKey.generate()

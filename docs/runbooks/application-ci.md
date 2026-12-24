@@ -141,14 +141,12 @@ latest or deploys the cluster; a verified digest still needs a protected homelab
 promotion PR and Flux reconciliation. Release signing and SBOM enforcement
 remain separate unimplemented interfaces.
 
-The nix-agent site is the automatic-promotion exception. Main pushes still build
-and publish through the server-owned Node lane. The homelab maintenance pipeline
-runs every 30 minutes, checks its newest release tag, and proposes a digest-only
-promotion for `apps/nix-agent-site`, then merges the PR only after
-`ci/woodpecker/validation-v2` succeeds. The automation rejects changes outside
-the nix-agent lock record and deployment manifest. It preserves the live
-observation snapshot while Flux rolls out the desired digest. Other application
-promotions remain on the protected manual-review path.
+A successful release deploys itself. The CI policy service saw the release
+pipeline start, so it watches it and starts the `release` schedule in the homelab
+repository when it passes. That run opens a PR moving only first-party digests,
+waits for the required checks and merges it, and Flux rolls it out. The schedule
+also runs hourly, for a release the policy lost track of across a restart
+(`journalctl -u woodpecker-policy` on homelab-04 names each release it promoted).
 
 Create or rotate a publisher login with `just registry-provision-publisher
 <repository>` from an operator machine (`scripts/registry/provision_publisher.py`).

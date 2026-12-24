@@ -350,6 +350,84 @@ REGISTRY_LOCK_PATHS = frozenset(
 )
 
 
+# The schedule (config/ci/schedules.json) that promotes published application
+# images. It runs hourly as a fallback and at once when a release succeeds.
+RELEASE_SCHEDULE = "release"
+RELEASE_POLL_SECONDS = 5
+RELEASE_WAIT_SECONDS = 3600
+RELEASE_LOCK = threading.Lock()
+
+
+def releases(result: dict[str, Any]) -> bool:
+    return any(c["name"] == "application-release.yaml" for c in result["configs"])
+
+
+def promote_after_release(
+    repository: int,
+    number: int,
+    call: Callable[[str, str], Any],
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Start the release schedule once an application's release pipeline passes.
+
+    Best effort: the policy forgets it on a restart, and the schedule's own
+    hourly run then promotes the image. One release waits for the promotion
+    another one started, which may have listed the registry too early for it.
+    """
+    active = {"created", "pending", "running"}
+    status = ""
+    for _ in range(RELEASE_WAIT_SECONDS // RELEASE_POLL_SECONDS):
+        sleep(RELEASE_POLL_SECONDS)
+        status = call("GET", f"/repos/{repository}/pipelines/{number}")["status"]
+        if status not in active:
+            break
+    if status != "success":
+        return False
+    with RELEASE_LOCK:
+        for _ in range(RELEASE_WAIT_SECONDS // RELEASE_POLL_SECONDS):
+            if not any(
+                item.get("sender") == RELEASE_SCHEDULE and item.get("status") in active
+                for item in call("GET", "/repos/1/pipelines?event=cron&perPage=50")
+            ):
+                break
+            sleep(RELEASE_POLL_SECONDS)
+        cron = next(
+            item["id"]
+            for item in call("GET", "/repos/1/cron")
+            if item["name"] == RELEASE_SCHEDULE
+        )
+        call("POST", f"/repos/1/cron/{cron}")
+    return True
+
+
+def watch_release(request: dict[str, Any]) -> None:
+    repository = request["repo"]["id"]
+    number = int(request["pipeline"]["number"])
+    token = os.environ.get("POLICY_API_TOKEN", "")
+
+    def call(method: str, path: str) -> Any:
+        query = urllib.request.Request(
+            "http://127.0.0.1:8000/api" + path,
+            method=method,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        with urllib.request.urlopen(query, timeout=10) as response:
+            return json.load(response)
+
+    def watch() -> None:
+        name = f"release {repository}/{number}"
+        try:
+            started = promote_after_release(repository, number, call)
+        except Exception as error:
+            # The exception type and HTTP status only, never a response body.
+            code = getattr(error, "code", "")
+            print(f"{name}: not promoted: {type(error).__name__} {code}", flush=True)
+            return
+        print(f"{name}: {'promoting' if started else 'did not pass'}", flush=True)
+
+    threading.Thread(target=watch, daemon=True).start()
+
+
 def push_changed_files(
     request: dict[str, Any], mirror: SourceMirror | None = None
 ) -> tuple[str, ...] | None:
@@ -1230,6 +1308,8 @@ def main() -> None:
                     mirror,
                     authority_baseline,
                 )
+                if releases(result):
+                    watch_release(request)
             except HumanApprovalRequired as error:
                 self.send_error(403, f"{APPROVAL_REQUIRED}: {error}")
                 return
