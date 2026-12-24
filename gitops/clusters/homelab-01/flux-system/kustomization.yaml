@@ -23,3 +23,8 @@ patches:
       - op: add
         path: /spec/template/spec/containers/0/args/-
         value: --requeue-dependency=5s
+      # Every Kustomization renders at once after a merge; at the default one
+      # CPU the controller was throttled 95% of the time.
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/cpu
+        value: "4"
