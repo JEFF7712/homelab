@@ -42,9 +42,7 @@ merge commits. `renovate.json` enables it for minor, patch, pin and digest
 updates. Later package rules retain the exclusions for majors, container
 images, Helm charts and Nix inputs. Both `ci/woodpecker/validation-v2` and
 `policy/merge` remain required by branch protection. Failed validation and
-an overlapping change behind main must be repaired or rebased before merging;
-a successful `ci/woodpecker/pr-validation-reused` is not a substitute for the
-required validation context.
+an overlapping change behind main must be repaired or rebased before merging.
 
 The reviewer reports eligible bot PRs as native automerge candidates without
 requesting human approval. This classification changes notifications only;
