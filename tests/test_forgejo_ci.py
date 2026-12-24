@@ -356,9 +356,6 @@ class PolicyTest(unittest.TestCase):
             [item["name"] for item in result["configs"]],
             [
                 VALIDATION + ".yaml",
-                "opnsense-plan.yaml",
-                "cloudflare-plan.yaml",
-                "cloudflare-access-plan.yaml",
                 "registry-lock-import.yaml",
             ],
         )
@@ -688,11 +685,7 @@ class PolicyTest(unittest.TestCase):
             for item in result["configs"][1:]
         }
         self.assertEqual(
-            groups["opnsense-plan.yaml"], "resource-opnsense-control-plane"
-        )
-        self.assertEqual(groups["cloudflare-plan.yaml"], "resource-cloudflare-tunnel")
-        self.assertEqual(
-            groups["registry-lock-import.yaml"], "resource-registry-content"
+            groups, {"registry-lock-import.yaml": "resource-registry-content"}
         )
 
     def test_cron_reuses_main_validation_and_reports_overlap(self) -> None:

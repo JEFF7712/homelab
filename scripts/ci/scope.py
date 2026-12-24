@@ -471,39 +471,11 @@ def determine(root: Path, env: Mapping[str, str] | None = None) -> Scope:
     scope = _determine(root, env)
     source = env.get("CI_PIPELINE_SOURCE") or env.get("CI_PIPELINE_EVENT", "")
     # A pull request's CI_COMMIT_BRANCH is its target, so only a push counts.
-    # The policy sets CI_MAIN_BACKSTOP on a branch push that contains main,
-    # whose merge then reuses this validation instead of running its own.
-    if (
-        source != "push"
-        or (
-            env.get("CI_COMMIT_BRANCH") != "main" and env.get("CI_MAIN_BACKSTOP") != "1"
-        )
-        or scope.mode
-        not in {
-            "documentation",
-            "scoped",
-        }
-    ):
-        return scope
-    # Backstop for whatever path-scoped selection misses: a push to main runs
-    # the whole unit suite (a python lane without named modules), so a merge
-    # that breaks an unrelated test fails its own main pipeline at once.
-    checks = tuple(
-        sorted(
-            {
-                *(check for check in scope.checks if check != "tests"),
-                "python",
-                *(("docs",) if scope.mode == "documentation" else ()),
-            },
-            key=lambda c: _CHECK_ORDER.index(c.partition(":")[0]),
-        )
-    )
-    return Scope(
-        "scoped",
-        scope.reason + "; main runs the whole unit suite",
-        scope.paths,
-        checks=checks,
-    )
+    if source == "push" and env.get("CI_COMMIT_BRANCH") == "main":
+        # Branches run only what their change needs; main runs everything, so
+        # whatever that selection misses turns main red right after the merge.
+        return Scope("full", "main validates the whole tree", scope.paths)
+    return scope
 
 
 def _determine(root: Path, env: Mapping[str, str]) -> Scope:

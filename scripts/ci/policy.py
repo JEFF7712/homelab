@@ -41,7 +41,7 @@ from scripts.verifier.freshness import narrowed, overlap
 
 IMAGE = "registry.rupan.dev/upstream/docker.io/nixos/nix@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470"
 VALIDATION = "validation-v2"
-# Validates a merged tree whose validation-v2 reused an independent branch
+# Runs the full gate on a merged tree whose validation-v2 reused its branch
 # head's result; deployment does not wait for it.
 BACKSTOP = "main-backstop"
 # Job steps build as the unprivileged users that BUILD_USERS adds first;
@@ -57,6 +57,9 @@ NIX_CONFIG = (
     "cores = 4\n"
     "connect-timeout = 5\n"
     "download-attempts = 3\n"
+    # Shell wrappers are in the cache too; building them in every fresh
+    # container fetched a toolchain first.
+    "always-allow-substitutes = true\n"
     "extra-substituters = http://10.0.30.20:8090?priority=30\n"
     "extra-trusted-public-keys = homelab-niks3-1:LXFpoJ6mA2PYYca5dMeXCu+I2Qqt6i8WeOlh5qTUhec=\n"
 )
@@ -79,45 +82,6 @@ REPOSITORY_URL = "https://git.rupan.dev/JEFF7712/homelab.git"
 # A branch touching more paths than this almost certainly needs the full
 # gate anyway, and the list travels in the step environment.
 SCOPE_FILES_LIMIT = 1000
-
-# Branch heads validated as main would validate their merge: head commit ->
-# (tree, main tip the head contains). Kept in memory, so a policy restart
-# only costs one more main validation.
-BRANCH_VALIDATIONS: dict[str, tuple[str, str]] = {}
-BRANCH_VALIDATIONS_LIMIT = 512
-BRANCH_VALIDATIONS_LOCK = threading.Lock()
-
-
-def record_branch_validation(commit: str, tree: str, main: str) -> None:
-    with BRANCH_VALIDATIONS_LOCK:
-        BRANCH_VALIDATIONS.pop(commit, None)
-        BRANCH_VALIDATIONS[commit] = (tree, main)
-        while len(BRANCH_VALIDATIONS) > BRANCH_VALIDATIONS_LIMIT:
-            BRANCH_VALIDATIONS.pop(next(iter(BRANCH_VALIDATIONS)))
-
-
-def find_branch_validation(
-    tree: str,
-    parent: str,
-    records: dict[str, tuple[str, str]],
-    pipelines: list[dict[str, Any]],
-    details: Callable[[int], dict[str, Any]],
-    now: int,
-) -> dict[str, Any] | None:
-    """A green branch push that already validated this main commit's content.
-
-    A merge commit whose tree equals a branch head that contained the merge's
-    first parent changes exactly what that branch push validated, and the
-    branch ran main's whole-suite backstop, so validating it again on main
-    proves nothing new. The branch pipeline must have passed validation-v2
-    within 24 hours.
-    """
-    heads = {
-        commit
-        for commit, (head_tree, main) in records.items()
-        if head_tree == tree and main == parent
-    }
-    return green_branch_push(heads, pipelines, details, now)
 
 
 def green_branch_push(
@@ -541,27 +505,6 @@ class SourceMirror:
             self.lock.release()
         return tuple(os.fsdecode(path) for path in changes.split(b"\0") if path)
 
-    def contains_main(self, commit: str) -> tuple[str, str] | None:
-        """(tree, main tip) when commit contains main, after branch_changes."""
-        try:
-            with self.lock:
-                main = self.git("rev-parse", "refs/heads/main").decode().strip()
-                self.git("merge-base", "--is-ancestor", main, commit)
-                tree = self.git("rev-parse", commit + "^{tree}").decode().strip()
-        except (OSError, subprocess.SubprocessError):
-            return None
-        return tree, main
-
-    def merge_identity(self, commit: str) -> tuple[str, str] | None:
-        """(tree, first parent) of a main commit, after push_changes."""
-        try:
-            with self.lock:
-                tree = self.git("rev-parse", commit + "^{tree}").decode().strip()
-                parent = self.git("rev-parse", commit + "^1").decode().strip()
-        except (OSError, subprocess.SubprocessError):
-            return None
-        return tree, parent
-
     def independent_head(self, commit: str) -> str | None:
         """The branch head of a merge whose two sides are independent.
 
@@ -715,8 +658,6 @@ def configuration(
     authority_grant: str = "",
     source_compatible: bool = False,
     held_targets: dict[str, list[str]] | None = None,
-    main_backstop: bool = False,
-    branch_validation: dict[str, Any] | None = None,
     independent_validation: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     repo, pipeline = request["repo"], request["pipeline"]
@@ -898,12 +839,12 @@ def configuration(
             and len(scope_files) <= SCOPE_FILES_LIMIT
         ):
             validation_env["CI_SCOPE_FILES"] = json.dumps(list(scope_files))
-        if event == "push" and not main and main_backstop:
-            # The branch contains main, so its merge can change nothing
-            # else: validate as main would and let main reuse the result.
-            validation_env["CI_MAIN_BACKSTOP"] = "1"
-
-        if event == "push" and main and branch_validation is not None:
+        if event == "push" and main and independent_validation is not None:
+            # The branch head passed the checks its change needs and main's
+            # newer changes are independent of it, so deployment starts from
+            # that result. main-backstop runs the full gate on the merged
+            # tree: nothing waits for it, and a failure turns main red and
+            # alerts.
             add(
                 VALIDATION,
                 {
@@ -916,33 +857,7 @@ def configuration(
                             "commands": [
                                 "echo "
                                 + shlex.quote(
-                                    "Reusing validation of the same tree from pipeline"
-                                    f" #{branch_validation.get('number')}"
-                                    f" ({branch_validation.get('commit')})"
-                                )
-                            ],
-                        }
-                    ],
-                },
-            )
-        elif event == "push" and main and independent_validation is not None:
-            # The branch head passed validation and main's newer changes are
-            # independent of it, so deployment may start from that result.
-            # main-backstop still validates the merged tree: nothing gates on
-            # it, and a failure turns main red and alerts.
-            add(
-                VALIDATION,
-                {
-                    "when": [{"event": event}],
-                    "labels": {"tier": "sandbox", "type": "docker"},
-                    "steps": [
-                        {
-                            "name": VALIDATION,
-                            "image": IMAGE,
-                            "commands": [
-                                "echo "
-                                + shlex.quote(
-                                    "Reusing validation of the independent branch head"
+                                    "Reusing validation of the merged branch head"
                                     f" from pipeline #{independent_validation.get('number')}"
                                     f" ({independent_validation.get('commit')});"
                                     f" {BACKSTOP} validates the merged tree"
@@ -987,13 +902,6 @@ def configuration(
             )
         if main and current == pipeline.get("commit"):
             if event == "push":
-                # Only the plans that apply operations consume run here.
-                for target in [
-                    "opnsense-plan",
-                    "cloudflare-plan",
-                    "cloudflare-access-plan",
-                ]:
-                    operation_workflow(target, "${CI_PIPELINE_NUMBER}", [VALIDATION])
                 # A committed lock asserts its content is in the registry;
                 # nothing else fetches it, so the push that changes the lock
                 # must import it. An unreadable diff imports anyway: healing
@@ -1264,7 +1172,6 @@ def resolve_configuration(
     ):
         changed_files = push_changed_files(request, mirror)
     branch_files = None
-    main_backstop = False
     authority_changes = None
     authority_grant = ""
     if (
@@ -1276,13 +1183,6 @@ def resolve_configuration(
         branch_files = mirror.branch_changes(
             request["pipeline"].get("commit", ""), request.get("netrc", {})
         )
-        if branch_files is not None:
-            identity = mirror.contains_main(request["pipeline"].get("commit", ""))
-            if identity is not None:
-                main_backstop = True
-                record_branch_validation(
-                    request["pipeline"]["commit"], identity[0], identity[1]
-                )
     if (
         request["pipeline"].get("event") == "deployment"
         and request["pipeline"].get("author") == AGENT_AUTHOR
@@ -1310,7 +1210,6 @@ def resolve_configuration(
             credentials["password"],
         )
         current = tip["commit"]["id"]
-    branch_validation = None
     independent_validation = None
     if (
         request["pipeline"].get("event") == "push"
@@ -1319,48 +1218,24 @@ def resolve_configuration(
         and changed_files is not None
         and mirror is not None
     ):
-        identity = mirror.merge_identity(current)
-        if identity is not None:
-            with BRANCH_VALIDATIONS_LOCK:
-                records = dict(BRANCH_VALIDATIONS)
-            token = os.environ.get("POLICY_API_TOKEN", "")
+        head = mirror.independent_head(current)
+        token = os.environ.get("POLICY_API_TOKEN", "")
+        if head is not None and token:
             try:
-                branch_validation = find_branch_validation(
-                    identity[0],
-                    identity[1],
-                    records,
+                independent_validation = green_branch_push(
+                    {head},
                     api(
                         "http://127.0.0.1:8000/api/repos/1/pipelines?perPage=50",
                         token,
-                    )
-                    if token and records
-                    else [],
+                    ),
                     lambda number: api(
-                        f"http://127.0.0.1:8000/api/repos/1/pipelines/{number}", token
+                        f"http://127.0.0.1:8000/api/repos/1/pipelines/{number}",
+                        token,
                     ),
                     int(time.time()),
                 )
             except Exception:
-                branch_validation = None
-        if branch_validation is None:
-            head = mirror.independent_head(current)
-            token = os.environ.get("POLICY_API_TOKEN", "")
-            if head is not None and token:
-                try:
-                    independent_validation = green_branch_push(
-                        {head},
-                        api(
-                            "http://127.0.0.1:8000/api/repos/1/pipelines?perPage=50",
-                            token,
-                        ),
-                        lambda number: api(
-                            f"http://127.0.0.1:8000/api/repos/1/pipelines/{number}",
-                            token,
-                        ),
-                        int(time.time()),
-                    )
-                except Exception:
-                    independent_validation = None
+                independent_validation = None
     source_compatible = False
     if (
         request["pipeline"].get("event") == "deployment"
@@ -1417,8 +1292,6 @@ def resolve_configuration(
         authority_grant=authority_grant,
         source_compatible=source_compatible,
         held_targets=held_targets,
-        main_backstop=main_backstop,
-        branch_validation=branch_validation,
         independent_validation=independent_validation,
     )
 
