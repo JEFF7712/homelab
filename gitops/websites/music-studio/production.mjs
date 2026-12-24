@@ -390,7 +390,7 @@ export function clip(bundle, start, end, frames = 12, bars = 8) {
   return png(width, height, raw);
 }
 
-function png(width, height, raw) {
+export function png(width, height, raw) {
   return Buffer.concat([
     Buffer.from("89504e470d0a1a0a", "hex"),
     chunk(

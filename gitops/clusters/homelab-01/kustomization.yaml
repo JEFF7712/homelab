@@ -2,6 +2,7 @@ apiVersion: kustomize.config.k8s.io/v1beta1
 kind: Kustomization
 resources:
   - analytics.yaml
+  - atuin.yaml
   - automation.yaml
   - backups.yaml
   - cert-manager-issuer.yaml

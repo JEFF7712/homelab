@@ -9,3 +9,4 @@ resources:
   - approvals-service.yaml
   - woodpecker-service.yaml
   - uptime-service.yaml
+  - scrutiny-service.yaml

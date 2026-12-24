@@ -210,6 +210,16 @@ bass notes with their lengths), and the voice uses amplitude rather than
 decibels. `production.mjs react` measures the share of a part's hits the room
 answers: for the strings, 0.45 at best in the first show, over 0.9 now.
 
+The loop (2026-12-24): `watch.mjs` draws a whole song, an eighth note a picture,
+in about 20 seconds, where the 3D room takes about six seconds a frame, and
+adds hit-by-hit sheets, side-by-side auditions of candidate moves and a ranking
+of weak passages. A critic agent that sees only blind pictures
+(`skills/music-studio-director/critic.md`) scores each round. On *Flashing
+Lights* it found what the author had missed: a white clap bleaching every other
+colour, five sounds sharing one shape and a last hook weaker than the second.
+Four rounds later it preferred the new version on all seven scores against the
+round before. These are an agent's opinions of still pictures, not a listener's.
+
 ## Milestones and acceptance tests
 
 1. **Next — commission the dining strip.** The [player](../../scripts/music_score/player.mjs)

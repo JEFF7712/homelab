@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import { react } from "./react.mjs";
+import { camera, clock, film, shots, weak } from "./watch.mjs";
 import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
 import { inspect, validate, revise, preview, clip, warm } from "./production.mjs";
@@ -290,4 +291,36 @@ test("react tells a gesture that follows a sound from one that ignores it", () =
   assert.equal(follows.best.group, "bars");
   assert.equal(follows.best.answered, 1);
   assert.ok(run("WHITE * 0.6 * exp(-8 * ph * 0.5)").best.answered < 0.2);
+});
+
+test("the fast room view puts light where the fixtures are and films every bar", () => {
+  const look = camera(8, 224, 112);
+  const lit = (from, to) => {
+    const rgb = new Uint8Array(881 * 3);
+    rgb.fill(255, from * 3, to * 3);
+    const image = look(rgb);
+    let x = 0,
+      y = 0,
+      total = 0;
+    for (let q = 0; q < image.length; q += 3) {
+      total += image[q];
+      x += image[q] * ((q / 3) % 224);
+      y += image[q] * Math.floor(q / 3 / 224);
+    }
+    return [x / total / 224, y / total / 112];
+  };
+  // First couch bar, last couch bar, then the counter (score order).
+  assert.ok(lit(103, 163)[0] < lit(523, 583)[0]);
+  assert.ok(lit(702, 881)[1] > lit(583, 702)[1]);
+  const beats = Array.from({ length: 65 }, (_, k) => 1 + k * 0.5);
+  const flat = Buffer.alloc(340, 128).toString("base64");
+  const knock = beats.filter((_, k) => k % 2 === 0).map((t) => [t, 1]);
+  const song = { version: 2, duration: 34, beats, stems: { fps: 10, vocals: flat, bass: flat, drums: flat, other: flat }, sections: [], drops: [], events: { knock } };
+  const program = 'title("T"); clip(0, 32, WHITE * exp(-8 * since("knock")), { name: "Answers" }); clip(32, 64, WHITE * 0.4, { name: "Ignores" });';
+  const show = createShow(program, song, { bars: 8 });
+  const bundle = { timeline: song, score: { program } };
+  assert.equal(clock(song).time(-2), 0);
+  assert.equal(film(show, bundle, { parts: ["knock"] }).length, 3);
+  assert.deepEqual(weak(show, bundle, ["knock"])[0].clips, ["Ignores"]);
+  assert.deepEqual(shots(show).map((s) => s.clip), ["Answers", "Ignores"]);
 });

@@ -1,0 +1,70 @@
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: atuin-backup
+  namespace: atuin
+spec:
+  schedule: 30 1 * * *
+  timeZone: America/Chicago
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 1800
+      template:
+        spec:
+          automountServiceAccountToken: false
+          restartPolicy: OnFailure
+          securityContext:
+            runAsNonRoot: true
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: backup
+              image: registry.rupan.dev/upstream/docker.io/library/python@sha256:011aa1ec1331c5ebb4a68eb52c64fe5c8d086f3cd7c2b3ea059cf73e17a7a054  # yamllint disable-line rule:line-length
+              command:
+                - python
+                - /scripts/backup.py
+              securityContext:
+                runAsNonRoot: true
+                runAsUser: 1000
+                runAsGroup: 1000
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                # Read-write: SQLite's online backup must take the WAL locks.
+                - name: data
+                  mountPath: /data
+                - name: dumps
+                  mountPath: /dumps
+                - name: script
+                  mountPath: /scripts
+                  readOnly: true
+                - name: tmp
+                  mountPath: /tmp
+              resources:
+                requests:
+                  cpu: 20m
+                  memory: 64Mi
+                limits:
+                  memory: 256Mi
+          volumes:
+            - name: data
+              persistentVolumeClaim:
+                claimName: data
+            - name: dumps
+              persistentVolumeClaim:
+                claimName: db-dumps
+            - name: script
+              configMap:
+                name: atuin-backup
+            - name: tmp
+              emptyDir: {}
+          nodeSelector:
+            kubernetes.io/hostname: homelab-01

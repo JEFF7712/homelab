@@ -61,6 +61,54 @@ class PersonalAppsBackupTests(unittest.TestCase):
                 load("karakeep").backup(root / "missing.db", root / "assets", root)
             self.assertEqual(old.read_bytes(), b"previous backup")
 
+    def test_atuin_recovers_committed_wal_data(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database = root / "atuin.db"
+            # Keep this connection open: the committed row lives in the WAL.
+            with sqlite3.connect(database) as connection:
+                connection.execute("PRAGMA journal_mode=WAL")
+                connection.execute("CREATE TABLE store (data BLOB)")
+                connection.execute("INSERT INTO store VALUES (x'c1f3')")
+                connection.commit()
+                archive = load("atuin").backup(database, root / "backups")
+                restored = root / "restored.db"
+                with gzip.open(archive) as source:
+                    restored.write_bytes(source.read())
+                with sqlite3.connect(restored) as recovered:
+                    self.assertEqual(
+                        recovered.execute("SELECT data FROM store").fetchall(),
+                        [(b"\xc1\xf3",)],
+                    )
+
+    def test_atuin_retention_keeps_recent_and_never_the_only_archive(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            database = root / "atuin.db"
+            with sqlite3.connect(database) as connection:
+                connection.execute("CREATE TABLE store (data BLOB)")
+            backups = root / "backups"
+            backups.mkdir()
+            stale = backups / "atuin-stale.db.gz"
+            recent = backups / "atuin-recent.db.gz"
+            for path in (stale, recent):
+                path.write_bytes(b"previous backup")
+            os.utime(stale, (0, 0))
+            archive = load("atuin").backup(database, backups)
+            self.assertTrue(archive.exists())
+            self.assertTrue(recent.exists())
+            self.assertFalse(stale.exists())
+
+    def test_failed_atuin_backup_preserves_previous_archive(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            old = root / "atuin-old.db.gz"
+            old.write_bytes(b"previous backup")
+            os.utime(old, (0, 0))
+            with self.assertRaises(FileNotFoundError):
+                load("atuin").backup(root / "missing.db", root)
+            self.assertEqual(old.read_bytes(), b"previous backup")
+
     def test_romm_archive_contains_sql_and_saves_but_not_rom_library(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
