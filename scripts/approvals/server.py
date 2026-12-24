@@ -324,7 +324,9 @@ class Service:
         )
         if parent.get("branch") != "main" or not (
             parent.get("status") == "success"
-            or parent.get("status") == "failure"
+            # As the CI policy does: main-backstop may still run, or an
+            # unrelated operation may have failed, once validation passed.
+            or parent.get("status") in {"failure", "running"}
             and validated
         ):
             raise ApprovalError(
