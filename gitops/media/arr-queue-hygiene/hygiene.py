@@ -14,6 +14,7 @@ from typing import Any
 TIMEOUT = 15
 # Per-artist album/track listings of large catalogs take minutes.
 CATALOG_TIMEOUT = 600
+MONITOR_BATCH = 500
 PAGE_SIZE = 200
 
 LIDARR_HOST = os.environ.get("LIDARR_HOST", "lidarr.media")
@@ -307,23 +308,27 @@ def unmonitor_redundant(base: str, api_key: str) -> list[str]:
     )
     if status != 200 or not isinstance(artists, list):
         return [f"GET artist -> HTTP{status}"]
-    total = 0
+    selected: list[tuple[str, dict]] = []
     for artist in artists:
         artist_id = artist.get("id")
-        s1, albums = api(
-            "GET",
-            base,
-            api_key,
-            f"/api/v1/album?artistId={artist_id}",
-            timeout=CATALOG_TIMEOUT,
-        )
-        s2, tracks = api(
-            "GET",
-            base,
-            api_key,
-            f"/api/v1/track?artistId={artist_id}",
-            timeout=CATALOG_TIMEOUT,
-        )
+        try:
+            s1, albums = api(
+                "GET",
+                base,
+                api_key,
+                f"/api/v1/album?artistId={artist_id}",
+                timeout=CATALOG_TIMEOUT,
+            )
+            s2, tracks = api(
+                "GET",
+                base,
+                api_key,
+                f"/api/v1/track?artistId={artist_id}",
+                timeout=CATALOG_TIMEOUT,
+            )
+        except ApiError as e:
+            problems.append(str(e))
+            continue
         if (
             s1 != 200
             or s2 != 200
@@ -332,22 +337,33 @@ def unmonitor_redundant(base: str, api_key: str) -> list[str]:
         ):
             problems.append(f"catalog for artist {artist_id} -> HTTP{s1}/{s2}")
             continue
-        redundant = redundant_albums(albums, tracks)
-        if not redundant:
+        for album in redundant_albums(albums, tracks):
+            selected.append((str(artist.get("artistName")), album))
+    # Each album/monitor call costs ~30 s in Lidarr whatever its size, so
+    # send few large batches rather than one per artist.
+    total = 0
+    for i in range(0, len(selected), MONITOR_BATCH):
+        batch = selected[i : i + MONITOR_BATCH]
+        try:
+            status, _ = api(
+                "PUT",
+                base,
+                api_key,
+                "/api/v1/album/monitor",
+                {"albumIds": [a["id"] for _, a in batch], "monitored": False},
+                timeout=CATALOG_TIMEOUT,
+            )
+        except ApiError as e:
+            problems.append(str(e))
             continue
-        status, _ = api(
-            "PUT",
-            base,
-            api_key,
-            "/api/v1/album/monitor",
-            {"albumIds": [a["id"] for a in redundant], "monitored": False},
-        )
         if status not in (200, 202):
-            problems.append(f"PUT album/monitor for artist {artist_id} -> HTTP{status}")
+            problems.append(
+                f"PUT album/monitor batch {i // MONITOR_BATCH} -> HTTP{status}"
+            )
             continue
-        total += len(redundant)
-        for album in redundant:
-            print(f"unmonitored: {artist.get('artistName')} - {album.get('title')}")
+        total += len(batch)
+        for name, album in batch:
+            print(f"unmonitored: {name} - {album.get('title')}")
     print(f"unmonitored {total} albums already covered by owned recordings")
     return problems
 
