@@ -10,7 +10,6 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.ci import run, timings_report
-from scripts.ci.contract import recover_report
 from scripts.ci.tests import SLOW_MODULES, ReportResult, start_order, write_report
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -298,7 +297,6 @@ class ReportsTest(unittest.TestCase):
                         temporary,
                         "--output",
                         str(output),
-                        "--log-report",
                         "--jobs",
                         jobs,
                     ],
@@ -312,7 +310,6 @@ class ReportsTest(unittest.TestCase):
                 self.assertIn(
                     "parallel detail", result.stderr.rsplit(" ... ok\n", 1)[-1]
                 )
-                self.assertEqual(recover_report(result.stdout), output.read_bytes())
                 report = ET.parse(output).getroot()
                 reports[jobs] = (
                     {
@@ -428,7 +425,6 @@ class ReportsTest(unittest.TestCase):
                     temporary,
                     "--output",
                     str(output),
-                    "--log-report",
                 ],
                 cwd=ROOT,
                 capture_output=True,
@@ -437,7 +433,6 @@ class ReportsTest(unittest.TestCase):
             )
             self.assertEqual(result.returncode, 1)
             self.assertEqual(ET.parse(output).getroot().attrib["failures"], "1")
-            self.assertEqual(recover_report(result.stdout), output.read_bytes())
 
     def test_timing_preserves_exit_code_without_logging_command_arguments(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

@@ -18,6 +18,7 @@ import urllib.error
 import urllib.request
 import uuid
 from collections.abc import Callable, Sequence
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
@@ -41,11 +42,11 @@ APPLIANCE_SETTLE_ATTEMPTS = 20
 # NRestarts (automatic restarts only: the switch's own restarts, manual starts
 # and timer activations do not count) every interval for the window. A unit is
 # looping when it restarted CRASH_LOOP_MIN_RESTARTS times inside the window, or
-# restarted once and has not settled (up, or stopped cleanly); such a unit is
-# observed for up to CRASH_LOOP_MAX_WINDOW before it is flagged. The window
-# covers at least one full cycle of a 30s RestartSec loop.
+# restarted once, or waits in its restart delay, and has not settled (up, or
+# stopped cleanly); such a unit is observed for up to CRASH_LOOP_MAX_WINDOW
+# before it is flagged, which covers two cycles of a 30s RestartSec loop.
 CRASH_LOOP_INTERVAL = 10.0
-CRASH_LOOP_WINDOW = 40.0
+CRASH_LOOP_WINDOW = 20.0
 CRASH_LOOP_MAX_WINDOW = 80.0
 CRASH_LOOP_MIN_RESTARTS = 2
 CRASH_LOOP_PROBE = (
@@ -82,7 +83,14 @@ INTERRUPTIBLE_LABEL = "homelab.fleet/interruptible"
 # job before it can uncordon, so the next run releases a marked cordon once
 # the node runs the desired system healthily. Operator cordons carry no mark.
 CORDON_MARK = "homelab.fleet/deploy-cordon"
+EVAL_WORKERS = 3
 K3S_TYPES = ("k3s-worker", "k3s-stateful")
+# Units whose stop or restart disturbs the pods on a node. A switch that
+# leaves them running does not need a drain, which took over 30 s per host and
+# restarted every workload on it.
+POD_UNITS = ("k3s", "containerd", "systemd-networkd", "network-", "NetworkManager")
+# Printed by every completed dry activation; without it the preview is unread.
+PREVIEW_COMPLETE = "would activate the configuration"
 # Embedded etcd members carry this k3s node label. Restarting k3s on one
 # restarts its member, so every member must answer healthy before one is
 # taken down and again after it returns: two members down loses quorum.
@@ -194,8 +202,8 @@ def classify_crash_loops(
 
     Returns (looping unit -> restarts inside the window, unsettled units).
     A unit is looping after `min_restarts` restarts in the window. One that
-    restarted fewer times but has not settled is unsettled: the caller
-    keeps observing it. Restarts before the first sample (during the switch or
+    restarted fewer times, or waits to restart, and has not settled is
+    unsettled: the caller keeps observing it. Restarts before the first sample (during the switch or
     earlier) never count. A oneshot or timer-started service that runs and
     exits does not increase NRestarts. Exempt units looped before the switch.
     """
@@ -208,7 +216,10 @@ def classify_crash_loops(
         restarts = restarts_between(samples, unit)
         if restarts >= min_restarts:
             looping[unit] = restarts
-        elif restarts and not unit_settled(samples, unit):
+        elif not unit_settled(samples, unit) and (
+            restarts
+            or (unit in samples[-1] and samples[-1][unit].sub_state == "auto-restart")
+        ):
             unsettled.add(unit)
     return looping, unsettled
 
@@ -221,6 +232,24 @@ def looping_before_switch(before: UnitSamples, after: UnitSamples) -> set[str]:
         if sample.sub_state == "auto-restart"
         or (unit in before and restarts_between([before, after], unit) > 0)
     }
+
+
+def disturbs_pods(preview: str) -> bool:
+    """Whether a dry activation would stop or restart a unit pods depend on.
+
+    An unrecognized preview counts as disturbing, so the node is drained.
+    """
+    if PREVIEW_COMPLETE not in preview:
+        return True
+    units = [
+        unit.strip()
+        for line in preview.splitlines()
+        if line.startswith(
+            ("would stop the following units:", "would restart the following units:")
+        )
+        for unit in line.split(":", 1)[1].split(",")
+    ]
+    return any(unit.startswith(POD_UNITS) for unit in units)
 
 
 FLEET_HOSTS: dict[str, HostConfig] = {
@@ -740,6 +769,8 @@ class FleetDeployer:
         self.restarts_before: dict[str, UnitSamples] = {}
         self.looping_before: dict[str, set[str]] = {}
         self.prepared: dict[str, tuple[str, str]] = {}
+        self.desired: dict[str, str] = {}
+        self.previews: dict[str, str] = {}
         self.targets = targets
         self.dry_run = dry_run
         self.skip_preflight = skip_preflight
@@ -1032,9 +1063,18 @@ class FleetDeployer:
         )
         return self.system_path(result.stdout)
 
+    def evaluate_targets(self) -> None:
+        """Evaluate every target's system, three at a time (about 1 GB each)."""
+        with ThreadPoolExecutor(max_workers=EVAL_WORKERS) as pool:
+            systems = pool.map(self.desired_system, self.targets)
+            self.desired = {
+                host.name: system
+                for host, system in zip(self.targets, systems, strict=True)
+            }
+
     def prepare_host(self, host: HostConfig) -> bool:
         """Realize changed systems before any workload is disrupted."""
-        desired = self.desired_system(host)
+        desired = self.desired.get(host.name) or self.desired_system(host)
         previous = self.running_system(host)
         self.prepared[host.name] = (previous, desired)
         if desired == previous:
@@ -1121,7 +1161,8 @@ class FleetDeployer:
 
     def activate_system(
         self, host: HostConfig, path: str, *, dry_run: bool = False
-    ) -> None:
+    ) -> str:
+        """Switch the host to a system; a dry run returns what it would do."""
         action = "dry-activate" if dry_run else "switch"
         commands = []
         if not dry_run:
@@ -1161,15 +1202,17 @@ class FleetDeployer:
             ]
         commands.append(shlex.join(["sudo", "-n", *switch]))
         try:
-            run_command(
+            result = run_command(
                 self.ssh_command(host.ip, " && ".join(commands)),
                 runner=self.runner,
                 timeout=SWITCH_SESSION_TIMEOUT,
             )
+            return f"{result.stdout}\n{result.stderr}"
         except FleetDeploymentError as err:
             if dry_run or not isinstance(err.__cause__, subprocess.TimeoutExpired):
                 raise
             self.await_switch(host, path)
+            return ""
 
     def await_switch(self, host: HostConfig, path: str) -> None:
         """Wait for a switch that outlived its session, then check what it activated."""
@@ -1569,6 +1612,13 @@ class FleetDeployer:
             )
         logger.info("niks3 binary cache check passed for %s", ip)
 
+    def undisturbed(self, host: HostConfig) -> bool:
+        """Whether the preview showed that the switch leaves pods running."""
+        if disturbs_pods(self.previews.get(host.name, "")):
+            return False
+        logger.info("[%s] Switch leaves pods running; not draining", host.name)
+        return True
+
     def cooldown(self, host_name: str) -> None:
         if self.dry_run or self.skip_cooldown or self.cooldown_seconds <= 0:
             return
@@ -1608,8 +1658,8 @@ class FleetDeployer:
             # A member may go down only while the other two are healthy.
             if is_k3s:
                 self.wait_etcd_quorum(host)
-            # 1. Cordon & Drain if K3s node and not skipped
-            if is_k3s and not self.skip_drain:
+            # 1. Cordon & drain a K3s node whose pods the switch disturbs
+            if is_k3s and not self.skip_drain and not self.undisturbed(host):
                 self.cordon_node(host.name)
                 cordoned = True
                 self.wait_for_jobs(host.name)
@@ -1700,6 +1750,7 @@ class FleetDeployer:
             if not self.skip_preflight:
                 self.run_preflight()
 
+            self.evaluate_targets()
             changed = []
             for host in self.targets:
                 if self.prepare_host(host):
@@ -1720,7 +1771,7 @@ class FleetDeployer:
                 # fleet is untouched. This replaced the separate dry-run
                 # operation that preceded every deployment (about 3 minutes).
                 for host in changed:
-                    self.activate_system(
+                    self.previews[host.name] = self.activate_system(
                         host, self.prepared[host.name][1], dry_run=True
                     )
             for host in changed:

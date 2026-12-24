@@ -1,5 +1,4 @@
 import argparse
-import base64
 import io
 import multiprocessing
 import os
@@ -12,8 +11,6 @@ import xml.etree.ElementTree as ET
 from collections.abc import Iterable
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from pathlib import Path
-
-from scripts.ci.contract import REPORT_BEGIN, REPORT_END
 
 
 class ReportResult(unittest.TextTestResult):
@@ -232,7 +229,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--start", default="tests")
     parser.add_argument("--pattern", default="test*.py")
-    parser.add_argument("--log-report", action="store_true")
     parser.add_argument("--exclude-module")
     parser.add_argument(
         "--nix-integration",
@@ -242,8 +238,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--jobs", type=int, default=1, help="worker processes; 0 uses every CPU"
     )
+    parser.add_argument("modules", nargs="*", help="run only these test modules")
     args = parser.parse_args(argv)
-    suite = unittest.defaultTestLoader.discover(args.start, pattern=args.pattern)
+    loader = unittest.defaultTestLoader
+    suite = (
+        loader.loadTestsFromNames(args.modules)
+        if args.modules
+        else loader.discover(args.start, pattern=args.pattern)
+    )
     if args.exclude_module:
         suite = exclude_module(suite, args.exclude_module)
     if args.nix_integration:
@@ -258,10 +260,6 @@ def main(argv: list[str] | None = None) -> int:
         assert isinstance(result, ReportResult)
         cases, success = result.cases, result.wasSuccessful()
     write_report(cases, args.output)
-    if args.log_report and not success:
-        print(REPORT_BEGIN)
-        print(base64.encodebytes(args.output.read_bytes()).decode().rstrip())
-        print(REPORT_END, flush=True)
     return 0 if success else 1
 
 
