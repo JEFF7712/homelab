@@ -1,4 +1,5 @@
-// The drawings and scan conversions behind bake/maps.mjs.
+// The drawings and scan conversions behind bake/maps.mjs. Finishes the room
+// photos show well come from photos.py instead.
 let seed = 71;
 const random = () => {
   seed = (Math.imul(1664525, seed) + 1013904223) >>> 0;
@@ -101,243 +102,6 @@ async function scanColor(id, w, h = w) {
   return c;
 }
 
-// --- Rug ---------------------------------------------------------------------
-
-const INK = "#23262f",
-  SLATE = "#3f434e",
-  ASH = "#7d7d80",
-  BONE = "#c3bcae",
-  SAND = "#9c9489";
-function petal(c, r, w, fill, line) {
-  c.beginPath();
-  c.moveTo(0, 0);
-  c.bezierCurveTo(-w, -r * 0.35, -w * 0.9, -r * 0.85, 0, -r);
-  c.bezierCurveTo(w * 0.9, -r * 0.85, w, -r * 0.35, 0, 0);
-  c.fillStyle = fill;
-  c.fill();
-  if (line) {
-    c.strokeStyle = line;
-    c.lineWidth = 1.6;
-    c.stroke();
-  }
-}
-function rosette(c, x, y, r, turn = 0, fills = [BONE, SLATE, SAND]) {
-  c.save();
-  c.translate(x, y);
-  c.rotate(turn);
-  for (let ring = 0; ring < 3; ring++) {
-    const n = [12, 8, 6][ring],
-      q = r * [1, 0.68, 0.38][ring];
-    for (let i = 0; i < n; i++) {
-      c.save();
-      c.rotate((i * 2 * Math.PI) / n + ring * 0.2);
-      petal(c, q, q * [0.24, 0.32, 0.4][ring], fills[ring], INK);
-      c.restore();
-    }
-  }
-  c.fillStyle = INK;
-  c.beginPath();
-  c.arc(0, 0, r * 0.12, 0, 7);
-  c.fill();
-  c.restore();
-}
-function palmette(c, x, y, r, turn) {
-  c.save();
-  c.translate(x, y);
-  c.rotate(turn);
-  for (let layer = 0; layer < 3; layer++)
-    for (let i = -3; i <= 3; i++) {
-      c.save();
-      c.rotate(i * (0.38 - layer * 0.06));
-      petal(
-        c,
-        r * (1 - layer * 0.27) * (1 - 0.055 * i * i),
-        r * 0.15,
-        [BONE, SLATE, BONE][layer],
-        INK,
-      );
-      c.restore();
-    }
-  c.fillStyle = SAND;
-  c.beginPath();
-  c.ellipse(0, r * 0.06, r * 0.2, r * 0.13, 0, 0, 7);
-  c.fill();
-  c.restore();
-}
-function vine(c, points, width = 4) {
-  c.lineCap = "round";
-  c.strokeStyle = ASH;
-  c.lineWidth = width;
-  c.beginPath();
-  c.moveTo(...points[0]);
-  for (let i = 1; i < points.length; i += 3)
-    c.bezierCurveTo(...points[i], ...points[i + 1], ...points[i + 2]);
-  c.stroke();
-}
-function leafAt(c, x, y, r, turn, fill = SAND) {
-  c.save();
-  c.translate(x, y);
-  c.rotate(turn);
-  petal(c, r, r * 0.34, fill);
-  c.strokeStyle = SLATE;
-  c.lineWidth = 1.2;
-  c.beginPath();
-  c.moveTo(0, 0);
-  c.lineTo(0, -r * 0.8);
-  c.stroke();
-  c.restore();
-}
-function rug() {
-  const W = 2048,
-    H = 1440,
-    c = canvas(W, H);
-  c.fillStyle = INK;
-  c.fillRect(0, 0, W, H);
-  // Field: a mirrored lattice of rosettes, palmettes and curling vines.
-  const T = 236,
-    inset = 200;
-  c.save();
-  c.beginPath();
-  c.rect(inset, inset, W - 2 * inset, H - 2 * inset);
-  c.clip();
-  const x0 = W / 2 - 5 * T,
-    y0 = H / 2 - 4 * T;
-  for (let j = 0; j <= 8; j++)
-    for (let i = 0; i <= 10; i++) {
-      const x = x0 + i * T,
-        y = y0 + j * T;
-      for (const sx of [-1, 1])
-        for (const sy of [-1, 1]) {
-          c.save();
-          c.translate(x, y);
-          c.scale(sx, sy);
-          vine(c, [
-            [30, 8],
-            [64, 0],
-            [88, 34],
-            [64, 58],
-            [44, 76],
-            [28, 54],
-            [44, 42],
-          ]);
-          vine(c, [
-            [8, 34],
-            [2, 66],
-            [40, 96],
-            [70, 84],
-            [96, 74],
-            [104, 100],
-            [T / 2, T / 2],
-          ]);
-          for (const [a, b, r, t] of [
-            [78, 24, 22, 0.9],
-            [84, 46, 20, 2.2],
-            [50, 74, 22, 3.3],
-            [30, 58, 18, 5],
-            [22, 72, 22, 5.6],
-            [54, 98, 22, 3.4],
-            [88, 84, 20, 0.5],
-            [104, 94, 20, 2.0],
-            [98, 12, 20, 1.5],
-            [14, 100, 20, 0.1],
-          ])
-            leafAt(c, a, b, r * 1.45, t, random() > 0.35 ? BONE : SAND);
-          for (let k = 0; k < 9; k++) {
-            c.fillStyle = k % 2 ? ASH : BONE;
-            c.beginPath();
-            c.arc(between(10, 112), between(10, 112), between(1.6, 3.6), 0, 7);
-            c.fill();
-          }
-          c.restore();
-        }
-      if ((i + j) % 2) {
-        rosette(c, x, y, 56, 0);
-        for (let k = 0; k < 4; k++) {
-          c.save();
-          c.translate(x, y);
-          c.rotate((k * Math.PI) / 2);
-          palmette(c, 0, -62, 50, 0);
-          c.restore();
-        }
-      } else {
-        for (let k = 0; k < 4; k++) {
-          c.save();
-          c.translate(x, y);
-          c.rotate((k * Math.PI) / 2 + Math.PI / 4);
-          palmette(c, 0, -14, 66, 0);
-          c.restore();
-        }
-        rosette(c, x, y, 28, 0.3, [BONE, INK, BONE]);
-      }
-      rosette(c, x + T / 2, y + T / 2, 38, 0.4, [SAND, BONE, SLATE]);
-    }
-  c.restore();
-  // Borders, drawn once per side in a shared frame.
-  const frame = (o, w, colour) => {
-    c.strokeStyle = colour;
-    c.lineWidth = w;
-    c.strokeRect(o, o, W - 2 * o, H - 2 * o);
-  };
-  frame(12, 24, "#191b22");
-  frame(110, 158, "#aaa396");
-  frame(38, 5, BONE);
-  frame(48, 7, SLATE);
-  frame(70, 3, INK);
-  frame(150, 3, INK);
-  frame(166, 9, SLATE);
-  frame(180, 5, BONE);
-  frame(192, 9, INK);
-  const run = (length, draw) => {
-    const n = Math.round(length / 92) * 1;
-    for (let i = 0; i < n; i++) draw(((i + 0.5) * length) / n - length / 2, i);
-  };
-  for (let side = 0; side < 4; side++) {
-    const long = side % 2 === 0,
-      L = (long ? W : H) - 160;
-    c.save();
-    c.translate(W / 2, H / 2);
-    c.rotate((side * Math.PI) / 2);
-    c.translate(0, -(long ? H : W) / 2 + 110);
-    run(L, (x, i) => {
-      if (i % 2) rosette(c, x, 0, 27, 0, [SLATE, BONE, INK]);
-      else {
-        palmette(c, x, 16, 40, 0);
-        leafAt(c, x - 26, 24, 26, -1.2, SLATE);
-        leafAt(c, x + 26, 24, 26, 1.2, SLATE);
-      }
-    });
-    c.strokeStyle = SLATE;
-    c.lineWidth = 3;
-    c.beginPath();
-    for (let x = -L / 2; x <= L / 2; x += 6)
-      c.lineTo(x, 27 * Math.sin((x * Math.PI) / 92));
-    c.stroke();
-    for (let x = -L / 2; x < L / 2; x += 21) {
-      c.fillStyle = BONE;
-      c.fillRect(x, -63, 10, 7);
-      c.fillStyle = SAND;
-      c.fillRect(x + 6, 55, 10, 5);
-    }
-    c.restore();
-  }
-  // Worn pile. The weave itself comes from the detail map at run time.
-  const fade = noise(512, 5, 5, 0.55),
-    im = c.getImageData(0, 0, W, H);
-  for (let y = 0; y < H; y++)
-    for (let x = 0; x < W; x++) {
-      const p = 4 * (y * W + x),
-        f = fade[((y >> 1) % 512) * 512 + ((x >> 2) % 512)];
-      const wear = Math.max(0, Math.min(0.42, (f - 0.4) * 1.3));
-      const yarn = 1 + 0.05 * (random() - 0.5);
-      for (let k = 0; k < 3; k++) {
-        const worn = [118, 114, 108][k];
-        im.data[p + k] = (im.data[p + k] * (1 - wear) + worn * wear) * yarn;
-      }
-    }
-  c.putImageData(im, 0, 0);
-  return c;
-}
-
 // --- Wall art ------------------------------------------------------------------
 
 function art() {
@@ -367,6 +131,31 @@ function art() {
     c.font = "bold 40px monospace";
     c.textAlign = "center";
     c.fillText("11:55", w / 2, 44);
+  });
+  area(840, 560, 180, 90, (w, h) => {
+    c.fillStyle = "#e9e2cf";
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = "#c0262c";
+    c.font = "bold 66px Arial, sans-serif";
+    c.textAlign = "center";
+    c.fillText("EXIT", w / 2, 69, 128);
+    c.font = "bold 34px Arial, sans-serif";
+    c.fillText("‹", 14, 58);
+    c.fillText("›", w - 14, 58);
+  });
+  area(840, 660, 180, 105, (w, h) => {
+    c.fillStyle = "#292322";
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = "#a39a89";
+    c.fillRect(12, 12, w - 24, h - 24);
+    c.strokeStyle = "#8a8172";
+    for (let i = 16; i < w; i += 4) c.strokeRect(i, 12, 0.5, h - 24);
+    c.fillStyle = "#2c2625";
+    c.font = "bold 25px Georgia, serif";
+    c.textAlign = "center";
+    c.fillText("WELCOME", w / 2, h / 2 + 9, 130);
+    c.fillRect(34, 28, w - 68, 2);
+    c.fillRect(34, h - 30, w - 68, 2);
   });
   return c;
 
@@ -837,32 +626,8 @@ const plaster = () => {
     height.map((_, i) => 128 + 14 * (broad[i] - 0.5)),
   );
 };
-async function velour(size) {
-  // The couch's woven pin-dots over a brushed velour scan.
-  const c = await scanDetail("velour_velvet", size, { gain: 0.8 });
-  const step = size / 16;
-  c.globalCompositeOperation = "lighter";
-  for (let j = 0; j < 16; j++)
-    for (let i = 0; i < 16; i++) {
-      if ((i + j) % 2) continue;
-      c.fillStyle = "#4a4a4a";
-      c.fillRect(
-        (i + 0.4) * step,
-        2 * size + (j + 0.4) * step,
-        step * 0.24,
-        step * 0.24,
-      );
-    }
-  c.globalCompositeOperation = "source-over";
-  return c;
-}
-
 const webp = (c, q) => c.canvas.toDataURL("image/webp", q).split(",")[1];
 export const maps = {
-  laminate: async () => ({
-    "laminate.webp": webp(await scanColor("laminate_floor_03", 1536), 0.62),
-    "laminate-d.webp": webp(await scanDetail("laminate_floor_03", 768), 0.55),
-  }),
   oak: async () => ({
     "oak.webp": webp(await scanColor("oak_veneer_01", 768), 0.66),
     "oak-d.webp": webp(await scanDetail("oak_veneer_01", 512), 0.5),
@@ -879,25 +644,11 @@ export const maps = {
       0.6,
     ),
   }),
-  cord: async () => ({
-    "cord-d.webp": webp(
-      await scanDetail("ribbed_corduroy", 512, { gain: 1.3 }),
-      0.6,
-    ),
-  }),
-  chenille: async () => ({
-    "chenille-d.webp": webp(
-      await scanDetail("terry_cloth", 512, { gain: 1.7 }),
-      0.6,
-    ),
-  }),
   leather: async () => ({
     "leather-d.webp": webp(await scanDetail("leather_white", 512), 0.6),
   }),
-  velour: async () => ({ "velour-d.webp": webp(await velour(512), 0.6) }),
   plaster: () => ({ "plaster-d.webp": webp(plaster(), 0.7) }),
   vinyl: () => ({ "vinyl.webp": webp(vinyl(), 0.6) }),
-  rug: () => ({ "rug.webp": webp(rug(), 0.62) }),
   art: () => ({ "art.webp": webp(art(), 0.8) }),
 };
 window.maps = maps;

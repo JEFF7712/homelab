@@ -106,8 +106,8 @@ export const lightCode = (count) => `
 // Colours are stored squashed so that antialiasing averages what the display
 // will show: a lit tube against a dark wall resolves to a clean edge.
 export const squash = `
-  vec3 squash(vec3 c){return c/(1.+34.*max(c.r,max(c.g,c.b)));}
-  vec3 unsquash(vec3 c){return c/max(1e-3,1.-34.*max(c.r,max(c.g,c.b)));}`;
+  vec3 squash(vec3 c){return c/(1.+40.*max(c.r,max(c.g,c.b)));}
+  vec3 unsquash(vec3 c){return c/max(1e-3,1.-40.*max(c.r,max(c.g,c.b)));}`;
 
 const quadVertex =
   "out vec2 v;void main(){v=uv;gl_Position=vec4(position.xy,0.,1.);}";
@@ -270,7 +270,7 @@ export async function installLight(renderer, files, strips) {
             for(int i=0;i<${mixed.length};i++){
               if(dot(tint[i],vec3(1.))<=0.)continue;
               vec3 m=texelFetch(maps,ivec3(gl_FragCoord.xy,i),0).rgb;
-              sum+=m*m*scale[i]*tint[i];
+              sum+=m*m*m*scale[i]*tint[i];
             }
             color=vec4(sum,1.);
           }`,

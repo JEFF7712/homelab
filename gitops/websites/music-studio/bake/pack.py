@@ -82,6 +82,36 @@ def denoise(a):
     return clean[..., :1] if a.shape[2] == 1 else clean
 
 
+def steady(clean, raw, p, n, mask, low=0.55, high=1.6):
+    """Keep the denoiser honest. It knows nothing of charts, so a dark seam
+    beside a sunlit balcony on the atlas came out bright. Compare it with a
+    plain average over texels that touch in the room, not just on the atlas."""
+    total, weight = np.where(mask[..., None], raw, 0).astype("f4"), mask.astype("f4")
+    for step in range(3):
+        hop = 1 << step
+        sums, count = total.copy(), weight.copy()
+        for dy in (-1, 0, 1):
+            for dx in (-1, 0, 1):
+                if not (dx or dy):
+                    continue
+                shift = (dy * hop, dx * hop)
+                q, m, a, w = (np.roll(t, shift, (0, 1)) for t in (p, n, total, weight))
+                near = (((q - p) ** 2).sum(-1) < (0.03 * hop) ** 2) & (
+                    (m * n).sum(-1) > 0.5
+                )
+                near &= mask
+                sums += a * near[..., None]
+                count += w * near
+        total, weight = sums, count
+    level = total / np.maximum(weight, 1e-6)[..., None]
+    floor = 0.02 * float(np.percentile(level[mask], 60))
+    return np.where(
+        mask[..., None],
+        np.clip(clean, level * low - floor, level * high + floor),
+        clean,
+    )
+
+
 def webp(name, a, quality):
     h, w = a.shape[:2]
     if a.ndim == 2 or a.shape[2] == 1:
@@ -98,11 +128,28 @@ def webp(name, a, quality):
     return path.read_bytes()
 
 
+def cells(clean, raw, mask):
+    """Light every small part evenly. The denoiser would blend neighbours in
+    that strip, and they sit nowhere near each other in the room."""
+    n = clean.shape[0] // 256
+    rows = int(clean.shape[0] * 0.12) // n
+    out = clean.copy()
+
+    def total(a):
+        a = a[: rows * n]
+        return a.reshape(rows, n, 256, n, -1).sum((1, 3))
+
+    mean = total(raw * mask) / np.maximum(total(mask), 1e-6)
+    out[: rows * n] = mean.repeat(n, 0).repeat(n, 1)
+    return out
+
+
 files = {}
 scales = {}
 for target, (sharp, soft) in SIZES.items():
-    mask = np.load(light / f"surface-{target}-2048.npz")["mask"].astype("f4")[..., None]
-    fine = np.load(light / f"surface-{target}-1024.npz")["mask"].astype("f4")[..., None]
+    big_, soft_ = (np.load(light / f"surface-{target}-{k}.npz") for k in (2048, 1024))
+    wide, close = ([z[k] for k in ("p", "n", "mask")] for z in (big_, soft_))
+    mask, fine = (z[2].astype("f4")[..., None] for z in (wide, close))
 
     def shrink(a, m, size):
         small = halve(m, size)
@@ -114,9 +161,18 @@ for target, (sharp, soft) in SIZES.items():
             # Divide after cleaning both. Surfaces that face away from the
             # strip get no direct light, so their share is free to fill in.
             open_ = z["open"][..., None]
-            facing = mask * (open_ > 2e-5)
-            share = np.clip(z["direct"][..., None] / np.maximum(open_, 2e-5), 0, 1.5)
-            share = np.clip(denoise(flood(share * facing, facing[..., 0])), 0, 1)
+            facing = mask * (open_ > 2e-4)
+            share = np.clip(z["direct"][..., None] / np.maximum(open_, 2e-4), 0, 1.5)
+            clean = denoise(flood(share * facing, facing[..., 0]))
+            clean = steady(clean, share, wide[0], wide[1], facing[..., 0] > 0)
+            share = np.clip(clean, 0, 1).copy()
+            if target == "furniture":
+                # The same share, summed over each cell before dividing.
+                lit = cells(open_, z["direct"][..., None], facing)
+                clear = cells(open_, open_, facing)
+                n = int(2048 * 0.12) // 8 * 8
+                share[:n] = np.clip(lit[:n] / np.maximum(clear[:n], 2e-4), 0, 0.8)
+                facing[:n] = 1
             seen = shrink(share, facing, sharp)
             files[f"{target}-{name}-seen.webp"] = webp(
                 f"{target}-{name}-seen", seen, 60
@@ -124,12 +180,22 @@ for target, (sharp, soft) in SIZES.items():
         whole = z["light"]
         big = whole.shape[0] == 2048
         cover = mask if big else fine
-        whole = denoise(flood(whole * cover, cover[..., 0]))
+        clean = denoise(flood(whole * cover, cover[..., 0]))
+        # Sunbeams have true hard edges; leave those to the denoiser.
+        if name != "sun":
+            clean = steady(clean, whole, *close[:2], close[2])
+        if target == "furniture":
+            whole = cells(clean, whole, cover)
+            cover = cover.copy()
+            n = whole.shape[0] // 256
+            cover[: int(whole.shape[0] * 0.12) // n * n] = 1
+        else:
+            whole = clean
         whole = shrink(whole, cover, 1024 if big else soft)
         top = float(np.percentile(whole, 99.95))
         scales[f"{target}-{name}"] = round(top, 7)
         files[f"{target}-{name}.webp"] = webp(
-            f"{target}-{name}", np.sqrt(np.clip(whole / top, 0, 1)), 84
+            f"{target}-{name}", np.cbrt(np.clip(whole / top, 0, 1)), 84
         )
 seen = sum(len(v) for k, v in files.items() if "seen" in k)
 print("blocked", seen, "bounced", sum(map(len, files.values())) - seen)

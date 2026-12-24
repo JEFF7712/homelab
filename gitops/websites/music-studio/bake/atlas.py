@@ -12,6 +12,8 @@ from pathlib import Path
 
 import bpy
 import numpy as np
+from mathutils import Vector
+from mathutils.kdtree import KDTree
 
 sys.path.insert(0, str(Path(__file__).parent))
 work = Path(sys.argv[sys.argv.index("--") + 1])
@@ -19,7 +21,7 @@ finishes = json.loads((work / "materials.json").read_text())
 scene = bpy.context.scene
 graph = bpy.context.evaluated_depsgraph_get()
 STRIP = 0.12  # bottom share of the atlas kept for small parts
-CELL = 7 / 2048
+CELL = 8 / 2048  # pack.py lights each cell as one
 
 
 def arrays(mesh):
@@ -45,7 +47,7 @@ graph.update()
 
 # Walk needs footprints; read them before the parts are joined.
 blocks = []
-large, small, glass, sewn = [], [], [], []
+large, small, glass, sewn, welts = [], [], [], [], []
 for ob in list(scene.objects):
     mesh = bpy.data.meshes.new_from_object(ob.evaluated_get(graph), depsgraph=graph)
     mesh.transform(ob.matrix_world)
@@ -61,12 +63,15 @@ for ob in list(scene.objects):
         blocks.append(
             [round(float(t), 3) for t in (lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1])]
         )
-    if "glass" in finishes[finish]:
+    if name == "Welt":
+        welts.append(new)
+    elif "glass" in finishes[finish]:
         glass.append(new)
     elif name in SEWN:
         sewn.append(new)
     elif (
-        name in ("Leaf", "Stem", "Fringe", "Coil") or float(np.linalg.norm(size)) < 0.13
+        name in ("Leaf", "Stem", "Fringe", "Coil", "Cord")
+        or float(np.linalg.norm(size)) < 0.13
     ):
         small.append(new)
     else:
@@ -152,6 +157,27 @@ print("unwrapped", uv.min(0), uv.max(0), flush=True)
 uv = uv / uv.max(0) * np.array([1, 1 - STRIP]) + np.array([0, STRIP])
 layer.foreach_set("uv", uv.astype("f4").ravel())
 room = join([body, *small], "Furniture")
+# A 3 mm cord is thinner than a texel. It borrows the light of the cushion it
+# is sewn to, and stays out of the bake target.
+cord = join(welts, "Welt")
+host = room.data
+cloth = {i for i, m in enumerate(host.materials) if m.name in ("teal", "grey")}
+lit = host.uv_layers["light"].data
+near = [poly for poly in host.polygons if poly.material_index in cloth]
+tree = KDTree(len(near))
+for i, poly in enumerate(near):
+    tree.insert(poly.center, i)
+tree.balance()
+# One spot per face: a face that straddled two cushion panels would smear
+# across everything between them on the atlas.
+layer = cord.data.uv_layers.new(name="light").data
+for poly in cord.data.polygons:
+    source = near[tree.find(poly.center)[1]]
+    spot = sum((lit[i].uv for i in source.loop_indices), Vector((0, 0))) / len(
+        source.vertices
+    )
+    for i in poly.loop_indices:
+        layer[i].uv = spot
 panes = join(glass, "Glass")
 panes.hide_render = True
 
@@ -180,7 +206,7 @@ def planes(values):
     return b"".join((z >> s & 255).astype("u1").tobytes() for s in (0, 8, 16))
 
 
-for ob in (room, panes):
+for ob in (room, cord, panes):
     mesh = ob.data
     mesh.calc_loop_triangles()
     vert, normal, co = arrays(mesh)
