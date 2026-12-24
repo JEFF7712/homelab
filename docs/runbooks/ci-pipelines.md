@@ -655,7 +655,7 @@ config no other pipeline uses.
   `homelab_woodpecker_retention_refused_pipelines` on `homelab-04-node`, and
   `journalctl -u woodpecker-retention`. A run stops after 5 hours; the next
   run continues where it stopped.
-- **References:** ship, the approvals service, the CI policy and projectctl
+- **References:** ship, the approvals service and the CI policy
   look up pipelines only for current main or the newest 50. Pipeline numbers
   quoted in docs, PRs and commits older than 30 days stop resolving, and so
   does `just ship --resume` for a merge older than that.

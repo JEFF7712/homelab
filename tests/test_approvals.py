@@ -167,9 +167,17 @@ class ApprovalFlowTest(unittest.TestCase):
         }
         with self.assertRaisesRegex(ApprovalError, "not a successful main pipeline"):
             self.h.file()
-        self.h.woodpecker.parent.return_value = {"branch": "main", "status": "failure"}
-        with self.assertRaisesRegex(ApprovalError, "not a successful main pipeline"):
-            self.h.file()
+        for status in ("failure", "running"):
+            parent = {"branch": "main", "status": status, "commit": "a" * 40}
+            with self.subTest(status=status):
+                self.h.woodpecker.parent.return_value = parent
+                with self.assertRaisesRegex(ApprovalError, "not a successful main"):
+                    self.h.file()
+                # Validation passed; main-backstop may still be running.
+                self.h.woodpecker.parent.return_value = parent | {
+                    "workflows": [{"name": "validation-v2", "state": "success"}]
+                }
+                self.assertEqual(self.h.file()["state"], "pending")
 
     def test_new_requests_notify_once(self) -> None:
         with mock.patch.object(server, "notify") as notify:

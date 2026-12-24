@@ -76,8 +76,8 @@ jq -r '[.adminPolicy.users[], .repositories[].policies[]?.users[]] | unique[]' \
 The generated policy also grants the dedicated `projectctl-pull` identity read
 access to the locked uv validation and Woodpecker clone image repositories.
 It has no wildcard, application, publication, or administrative permissions.
-Provision its credential only through the reviewed
-[projectctl setup](projectctl.md). Exact repository entries retain node reader
+The development projects' CI pulls with it: each repository's
+`registry.rupan.dev` entry in Woodpecker holds the password. Exact repository entries retain node reader
 and importer permissions because Zot uses the longest matching policy.
 
 The other generated policy identities are `node`, `importer`, `maintenance`, and one
@@ -423,8 +423,8 @@ operator even when no workload uses the previous digest. Existing consumers
 still pass the usual checks. Chart pins and backup clients keep their own gates.
 
 Producer base images (`gitops/producer-base-images/base-images.yaml`) need no
-consumer to be mirrored. In this repository, their adopters are projectctl's
-CI step images (`config/ci/projectctl-contracts.json`), where a bad image fails
+consumer to be mirrored. In this repository, their adopters are the
+development projects' CI step images (`config/ci/projectctl-contracts.json`), where a bad image fails
 a project build without touching a running service. Producer Dockerfiles in
 other repositories update there. The Woodpecker clone image pinned in
 `flake/modules/woodpecker.nix` is enforcement code: it is mirrored, but the

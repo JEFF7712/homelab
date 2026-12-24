@@ -157,22 +157,6 @@
         "type": "github"
       }
     },
-    "nixpkgs-agents": {
-      "locked": {
-        "lastModified": 1796840808,
-        "narHash": "sha256-CiN1yJeCXmymj87irCF6TEvUCqZU7dRwN0C91bQ5t/Y=",
-        "owner": "NixOS",
-        "repo": "nixpkgs",
-        "rev": "a349d4b3ce421fa2a68b233bf13609665ebf0884",
-        "type": "github"
-      },
-      "original": {
-        "owner": "NixOS",
-        "ref": "nixos-unstable",
-        "repo": "nixpkgs",
-        "type": "github"
-      }
-    },
     "nixpkgs-lib": {
       "locked": {
         "lastModified": 1777168982,
@@ -197,7 +181,6 @@
         "niks3": "niks3",
         "nix-topology": "nix-topology",
         "nixpkgs": "nixpkgs",
-        "nixpkgs-agents": "nixpkgs-agents",
         "sops-nix": "sops-nix",
         "tofunix": "tofunix"
       }

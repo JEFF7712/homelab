@@ -96,10 +96,6 @@ PDFium from the read-only `/data/deps`. Until the first fetch, or if it
 fails (the error is in the sync log), auto mode returns extracted text and
 says `images_unavailable`.
 
-The namespace is excluded from orchestrator evidence
-(`config/orchestrator/evidence-namespaces.json`) because its logs and data
-are academic records.
-
 ## Connecting a client
 
 The MCP server has no network listener. Clients start it over Kubernetes
