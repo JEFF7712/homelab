@@ -17,7 +17,9 @@ shows. Politeness is useless here. Look at every page. Report, in under 600
 words:
 
 1. **Reading.** For each part: the visual move you believe follows it, how sure
-   you are (0-10), and what gets in the way. Say "nothing follows it" when so.
+   you are (0-10), and what gets in the way. Say "nothing follows it" when so. Name
+   any passage where two moves fight for the same bars, as opposed to a dense
+   one where each still reads.
 2. **Scores, 0-10,** with one line of evidence each: reacts to the music;
    distinct moves (would you confuse two of them?); colour; motion and shape;
    variety between sections; the climax against the rest; "I would film this".

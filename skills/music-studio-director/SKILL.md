@@ -72,7 +72,12 @@ ambient narrative". Before any code:
   a riff striking whole bars like keys, the bass owning the room's colour).
 - Keep the rules all song. Sections change who plays, in which colours and how
   large, never which move a sound owns. Leave darkness between hits.
-- When one part leads, thin the others out of its fixtures.
+- Watch for moves fighting on the same fixture. rupan (2026-12-24) saw the
+  voice's waveform and the clap's diagonal clash on the bars. When one part
+  clearly leads (a voice, an exposed riff), let the others play elsewhere in
+  the room, dim behind it, or fill its pauses and give way when it returns.
+  This is a judgement, not a rule: when the song itself is stacking up, stack
+  the bars too, as long as each move can still be picked out.
 - One motif for the most recognisable sung line, returning with it.
 - Design moves for this song's sounds. Do not reuse another show's set.
 
