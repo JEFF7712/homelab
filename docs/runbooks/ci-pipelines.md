@@ -157,37 +157,18 @@ Validation steps invoke `python -m scripts.ci.validate repository`:
   modules (`_GATE_MODULES`, kept closed by a test), and for any path no rule
   maps. Those 200 merges would have run it 26 times instead of 75. Map a new
   top-level path in `_LANES` rather than leaving it unmapped.
-- **Main pushes** use the policy mirror's complete first-parent Git diff with
-  rename detection disabled, preserving both sides of moved files. The same
-  scoped classification applies as on branches, except that a documentation
-  or scoped push to main also runs the whole unit suite, so a merge that
-  breaks an unrelated test fails its own main pipeline. API display-list
-  truncation cannot omit checks; missing mirror evidence falls back to full
-  validation.
-- **Branches that contain main validate as main** (`CI_MAIN_BACKSTOP=1`),
-  and their merge reuses that result: when a main push's tree equals a
-  branch head that contained the merge's first parent, and that branch
-  push passed validation-v2 within 24 hours, main's validation-v2 only
-  names the reused pipeline. Both runs see the same changed paths, and the
-  backstop gives the branch main's whole-suite scope, so the second run
-  proved nothing new; on 2026-11-21 nine of twelve merges matched, each
-  repeating a validation of up to 18 minutes. The policy keeps the
-  eligible heads in memory, so after a policy restart main validates
-  normally.
-- **Independent merges deploy from their branch result.** When a merge's
-  branch head and main's newer changes are independent under the merge
-  policy's freshness rule (`scripts/verifier/freshness.py`, which is why the
-  head merged without revalidation) and that exact head passed validation-v2
-  on a branch push within 24 hours, main's validation-v2 names the reused
-  pipeline and a separate `main-backstop` workflow runs the full scoped
-  validation of the merged tree. Nothing depends on `main-backstop`: the
-  deployment policy accepts a running parent whose validation-v2 passed,
-  and `just ship` deploys once only the backstop is still running, saving
-  the 2.5-3.3 minute main validation. A backstop failure turns main red and
-  alerts, and stops a ship that has not deployed yet; an interaction the
-  freshness scopes miss can therefore reach a deployment before main
-  catches it, the accepted trade. Any other main push still validates
-  before deploying.
+- **A merge deploys from its branch result.** When main's newer changes are
+  independent of the branch under the merge policy's freshness rule
+  (`scripts/verifier/freshness.py`) and the merged head passed validation-v2
+  within 24 hours, main's validation-v2 only names that pipeline. Any other
+  main push validates before deploying.
+- **Main runs the full gate after the merge**, as `main-backstop`. Nothing waits
+  for it: `just ship` deploys while it runs. It catches what a branch's
+  selection missed, so such a change can be live for the two minutes until main
+  turns red and alerts (`RepoCiDefaultBranchFailing`). Fix or revert it at once;
+  a failed backstop also stops any ship that has not deployed yet.
+- **Plans run when something needs them**, as the prerequisite of their apply
+  operation in `just ship`, not on every main push.
 - **Full offline gate**: Periodic cron runs, release tags, and
   any changes touching shared Nix files or infrastructure paths unconditionally run the
   full offline gate (`just check`, whose flake lane is `scripts/checks/flake.sh`).

@@ -43,6 +43,7 @@
         "cloudflare-access-drift",
         "switches-drift-nightly",
         "opnsense-plan",
+        "cloudflare-plan",
         "opnsense-dataplane",
         "opnsense-inventory",
         "nas-proof",
