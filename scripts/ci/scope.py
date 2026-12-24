@@ -7,6 +7,8 @@ from collections.abc import Callable, Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path, PurePosixPath
 
+from scripts.ci.tests import NIX_MARKER
+
 
 @dataclass(frozen=True)
 class Scope:
@@ -331,6 +333,7 @@ def reading_tests(root: Path) -> Callable[[str], set[str]]:
     """
     literals: dict[str, set[str]] = {}
     scans: dict[str, set[str]] = {}
+    evaluating: set[str] = set()
     importers: dict[str, set[str]] = {}
     for directory in _IMPORT_ROOTS:
         for file in (root / directory).rglob("*.py"):
@@ -339,6 +342,8 @@ def reading_tests(root: Path) -> Callable[[str], set[str]]:
             literals[module] = _path_literals(source)
             if module.startswith("tests.test_"):
                 scans[module] = _scanned_patterns(source)
+                if NIX_MARKER.search(source):
+                    evaluating.add(module)
             for name in _imports(source, module, file.name == "__init__.py"):
                 importers.setdefault(name, set()).add(module)
 
@@ -352,6 +357,9 @@ def reading_tests(root: Path) -> Callable[[str], set[str]]:
         ]
         if changed.suffix == ".py":
             pending.append(_module_name(changed))
+        if changed.suffix == ".nix":
+            # These evaluate the flake, which names none of its files.
+            pending += evaluating
         seen: set[str] = set()
         while pending:
             module = pending.pop()

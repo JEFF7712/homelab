@@ -117,6 +117,17 @@ watchdog always runs ungated, and `cache-publish` runs ungated whenever a
 schedule defers or skips, so a red main no longer lets the Nix cache go cold. See the scheduling section below and
 `scripts/ci/policy.py`.
 
+### Job image
+
+Jobs of this repository start from an image each CI host builds for itself
+(`flake/modules/ci-job-image.nix`): the pinned `nixos/nix` image with the `ci`
+and `ops` shells already in its store, so a job does not spend about 20 s
+copying them. The `ci-job-image` unit rebuilds it when a host deployment changes
+the shells. An image older than main's shells still works; the job copies the
+difference. A failed build keeps the previous image, or the plain one. To rebuild
+by hand, remove `localhost/homelab-ci-job:shells` and restart the unit
+(`journalctl -u ci-job-image`). The image prunes skip it by its label.
+
 ### Safe change-based scoping
 
 Validation steps invoke `python -m scripts.ci.validate repository`:
@@ -150,7 +161,8 @@ Validation steps invoke `python -m scripts.ci.validate repository`:
   module that names its path (`ROOT / "gitops" / ...` written in parts too, or a
   directory of it at least three levels deep), and any test whose `glob`,
   `rglob` or `iterdir` matches it. The tests that run are the touched ones and
-  those that import a touched module, directly or through others. Over the 200
+  those that import a touched module, directly or through others. A Nix change
+  also runs the tests that evaluate the flake. Over the 200
   merges before 2026-12-24 that is 12 of 228 modules at the median.
 - **The full gate** runs for what can change every verdict: `scripts/checks/`,
   `config/ci/`, the justfile, flake inputs and the gate's own `scripts/ci/`

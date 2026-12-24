@@ -82,6 +82,7 @@ class ScopeTest(unittest.TestCase):
                     "from scripts.tools import (\n    middle,  # comment\n)\n"
                 ),
                 "tests/test_other.py": "from scripts.tools import unrelated\n",
+                "tests/test_flake.py": 'NIX = shutil.which("nix")\n',
             }.items():
                 (root / name).parent.mkdir(parents=True, exist_ok=True)
                 (root / name).write_text(source)
@@ -91,6 +92,8 @@ class ScopeTest(unittest.TestCase):
             self.assertEqual(readers("gitops/site/web/data.json"), both)
             self.assertEqual(readers("scripts/tools/middle.py"), {"tests.test_through"})
             self.assertEqual(readers("tests/test_other.py"), {"tests.test_other"})
+            # Tests that evaluate the flake read any Nix file unnamed.
+            self.assertEqual(readers("flake/modules/a.nix"), {"tests.test_flake"})
 
     def test_tests_that_scan_a_directory_read_what_the_scan_matches(self) -> None:
         """#2008 added gitops namespaces and skipped the test that scans them."""

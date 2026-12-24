@@ -38,7 +38,15 @@ class CiDeployNetworkTest(unittest.TestCase):
         self.assertEqual(evaluated["timer"]["OnCalendar"], ["daily"])
         self.assertEqual(evaluated["timer"]["OnActiveSec"], "2min")
         self.assertEqual(
-            evaluated["prune"]["flags"], ["--all", "--filter", "until=48h"]
+            evaluated["prune"]["flags"],
+            [
+                "--all",
+                "--filter",
+                "until=48h",
+                # The CI job image is unused between jobs (ci-job-image.nix).
+                "--filter",
+                "label!=homelab.ci-job",
+            ],
         )
         self.assertIn("docker network create", evaluated["post"])
         self.assertIn(" ci-deploy", evaluated["post"])

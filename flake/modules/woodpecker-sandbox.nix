@@ -15,6 +15,8 @@ let
   '';
 in
 {
+  imports = [ ./ci-job-image.nix ];
+
   options.homelab.woodpeckerSandbox = {
     enable = lib.mkEnableOption "one additional isolated Woodpecker sandbox slot";
     acceptTunnel = lib.mkEnableOption "the restricted sandbox agent RPC tunnel";

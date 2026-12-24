@@ -39,7 +39,9 @@ from scripts.ci.development_projects import (
 from scripts.ci.development_projects import configuration as development_configuration
 from scripts.verifier.freshness import narrowed, overlap
 
-IMAGE = "registry.rupan.dev/upstream/docker.io/nixos/nix@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470"
+# Built on each CI host with the ci and ops shells in its store
+# (flake/modules/ci-job-image.nix).
+IMAGE = "localhost/homelab-ci-job:shells"
 VALIDATION = "validation-v2"
 # Runs the full gate on a merged tree whose validation-v2 reused its branch
 # head's result; deployment does not wait for it.
