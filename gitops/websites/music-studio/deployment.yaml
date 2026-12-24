@@ -11,7 +11,7 @@ spec:
   template:
     metadata:
       annotations:
-        studio.rupan.dev/assets: ff3b91cb7e0bf37952f3fdaa738c36255db009bf502440d6c9191821b2d497e4
+        studio.rupan.dev/assets: 388cdee97898e9716f565d9a79ece2d287b2f6ee5954992279de2c432097520c
       labels:
         app: music-studio-web
     spec:
