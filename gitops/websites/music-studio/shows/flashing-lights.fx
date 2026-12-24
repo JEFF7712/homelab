@@ -1,19 +1,17 @@
 // timeline: c29331e118834cc5aa094e56a3f8b4fb22b886660d0ba800eff099a23be88496
-// concept: The room is the band: the kick punches up from the floor, the clap slams a white curtain down, every bass note turns the room its own colour, the strings strike the couch bars like piano keys, the voice opens and closes with each syllable, and 'Flashing lights' is a camera flash jumping from wall to wall.
+// concept: The room is the band, and every sound has its own shape: the kick arches out from the couch, the clap slashes across the bars, each bass note sweeps in a new colour, the strings strike single bars, the voice ripples out from the centre; the last hook is a wheel turned by the kick that splits into two blades turned by the strings.
 title("Flashing Lights");
-// The room is the band. Five sounds, five moves, the same all song, so the
-// ear learns what the eye will do:
-//   kick    colour punches up from the floor of every bar
-//   clap    a white curtain slams down from the ceiling
-//   bass    owns the room's colour: each note has its own, for as long as it holds
-//   strings strike whole bars like piano keys, swinging over the couch and back
-//   voice   light opens and closes with every syllable, on the rails and, when
-//           the strings rest, across the couch
-// and every sung "Flashing lights, lights, lights" is a camera flash that
-// jumps from wall to wall. Sections change who is playing, never the rules.
-// The parts come from the song's own 32-beat loop: bass holds F sharp and D for
-// sixteen beats, then jumps under the string riff for sixteen.
-// Composed in linear light; led() encodes once.
+// The room is the band. Every sound has its own shape as well as its own
+// colour, the same all song:
+//   kick    a shockwave arching out over the couch from the floor
+//   clap    a white slash across the bars, tilting the other way each time
+//   bass    the wall's colour; each new note sweeps in from the side
+//   strings single bars struck in cyan, swinging over the couch and back
+//   voice   a waveform that opens at the centre and ripples outward
+// Every sung "Flashing lights, lights, lights" jumps wall to wall in colour;
+// full white is kept for the paparazzi line and the last hook, where a wheel
+// turned by the kick becomes two blades turned by the strings.
+// The parts come from the song's own 32-beat loop. Composed in linear light.
 
 const S = 0.663;
 const led = (c) => pow(clamp(c), 1 / 2.8);
@@ -31,136 +29,166 @@ const rails = () => on("windows", "dining");
 const low = () => on("counter");
 const wall = () => on("windows") + 2 * on("dining") + 3 * on("counter");
 
+const bx = () => (slot() - 3.5) * 0.26;
+const by = () => y - 1.24;
+
 // BASS. A colour for each note: D, F sharp, B, A, C sharp, E.
 const tone = () => {
   const n0 = floor(env("bassline.note") * 6);
   return n0 < 1 ? PINK : n0 < 2 ? VIOLET : n0 < 3 ? RED : n0 < 4 ? ORANGE : n0 < 5 ? PINK : AMBER;
 };
+// The new colour crosses the couch in an eighth of a second, a bright edge
+// first, and stays as long as the note does.
 const bass = (level) => {
-  const v = env("bassline.level");
-  const hit = v * v;
-  return tone() * hit * (couch() * 0.2 + low() * 0.8 + rails() * 0.14) * level;
+  const a = since("bassline");
+  const side = mod(count("bassline"), 2) < 0.5 ? slot() / 7 : 1 - slot() / 7;
+  const front = a * 8 - side;
+  const hold = env("bassline.level");
+  const wallLight = front > 0 ? tone() * (0.1 + 0.3 * exp(-7 * front)) * hold : self(0) * 0.9;
+  return (couch() * wallLight + low() * tone() * hold * hold * 0.8 + rails() * tone() * hold * 0.12) * level;
 };
-// KICK. A piston: full to its height at once, falling back before the next.
-const kick = (level, reach = 0.6) => {
+// KICK. An arch thrown up from the couch's foot; at full size it runs on
+// along the rails and the counter.
+const arch = (from, speed, width) => bell((length([bx() - from, by() + 0.05, 0]) - 0.08 - since("boom") * speed) / width);
+const kickTone = () => mix(tone(), RED, 0.35);
+const kick = (level) => {
   const a = since("boom");
-  const top = reach * exp(-4.5 * a);
-  return (couch() * smoothstep(top + 0.03, top - 0.03, u) * exp(-3 * a) + low() * exp(-7 * a) * 0.6) * tone() * level;
+  return (couch() * (arch(0, 4.6, 0.17) * 1.5 * exp(-2.6 * a) + smoothstep(0.16, 0.08, u) * exp(-6 * a)) + low() * exp(-8 * a) * 0.7) * kickTone() * level;
 };
-// CLAP. A curtain dropping the height of the bars in 60 ms, then gone.
-const clap = (level) => {
-  const a = since("clap");
-  const drop = smoothstep(0, 0.12, u - (1 - a * 16));
-  return FLASH * (couch() * drop + rails() * 0.7 + low() * 0.25) * (0.85 * exp(-17 * a) + 0.15 * exp(-9 * a)) * level;
+// Two arches from the couch's ends, crossing.
+const kickPair = (level) => {
+  const a = since("boom");
+  return (couch() * (arch(0 - 0.9, 5.4, 0.16) + arch(0.9, 5.4, 0.16)) * 1.4 * exp(-2.6 * a) + low() * exp(-8 * a) * 0.7) * kickTone() * level;
 };
-// Ghost snares: a small knock at the bars' tops.
-const ghost = (level) => FLASH * couch() * smoothstep(0.8, 0.86, u) * exp(-16 * since("ghost")) * strength("ghost") * level;
+const kickRoom = (level) => {
+  const a = since("boom");
+  const d = dist(centre("bars"));
+  return (1 - couch()) * kickTone() * bell((d - 0.6 - a * 11) / 0.8) * exp(-1.5 * a) * 1.4 * level;
+};
+// CLAP. The slash.
+const slash = (way) => bell((u - 0.5 - way * (slot() - 3.5) * 0.13) / (0.045 + 0.1 * exp(-30 * since("clap"))));
+const tilt = () => (mod(count("clap"), 2) < 0.5 ? 1 : 0 - 1);
+const clap = (level) => FLASH * (couch() * slash(tilt()) * exp(-6 * since("clap")) + rails() * 0.4 * exp(-15 * since("clap"))) * level;
+const slashes = (level) => FLASH * (couch() * max(slash(1), slash(0 - 1)) * exp(-6 * since("clap")) + rails() * 0.5 * exp(-15 * since("clap"))) * level;
+// Ghost snares: a knock at the bars' tips.
+const ghost = (level) => FLASH * couch() * smoothstep(0.86, 0.92, u) * exp(-18 * since("ghost")) * strength("ghost") * level;
 
-// STRINGS. Ten hits a bar strike ten positions, out and back across the couch.
+// STRINGS. Ten hits a bar strike ten positions, out and back.
 const key = () => {
   const k = mod(count("riff") - 1, 10);
   return k < 5 ? k * 1.75 : 7 - (k - 5) * 1.75;
 };
 const struck = (at, width) => bell((slot() - at) / width) * couch();
-// The white of the attack is gone in a blink; only the colour rings on.
-const ring0 = (col, at, level) => max(col * struck(at, 0.5) * strength("riff") * exp(-4 * since("riff")) * level, self(0) * 0.84);
-const strike = (col, at, level) => ring0(col, at, level) + FLASH * struck(at, 0.4) * strength("riff") * 0.55 * exp(-38 * since("riff")) * level;
-const strings = (col, level = 1) => strike(col, key(), level);
-// Both hands: mirrored keys, and the rails answer.
-const bothHands = (col, other, level = 1) => max(strike(col, key(), level), strike(other, 7 - key(), level));
-const stringRails = (col, level) => {
-  const at = 0.1 + 0.8 * key() / 7;
-  return col * rails() * bell((u - at) / 0.13) * exp(-6 * since("riff")) * strength("riff") * level;
-};
-// The held notes between riffs: a slow shimmer that follows the strings' swell.
-const held = (col, level) => col * rails() * env("pad.punch") * (0.4 + 0.6 * noise(u * 5 - t * 1.5, f, t * 2)) * level;
+const strike = (col, at, level) => max(col * struck(at, 0.42) * strength("riff") * exp(-3.5 * since("riff")) * 0.9 * level, self(0) * 0.8)
+  + FLASH * struck(at, 0.35) * 0.35 * exp(-45 * since("riff")) * level;
+const strings = (level = 1) => strike(CYAN, key(), level);
+const bothHands = (level = 1) => max(strike(CYAN, key(), level), strike(CYAN, 7 - key(), level)) * (1 - 0.65 * exp(-8 * since("clap")));
+// A struck bar pushes everyone else out of its light.
+const behind = (scene, amount = 0.9) => scene * (1 - amount * struck(key(), 0.42) * exp(-5 * since("riff")));
+const stringRails = (level) => CYAN * rails() * bell((u - 0.1 - 0.8 * key() / 7) / 0.12) * exp(-6 * since("riff")) * strength("riff") * level;
 
-// VOICE. An aperture: shut in the gaps, wide open on a loud syllable.
-const sung = () => env("voice.punch");
-const voiceRails = (col, level) => {
-  const open = sung();
-  return col * rails() * smoothstep(open + 0.04, open - 0.04, abs(2 * u - 1)) * step(0.05, open) * (0.25 + 0.75 * open) * level;
+// VOICE. The centre bars hear it now, the outer ones a moment later.
+const wave2 = (signal, col, core, level) => {
+  const d = abs(slot() - 3.5) - 0.5;
+  const v = smoothstep(0.12, 1, min(env(signal, d * 0.045), env(signal))) * (1 - 0.09 * d);
+  const edge = clamp(abs(u - 0.5) * 2 / max(0.05, v));
+  return couch() * mix(core, col, smoothstep(0, 0.5, edge)) * smoothstep(0.03, 0 - 0.03, abs(u - 0.5) - 0.5 * v) * step(0.06, v) * (0.35 + 0.65 * v) * level;
 };
-const voiceCouch = (col, level) => {
-  const open = sung();
-  const d = abs(slot() - 3.5);
-  return couch() * mix(col, FLASH, 0.35 * exp(0 - d) * open) * smoothstep(open * 4.4 + 0.3, open * 4.4 - 0.5, d) * step(0.05, open) * (0.15 + 0.85 * open * open) * level;
+const sing = (col, level) => wave2("voice.punch", col, mix(col, FLASH, 0.12), level * 0.5) * (1 - 0.85 * exp(-7 * since("clap")));
+const voiceRails = (col, level) => {
+  const open = env("voice.punch");
+  return col * rails() * smoothstep(open + 0.04, open - 0.04, abs(2 * u - 1)) * step(0.05, open) * (0.25 + 0.75 * open) * level;
 };
 
 // THE HOOK LINE. On beats 2 to 5 of every eight: couch, windows, dining, kitchen.
 const call = () => mod(beat - 2, 8);
 const picture = (k) => (k < 1 ? ORANGE : k < 2 ? VIOLET : k < 3 ? CYAN : PINK);
-const bulb = (age, col) => (age < 0 ? BLACK : FLASH * exp(-12 * age) + col * 0.9 * exp(-1.7 * age) * smoothstep(0, 0.1, age));
-const flashes = (level = 1) => bulb((call() - wall()) * S, picture(wall())) * level;
-// The band ducks while the flashes go round.
-const duck = () => 0.25 + 0.75 * max(smoothstep(7.6, 8, call()), smoothstep(3.8, 5.5, call()));
+const iris = (age) => (1 - couch()) + couch() * smoothstep(0.05, 0 - 0.02, abs(u - 0.5) - 0.56 * exp(-2.4 * max(0, age - 0.12)));
+const bulb = (age, col, white) => (age < 0 ? BLACK : mix(col, FLASH, white * exp(-12 * age)) * (0.75 * exp(-2.6 * age) + 0.4 * exp(-14 * age)) * iris(age));
+// Only the inner bars, for a band that is leaving.
+const inner = (n0) => (1 - couch()) + couch() * step(abs(slot() - 3.5), n0);
+const flashes = (white = 0.08, level = 1) => bulb((call() - wall()) * S, picture(wall()), white) * level * (white < 0.5 ? inner(1.6) : 1);
+const duck = () => 0.2 + 0.8 * max(smoothstep(7.6, 8, call()), smoothstep(3.8, 5.5, call()));
 
-// Who is playing.
-const drums = (level) => kick(level) + clap(level) + ghost(0.6 * level);
-
-// ---- Intro: only strings. Each one plucks a pair of bars out of the dark.
+// ---- Intro: each string note plucks one bar out of a dim violet wall.
 const pluck = () => {
-  const a = since("remainder");
   const k = count("remainder");
-  return max(mix(AMBER, PINK, step(0.5, hash(k, 3))) * struck(mod(k * 3, 8), 0.55) * exp(-3.5 * a) * (0.4 + 0.6 * strength("remainder")), self(0) * 0.93);
+  return max(mix(AMBER, PINK, step(1 - 0.75 * smoothstep(0.55, 0.9, cp), hash(k, 3))) * struck(3.5 + (mod(k * 3, 8) - 3.5) * mix(0.15, 1, smoothstep(0, 0.6, cp)), 0.4) * (since("remainder") < 0.05 ? 0.5 + 0.5 * strength("remainder") : 0), self(0) * mix(0.92, 0.965, cp));
 };
-clip(sec(0), 7.5, led(pluck() + held(VIOLET, 0.9) + low() * PINK * 0.3 + couch() * mix(PINK, VIOLET, u) * 0.05), { fade: [3, 0], name: "Strings alone" });
-clip(7.5, 8, BLACK, { name: "Breath" });
+clip(sec(0), 7, led(pluck() + couch() * VIOLET * mix(0.02, 0.09, cp) * (0.4 + 0.6 * env("pad.punch")) + rails() * VIOLET * 0.5 * env("pad.punch") * smoothstep(0.3, 1, cp) + low() * PINK * 0.3 * smoothstep(0.45, 0.8, cp)), { fade: [6, 0], name: "Strings alone" });
+clip(7, 8, BLACK, { name: "Breath" });
 
-// ---- Hook one. The band arrives; the riff waits sixteen beats, then strikes.
-clip(8, 24, led((bass(1.2) + drums(1) + held(PINK, 0.5)) * mix(1, duck(), step(1.9, cb)) + tone() * exp(-2.2 * ct) + flashes() * step(1.9, cb)), { name: "Hook: kick, clap, bass" });
-clip(24, 40, led((bass(0.75) + kick(0.75, 0.4) + clap(0.85) + strings(AMBER) + stringRails(AMBER, 0.6)) * duck() + flashes()), { name: "Hook: the strings strike" });
+// ---- Hook one. Kick, slash, colour; the riff waits sixteen beats, then strikes.
+clip(8, 24, led((bass(1.2) + kick(1) + clap(1)) * mix(1, duck(), step(1.9, cb)) + tone() * couch() * exp(-3 * ct) + flashes() * step(1.9, cb)), { name: "Hook: kick, slash, colour" });
+clip(24, 40, led((behind(bass(0.9) + kick(0.7) + clap(0.8)) + strings() + stringRails(0.7)) * duck() + flashes()), { name: "Hook: the strings strike" });
 
-// ---- Verse one. Kanye takes the couch while the bass holds; strings take it back.
-clip(40, 56, led(bass(0.6) + kick(0.7, 0.35) + clap(0.55) + ghost(0.5) + voiceCouch(AMBER, 1) + voiceRails(AMBER, 0.5)), { name: "Verse: the voice" });
-clip(56, 72, led(bass(0.7) + kick(0.6, 0.4) + clap(0.65) + strings(CYAN) + voiceRails(AMBER, 1)), { name: "Verse: strings answer" });
-clip(72, 88, led(bass(0.6) + kick(0.7, 0.35) + clap(0.55) + ghost(0.5) + voiceCouch(PINK, 1) + voiceRails(PINK, 0.5)), { name: "Verse: the voice again" });
-clip(88, 92, led(bass(0.7) + kick(0.6, 0.4) + clap(0.65) + strings(CYAN) + voiceRails(PINK, 1)), { name: "Verse: strings answer" });
-// "'Til I got flashed by the paparazzi": every string hit is a camera.
+// ---- Verse one.
+clip(40, 56, led(bass(0.35) + kick(0.6) + clap(0.55) + sing(AMBER, 1) + voiceRails(AMBER, 0.5)), { name: "Verse: the voice" });
+clip(56, 72, led(behind(bass(0.8) + kick(0.7) + clap(0.6)) + strings(1.25) + voiceRails(AMBER, 0.8)), { name: "Verse: strings answer" });
+clip(72, 88, led(bass(0.35) + kick(0.6) + clap(0.55) + ghost(0.6) + sing(ORANGE, 1.1) + voiceRails(ORANGE, 0.5)), { name: "Verse: the voice again" });
+clip(88, 92, led(behind(bass(0.8) + kick(0.6) + clap(0.6)) + strings() + voiceRails(ORANGE, 1)), { name: "Verse: strings answer again" });
 const shutter = () => {
   const a = since("riff");
-  const k = count("riff");
-  return FLASH * exp(-15 * a) * step(0.62, hash(f, k, 9)) + VIOLET * 0.3 * exp(-3 * a) * step(0.62, hash(f, k, 9));
+  return step(0.6, hash(f, count("riff"), 9)) * (FLASH * exp(-15 * a) + RED * 0.35 * exp(-4 * a));
 };
-clip(92, 99.5, led(shutter() + bass(0.5) + kick(0.5, 0.35)), { name: "Paparazzi" });
-clip(99.5, 100, BLACK, { name: "Breath" });
-clip(100, 104, led(bass(1) + drums(0.9) + bothHands(AMBER, PINK) + stringRails(AMBER, 0.8)), { name: "Hook two: in" });
+clip(92, 99, led(shutter() + low() * RED * 0.3), { name: "Paparazzi" });
+clip(99, 100, BLACK, { name: "Breath" });
 
-// ---- Hook two: both hands on the keys.
-clip(104, 120, led(bass(1.2) + drums(1) + voiceRails(PINK, 1) + voiceCouch(PINK, 0.35)), { name: "Hook two: show off" });
-clip(120, 136, led((bass(0.75) + kick(0.8, 0.4) + clap(0.9) + bothHands(AMBER, PINK) + stringRails(AMBER, 0.8)) * duck() + flashes()), { name: "Hook two: both hands" });
+// ---- Hook two: two kicks cross; both hands on the keys.
+clip(100, 104, led(behind(bass(0.9) + kickPair(0.8) + slashes(0.8)) + bothHands()), { name: "Hook two: in" });
+clip(104, 120, led(bass(1) + kickPair(1) + slashes(0.8) + voiceRails(PINK, 1)), { name: "Hook two: show off" });
+clip(120, 136, led((behind(bass(0.8) + kickPair(0.7) + clap(0.8)) + bothHands() + stringRails(0.8)) * duck() + flashes()), { name: "Hook two: both hands" });
 
-// ---- Verse two. The same players, closer and bluer.
-clip(136, 152, led(bass(0.55) + kick(0.6, 0.3) + clap(0.5) + ghost(0.5) + voiceCouch(CYAN, 0.8) + voiceRails(CYAN, 0.25)), { name: "Verse two: the voice" });
-clip(152, 168, led(bass(0.7) + kick(0.6, 0.4) + clap(0.65) + strings(PINK) + voiceRails(CYAN, 1)), { name: "Verse two: strings answer" });
-clip(168, 184, led(bass(0.6) + kick(0.75, 0.4) + clap(0.65) + ghost(0.6) + voiceCouch(ORANGE, 1) + voiceRails(ORANGE, 0.6)), { name: "Verse two: louder" });
-clip(184, 196, led(bass(0.8) + kick(0.7, 0.45) + clap(0.75) + bothHands(PINK, CYAN, 0.9) + voiceRails(ORANGE, 1)), { name: "Verse two: both answer" });
-// The band stops. One voice.
-clip(196, 200, led(voiceCouch(AMBER, 1) + voiceRails(AMBER, 0.4)), { name: "Come home" });
+// ---- Verse two. The voice alone, almost no band; then they come back.
+clip(136, 152, led(kick(0.4) + clap(0.4) + bass(0.25) + sing(CYAN, 1.2)), { name: "Verse two: close" });
+clip(152, 168, led(behind((bass(0.8) + kick(0.7)) * mix(0.35, 1, step(8, cb)) + clap(0.6)) + strings(1.3) + voiceRails(PINK, 0.8) * step(8, cb)), { name: "Verse two: strings answer" });
+clip(168, 184, led(bass(0.4) + kickPair(0.6) + clap(0.55) + ghost(0.6) + sing(AMBER, 1.1) + voiceRails(AMBER, 0.6)), { name: "Verse two: louder" });
+clip(184, 196, led(behind(bass(0.8) + kickPair(0.6) + slashes(0.6)) + bothHands() + voiceRails(RED, 1)), { name: "Verse two: both answer" });
+clip(196, 200, led(sing(AMBER, 1.6)), { name: "Come home" });
 
-// ---- Hook three. Everyone back on one beat.
-clip(200, 216, led(bass(1.3) + drums(1) + voiceRails(PINK, 1) + held(VIOLET, 0.3) + tone() * exp(-2.2 * ct)), { name: "Hook three: the band returns" });
-clip(216, 227.5, led((bass(0.75) + kick(0.8, 0.4) + clap(0.9) + bothHands(AMBER, CYAN) + stringRails(CYAN, 0.8)) * duck() + flashes()), { name: "Hook three: the strings" });
-clip(227.5, 228, BLACK, { name: "Breath" });
+// ---- Hook three. Everyone back on one beat; the claps close like a shutter.
+const blades = (level) => FLASH * couch() * smoothstep(0.04, 0, abs(u - 0.5) - 0.5 * exp(-11 * since("clap"))) * exp(-4 * since("clap")) * step(since("clap"), 0.4) * step(0.5, mod(slot() + floor(count("clap")), 2)) * level;
+clip(200, 216, led(tone() * exp(-3 * ct) + bass(0.8) + kick(0.9) + blades(0.8) + voiceRails(CYAN, 1)), { name: "Hook three: the band returns" });
+clip(216, 226, led((behind(bass(0.8) + kick(0.7) + blades(0.7)) + strings() + stringRails(0.8)) * duck() + flashes()), { name: "Hook three: the strings" });
+clip(226, 228, led(sing(CYAN, 0.35) * (1 - smoothstep(0, 0.5, cp))), { name: "The long dark" });
 
-// ---- Last hook: the same moves at the size of the room. Each kick leaves the
-// couch as a ring and reaches the kitchen before the next; the keys strike
-// every wall.
-const ring = (level) => {
+// THE WHEEL, for the last hook only: a blade through the couch's centre that
+// kicks an eighth of a turn on every beat, its far ends sweeping the room.
+const wheel = (col, level) => {
   const a = since("boom");
-  const d = dist(centre("bars"));
-  return (1 - couch()) * tone() * bell((d - a * 8) / 0.7) * exp(-1.2 * a) * level;
+  const turn = (floor(cb + 0.02) + smoothstep(0, 0.16, a)) / 16 * 2;
+  const c = cos(PI * turn);
+  const s0 = sin(PI * turn);
+  const across = abs(bx() * 0.62 * s0 - (by() - 0.49) * c);
+  const ghosted = max(couch() * col * bell(across / 0.085), self(0) * 0.9);
+  return ghosted * (0.45 + 0.75 * exp(-5 * a)) * level + couch() * FLASH * bell(across / 0.05) * exp(-12 * since("clap")) * level;
 };
-const everywhere = (col, level) => {
+// Two blades turned by the strings themselves, one each way: ten hits, half a turn.
+const blade = (w) => {
+  const angle = PI * (count("riff") - 1 + smoothstep(0, 0.09, since("riff"))) / 10;
+  return bell(abs(bx() * 0.62 * sin(angle * w) - (by() - 0.49) * cos(angle * w)) / 0.08);
+};
+const mills = (level) => {
   const a = since("riff");
-  return (1 - couch()) * mix(col, FLASH, 0.6 * exp(-20 * a)) * step(0.45, hash(f + floor(u * 3), count("riff"))) * exp(-6 * a) * strength("riff") * level;
+  const drawn = max(couch() * (PINK * blade(1) * 1.2 + AMBER * blade(0 - 1)), self(0) * 0.8);
+  return drawn * (0.5 + 0.7 * exp(-7 * a)) * level + couch() * FLASH * max(blade(1), blade(0 - 1)) * exp(-13 * since("clap")) * level;
 };
-clip(228, 232, led(bass(0.9) + kick(1, 0.5) + clap(1) + ring(1) + bothHands(AMBER, CYAN) + everywhere(AMBER, 0.8) + FLASH * exp(-7 * ct)), { name: "Last hook: in" });
-clip(232, 248, led(bass(1.8) + kick(1, 1.1) + clap(1) + ring(1.3) + ghost(0.8) + voiceRails(PINK, 0.8) + voiceCouch(PINK, 0.4)), { name: "Last hook: the room" });
-clip(248, 264, led((bass(0.8) + kick(1, 0.5) + clap(1) + ring(0.8) + bothHands(AMBER, CYAN, 1.2) + everywhere(AMBER, 0.9)) * (0.35 + 0.65 * duck()) + flashes(1.1)), { name: "Last hook: everything" });
+// ---- Last hook: the same moves the size of the room. The kick's arch leaves
+// the couch and runs the rails to the kitchen; the keys strike every wall.
+const farKeys = (level) => (1 - couch()) * (mod(count("riff"), 2) < 0.5 ? CYAN : AMBER) * step(0.5, hash(f + floor(u * 2), count("riff"))) * exp(-7 * since("riff")) * strength("riff") * level;
+const blast = () => RED * exp(-2.5 * ct);
+clip(228, 232, led(max(blast(), behind(bass(0.5) + kickPair(1)) + bothHands(1.2) + farKeys(1))), { name: "Last hook: the blast" });
+clip(232, 248, led(bass(0.45) + kickRoom(2.6) + rails() * tone() * 0.35 + wheel(mix(CYAN, AMBER, step(8, cb)), 1.1) + rails() * FLASH * 0.6 * exp(-15 * since("clap")) + low() * kickTone() * exp(-6 * since("boom"))), { name: "Last hook: the room" });
+clip(248, 264, led((mills(1.1) +  rails() * VIOLET * 0.9 * exp(-7 * since("riff")) + low() * PINK * (0.3 + 1.2 * exp(-5 * since("boom"))) + kickRoom(1.6) + CYAN * couch() * step(3, abs(slot() - 3.5)) * exp(-16 * since("riff")) * 0.9) * (0.35 + 0.65 * duck()) + flashes(1, 1.2) * (couch() + 0.6 * (1 - couch()))), { name: "Last hook: every camera" });
 
-// ---- Outro: the players leave one at a time; the strings are last.
-clip(264, 280, led(bass(1) + kick(0.8) + clap(0.8) + held(VIOLET, 0.5)), { name: "Outro: rhythm section" });
-clip(280, 296, led((bass(0.8) + clap(0.6) + kick(0.5, 0.35) + strings(AMBER) + stringRails(AMBER, 0.5)) * duck() + flashes(0.9)), { name: "Outro: the riff once more" });
-clip(296, 329, led((pluck() + held(VIOLET, 0.8) + couch() * mix(PINK, VIOLET, u) * 0.2 * env("pad.punch") + low() * PINK * 0.4 * env("pad.punch")) * (1 - 0.6 * cp)), { fade: [0, 4], name: "Strings alone again" });
+// The wheel again, slow, breathing with the strings, on fewer and fewer bars.
+const lastTurn = () => {
+  const angle = PI * cb / 16;
+  const across = abs(bx() * 0.62 * sin(angle) - (by() - 0.49) * cos(angle));
+  return couch() * inner(3.7 - 3 * cp) * mix(PINK, AMBER, wave(cb / 16)) * bell(across / 0.11) * (0.2 + 0.8 * env("pad.punch"));
+};
+// ---- Outro: the band leaves from the outside in.
+clip(264, 280, led((bass(0.6) + kick(0.5) + clap(0.55)) * inner(1.6) * (1 - rails()) + rails() * FLASH * 0.3 * exp(-15 * since("clap"))), { name: "Outro: four bars left" });
+clip(280, 296, led((behind(bass(0.6) + kick(0.4)) + strings(0.9)) * duck() + flashes(0.1, 0.8)), { name: "Outro: the riff once more" });
+clip(296, 329, led(lastTurn() + couch() * inner(3.7 - 3 * cp) * VIOLET * 0.06 + rails() * VIOLET * 0.4 * env("pad.punch") * (1 - cp)), { fade: [0, 3], name: "Strings alone again" });
 clip(329, END, led((FLASH * exp(-10 * ct) + ORANGE * exp(-1.1 * ct)) * couch()), { name: "The last picture" });
