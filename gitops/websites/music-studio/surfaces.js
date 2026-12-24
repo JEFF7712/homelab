@@ -194,7 +194,7 @@ export async function installSurfaces(renderer, files, table, light) {
             #endif
             vec3 base=tint;
             #ifdef MAP
-            base*=texture(map,${["rug", "art"].includes(f.map) ? "uv" : "uv/tile"}).rgb;
+            base*=texture(map,${f.fit || f.map === "art" ? "uv" : "uv/tile"}).rgb;
             #endif
             float roughness=rough;
             #ifdef WALL
@@ -204,8 +204,8 @@ export async function installSurfaces(renderer, files, table, light) {
             base*=1.-.022*cloud-.05*scuff;
             #endif
             #ifdef GRAIN
-            vec3 g=texture(grain,uv/tile${f.map === "rug" ? "*vec2(3.02,2.12)" : ""}).rgb;
-            base*=${f.map && files.has(f.map + ".webp") && f.map !== "rug" ? "1." : "g.b*2."};
+            vec3 g=texture(grain,uv/tile${f.fit ? `*vec2(${f.fit.map((t) => t.toFixed(2)).join()})` : ""}).rgb;
+            base*=${f.map && files.has(f.map + ".webp") && !f.fit ? "1." : "g.b*2."};
             // Tangents from screen derivatives of the metre UVs.
             vec3 px=dFdx(world),py=dFdy(world);vec2 ux=dFdx(uv),uy=dFdy(uv);
             float det=ux.x*uy.y-uy.x*ux.y;
@@ -551,7 +551,8 @@ export async function glazing(renderer, scene, scan, files, shared) {
   // Flat things on the floor would hide the room from below.
   const flat = [];
   scene.traverse((m) => {
-    if (["floor", "tile", "rug"].includes(m.userData.finish)) flat.push(m);
+    if (["floor", "tile", "rug", "bricks"].includes(m.userData.finish))
+      flat.push(m);
   });
   let nested = false;
   for (const plane of mirrors) {

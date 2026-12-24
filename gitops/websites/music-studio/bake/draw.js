@@ -157,6 +157,41 @@ function art() {
     c.fillRect(34, 28, w - 68, 2);
     c.fillRect(34, h - 30, w - 68, 2);
   });
+  area(840, 780, 180, 240, (w, h) => {
+    // A made-up brand of crisps.
+    c.fillStyle = "#e8b522";
+    c.fillRect(0, 0, w, h);
+    c.fillStyle = "#f4ead2";
+    c.fillRect(0, 66, w, 104);
+    c.fillStyle = "#b9281f";
+    c.beginPath();
+    c.ellipse(w / 2, 58, 66, 34, -0.12, 0, 7);
+    c.fill();
+    c.fillStyle = "#fff6dc";
+    c.font = "bold 34px Georgia, serif";
+    c.textAlign = "center";
+    c.fillText("Crisps", w / 2, 69, 112);
+    for (const [x, y, t] of [
+      [66, 132, 0.3],
+      [102, 124, -0.5],
+      [122, 146, 0.8],
+      [84, 152, -0.2],
+    ]) {
+      c.fillStyle = "#e3b04c";
+      c.strokeStyle = "#a8742a";
+      c.lineWidth = 2;
+      c.beginPath();
+      c.ellipse(x, y, 25, 17, t, 0, 7);
+      c.fill();
+      c.stroke();
+    }
+    c.fillStyle = "#b9281f";
+    c.font = "bold 13px Arial, sans-serif";
+    c.fillText("SEA SALT", w / 2, 196);
+    c.fillStyle = "#c99a18";
+    c.fillRect(0, 0, w, 9);
+    c.fillRect(0, h - 9, w, 9);
+  });
   return c;
 
   function cyclist(w, h) {

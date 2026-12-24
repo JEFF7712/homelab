@@ -24,6 +24,7 @@ from kit import (
     box,
     card,
     cushion,
+    cut,
     cyl,
     emit,
     lathe,
@@ -54,9 +55,23 @@ for name, color, rough, extra in [
         0.97,
         {
             "map": "rug",
+            "fit": [3.02, 2.12],
             "detail": "chenille",
             "tile": 0.22,
             "relief": 0.7,
+            "sheen": 0.35,
+        },
+    ),
+    (
+        "bricks",
+        0x936A45,
+        0.97,
+        {
+            "map": "bricks",
+            "fit": [1.83, 1.22],
+            "detail": "chenille",
+            "tile": 0.22,
+            "relief": 0.9,
             "sheen": 0.35,
         },
     ),
@@ -86,7 +101,7 @@ for name, color, rough, extra in [
     ),
     ("cream", 0xE0D2B8, 0.5, {"map": "leather", "tile": 0.4, "relief": 0.35}),
     ("ebony", 0x1D1C1F, 0.42, {"map": "ashgrain", "tile": 0.9, "relief": 0.9}),
-    ("oak", 0xB4662F, 0.36, {"map": "oak", "tile": 1.0, "relief": 0.4, "turn": True}),
+    ("oak", 0xA9683A, 0.36, {"map": "oak", "tile": 1.0, "relief": 0.4, "turn": True}),
     ("elm", 0x8E6343, 0.45, {"map": "zebra", "tile": [0.41, 0.283], "turn": True}),
     (
         "bronze",
@@ -141,7 +156,6 @@ for name, color, rough, extra in [
     ("aluminium", 0xB4B7BB, 0.3, {"metal": 1}),
     ("cable", 0x141416, 0.5, {}),
     ("ivory", 0xDAD4C6, 0.5, {}),
-    ("foil", 0xE3B21F, 0.24, {"metal": 0.55}),
     ("kraft", 0xA9825A, 0.85, {"map": "plaster", "tile": 0.3, "relief": 0.3}),
     ("mat", 0x7E7A72, 0.9, {"map": "plaster", "tile": 0.12, "relief": 1.2}),
     (
@@ -406,12 +420,12 @@ def armchair():
 
         surface("cream", seat_at, 88, 22, "Chair seat", close_u=True, sharp=60)
         surface("cream", back_at, 88, 22, "Chair back", close_u=True, sharp=60)
-        box("black", (0, 0.355, 0.02), (0.3, 0.02, 0.26), 0.005)
+        box("black", (0, 0.374, 0.02), (0.3, 0.03, 0.26), 0.005)
         tube("black", [(0, 0.37, -0.12), (0, 0.4, -0.27), (0, 0.6, -0.355)], 0.017, 8)
         lathe(
             "black",
             (0, 0, 0),
-            [(0.034, 0.07), (0.034, 0.2), (0.024, 0.205), (0.024, 0.35)],
+            [(0.034, 0.045), (0.034, 0.2), (0.024, 0.205), (0.024, 0.365)],
             20,
         )
         for k in range(4):
@@ -452,7 +466,7 @@ def coffee_table():
                 12,
                 1,
             )
-        lathe("matte", (0, 0.2, 0), [(0.25, -0.008), (0.255, 0), (0.25, 0.008)], 48)
+        lathe("matte", (0, 0.2, 0), [(0.335, -0.008), (0.342, 0), (0.335, 0.008)], 48)
         # Slotted wooden trivet, remote and a boxed deck of cards.
         with at(-0.2, 0.471, -0.17, yaw=0.5):
             lathe(
@@ -595,7 +609,7 @@ def record_cabinet():
             )
         box("matte", (0.05, 0.40, -0.06), (0.2, 0.28, 0.1), 0.004)
         # Open suitcase turntable.
-        with at(0.02, 1.144, 0.02):
+        with at(0.02, 1.1315, 0.02):
             box("leather", (0, 0.065, 0), (0.3, 0.105, 0.42), 0.012, 4)
             box("matte", (0.0, 0.1185, 0), (0.27, 0.004, 0.39), 0.002)
             cyl("steel", (0.0, 0.126, 0.035), 0.127, 0.012, 48)
@@ -842,7 +856,7 @@ def utility_shelf():
             tumbler(-0.1, y, 0.22 - i * 0.09, 0.036, 0.13)
         y = 1.01
         for i in range(4):
-            bowl("porcelain", (0.03, y + 0.012 + i * 0.024, 0.2), 0.082, 0.052)
+            bowl("porcelain", (0.03, y + i * 0.024, 0.2), 0.082, 0.052)
         for i in range(6):
             plate((0.02, y + i * 0.008, -0.04), 0.125)
         for i in range(3):
@@ -1011,6 +1025,7 @@ def dining():
                 (0.07, 0.53),
                 (0.11, 0.57),
                 (0.12, 0.6),
+                (0.13, 0.677),
             ],
             32,
             name="Pedestal",
@@ -1446,7 +1461,7 @@ def sprig(x, y, z, seed, k=1.0, pot="matte"):
 
 def side_table():
     with at(-2.36, 0, 1.45):
-        for y, r in ((0.51, 0.19), (0.06, 0.17)):
+        for y, r in ((0.51, 0.19), (0.06, 0.19)):
             lathe(
                 "matte",
                 (0, y, 0),
@@ -1549,7 +1564,7 @@ def walls():
         (-5.379, 0.36, -1.75, pi / 2),
         (-2.1, 0.36, 1.679, pi),
         (-1.95, 1.17, 1.679, pi),
-        (1.75, 1.12, -0.38, pi / 2),
+        (1.819, 1.12, -0.72, -pi / 2),
     ]:
         with at(x, y, z, yaw=yaw):
             box("trim", (0, 0, 0.003), (0.072, 0.116, 0.006), 0.002)
@@ -1628,7 +1643,7 @@ def pendants():
     x, z = 0.71, -1.14
     lathe("nickel", (x, 2.485, z), [(0.062, 0.024), (0.064, 0.008), (0.03, 0)], 32)
     tube("nickel", [(x, 2.49, z), (x, 2.33, z)], 0.004, 8, 1)
-    cyl("nickel", (x, 2.2, z), 0.014, 0.3, 14)
+    cyl("nickel", (x, 2.155, z), 0.014, 0.39, 14)
     lathe(
         "milk",
         (x, 1.985, z),
@@ -1775,8 +1790,8 @@ def windows():
         unit(-2.43, 0.71, 2.2, 0.76)
     with at(-5.38, 0, 0.785, yaw=pi / 2):
         unit(0, 0.68, 2.05, 0.83)
-    sprig(-4.36, 0.707, -2.25, 1)
-    sprig(-3.88, 0.707, -2.25, 2, 0.85)
+    sprig(-4.36, 0.68, -2.25, 1)
+    sprig(-3.88, 0.68, -2.25, 2, 0.85)
     # Slim ledges that carry the window and dining strips.
     for x, w in ((-4.13, 0.86), (-2.43, 0.9)):
         box("trim", (x, 2.215, -2.225), (w, 0.012, 0.11), 0.002)
@@ -1831,7 +1846,7 @@ def slider():
             )
     # Balcony guard.
     for i in range(17):
-        box("black", (-1.3 + i * 0.13, 0.56, -3.42), (0.014, 1.0, 0.014), 0)
+        box("black", (-1.3 + i * 0.13, 0.525, -3.42), (0.014, 1.09, 0.014), 0)
     for y in (0.08, 1.07):
         box("black", (-0.26, y, -3.42), (2.2, 0.03, 0.03), 0.002)
     box("matte", (-0.26, -0.03, -2.95), (2.2, 0.05, 1.05), 0)
@@ -1870,6 +1885,21 @@ def rug():
     for s in (-1, 1):
         box("matte", (-3.42 + s * w / 2, 0.006, -0.36), (0.008, 0.011, d), 0.002)
         box("matte", (-3.42, 0.006, -0.36 + s * d / 2), (w, 0.011, 0.008), 0.002)
+
+
+def dining_rug():
+    """Tan rug with rust and beige bricks, lying between the table and the bar."""
+    x0, x1, z0, z1 = 0.01, 1.84, -0.25, 0.97
+
+    def fn(u, v):
+        lift = 0.0012 * sin(u * 29) * sin(v * 17)
+        return (x0 + (x1 - x0) * u, 0.012 + lift, z1 + (z0 - z1) * v)
+
+    surface("bricks", fn, 20, 14, "Rug", uv=lambda u, v: (u, v), sharp=0)
+    for x in (x0, x1):
+        box("kraft", (x, 0.0065, (z0 + z1) / 2), (0.008, 0.012, z1 - z0), 0.002)
+    for z in (z0, z1):
+        box("kraft", ((x0 + x1) / 2, 0.0065, z), (x1 - x0, 0.012, 0.008), 0.002)
 
 
 def skirting():
@@ -1932,6 +1962,9 @@ def interior_doors():
             box(
                 "oak", (0, h + 0.045, 0.006), (w + 0.114, 0.058, 0.02), 0.004, grain="x"
             )
+            # The scanned openings are taller than the slabs. Close the reveal.
+            box("matte", (0, 1.1, -0.052), (w + 0.12, 2.24, 0.012), 0)
+            box("oak", (0, h + 0.02, -0.02), (w, 0.03, 0.05), 0, grain="x")
             with at(-w / 2, 0, -0.02, yaw=open_):
                 box(
                     "oak",
@@ -2017,8 +2050,8 @@ def cabinets():
         w = x1 - x0
         box(
             "oak",
-            ((x0 + x1) / 2, (y0 + y1) / 2, (front + back) / 2 + 0.01),
-            (w, y1 - y0, back - front - 0.02),
+            ((x0 + x1) / 2, (y0 + y1) / 2, (front + back) / 2 + 0.002),
+            (w, y1 - y0, back - front - 0.004),
             0.002,
             grain="y",
         )
@@ -2080,12 +2113,26 @@ def cabinets():
                 0.004,
                 grain="x",
             )
-    # Wall cabinet beyond the peninsula, facing the aisle (+z).
+    # Wall cabinet beyond the peninsula: one door, facing the aisle (+z), with a
+    # milk-glass lamp on top.
     box("oak", (1.865, 1.83, 1.6), (0.67, 0.76, 0.3), 0.002, grain="y")
-    for s in (-1, 1):
-        shaker(
-            1.865 + s * 0.166, 1.83, 1.757, 0.325, 0.74, (-s * 0.13, -0.32), facing=1
-        )
+    shaker(1.865, 1.83, 1.757, 0.655, 0.74, (-0.295, -0.32), facing=1)
+    lathe(
+        "milk",
+        (1.80, 2.21, 1.6),
+        [
+            (0.05, 0),
+            (0.055, 0.01),
+            (0.045, 0.05),
+            (0.04, 0.07),
+            (0.115, 0.075),
+            (0.118, 0.1),
+            (0.1, 0.17),
+            (0.055, 0.215),
+            (0.01, 0.225),
+        ],
+        36,
+    )
     # Peninsula: ledge on a half wall, lower worktop, base units to the aisle.
     box("wall", (0.72, 0.53, 1.385), (2.32, 1.06, 0.16), 0.004)
     box("wall", (-0.425, 0.53, 1.71), (0.15, 1.06, 0.74), 0.004)
@@ -2093,9 +2140,15 @@ def cabinets():
     box("trim", (-0.507, 1.07, 1.70), (0.03, 0.035, 0.76), 0.006)
     box("laminate", (0.605, 1.115, 1.33), (2.33, 0.04, 0.44), 0.012, 4, grain="x")
     box("laminate", (-0.415, 1.1149, 1.82), (0.29, 0.04, 0.56), 0.012, 4, grain="z")
-    box("oak", (0.85, 0.49, 1.76), (2.38, 0.78, 0.57), 0.002, grain="y")
+    # The base units are open behind their doors, so the sink can hang inside.
+    box("oak", (0.85, 0.40, 1.76), (2.38, 0.60, 0.55), 0, grain="y")
+    box("oak", (0.85, 0.79, 2.033), (2.38, 0.18, 0.018), 0, grain="x")
+    for x in (-0.33, 2.03):
+        box("oak", (x, 0.79, 1.76), (0.018, 0.18, 0.55), 0, grain="y")
     box("matte", (0.85, 0.05, 1.98), (2.38, 0.1, 0.02), 0)
-    box("laminate", (0.85, 0.915, 1.79), (2.4, 0.045, 0.66), 0.01, 4, grain="x")
+    top = box("laminate", (0.85, 0.915, 1.79), (2.4, 0.045, 0.66), 0.01, 4, grain="x")
+    cut(top, (SINK[0], 0.915, SINK[1]), (0.80, 0.2, 0.50), 0.05)
+    box("laminate", (0.85, 0.975, 1.475), (2.4, 0.08, 0.018), 0.004, grain="x")
     for i in range(5):
         if i == 0:
             continue
@@ -2106,66 +2159,84 @@ def cabinets():
     box("black", (-0.1, 0.8, 2.072), (0.46, 0.09, 0.012), 0.003)
 
 
+# Centre of the cutout in the peninsula worktop.
+SINK = (0.72, 1.80)
+
+
 def sink():
-    x, z = 0.72, 1.79
-    for a, b, c, d in [
-        (0, -0.245, 0.84, 0.05),
-        (0, 0.235, 0.84, 0.03),
-        (-0.405, 0, 0.03, 0.5),
-        (0.405, 0, 0.03, 0.5),
-        (0, 0, 0.04, 0.46),
-    ]:
-        box("steel", (x + a, 0.941, z + b), (c, 0.008, d), 0.003)
+    """Drop-in steel sink: a rim lapping the worktop and two deep bowls."""
+    x, z = SINK
+    deck = box("steel", (x, 0.9405, z), (0.84, 0.007, 0.54), 0.003, 3)
+    bowl_w, bowl_d, dz = 0.345, 0.37, 0.045
     for s in (-1, 1):
-        # Pressed basins read as open bowls above the worktop line.
-        def basin(u, v, s=s):
+        cx = x + s * 0.193
+        cut(deck, (cx, 0.94, z + dz), (bowl_w, 0.1, bowl_d), 0.06)
+
+        def basin(u, v, cx=cx):
+            # Walls run down, round into the floor and slope to the drain.
             a = 2 * pi * u
             c, q = cos(a), sin(a)
-            k = 1 - 0.12 * v if v < 0.7 else (1 - 0.084) * (1 - (v - 0.7) / 0.3 * 0.95)
+            wall = min(1.0, v / 0.6)
+            floor = max(0.0, (v - 0.6) / 0.4)
+            k = (0.93 + 0.07 * (1 - wall**6)) * (1 - 0.94 * floor)
+            soft = 0.32 + 0.68 * floor
             return (
-                x + s * 0.205 + 0.19 * k * np.sign(c) * abs(c) ** 0.3,
-                0.944 - 0.0 - 0.012 * min(1, v / 0.7),
-                z - 0.01 + 0.215 * k * np.sign(q) * abs(q) ** 0.3,
+                cx + (bowl_w / 2 + 0.002) * k * np.sign(c) * abs(c) ** soft,
+                0.9435 - 0.172 * wall - 0.008 * floor,
+                z + dz + (bowl_d / 2 + 0.002) * k * np.sign(q) * abs(q) ** soft,
             )
 
         surface(
-            "steel", basin, 48, 10, "Basin", close_u=True, solid_form="bowl", sharp=0
+            "steel", basin, 56, 20, "Basin", close_u=True, solid_form="bowl", sharp=0
         )
-        cyl("matte", (x + s * 0.205, 0.934, z), 0.022, 0.003, 20)
+        lathe(
+            "nickel",
+            (cx, 0.7635, z + dz),
+            [(0.043, 0), (0.044, 0.003), (0.034, 0.002), (0.004, 0.0)],
+            28,
+        )
+        cyl("matte", (cx, 0.7665, z + dz), 0.026, 0.002, 20)
+    # Single-lever tap on the deck behind the bowls.
+    back = z - 0.205
     lathe(
         "nickel",
-        (x, 0.945, z - 0.245),
-        [(0.03, 0), (0.032, 0.02), (0.022, 0.05), (0.02, 0.07)],
-        24,
+        (x, 0.944, back),
+        [(0.032, 0), (0.033, 0.006), (0.025, 0.012), (0.024, 0.07), (0.02, 0.085)],
+        28,
     )
     tube(
         "nickel",
         [
-            (x, 1.0, z - 0.245),
-            (x, 1.07, z - 0.23),
-            (x, 1.115, z - 0.15),
-            (x, 1.105, z - 0.05),
-            (x, 1.075, z - 0.03),
+            (x, 0.985, back),
+            (x, 1.03, back + 0.03),
+            (x, 1.065, back + 0.09),
+            (x, 1.066, back + 0.16),
+            (x, 1.045, back + 0.2),
         ],
-        0.011,
+        0.0115,
         12,
     )
+    cyl("nickel", (x, 1.034, back + 0.203), 0.014, 0.024, 20)
     tube(
         "nickel",
-        [(x, 1.015, z - 0.25), (x + 0.02, 1.07, z - 0.28), (x + 0.05, 1.13, z - 0.3)],
-        lambda t: 0.013 - 0.005 * t,
+        [
+            (x, 1.02, back),
+            (x + 0.012, 1.06, back - 0.012),
+            (x + 0.05, 1.105, back - 0.022),
+        ],
+        lambda t: 0.014 - 0.006 * t,
         10,
     )
     # Rice cooker, toaster and a mug along the splash.
     lathe(
         "steel",
-        (1.42, 0.938, 1.68),
+        (1.40, 0.937, 1.65),
         [(0.12, 0), (0.135, 0.02), (0.135, 0.17), (0.13, 0.18)],
         40,
     )
     lathe(
         "black",
-        (1.42, 1.118, 1.68),
+        (1.40, 1.117, 1.65),
         [
             (0.132, 0),
             (0.13, 0.03),
@@ -2176,10 +2247,22 @@ def sink():
         ],
         40,
     )
-    box("steel", (1.76, 1.02, 1.66), (0.27, 0.17, 0.17), 0.02, 4)
+    box("steel", (1.74, 1.03, 1.62), (0.27, 0.18, 0.17), 0.02, 4)
     for s in (-1, 1):
-        box("black", (1.76, 1.1055, 1.66 + s * 0.035), (0.2, 0.002, 0.022), 0)
-    mug(1.2, 0.938, 1.88)
+        box("black", (1.74, 1.1205, 1.62 + s * 0.035), (0.2, 0.002, 0.022), 0)
+    # Flip waffle maker on its stand at the far end.
+    with at(1.97, 0.937, 1.64, yaw=-0.5):
+        box("black", (0, 0.01, 0), (0.17, 0.02, 0.2), 0.008, 3)
+        box("black", (0, 0.095, -0.05), (0.05, 0.17, 0.05), 0.008, 3)
+        lathe(
+            "steel",
+            (0, 0.15, -0.035),
+            [(0.07, 0), (0.086, 0.012), (0.086, 0.058), (0.07, 0.07)],
+            36,
+            pitch=pi / 2 - 0.25,
+        )
+        box("black", (0, 0.245, -0.02), (0.075, 0.03, 0.06), 0.01, 3)
+    mug(1.22, 0.937, 1.90)
     lathe(
         "paper",
         (-0.42, 1.136, 1.95),
@@ -2211,7 +2294,7 @@ def mug(x, y, z):
 def appliances():
     # Range.
     x, z = 0.55, 3.6
-    box("appliance", (x, 0.47, z), (0.755, 0.9, 0.66), 0.006)
+    box("appliance", (x, 0.46, z), (0.755, 0.92, 0.66), 0.006)
     box("appliance", (x, 0.93, z - 0.015), (0.765, 0.03, 0.69), 0.01, 4)
     box("gloss", (x, 0.55, z - 0.335), (0.745, 0.5, 0.03), 0.008)
     box("appliance", (x, 0.18, z - 0.335), (0.745, 0.2, 0.025), 0.008)
@@ -2227,7 +2310,7 @@ def appliances():
         10,
         3,
     )
-    box("black", (x, 1.06, z + 0.29), (0.755, 0.18, 0.06), 0.01, 3, pitch=-0.16)
+    box("black", (x, 1.045, z + 0.295), (0.755, 0.215, 0.06), 0.01, 3, pitch=-0.16)
     with at(x, 1.065, z + 0.256, yaw=pi, pitch=0):
         card("print", (0, 0, 0.004), 0.15, 0.05, art(840, 490, 180, 60), pitch=-0.16)
     for i in (-0.31, -0.23, 0.31):
@@ -2262,7 +2345,7 @@ def appliances():
         with at(x + dx, 0.953, z + dz):
             tube("matte", pts, 0.0062, 6, 1, name="Coil")
     # Folded towels on the oven rail.
-    for dx, m, h in [(-0.17, "green", 0.36), (0.0, "check", 0.4), (0.17, "red", 0.42)]:
+    for dx, m, h in [(0.17, "green", 0.36), (0.0, "check", 0.4), (-0.17, "red", 0.42)]:
 
         def towel(u, v, dx=dx, h=h):
             fold = 0.004 * sin(u * 14 + dx * 30) * min(1.0, 3 * abs(v - 0.4))
@@ -2304,10 +2387,10 @@ def appliances():
         tube(
             "appliance",
             [
-                (x + 0.29, y0, 3.19),
-                (x + 0.29, y0 + 0.03, 3.15),
-                (x + 0.29, y1 - 0.03, 3.15),
-                (x + 0.29, y1, 3.19),
+                (x - 0.29, y0, 3.19),
+                (x - 0.29, y0 + 0.03, 3.15),
+                (x - 0.29, y1 - 0.03, 3.15),
+                (x - 0.29, y1, 3.19),
             ],
             0.013,
             10,
@@ -2317,15 +2400,15 @@ def appliances():
     for i, (m, h) in enumerate([("yellow", 0.12), ("lime", 0.1)]):
         lathe(
             "clear",
-            (0.02 + i * 0.075, 0.948, 3.78),
+            (1.10 + i * 0.085, 0.948, 3.80),
             [(0.027, 0), (0.028, h + 0.02), (0.012, h + 0.05), (0.012, h + 0.065)],
             20,
             solid=False,
         )
-        cyl(m, (0.02 + i * 0.075, 0.948 + h / 2, 3.78), 0.025, h, 18)
+        cyl(m, (1.10 + i * 0.085, 0.95 + h / 2, 3.80), 0.025, h, 18)
     lathe(
         "steel",
-        (-0.18, 0.948, 3.78),
+        (1.36, 0.948, 3.80),
         [(0.05, 0), (0.052, 0.13), (0.049, 0.13), (0.047, 0.02)],
         28,
     )
@@ -2333,23 +2416,28 @@ def appliances():
         a = i * 1.6
         tube(
             "black",
-            [(-0.18, 0.97, 3.78), (-0.18 + 0.05 * cos(a), 1.19, 3.78 + 0.03 * sin(a))],
+            [(1.36, 0.97, 3.80), (1.36 + 0.05 * cos(a), 1.19, 3.80 + 0.03 * sin(a))],
             0.005,
             6,
             1,
         )
         ball(
             "black",
-            (-0.18 + 0.055 * cos(a), 1.215, 3.78 + 0.033 * sin(a)),
+            (1.36 + 0.055 * cos(a), 1.215, 3.80 + 0.033 * sin(a)),
             (0.026, 0.036, 0.008),
             seg=12,
         )
-    # Toaster oven.
-    box("steel", (1.32, 1.08, 3.68), (0.44, 0.25, 0.34), 0.014, 4)
-    box("gloss", (1.38, 1.06, 3.507), (0.29, 0.17, 0.006), 0.002)
+    # Air-fryer oven on the other side, controls toward the wall.
+    box("steel", (-0.11, 1.081, 3.70), (0.42, 0.25, 0.34), 0.014, 4)
+    box("gloss", (-0.06, 1.055, 3.527), (0.29, 0.17, 0.006), 0.002)
     tube(
         "nickel",
-        [(1.26, 1.16, 3.5), (1.26, 1.16, 3.475), (1.5, 1.16, 3.475), (1.5, 1.16, 3.5)],
+        [
+            (-0.18, 1.155, 3.525),
+            (-0.18, 1.155, 3.495),
+            (0.06, 1.155, 3.495),
+            (0.06, 1.155, 3.525),
+        ],
         0.007,
         8,
         2,
@@ -2357,11 +2445,14 @@ def appliances():
     for i in range(3):
         lathe(
             "nickel",
-            (1.155, 1.02 + i * 0.06, 3.509),
+            (-0.272, 1.02 + i * 0.06, 3.529),
             [(0.017, 0), (0.017, 0.01), (0.012, 0.016)],
             18,
             pitch=-pi / 2,
         )
+    for dx in (-0.17, 0.17):
+        for dz in (-0.12, 0.12):
+            cyl("black", (-0.11 + dx, 0.952, 3.70 + dz), 0.014, 0.012, 12)
 
 
 def hall():
@@ -2379,6 +2470,8 @@ def hall():
 
     surface("curtain", curtain, 120, 10, "Curtain", sharp=0)
     tube("black", [(3.655, 2.4, 2.88), (3.655, 2.4, 4.04)], 0.008, 8, 1)
+    for z in (2.89, 4.03):
+        box("black", (3.70, 2.4, z), (0.09, 0.014, 0.014), 0.002)
     # Enclosed flight rising away from the kitchen; the scan took it for a
     # window. Only its first steps show past the curtain's edge.
     for i in range(6):
@@ -2387,10 +2480,10 @@ def hall():
         box("mat", (x + 0.13, y - 0.02, 3.455), (0.285, 0.04, 0.80), 0.012, 3)
         box("trim", (x + 0.012, y - 0.115, 3.455), (0.02, 0.15, 0.80), 0)
     for z in (3.035, 3.875):
-        box("wall", (4.68, 1.25, z), (1.54, 2.5, 0.04), 0)
+        box("wall", (4.67, 1.25, z), (1.56, 2.5, 0.04), 0)
         box(
             "oak",
-            (4.68, 1.02, z + (0.045 if z < 3.4 else -0.045)),
+            (4.68, 1.02, z + (0.034 if z < 3.4 else -0.034)),
             (1.5, 0.05, 0.035),
             0.012,
             3,
@@ -2598,19 +2691,30 @@ def cables():
 
 def lived_in():
     """Tidy, but not staged."""
-    # Half-eaten bag of crisps on the return.
-    pillow(
-        "foil",
-        (-2.02, 0.545, -0.36),
-        0.23,
-        0.33,
-        0.075,
-        31,
-        step=0.016,
-        pitch=-pi / 2 + 0.06,
-        yaw=1.15,
-        roll=0.1,
-    )
+
+    # Half-eaten bag of crisps on the return: puffed middle, crimped ends.
+    def bag_of(u, v):
+        a = 2 * pi * u
+        c, q = cos(a), sin(a)
+        puff = 0.030 * max(0.0, sin(pi * v)) ** 0.55 * (1.15 - 0.5 * v) + 0.0012
+        crease = (
+            0.003 * sin(26 * u + 9 * v) * sin(19 * v + 2) * min(1.0, 6 * min(v, 1 - v))
+        )
+        half = 0.105 - 0.012 * sin(pi * v)
+        return (
+            half * np.sign(c) * abs(c) ** 0.75,
+            puff * q + crease + puff,
+            0.31 * (v - 0.5),
+        )
+
+    def label(u, v):
+        # Front and back both carry the whole design.
+        across = 0.5 + 0.5 * cos(2 * pi * u)
+        r0 = art(840, 780, 180, 240)
+        return (r0[0] + (r0[2] - r0[0]) * across, r0[1] + (r0[3] - r0[1]) * (1 - v))
+
+    with at(-2.02, 0.512, -0.36, yaw=1.15, pitch=0.03):
+        surface("print", bag_of, 40, 26, "Snack bag", close_u=True, uv=label, sharp=0)
     # Coffee table: glass, coaster and a mug.
     with at(-3.1, 0.465, -0.42):
         cyl("kraft", (0.12, 0.003, -0.27), 0.047, 0.006, 32)
@@ -2618,7 +2722,7 @@ def lived_in():
         tumbler(-0.33, 0, 0.1, 0.034, 0.12)
         cyl("terracotta", (-0.33, 0.028, 0.1), 0.029, 0.05, 20)
     # Phone and a folded receipt on the couch arm.
-    box("gloss", (-4.71, 0.643, 0.97), (0.075, 0.008, 0.155), 0.003, 2, yaw=0.35)
+    box("gloss", (-4.71, 0.634, 0.97), (0.075, 0.008, 0.155), 0.003, 2, yaw=0.35)
     # Bins at the end of the breakfast bar.
     for x, w, d, h, lid in (
         (-0.18, 0.40, 0.29, 0.62, True),
@@ -2632,7 +2736,7 @@ def lived_in():
             return (
                 x + w / 2 * k * np.sign(c) * abs(c) ** 0.35,
                 h * v,
-                0.93 + d / 2 * k * np.sign(q) * abs(q) ** 0.35,
+                1.283 - 0.52 * d + d / 2 * k * np.sign(q) * abs(q) ** 0.35,
             )
 
         surface("matte", side, 40, 6, "Bin", close_u=True, sharp=0)
@@ -2645,11 +2749,11 @@ def lived_in():
                 return (
                     x + w / 2 * k * np.sign(c) * abs(c) ** 0.4,
                     h - 0.02 + 0.075 * sin(pi / 2 * min(1, v * 1.4)),
-                    0.93 + d / 2 * k * np.sign(q) * abs(q) ** 0.4,
+                    1.283 - 0.52 * d + d / 2 * k * np.sign(q) * abs(q) ** 0.4,
                 )
 
             surface("black", dome, 40, 7, "Bin lid", close_u=True, sharp=50)
-    pillow("paper", (0.19, 0.57, 0.93), 0.24, 0.25, 0.10, 33, step=0.02, pitch=-pi / 2)
+    pillow("paper", (0.19, 0.57, 1.143), 0.24, 0.25, 0.10, 33, step=0.02, pitch=-pi / 2)
 
     # A paper bag for the recycling, slightly slumped.
     def bag(u, v):
@@ -2657,9 +2761,9 @@ def lived_in():
         c, q = cos(a), sin(a)
         crease = 0.006 * sin(9 * a + 6 * v) + 0.004 * sin(23 * v + 3 * a)
         return (
-            -0.62 + (0.135 + crease) * np.sign(c) * abs(c) ** 0.25 + 0.02 * v * v,
+            -0.56 + (0.135 + crease) * np.sign(c) * abs(c) ** 0.25 + 0.02 * v * v,
             0.40 * v,
-            0.98 + (0.085 + crease) * np.sign(q) * abs(q) ** 0.25,
+            1.19 + (0.085 + crease) * np.sign(q) * abs(q) ** 0.25,
         )
 
     surface("kraft", bag, 48, 16, "Bag", close_u=True, sharp=35)
@@ -2706,7 +2810,7 @@ def lived_in():
     pillow("kraft", (1.92, 1.79, 3.5), 0.30, 0.16, 0.13, 35, step=0.018, pitch=-pi / 2)
     box("red", (2.18, 1.80, 3.55), (0.17, 0.15, 0.2), 0.003)
     # Dish rack, soap and a sponge by the sink.
-    with at(0.02, 0.94, 1.83):
+    with at(0.0, 0.9275, 1.83):
         for i in range(9):
             tube(
                 "cable",
@@ -2719,6 +2823,20 @@ def lived_in():
                 5,
                 1,
             )
+        for x_ in (-0.18, 0.18):
+            tube(
+                "cable",
+                [
+                    (x_, 0.012, -0.14),
+                    (x_, 0.1, -0.15),
+                    (x_, 0.1, 0.16),
+                    (x_, 0.012, 0.14),
+                ],
+                0.0025,
+                5,
+                1,
+            )
+        tube("cable", [(-0.18, 0.1, -0.15), (0.18, 0.1, -0.15)], 0.0025, 5, 1)
         for z_ in (-0.14, 0.16):
             tube(
                 "cable",
@@ -2742,22 +2860,14 @@ def lived_in():
     )
     box("yellow", (0.42, 0.95, 1.585), (0.1, 0.028, 0.066), 0.006, 2)
     box("mat", (0.6, 0.008, 2.92), (0.98, 0.016, 0.46), 0.007, 2)
-    # Patterned mat by the bedroom door.
-    r = np.random.default_rng(77)
-    for i in range(6):
-        for j in range(4):
-            box(
-                ["kraft", "terracotta", "birch", "elm"][int(r.integers(0, 4))],
-                (2.02 + i * 0.2 + 0.1 * (j % 2), 0.005, 0.18 + j * 0.24),
-                (0.2, 0.01, 0.24),
-                0.002,
-            )
 
 
 def lighting_rails():
     """Aluminium channels behind the opal covers in installation.js."""
     for x in (-2.78, -3.04, -3.3, -3.56, -3.82, -4.08, -4.34, -4.6):
         box("aluminium", (x, 1.73, 1.654), (0.026, 1.0, 0.026), 0.003, name="Rail")
+        for y in (1.42, 2.04):
+            box("aluminium", (x, y, 1.673), (0.02, 0.05, 0.016), 0.002)
         for y in (1.2325, 2.2275):
             box("aluminium", (x, y, 1.643), (0.026, 0.006, 0.048), 0.002, name="Rail")
     for a, b in ((-4.55, -3.71), (-2.87, -1.99)):
@@ -2792,6 +2902,7 @@ for build in (
     slider,
     air_conditioner,
     rug,
+    dining_rug,
     skirting,
     interior_doors,
     cabinets,

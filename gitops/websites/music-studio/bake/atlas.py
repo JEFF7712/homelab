@@ -63,16 +63,13 @@ for ob in list(scene.objects):
         blocks.append(
             [round(float(t), 3) for t in (lo[0], lo[2], -hi[1], hi[0], hi[2], -lo[1])]
         )
-    if name == "Welt":
+    if name in ("Welt", "Fringe"):
         welts.append(new)
     elif "glass" in finishes[finish]:
         glass.append(new)
     elif name in SEWN:
         sewn.append(new)
-    elif (
-        name in ("Leaf", "Stem", "Fringe", "Coil", "Cord")
-        or float(np.linalg.norm(size)) < 0.13
-    ):
+    elif name in ("Leaf", "Stem", "Coil", "Cord") or float(np.linalg.norm(size)) < 0.13:
         small.append(new)
     else:
         large.append(new)
@@ -157,11 +154,11 @@ print("unwrapped", uv.min(0), uv.max(0), flush=True)
 uv = uv / uv.max(0) * np.array([1, 1 - STRIP]) + np.array([0, STRIP])
 layer.foreach_set("uv", uv.astype("f4").ravel())
 room = join([body, *small], "Furniture")
-# A 3 mm cord is thinner than a texel. It borrows the light of the cushion it
-# is sewn to, and stays out of the bake target.
+# Piping and fringe are thinner than a texel. They borrow the light of the
+# cloth they are sewn to, and stays out of the bake target.
 cord = join(welts, "Welt")
 host = room.data
-cloth = {i for i, m in enumerate(host.materials) if m.name in ("teal", "grey")}
+cloth = {i for i, m in enumerate(host.materials) if m.name in ("teal", "grey", "throw")}
 lit = host.uv_layers["light"].data
 near = [poly for poly in host.polygons if poly.material_index in cloth]
 tree = KDTree(len(near))

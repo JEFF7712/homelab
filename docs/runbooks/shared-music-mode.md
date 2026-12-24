@@ -1384,7 +1384,7 @@ The scripts live in `gitops/websites/music-studio/bake`:
 | `preview.py` | Cycles stills for checking shapes. |
 | `atlas.py` | One light atlas for the furnishings, and `room.mesh.gz`. |
 | `light.py` | The traced layers, in `$work/light`. Skips layers that exist. |
-| `photos.py` | The rug, laminate, velour, chenille and zebra wood, cut from the room's own photos. |
+| `photos.py` | Both rugs, the laminate, velour, chenille and zebra wood, cut from the room's own photos. |
 | `view.py` | The neighbourhood outside by day and by night: bare trees, houses and distant blocks modelled and rendered in Blender. It resembles the real view without showing where the flat is. |
 | `maps.mjs`, `draw.js` | The other finish maps, from Poly Haven scans (CC0) and drawings made here. |
 | `pack.py` | `assets/room.zip`, the one file the page downloads. |

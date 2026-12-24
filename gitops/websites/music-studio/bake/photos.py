@@ -102,6 +102,14 @@ def seamless(a, over, axis):
     return tile if axis else tile.swapaxes(0, 1)
 
 
+def join(a, b, over):
+    """Lay b against the right edge of a, along the least visible cut."""
+    both = np.concatenate([b, a], 1)
+    # `seamless` laps the end of its input over the start.
+    lapped = seamless(both, over, 1)
+    return np.concatenate([lapped[:, b.shape[1] :], lapped[:, : b.shape[1]]], 1)
+
+
 def tile(a, over=0.18):
     a = seamless(a, int(a.shape[1] * over), 1)
     return seamless(a, int(a.shape[0] * over), 0)
@@ -175,6 +183,47 @@ def rug():
     a = a * (1 - bind) + np.array([52, 38, 30]) * bind
     mid = a.mean((0, 1))
     save("rug", mid + (a - mid) * 1.18, 52)
+
+
+def bricks():
+    """The dining rug. Half of it shows; lay flipped copies to complete it."""
+    plane = Plane(
+        [[(650, 4868), (1400, 4765), (2130, 4635)], [(1230, 5600), (2420, 5400)]],
+        [
+            [(2520, 4222), (2750, 4490), (2985, 4762)],
+            [(2130, 4635), (2420, 5400), (2690, 6020)],
+        ],
+        (1.9, 0.8, -0.8),
+    )
+    scale = 2585.08
+    corner = np.array([0.94503, -0.45215])
+    flat = plane.cut(
+        photo(9018), corner, corner + np.array([1500, 1368]) / scale, 1500, 1368
+    )
+    # Square up the weave, which hangs a little askew in the photo.
+    source = np.array([[560, 32], [1475, 8], [1470, 1172], [560, 1300]], "f4")
+    target = np.array([[0, 0], [530, 0], [530, 705], [0, 705]], "f4")
+    patch = cv2.warpPerspective(
+        flat,
+        cv2.getPerspectiveTransform(source, target),
+        (530, 705),
+        flags=cv2.INTER_AREA,
+    )
+    patch = flatten(patch, 190, 0.85)
+    lap = 90
+    rows = []
+    for j in range(3):
+        row = None
+        for i in range(3):
+            piece = patch[:: 1 - 2 * ((i + j) % 2), :: 1 - 2 * (j % 2 ^ (i == 1))]
+            row = piece if row is None else join(row, piece, lap)
+        rows.append(row)
+    whole = rows[0]
+    for row in rows[1:]:
+        whole = join(whole.swapaxes(0, 1), row.swapaxes(0, 1), lap).swapaxes(0, 1)
+    # Long side along u.
+    whole = resize(whole[:1830, :1220], 1024, 1536).swapaxes(0, 1)
+    save("bricks", whole, 56)
 
 
 def laminate():
@@ -297,6 +346,6 @@ def wood():
     save("zebra", resize(a, 1024, 768), 62)
 
 
-for make in (rug, laminate, cloth, wood):
+for make in (rug, bricks, laminate, cloth, wood):
     if not only or make.__name__ in only:
         make()
