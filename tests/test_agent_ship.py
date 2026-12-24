@@ -219,14 +219,14 @@ class ShipOperatorTest(unittest.TestCase):
             patch.object(ship.time, "sleep"),
             self.assertRaisesRegex(ShipError, "following deployment"),
         ):
-            number = shipper.approved(10, "provision-darkbit-publisher")
+            number = shipper.approved(10, "cloudflare-apply")
             shipper.woodpecker.pipeline(number)
         shipper.woodpecker.deploy.assert_not_called()
         shipper.woodpecker.pipeline.assert_called_once_with(77)
         method, url, headers, body = http.call_args_list[0].args
         self.assertEqual((method, url), ("POST", f"{ship.APPROVALS}/api/requests"))
         self.assertEqual(headers, {"Authorization": "Bearer agent"})
-        self.assertEqual(body["operation"], "provision-darkbit-publisher")
+        self.assertEqual(body["operation"], "cloudflare-apply")
         self.assertEqual(body["parent"], 10)
         self.assertEqual(body["evidence"], [41])
 
@@ -242,7 +242,7 @@ class ShipOperatorTest(unittest.TestCase):
             patch.object(ship, "http", side_effect=responses),
             self.assertRaisesRegex(ShipError, ship.SUPERSEDED),
         ):
-            shipper.approved(10, "provision-darkbit-publisher")
+            shipper.approved(10, "cloudflare-apply")
 
     def test_declined_approvals_stop_the_ship(self) -> None:
         shipper = self.approval_shipper()
@@ -256,7 +256,7 @@ class ShipOperatorTest(unittest.TestCase):
             patch.object(ship, "http", side_effect=responses),
             self.assertRaisesRegex(ShipError, "declined on the approvals dashboard"),
         ):
-            shipper.approved(10, "provision-darkbit-publisher")
+            shipper.approved(10, "cloudflare-apply")
         shipper.woodpecker.pipeline.assert_not_called()
 
     def finished(self, shipper, status: str, log: str) -> list[str]:
@@ -305,9 +305,14 @@ class ShipOperatorTest(unittest.TestCase):
         with (
             patch.dict("os.environ", {"WOODPECKER_OPERATOR_TOKEN": "t"}),
             patch.object(ship, "Woodpecker", return_value=operator),
+            # Every current mutation is agent-granted, so use a catalog entry
+            # without the grant.
+            patch.object(
+                ship.Path, "read_text", return_value='{"held": {"mutation": true}}'
+            ),
             self.assertRaisesRegex(ShipError, "operator deployed"),
         ):
-            shipper.run_operation(10, "provision-darkbit-publisher")
+            shipper.run_operation(10, "held")
         shipper.woodpecker.deploy.assert_not_called()
 
     GRANT = "d" * 64

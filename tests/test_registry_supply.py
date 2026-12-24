@@ -28,7 +28,6 @@ from scripts.registry.core import (
     ImageReference,
     OciClient,
     RegistryError,
-    SemVer,
     SmokeUnverifiable,
     access_control_users,
     audit_cves,
@@ -39,20 +38,16 @@ from scripts.registry.core import (
     copy_plan,
     destination_repository,
     discover_inventory,
-    discover_upstream_updates,
     filter_transient_observed_errors,
-    find_upstream_update_candidates,
     image_kind,
     load_lock,
     parse_htpasswd,
-    parse_semver,
     promote_first_party_lock,
     reconcile_retention,
     render_access_control,
     render_node_config,
     resolve_inventory,
     rewrite_consumer_digests,
-    rewrite_observed_digests,
     scan_images,
     select_promotion_candidate,
     smoke_test_image,
@@ -2866,52 +2861,6 @@ class PromoteFirstPartyTests(unittest.TestCase):
             )
         )
 
-    def test_rewrites_explained_observations(self) -> None:
-        old_digest = "sha256:" + "a" * 64
-        new_digest = "sha256:" + "b" * 64
-        other = "registry.rupan.dev/apps/other@sha256:" + "c" * 64
-        with tempfile.TemporaryDirectory() as directory:
-            root = pathlib.Path(directory)
-            observed = root / "registry/observed-images.json"
-            observed.parent.mkdir(parents=True)
-            observed.write_text(
-                json.dumps(
-                    {
-                        "images": [
-                            {
-                                "consumers": ["rupan-dev/website-deploy-xxx/web"],
-                                "reference": f"registry.rupan.dev/apps/rupan-dev@{old_digest}",
-                            },
-                            {"consumers": ["other/app/web"], "reference": other},
-                        ]
-                    }
-                ),
-                encoding="utf-8",
-            )
-            count = rewrite_observed_digests(
-                root,
-                destination_registry="registry.rupan.dev",
-                destination_repository="apps/rupan-dev",
-                previous_digest=old_digest,
-                digest=new_digest,
-            )
-            self.assertEqual(count, 1)
-            text = observed.read_text(encoding="utf-8")
-            self.assertIn(f"registry.rupan.dev/apps/rupan-dev@{new_digest}", text)
-            self.assertNotIn(old_digest, text)
-            self.assertIn(other, text)
-
-    def test_observed_rewrite_tolerates_missing_file(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            count = rewrite_observed_digests(
-                pathlib.Path(directory),
-                destination_registry="registry.rupan.dev",
-                destination_repository="apps/rupan-dev",
-                previous_digest="sha256:" + "a" * 64,
-                digest="sha256:" + "b" * 64,
-            )
-            self.assertEqual(count, 0)
-
     def test_only_filter_limits_records(self) -> None:
         raw = manifest()
         lock = first_party_lock(raw)
@@ -3024,209 +2973,6 @@ class PromoteFirstPartyTests(unittest.TestCase):
                     previous_digest="sha256:" + "a" * 64,
                     digest="sha256:" + "b" * 64,
                 )
-
-
-class SemVerTests(unittest.TestCase):
-    def test_parse_semver_standard_and_prefixed(self) -> None:
-        v1 = parse_semver("v1.2.3")
-        self.assertIsNotNone(v1)
-        assert v1 is not None
-        self.assertIsInstance(v1, SemVer)
-        self.assertEqual((v1.major, v1.minor, v1.patch), (1, 2, 3))
-        self.assertEqual(v1.prefix, "v")
-        self.assertIsNone(v1.flavor)
-        self.assertIsNone(v1.prerelease)
-
-        v2 = parse_semver("1.36.2")
-        self.assertIsNotNone(v2)
-        assert v2 is not None
-        self.assertEqual((v2.major, v2.minor, v2.patch), (1, 36, 2))
-        self.assertEqual(v2.prefix, "")
-
-    def test_parse_semver_flavors_and_two_part_versions(self) -> None:
-        v_alpine = parse_semver("1.27-alpine")
-        self.assertIsNotNone(v_alpine)
-        assert v_alpine is not None
-        self.assertEqual((v_alpine.major, v_alpine.minor, v_alpine.patch), (1, 27, 0))
-        self.assertEqual(v_alpine.flavor, "alpine")
-
-        v_major_only = parse_semver("14-alpine")
-        self.assertIsNotNone(v_major_only)
-        assert v_major_only is not None
-        self.assertEqual(
-            (v_major_only.major, v_major_only.minor, v_major_only.patch), (14, 0, 0)
-        )
-        self.assertEqual(v_major_only.flavor, "alpine")
-
-        v_distroless = parse_semver("v3.12.0-distroless")
-        self.assertIsNotNone(v_distroless)
-        assert v_distroless is not None
-        self.assertEqual(v_distroless.flavor, "distroless")
-        self.assertEqual(v_distroless.prefix, "v")
-
-        v_full = parse_semver("42.70.2-full")
-        self.assertIsNotNone(v_full)
-        assert v_full is not None
-        self.assertEqual(v_full.flavor, "full")
-
-        v_sec = parse_semver("13.0.1-security-01")
-        self.assertIsNotNone(v_sec)
-        assert v_sec is not None
-        self.assertIsNone(v_sec.flavor)
-        self.assertEqual(v_sec.revision_type, "security")
-        self.assertEqual(v_sec.revision_value, 1)
-
-        v_build = parse_semver("v0.13.3-build20260727")
-        self.assertIsNotNone(v_build)
-        assert v_build is not None
-        self.assertIsNone(v_build.flavor)
-        self.assertEqual(v_build.revision_type, "build")
-        self.assertEqual(v_build.revision_value, 20260727)
-
-    def test_parse_semver_prereleases(self) -> None:
-        v_rc = parse_semver("v1.2.3-rc1")
-        self.assertIsNotNone(v_rc)
-        assert v_rc is not None
-        self.assertEqual(v_rc.prerelease, "rc1")
-        self.assertIsNone(v_rc.flavor)
-
-        v_rc_dot = parse_semver("v1.2.3-rc.1")
-        self.assertIsNotNone(v_rc_dot)
-        assert v_rc_dot is not None
-        self.assertEqual(v_rc_dot.prerelease, "rc.1")
-
-        v_combo = parse_semver("v1.2.3-alpine-rc1")
-        self.assertIsNotNone(v_combo)
-        assert v_combo is not None
-        self.assertEqual(v_combo.flavor, "alpine")
-        self.assertEqual(v_combo.prerelease, "rc1")
-
-    def test_parse_semver_unparseable_tags(self) -> None:
-        self.assertIsNone(parse_semver("latest"))
-        self.assertIsNone(parse_semver("gpu"))
-        self.assertIsNone(parse_semver("retention-deployed-44ef4942e171939b"))
-        self.assertIsNone(parse_semver(""))
-        self.assertIsNone(parse_semver(None))
-
-    def test_semver_comparison_and_flavor_compatibility(self) -> None:
-        v1 = parse_semver("1.2.3")
-        v2 = parse_semver("1.2.4")
-        v3 = parse_semver("1.3.0")
-        v4 = parse_semver("2.0.0")
-        v_rc = parse_semver("1.2.3-rc1")
-        v_alp = parse_semver("1.2.3-alpine")
-        v_alp2 = parse_semver("1.2.4-alpine")
-
-        assert v1 is not None and v2 is not None and v3 is not None and v4 is not None
-        assert v_rc is not None and v_alp is not None and v_alp2 is not None
-
-        self.assertTrue(v1 < v2 < v3 < v4)
-        self.assertTrue(v_rc < v1)
-        self.assertTrue(v1.is_compatible_flavor(v2))
-        self.assertFalse(v1.is_compatible_flavor(v_alp))
-        self.assertTrue(v_alp.is_compatible_flavor(v_alp2))
-
-
-class UpstreamDiscoveryTests(unittest.TestCase):
-    def test_find_upstream_update_candidates_patch_minor_major(self) -> None:
-        tags = [
-            "1.36.0",
-            "1.36.1",
-            "1.36.2",
-            "1.36.3",
-            "1.37.0",
-            "1.37.1",
-            "2.0.0",
-            "2.0.1-rc1",
-            "1.37.0-alpine",
-            "latest",
-        ]
-        res = find_upstream_update_candidates(tags, "1.36.2", constraint="minor")
-        self.assertTrue(res["parseable"])
-        self.assertEqual(res["latest_patch"], "1.36.3")
-        self.assertEqual(res["latest_minor"], "1.37.1")
-        self.assertEqual(res["latest_major"], "2.0.0")
-        self.assertEqual(res["selected_candidate"], "1.37.1")
-
-        # Constraint patch only
-        res_patch = find_upstream_update_candidates(tags, "1.36.2", constraint="patch")
-        self.assertEqual(res_patch["selected_candidate"], "1.36.3")
-
-        # Constraint major
-        res_major = find_upstream_update_candidates(tags, "1.36.2", constraint="major")
-        self.assertEqual(res_major["selected_candidate"], "2.0.0")
-
-    def test_find_upstream_update_candidates_preserves_flavor(self) -> None:
-        tags = ["1.27-alpine", "1.28-alpine", "1.28-debian", "1.29"]
-        res = find_upstream_update_candidates(tags, "1.27-alpine", constraint="minor")
-        self.assertEqual(res["flavor"], "alpine")
-        self.assertEqual(res["latest_minor"], "1.28-alpine")
-        self.assertEqual(res["selected_candidate"], "1.28-alpine")
-
-    def test_find_upstream_update_candidates_fallback_to_patch(self) -> None:
-        tags = ["1.2.0", "1.2.1"]
-        res = find_upstream_update_candidates(tags, "1.2.0", constraint="minor")
-        self.assertEqual(res["latest_patch"], "1.2.1")
-        self.assertIsNone(res["latest_minor"])
-        self.assertEqual(res["selected_candidate"], "1.2.1")
-
-    def test_find_upstream_update_candidates_unparseable(self) -> None:
-        res = find_upstream_update_candidates(["latest", "v1.0.0"], "latest")
-        self.assertFalse(res["parseable"])
-        self.assertIsNone(res["selected_candidate"])
-
-    def test_discover_upstream_updates_report(self) -> None:
-        lock = {
-            "destination_registry": "registry.rupan.dev",
-            "images": [
-                {
-                    "destination_repository": "upstream/docker.io/alpine/k8s",
-                    "digest": "sha256:" + "a" * 64,
-                    "kind": "upstream",
-                    "source": {
-                        "registry": "docker.io",
-                        "repository": "alpine/k8s",
-                        "tag": "1.36.2",
-                    },
-                },
-                {
-                    "destination_repository": "upstream/docker.io/flannel/flannel",
-                    "digest": "sha256:" + "b" * 64,
-                    "kind": "upstream",
-                    "source": {
-                        "registry": "docker.io",
-                        "repository": "flannel/flannel",
-                        "tag": "v0.25.0",
-                    },
-                },
-            ],
-        }
-        client = OciClient()
-        client.inspect_tool = "skopeo"
-
-        def mock_list_tags(repo: str, *, destination: bool = False) -> list[str]:
-            if "alpine/k8s" in repo:
-                return ["1.36.2", "1.36.3", "1.37.0"]
-            if "flannel" in repo:
-                return ["v0.25.0"]
-            return []
-
-        with patch.object(client, "list_tags", side_effect=mock_list_tags):
-            report = discover_upstream_updates(client, lock, constraint="minor")
-
-        self.assertEqual(report["status"], "ok")
-        self.assertEqual(report["automerge_policy"], "manual-review-required")
-        self.assertEqual(report["summary"]["total_upstream_images"], 2)
-        self.assertEqual(report["summary"]["updates_available"], 1)
-        self.assertEqual(report["summary"]["up_to_date"], 1)
-
-        update = report["updates"][0]
-        self.assertEqual(
-            update["destination_repository"], "upstream/docker.io/alpine/k8s"
-        )
-        self.assertEqual(update["selected_candidate"], "1.37.0")
-        self.assertFalse(update["automerge_permitted"])
-        self.assertTrue(update["requires_manual_review"])
 
 
 class CveAuditTests(unittest.TestCase):
@@ -3488,39 +3234,6 @@ class ScanImagesTests(unittest.TestCase):
 
 
 class RegistryCliUpstreamAndCveTests(unittest.TestCase):
-    def test_cli_discover_upstream(self) -> None:
-        with tempfile.TemporaryDirectory() as temp_dir:
-            temp_path = pathlib.Path(temp_dir)
-            lock_path = temp_path / "images.lock.json"
-            report_path = temp_path / "discovery-report.json"
-            raw = manifest()
-            lock_obj = valid_lock(raw)
-            lock_obj["images"][0]["destination_repository"] = (
-                "upstream/docker.io/library/demo"
-            )
-            lock_obj["images"][0]["source"]["tag"] = "1.0.0"
-            lock_obj["images"][0]["source"]["reference"] = (
-                f"docker.io/library/demo:1.0.0@{digest(raw)}"
-            )
-            lock_path.write_text(json.dumps(lock_obj), encoding="utf-8")
-
-            with patch.object(OciClient, "list_tags", return_value=["1.0.0", "1.0.1"]):
-                code = main(
-                    [
-                        "discover-upstream",
-                        "--lock",
-                        str(lock_path),
-                        "--report",
-                        str(report_path),
-                        "--no-cache",
-                    ]
-                )
-            self.assertEqual(code, 0)
-            self.assertTrue(report_path.is_file())
-            data = json.loads(report_path.read_text(encoding="utf-8"))
-            self.assertEqual(data["status"], "ok")
-            self.assertEqual(data["updates"][0]["selected_candidate"], "1.0.1")
-
     def test_cli_audit_cves_clean_and_indeterminate(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             temp_path = pathlib.Path(temp_dir)
@@ -3732,28 +3445,6 @@ class RegistryReviewRegressionTests(unittest.TestCase):
         self.assertEqual(report["images"][0]["cves"][0]["id"], "CVE-2026-0001")
         self.assertEqual(report["images"][0]["cves"][0]["package"], "libssl")
 
-    def test_p2_numeric_prerelease_ordering(self) -> None:
-        v_rc2 = parse_semver("1.0.0-rc.2")
-        v_rc10 = parse_semver("1.0.0-rc.10")
-        assert v_rc2 is not None and v_rc10 is not None
-        self.assertTrue(v_rc2 < v_rc10)
-
-        candidates = find_upstream_update_candidates(["1.0.0-rc.10"], "1.0.0-rc.2")
-        self.assertEqual(candidates["selected_candidate"], "1.0.0-rc.10")
-
-    def test_p2_release_revisions_separate_from_distro_flavors(self) -> None:
-        # Build revisions
-        res_build = find_upstream_update_candidates(
-            ["v0.13.4-build20260930"], "v0.13.3-build20260727"
-        )
-        self.assertEqual(res_build["selected_candidate"], "v0.13.4-build20260930")
-
-        # Security revisions
-        res_sec = find_upstream_update_candidates(
-            ["13.0.1-security-02", "13.0.2-security-02"], "13.0.1-security-01"
-        )
-        self.assertEqual(res_sec["selected_candidate"], "13.0.2-security-02")
-
     def test_p1_unbound_scan_without_digest_cannot_establish_success(self) -> None:
         digest_val = "sha256:" + "a" * 64
         lock = {
@@ -3934,20 +3625,6 @@ class RegistryReviewRegressionTests(unittest.TestCase):
         self.assertEqual(diff_outage["images"][0]["digest"], digest_b)
         self.assertEqual(diff_outage["images"][0]["cves"], [])
         self.assertEqual(diff_outage["summary"]["total_cves"], 0)
-
-    def test_p2_semver_item_11_compliance(self) -> None:
-        # rc.2 < rc.10 (numeric identifier comparison)
-        self.assertTrue(parse_semver("1.0.0-rc.2") < parse_semver("1.0.0-rc.10"))
-        # rc.1.2 < rc.1.3 (compound dot sequence)
-        self.assertTrue(parse_semver("1.0.0-rc.1.2") < parse_semver("1.0.0-rc.1.3"))
-        cand_compound = find_upstream_update_candidates(
-            ["1.0.0-rc.1.3"], "1.0.0-rc.1.2"
-        )
-        self.assertEqual(cand_compound["selected_candidate"], "1.0.0-rc.1.3")
-        # rc10 < rc2 (ASCII lexical comparison for identifiers containing letters)
-        self.assertTrue(parse_semver("1.0.0-rc10") < parse_semver("1.0.0-rc2"))
-        cand_nondotted = find_upstream_update_candidates(["1.0.0-rc10"], "1.0.0-rc2")
-        self.assertIsNone(cand_nondotted["selected_candidate"])
 
     def test_p1_trivy_null_vulnerabilities_and_missing_target_rejected(self) -> None:
         digest_val = "sha256:" + "a" * 64
