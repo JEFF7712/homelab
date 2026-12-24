@@ -471,7 +471,7 @@ const outdoors = `
     float bearing=degrees(atan(ray.x,-ray.z)),up=degrees(asin(clamp(ray.y,-1.,1.)));
     vec2 uv=vec2((bearing+190.)/270.,(up+38.)/70.);
     vec3 noon=texture2D(viewDay,uv).rgb,dark=texture2D(viewNight,uv).rgb;
-    return mix(dark*.05,noon*.075,day);
+    return mix(dark*.03,noon*.075,day);
   }`;
 
 export async function glazing(renderer, scene, scan, files, shared) {
@@ -522,7 +522,7 @@ export async function glazing(renderer, scene, scan, files, shared) {
       float cosine=clamp(normalize(eye).z,0.,1.);
       float f=.035+.965*pow(1.-cosine,5.);
       vec3 panel=mix(unsquash(textureLod(tDiffuse,uv,1.6).rgb),unsquash(textureLod(tDiffuse,uv,4.).rgb),.35);
-      gl_FragColor=vec4(squash(vec3(.00008)+f*panel*live),1.);
+      gl_FragColor=vec4(squash(vec3(.00002)+f*panel*live),1.);
     }`,
   );
   tv.rotation.y = Math.PI / 2;

@@ -35,5 +35,10 @@ resources:
   - assets-20.yaml
   - assets-21.yaml
   - assets-22.yaml
+  - assets-23.yaml
+  - assets-24.yaml
+  - assets-25.yaml
+  - assets-26.yaml
+  - assets-27.yaml
   - room.yaml
   - room-show.yaml

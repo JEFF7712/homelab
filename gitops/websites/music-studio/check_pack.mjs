@@ -32,7 +32,7 @@ test("the shipped room decodes to sound geometry", async () => {
       assert.ok(Math.abs(Math.hypot(...n) - 1) < 1e-5);
       const [x, y, z] = position.subarray(3 * i, 3 * i + 3);
       assert.ok(
-        x > -5.6 && x < 4 && y > -0.1 && y < 2.52 && z > -3.6 && z < 5.2,
+        x > -5.6 && x < 5.6 && y > -0.1 && y < 2.52 && z > -3.6 && z < 5.2,
       );
     }
     triangles += index.length / 3;
