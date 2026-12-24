@@ -203,6 +203,46 @@ class TestRun(unittest.TestCase):
             [("PUT", "/api/v1/album/monitor", {"albumIds": [2], "monitored": False})],
         )
 
+    def test_redundant_albums_batched_across_artists(self):
+        catalog = {
+            "artist": [{"id": 1, "artistName": "A"}, {"id": 2, "artistName": "B"}],
+            "album": [album(1, files=1), album(2)],
+            "track": [track(1, "r1", has_file=True), track(2, "r1")],
+        }
+        rc, calls = self.run_hygiene(
+            {"records": [], "totalRecords": 0}, catalog=catalog
+        )
+        self.assertEqual(rc, 0)
+        puts = [c for c in calls if c[0] == "PUT"]
+        self.assertEqual(len(puts), 1)
+        self.assertEqual(puts[0][2]["albumIds"], [2, 2])
+
+    def test_catalog_timeout_skips_artist_and_fails_run(self):
+        calls = []
+
+        def fake_api(method, base, api_key, path, body=None, timeout=None):
+            calls.append((method, path))
+            if path.startswith("/api/v1/queue"):
+                return 200, {"records": [], "totalRecords": 0}
+            if path == "/api/v1/artist":
+                return 200, [{"id": 1}, {"id": 2}]
+            if path.startswith("/api/v1/album?artistId=1"):
+                raise MOD["ApiError"]("timed out")
+            if path.startswith("/api/v1/album"):
+                return 200, [album(1, files=1), album(2)]
+            if path.startswith("/api/v1/track"):
+                return 200, [track(1, "r1", has_file=True), track(2, "r1")]
+            return 202, {}
+
+        saved_api = MOD["api"]
+        MOD["api"] = fake_api
+        try:
+            problems = MOD["unmonitor_redundant"]("http://lidarr", "k")
+        finally:
+            MOD["api"] = saved_api
+        self.assertEqual(problems, ["timed out"])
+        self.assertIn(("PUT", "/api/v1/album/monitor"), calls)
+
     def test_fetch_queue_requests_unknown_artists(self):
         calls = []
 

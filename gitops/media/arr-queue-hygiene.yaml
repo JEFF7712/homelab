@@ -31,14 +31,19 @@ metadata:
 spec:
   schedule: "15 6 * * *"
   timeZone: America/Chicago
+  concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 1
   failedJobsHistoryLimit: 3
   jobTemplate:
     spec:
+      # The catalog pass takes ~1.5 h; a failure waits for the next night
+      # instead of rerunning the whole pass.
+      backoffLimit: 0
+      activeDeadlineSeconds: 14400
       template:
         spec:
           automountServiceAccountToken: false
-          restartPolicy: OnFailure
+          restartPolicy: Never
           securityContext:
             seccompProfile:
               type: RuntimeDefault
