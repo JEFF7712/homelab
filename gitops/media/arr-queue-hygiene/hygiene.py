@@ -12,7 +12,8 @@ import urllib.request
 from typing import Any
 
 TIMEOUT = 15
-# Per-artist album/track listings of large catalogs take minutes.
+# Per-artist album/track listings of large catalogs take minutes, and a
+# Lidarr catching up on scheduled work answers even the queue slowly.
 CATALOG_TIMEOUT = 600
 MONITOR_BATCH = 500
 PAGE_SIZE = 200
@@ -143,6 +144,7 @@ def fetch_queue(base: str, api_key: str) -> list:
             base,
             api_key,
             f"/api/v1/queue?includeUnknownArtistItems=true&page={page}&pageSize={PAGE_SIZE}",
+            timeout=CATALOG_TIMEOUT,
         )
         if status != 200 or not isinstance(payload, dict):
             raise ApiError(f"GET queue page {page} -> HTTP{status}")
@@ -375,8 +377,15 @@ def run() -> int:
         retention = int(os.environ.get("RETENTION_DAYS", "3"))
         base = f"http://{LIDARR_HOST}"
         now = datetime.datetime.now(datetime.UTC)
-        problems.extend(purge_queue(base, api_key, now, retention))
-        problems.extend(unmonitor_redundant(base, api_key))
+        # Independent passes: a busy Lidarr failing one must not skip the other.
+        for step in (
+            lambda: purge_queue(base, api_key, now, retention),
+            lambda: unmonitor_redundant(base, api_key),
+        ):
+            try:
+                problems.extend(step())
+            except ApiError as e:
+                problems.append(str(e))
     except ApiError as e:
         problems.append(str(e))
     except ValueError as e:
