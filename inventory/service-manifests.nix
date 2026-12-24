@@ -9,6 +9,11 @@ let
       address = hosts.homelab-04.address;
       port = 8000;
     };
+    # Scrutiny drive-health hub (flake/modules/scrutiny.nix).
+    scrutiny = {
+      address = hosts.homelab-01.address;
+      port = 8080;
+    };
     approvals = {
       address = hosts.homelab-04.address;
       port = 8020;

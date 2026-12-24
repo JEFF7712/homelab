@@ -1,0 +1,79 @@
+# The server forces SQLite WAL mode, which needs shared memory that NFS does
+# not provide, so the database lives on homelab-01's local NVMe. backup.yaml
+# copies a checked snapshot to the shared NFS dump directory every night,
+# where the restic jobs pick it up. Never pruned: deleting the claim deletes
+# every account's synced history.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: atuin-data-01
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  capacity:
+    storage: 2Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: local-nvme
+  local:
+    path: /persist/atuin
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - homelab-01
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: data
+  namespace: atuin
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-nvme
+  resources:
+    requests:
+      storage: 2Gi
+  volumeName: atuin-data-01
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: atuin-db-dumps
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  capacity:
+    storage: 20Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ''
+  mountOptions:
+    - nfsvers=4.2
+  nfs:
+    server: 10.0.30.20
+    path: /tank/cluster/backups-db-dumps-pvc-dcd285d5-b584-4916-a11f-64959618ca8c
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: db-dumps
+  namespace: atuin
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  volumeName: atuin-db-dumps
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ''
+  resources:
+    requests:
+      storage: 20Gi
