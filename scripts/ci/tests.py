@@ -149,6 +149,36 @@ def _run_part(index: int) -> tuple[int, str, str, list[bytes], int, bool]:
     return index, log, errors.getvalue(), cases, result.testsRun, passed
 
 
+# Modules that take longest, started first: alphabetical order began the
+# website verifier last, and one worker ran it for 50 s while the rest idled.
+SLOW_MODULES = (
+    "test_verifier_websites",
+    "test_verifier_service",
+    "test_music_studio",
+    "test_projectctl_integrations",
+    "test_monero_module",
+    "test_offsite_backup",
+    "test_host_log_shipping",
+    "test_uptime_monitor",
+    "test_cloudflare_ingress_parity",
+    "test_nas_activation",
+    "test_orchestrator_slice",
+)
+
+
+def _module(part: unittest.TestCase | unittest.TestSuite) -> str:
+    while isinstance(part, unittest.TestSuite):
+        part = next(iter(part))
+    return type(part).__module__.removeprefix("tests.")
+
+
+def start_order(parts: list[unittest.TestCase | unittest.TestSuite]) -> list[int]:
+    """Part indexes with the slow modules first, otherwise as discovered."""
+    return sorted(
+        range(len(parts)), key=lambda index: _module(parts[index]) not in SLOW_MODULES
+    )
+
+
 def run_parallel(suite: unittest.TestSuite, jobs: int) -> tuple[list[ET.Element], bool]:
     """Run each top-level (per-module) suite in a pool of forked workers.
 
@@ -168,7 +198,7 @@ def run_parallel(suite: unittest.TestSuite, jobs: int) -> tuple[list[ET.Element]
     sys.stderr.flush()
     context = multiprocessing.get_context("fork")
     with ProcessPoolExecutor(max_workers=jobs, mp_context=context) as pool:
-        futures = [pool.submit(_run_part, index) for index in range(len(_PARTS))]
+        futures = [pool.submit(_run_part, index) for index in start_order(_PARTS)]
         for future in as_completed(futures):
             index, log, failed, cases, count, passed = future.result()
             sys.stderr.write(log)

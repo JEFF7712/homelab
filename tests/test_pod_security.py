@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import functools
 import pathlib
 import unittest
 
@@ -20,6 +21,7 @@ PRIVILEGED = {
 }
 
 
+@functools.cache
 def namespaces() -> dict[str, dict]:
     found: dict[str, dict] = {}
     for path in sorted((ROOT / "gitops").rglob("*.yaml")):

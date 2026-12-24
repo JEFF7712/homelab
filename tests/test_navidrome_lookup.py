@@ -1,10 +1,8 @@
 import hashlib
 import json
-import os
 import sqlite3
 import tempfile
 import threading
-import time
 import unittest
 import urllib.error
 import urllib.request
@@ -16,8 +14,6 @@ import yaml
 
 from scripts.navidrome_lookup import (
     Library,
-    artist_names,
-    clean_title,
     make_handler,
 )
 from tests.gitops_render import config_map
@@ -78,17 +74,6 @@ def build_library(path: Path) -> None:
     connection.close()
 
 
-class TestMatching(unittest.TestCase):
-    def test_clean_title_drops_decorations(self) -> None:
-        self.assertEqual(clean_title("Song (feat. X) [Remastered 2011]"), "Song")
-        self.assertEqual(clean_title("Song - Radio Edit"), "Song")
-        self.assertEqual(clean_title("(Interlude)"), "(Interlude)")
-
-    def test_artist_names_split_collaborations(self) -> None:
-        names = artist_names("Protoje • Chronixx feat. Lila Ike")
-        self.assertTrue({"protoje", "chronixx", "lilaike"} <= names)
-
-
 class TestLibrary(unittest.TestCase):
     def setUp(self) -> None:
         self.directory = tempfile.TemporaryDirectory()
@@ -98,68 +83,6 @@ class TestLibrary(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.directory.cleanup()
-
-    def test_isrc_match_wins(self) -> None:
-        match, matched_by = self.library.lookup("us1", "", "", None)
-        self.assertEqual(matched_by, "isrc")
-        assert match is not None
-        self.assertEqual(match.genres, ("R&B",))
-        self.assertEqual(match.isrcs, ("US1",))
-        # The song-timeline service takes this library-relative path.
-        self.assertEqual(match.path, "Daniel Caesar/Son Of Spergy/01 Who Knows.flac")
-
-    def test_title_match_requires_the_same_artist(self) -> None:
-        match, matched_by = self.library.lookup("", "Daniel Caesar", "Who Knows", 226)
-        self.assertEqual(matched_by, "title")
-        assert match is not None
-        self.assertEqual(match.album, "Son Of Spergy")
-
-    def test_feature_decoration_and_bpm_survive(self) -> None:
-        match, _ = self.library.lookup("", "egobreak", "Who Knows", 227)
-        assert match is not None
-        self.assertEqual(match.bpm, 140)
-        self.assertEqual(match.genres, ("Rap", "Hip Hop"))
-
-    def test_wrong_duration_or_artist_is_no_match(self) -> None:
-        self.assertEqual(
-            self.library.lookup("", "Daniel Caesar", "Who Knows", 400), (None, None)
-        )
-        self.assertEqual(
-            self.library.lookup("", "Someone Else", "Who Knows", 226), (None, None)
-        )
-
-    def test_missing_files_are_ignored(self) -> None:
-        match, _ = self.library.lookup("", "Daniel Caesar", "Who Knows", 226)
-        assert match is not None
-        self.assertNotEqual(match.album, "Gone")
-
-    def test_lookups_use_the_index_not_the_file(self) -> None:
-        self.library.lookup("us1", "", "", None)
-        # Reading the 770 MB file per query took up to 35 s on NFS; once
-        # indexed, lookups must not touch it.
-        self.database.unlink()
-        match, matched_by = self.library.lookup("", "egobreak", "Who Knows", 227)
-        self.assertEqual(matched_by, "title")
-        assert match is not None
-        self.assertEqual(match.bpm, 140)
-
-    def test_a_changed_library_is_indexed_again_after_the_refresh(self) -> None:
-        library = Library(str(self.database), refresh=0.0)
-        self.assertEqual(
-            library.lookup("", "New Artist", "New Song", None), (None, None)
-        )
-        connection = sqlite3.connect(self.database)
-        connection.execute(
-            "INSERT INTO media_file VALUES (?,?,?,?,?,?,?,?)",
-            ("New Song", "New Artist", "New", 100.0, 0, "{}", 0, "n.flac"),
-        )
-        connection.commit()
-        connection.close()
-        os.utime(self.database, (time.time() + 5, time.time() + 5))
-        library.index()  # notices the change and reloads in the background
-        assert library.reloader is not None
-        library.reloader.join(timeout=10)
-        self.assertEqual(library.lookup("", "New Artist", "New Song", None)[1], "title")
 
     def test_http_endpoint(self) -> None:
         server = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(self.library))

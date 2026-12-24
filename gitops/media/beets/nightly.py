@@ -17,6 +17,11 @@ import yaml
 MIN_FREE_BYTES = 800 * 10**9
 POLL_SECONDS = 60
 STOP_GRACE_SECONDS = 300
+# Quiet mode records the albums it skips, so a normal night examines only
+# new directories. Re-matching the ~4,150 skipped albums every night took
+# 9-15 hours of MusicBrainz lookups for about one new match a night
+# (2026-12-23); on this day of each month they are retried instead.
+RETRY_DAY = 1
 
 
 def counts(database: Path) -> dict[str, int]:
@@ -29,6 +34,37 @@ def counts(database: Path) -> dict[str, int]:
             name: connection.execute(f"SELECT COUNT(*) FROM {table}").fetchone()[0]
             for name, table in (("tracks", "items"), ("albums", "albums"))
         }
+
+
+def skipped_albums(log: Path, database: Path) -> list[str]:
+    """Skip-log entries whose albums exist and are still not imported.
+
+    An entry keeps the log's "; "-joined form, so beets retries a multi-disc
+    album as one album. Already imported albums are left out: re-importing
+    them without incremental state would match them a second time.
+    """
+    if not log.exists():
+        return []
+    imported: set[str] = set()
+    if database.exists():
+        with sqlite3.connect(
+            database.resolve().as_uri() + "?mode=ro", uri=True
+        ) as connection:
+            for (path,) in connection.execute("SELECT path FROM items"):
+                if isinstance(path, bytes):
+                    path = os.fsdecode(path)
+                imported.add(os.path.dirname(path))
+    entries: dict[str, None] = {}
+    # beets reads the retry file as UTF-8, so undecodable lines are dropped.
+    for line in log.read_text(errors="replace").splitlines():
+        if line.startswith("skip ") and "�" not in line:
+            entries[line.removeprefix("skip ")] = None
+    return [
+        entry
+        for entry in entries
+        if any(os.path.isdir(path) for path in entry.split("; "))
+        and not any(path in imported for path in entry.split("; "))
+    ]
 
 
 def free_bytes(path: Path) -> int:
@@ -73,7 +109,7 @@ def import_until_low_space(
         signal.signal(signal.SIGTERM, previous_sigterm)
 
 
-def run(config_path: Path, paths: list[str]) -> int:
+def run(config_path: Path, paths: list[str], today: int | None = None) -> int:
     config = yaml.safe_load(config_path.read_text())
     directory = Path(config["directory"])
     database = Path(config["library"])
@@ -81,22 +117,33 @@ def run(config_path: Path, paths: list[str]) -> int:
     database.parent.mkdir(parents=True, exist_ok=True)
     state.parent.mkdir(parents=True, exist_ok=True)
     before = counts(database)
-    print(json.dumps({"event": "beets_start", "before": before}), flush=True)
-    if free_bytes(directory) < MIN_FREE_BYTES:
+    command: list[str] | None = ["beet", "-c", str(config_path), "import", "--quiet"]
+    if not paths and (today or datetime.now().day) == RETRY_DAY:
+        mode = "retry_skipped"
+        retry = skipped_albums(Path(config["import"]["log"]), database)
+        retry_log = database.parent / "retry-skipped.log"
+        retry_log.write_text(
+            "".join(f"skip {entry}\n" for entry in retry), encoding="utf-8"
+        )
+        # beets refuses an import with no paths; nothing to retry is success.
+        command = (
+            command + ["--noincremental", "--from-logfile", str(retry_log)]
+            if retry
+            else None
+        )
+    else:
+        mode = "new_albums"
+        command += ["--resume", *(paths or [str(directory)])]
+    print(
+        json.dumps({"event": "beets_start", "mode": mode, "before": before}),
+        flush=True,
+    )
+    if command is None:
+        returncode, pause_reason = 0, None
+    elif free_bytes(directory) < MIN_FREE_BYTES:
         returncode, pause_reason = None, "paused_low_space"
     else:
-        returncode, pause_reason = import_until_low_space(
-            [
-                "beet",
-                "-c",
-                str(config_path),
-                "import",
-                "--resume",
-                "--quiet",
-                *(paths or [str(directory)]),
-            ],
-            directory,
-        )
+        returncode, pause_reason = import_until_low_space(command, directory)
     after = counts(database)
     if pause_reason:
         code, status = 0, pause_reason
@@ -107,6 +154,7 @@ def run(config_path: Path, paths: list[str]) -> int:
         "event": "beets_summary",
         "finished_at": datetime.now(UTC).isoformat(),
         "status": status,
+        "mode": mode,
         "before": before,
         "after": after,
         "added": {key: after[key] - before[key] for key in before},

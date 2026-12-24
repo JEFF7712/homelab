@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from scripts.ci import run, timings_report
 from scripts.ci.contract import recover_report
-from scripts.ci.tests import ReportResult, write_report
+from scripts.ci.tests import SLOW_MODULES, ReportResult, start_order, write_report
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -331,6 +331,16 @@ class ReportsTest(unittest.TestCase):
             module_error, failure = result.stderr.rstrip().splitlines()[-2:]
             self.assertIn("test_fixture", module_error)
             self.assertEqual(failure, "  test_outcomes.Outcomes.test_fail")
+
+    def test_slow_modules_start_first_and_exist(self) -> None:
+        for name in SLOW_MODULES:
+            with self.subTest(module=name):
+                self.assertTrue((ROOT / "tests" / f"{name}.py").is_file())
+        slow = type("Slow", (unittest.TestCase,), {"runTest": lambda self: None})
+        slow.__module__ = f"tests.{SLOW_MODULES[0]}"
+        fast = unittest.FunctionTestCase(lambda: None)
+        parts = [unittest.TestSuite([case]) for case in (fast, fast, slow())]
+        self.assertEqual(start_order(parts), [2, 0, 1])
 
     def test_parallel_runner_passes_when_every_module_passes(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:

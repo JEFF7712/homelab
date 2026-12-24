@@ -23,9 +23,13 @@ containers do not get it. `/dev/kvm` exposes the host kernel's KVM
 interface to job code; it grants no file, socket or credential access.
 Validation runs in the slim `ci` dev shell; protected operations run in
 the `ops` shell, which adds registry, cache, and release clients but leaves
-out the virtualization and GUI closure of the default shell (2.4 GiB instead
-of 3.9 GiB), so an operation container copies far less from niks3 before it
-starts. `cache-publish` pushes all three shells. On homelab-04 the trusted
+out the virtualization and GUI closure of the default shell. Every container
+copies its shell from niks3 before it does any work, so check the size after
+adding a tool: `ci` is 1.3 GiB and `ops` 1.6 GiB (2026-12-23, down from 2.2
+and 2.9), measured with `nix path-info -Sh` on
+`nix build --no-link --print-out-paths ./flake#devShells.x86_64-linux.ops.inputDerivation`,
+and `nix why-depends` names what pulls a path in. `trivy` in `ops` is a wrapper
+that fetches the package when the CVE audit runs it. `cache-publish` pushes all three shells. On homelab-04 the trusted
 and deployment agents have two workflow slots each and the sandbox agent has
 one: a second concurrent validation pushed homelab-04's ci.slice to its limit
 millions of times and into swap. A sandbox-only agent on homelab-05 has the
@@ -126,6 +130,17 @@ Validation steps invoke `python -m scripts.ci.validate repository`:
   main's changes as its own, and both run the full gate. A failed or slow
   mirror fetch (20 second bound) omits the list and falls back to Woodpecker's
   `CI_PIPELINE_FILES`, then to the full gate.
+- **What the unit suite covers**: only failures that matter and would
+  otherwise go unnoticed (the criteria are in `AGENTS.md`, Verification
+  Contract). On 2026-12-23 it lost 55 modules of lighting, media, kiosk and
+  one-off tests, and the 2.5-minute Music Studio frame regression became a
+  manual check. `SLOW_MODULES` in `scripts/ci/tests.py` start first, so a long
+  module does not run alone at the end; add a module there when it takes over
+  ten seconds.
+- **Secret scan**: a push scans the files changed since main, from the same
+  policy list; scheduled, tagged and unlisted runs scan the whole tree.
+- **LED matrix checks** run in a full gate only when the service, its check or
+  the flake's tools changed, or when the changed paths are unknown.
 - **Documentation changes**: When a change modifies only documentation and
   markdown files, only docs and whitespace checks run, completing in ~2 seconds.
 - **Application changes**: When changes are confined to allowlisted application

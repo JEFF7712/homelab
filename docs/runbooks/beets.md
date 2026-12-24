@@ -20,8 +20,15 @@ free, and interrupts it with SIGINT if free space drops below that floor
 mid-run or if a node drain sends SIGTERM. Completed albums are already saved in
 the state file, so the next night resumes. These cases log `"status":
 "paused_low_space"` or `"paused_node_drain"` and exit 0.
-Rewritten blocks return to the pool as snapshots expire after 7 days. Quiet mode skips uncertain matches;
-`incremental_skip_later: true` leaves those albums eligible for a later retry.
+Rewritten blocks return to the pool as snapshots expire after 7 days. Quiet mode skips uncertain matches,
+and `incremental_skip_later: false` records them, so a normal night examines
+only new album directories. Retrying all ~4,150 skipped albums every night took
+9-15 hours of MusicBrainz lookups for about one new match a night (December
+2026). On the 1st of each month (`RETRY_DAY` in `nightly.py`) the job instead
+retries the skipped albums: it builds `/data/.beets/retry-skipped.log` from
+`import.log`, leaving out albums already in the library or no longer on disk,
+and runs `beet import --noincremental --from-logfile` on it. The summary's
+`mode` field reads `new_albums` or `retry_skipped`.
 The `musicbrainz` plugin must be explicitly enabled with beets 2.13.
 
 `lastgenre` adds up to three whitelisted Last.fm genres to each imported album

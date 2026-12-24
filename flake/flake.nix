@@ -120,16 +120,23 @@
               }
             ];
           };
-        python = pkgs.python313.withPackages (pythonPackages: [
+        pythonLibraries = pythonPackages: [
           pythonPackages.bcrypt
           pythonPackages.pyyaml
           pythonPackages.jinja2
           pythonPackages.cryptography
-          # tests/test_matrix_audio.py exercises the numpy fireworks mixer.
-          pythonPackages.numpy
           pythonPackages.webauthn
           pythonPackages.websockets
-        ]);
+        ];
+        python = pkgs.python313.withPackages pythonLibraries;
+        # Every CI container copies its shell from the cache before it does any
+        # work, so the ci and ops shells carry only what their jobs run: the
+        # Apache package brought gcc for one password tool, full Git a second
+        # Python and Perl, and PHP's default extensions an image stack.
+        htpasswd = pkgs.runCommand "htpasswd" { } ''
+          install -D ${pkgs.apacheHttpd}/bin/htpasswd "$out/bin/htpasswd"
+        '';
+        php = pkgs.php.buildEnv { extensions = { all, ... }: [ all.simplexml ]; };
         matrixLibraryPath = pkgs.lib.optionalString pkgs.stdenv.hostPlatform.isLinux (
           pkgs.lib.makeLibraryPath [
             pkgs.stdenv.cc.cc.lib
@@ -141,29 +148,37 @@
           curl
           dnsutils
           getent
-          k9s
           niks3.packages.${system}.niks3
-          (pkgs.writeShellScriptBin "nix-fast-build" ''exec ${pkgs.nix-fast-build}/bin/nix-fast-build "$@"'')
+          (pkgs.writeShellScriptBin "nix-fast-build" ''exec ${
+            pkgs.nix-fast-build.override { python3Packages = pkgs.python313Packages; }
+          }/bin/nix-fast-build "$@"'')
           # Wrapped like yamllint below: the package puts Python 3.14 on PYTHONPATH.
-          (pkgs.writeShellScriptBin "nixos-rebuild" ''exec ${pkgs.nixos-rebuild-ng}/bin/nixos-rebuild "$@"'')
+          (pkgs.writeShellScriptBin "nixos-rebuild" ''exec ${
+            pkgs.nixos-rebuild-ng.override { python3Packages = pkgs.python313Packages; }
+          }/bin/nixos-rebuild "$@"'')
           oras
           skopeo
           tea
-          trivy
+          # Fetched when run: 265 MB that only the CVE audit uses. The path
+          # carries no store dependency, so shells do not copy it.
+          (pkgs.writeShellScriptBin "trivy" ''
+            path=${builtins.unsafeDiscardStringContext pkgs.trivy.outPath}
+            nix-store --realise "$path" >/dev/null && exec "$path/bin/trivy" "$@"
+          '')
         ];
         ciPackages = with pkgs; [
           # Scoped validation lanes run unit tests directly in this shell,
           # not inside checks.repository-contract, so they need the same
           # test tools: node for the client plugin tests, htpasswd, php, and
           # patchelf for registry, OPNsense, and zot fixtures.
-          apacheHttpd
+          htpasswd
           nodejs
           openssh
           patchelf
           php
           age
           deadnix
-          git
+          gitMinimal
           gitleaks
           # hooks/common.sh treats a missing jq as "cannot read hook input"
           # and answers every hook with a bare {}, so without this the agent
@@ -188,7 +203,7 @@
           # sitecustomize and, as root in a CI container, wrote its .pyc into
           # that store path; niks3 then served the altered python3-3.14.10
           # under its original hash (2026-12-16 to 23).
-          (pkgs.writeShellScriptBin "yamllint" ''exec ${pkgs.yamllint}/bin/yamllint "$@"'')
+          (pkgs.writeShellScriptBin "yamllint" ''exec ${pkgs.python313Packages.yamllint}/bin/yamllint "$@"'')
           # The registry serves this exact build and the GC fixture asserts
           # the version it runs, so both share nix/zot-release.nix.
           (import ../nix/zot-release.nix { inherit pkgs lib; }).zotPackage
@@ -265,7 +280,7 @@
 
         # CI jobs run as root over a writable /nix/store, where any bytecode
         # Python writes beside a store module alters that path.
-        devShells.ci = pkgs.mkShell {
+        devShells.ci = pkgs.mkShellNoCC {
           HOMELAB_DEV_SHELL = "ci";
           MATRIX_LD_LIBRARY_PATH = matrixLibraryPath;
           PYTHONDONTWRITEBYTECODE = "1";
@@ -276,7 +291,7 @@
         # release clients, without the virtualization and GUI closure (qemu,
         # libvirt, cloud-utils) that every operation container would
         # otherwise copy from the cache before doing any work.
-        devShells.ops = pkgs.mkShell {
+        devShells.ops = pkgs.mkShellNoCC {
           HOMELAB_DEV_SHELL = "ops";
           MATRIX_LD_LIBRARY_PATH = matrixLibraryPath;
           PYTHONDONTWRITEBYTECODE = "1";
@@ -286,7 +301,15 @@
         devShells.default = pkgs.mkShell {
           HOMELAB_DEV_SHELL = "default";
           MATRIX_LD_LIBRARY_PATH = matrixLibraryPath;
-          packages =
+          # First on PATH, ahead of the slim ci variants: full Git, and
+          # numpy for the audio analysis in scripts/musicir.
+          packages = [
+            pkgs.git
+            (pkgs.python313.withPackages (
+              pythonPackages: pythonLibraries pythonPackages ++ [ pythonPackages.numpy ]
+            ))
+          ]
+          ++ (
             ciPackages
             ++ opsPackages
             ++ (with pkgs; [
@@ -294,6 +317,7 @@
               # Decodes album covers for the music-studio song documents.
               ffmpeg-headless
               glab
+              k9s
               libvirt
               nixos-anywhere
               prometheus.cli
@@ -304,17 +328,18 @@
             # Python 3.13 interpreter.
             ++ [
               (pkgs.writeShellScriptBin "mcp-nixos" ''exec ${pkgs.mcp-nixos}/bin/mcp-nixos "$@"'')
-            ];
+            ]
+          );
         };
 
         checks.repository-contract =
           pkgs.runCommand "repository-contract"
             {
               nativeBuildInputs = [
-                pkgs.apacheHttpd
+                htpasswd
                 pkgs.bash
                 pkgs.coreutils
-                pkgs.git
+                pkgs.gitMinimal
                 pkgs.gitleaks
                 pkgs.jq
                 pkgs.just
@@ -324,7 +349,7 @@
                 pkgs.nodejs
                 pkgs.openssh
                 pkgs.patchelf
-                pkgs.php
+                php
                 python
               ];
             }

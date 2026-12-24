@@ -1629,12 +1629,11 @@ class HealCordonsTest(unittest.TestCase):
 
     OLD = DeployFleetTest.OLD
     NEW = DeployFleetTest.NEW
-    NOW = datetime.now(UTC)
 
     def heal(self, *, marked=True, running=None, ready=True, failed="", holder=None):
         self.api = LeaseApi()
         if holder:
-            self.api.hold(holder, self.NOW - timedelta(seconds=30))
+            self.api.hold(holder, datetime.now(UTC) - timedelta(seconds=30))
         self.commands = []
         annotations = {CORDON_MARK: "true"} if marked else {}
         node = {

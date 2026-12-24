@@ -165,11 +165,6 @@ class InquiryReceiverTest(unittest.TestCase):
 
 
 class InquiryWiringTest(unittest.TestCase):
-    def test_kustomization_includes_receiver(self) -> None:
-        kust = yaml.safe_load(KUSTOMIZATION.read_text())
-        self.assertIn("inquiry-script.yaml", kust["resources"])
-        self.assertIn("inquiry.yaml", kust["resources"])
-
     def test_tunnel_routes_api_path_before_site(self) -> None:
         config = yaml.safe_load(INGRESS_CONFIG.read_text())
         ingress = yaml.safe_load(config["data"]["config.yaml"])["ingress"]

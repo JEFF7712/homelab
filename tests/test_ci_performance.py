@@ -1,3 +1,4 @@
+import json
 import os
 import shutil
 import subprocess
@@ -61,6 +62,32 @@ class SecretScanTest(unittest.TestCase):
             with self.subTest(source=source):
                 result = self.scan(source, self.base)
                 self.assertEqual(result.returncode, 1, result.stderr)
+
+    def shallow_scan(self, files: list[str]) -> int:
+        """Scan as a sandbox job does: one commit, and the policy's file list."""
+        with tempfile.TemporaryDirectory() as temporary:
+            clone = Path(temporary) / "clone"
+            self.git("clone", "-q", "--depth=1", f"file://{self.repo}", str(clone))
+            env = {k: v for k, v in os.environ.items() if not k.startswith("CI_")}
+            env.update(CI_PIPELINE_EVENT="push", CI_SCOPE_FILES=json.dumps(files))
+            return subprocess.run(
+                ["bash", "scripts/checks/secrets.sh"],
+                cwd=clone,
+                env=env,
+                capture_output=True,
+                check=False,
+            ).returncode
+
+    def test_shallow_push_scans_the_files_the_policy_lists(self) -> None:
+        self.commit('password = "' + "aB9xK2mP7qR4sT8vW1yZ6nC3dF5hJ0lG" + '"')
+        self.assertEqual(self.shallow_scan(["scripts/checks/secrets.sh"]), 0)
+        self.assertEqual(self.shallow_scan(["deleted.txt", "credentials.txt"]), 1)
+
+    def test_shallow_push_without_a_usable_list_scans_the_whole_tree(self) -> None:
+        self.commit('password = "' + "aB9xK2mP7qR4sT8vW1yZ6nC3dF5hJ0lG" + '"')
+        for files in ([], ["two words.txt"], ["--all"], [".gitleaks.toml"]):
+            with self.subTest(files=files):
+                self.assertEqual(self.shallow_scan(files), 1)
 
     def test_incremental_scan_excludes_old_history_but_schedule_scans_it(self) -> None:
         self.commit('password = "' + "aB9xK2mP7qR4sT8vW1yZ6nC3dF5hJ0lG" + '"')

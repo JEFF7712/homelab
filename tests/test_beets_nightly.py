@@ -68,7 +68,7 @@ class TestNightlyRunner(unittest.TestCase):
             )
         )
 
-    def run_import(self, callback, paths=None, free=None):
+    def run_import(self, callback, paths=None, free=None, today=15):
         """Run with a fake importer; ``free`` yields successive free-space reads."""
         reads = iter(free or [])
         process = FakeProcess(callback)
@@ -85,7 +85,7 @@ class TestNightlyRunner(unittest.TestCase):
                 free_bytes=lambda _: next(reads, MOD["MIN_FREE_BYTES"]),
             ),
         ):
-            result = MOD["run"](self.config, paths or [])
+            result = MOD["run"](self.config, paths or [], today=today)
         summary = json.loads((self.database.parent / "last-run.json").read_text())
         return result, summary, command.call_args.args[0] if command.called else None
 
@@ -114,6 +114,85 @@ class TestNightlyRunner(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(summary["status"], "failed")
         self.assertEqual(command[-1], CONFIG["directory"])
+
+    def test_normal_night_examines_new_albums_only(self):
+        create_library(self.database, tracks=8)
+        code, summary, command = self.run_import(lambda: 0)
+        self.assertEqual(code, 0)
+        self.assertEqual(summary["mode"], "new_albums")
+        self.assertIn("--resume", command)
+        self.assertNotIn("--noincremental", command)
+        self.assertNotIn("--from-logfile", command)
+
+    def test_retry_day_retries_only_skipped_albums_not_yet_imported(self):
+        music = self.root / "music"
+        imported, pending, gone = (
+            music / "Artist" / "Imported",
+            music / "Artist" / "Pending",
+            music / "Artist" / "Gone",
+        )
+        discs = (
+            music / "Artist" / "Double" / "CD1",
+            music / "Artist" / "Double" / "CD2",
+        )
+        for album in (imported, pending, *discs):
+            album.mkdir(parents=True)
+        self.database.parent.mkdir(parents=True)
+        with sqlite3.connect(self.database) as conn:
+            conn.executescript(
+                "CREATE TABLE items (id INTEGER, path BLOB);"
+                "CREATE TABLE albums (id INTEGER);"
+            )
+            conn.execute(
+                "INSERT INTO items VALUES (1, ?)", (bytes(imported / "01.flac"),)
+            )
+            conn.execute("INSERT INTO albums VALUES (1)")
+        log = self.root / "import.log"
+        log.write_text(
+            "import started Tue Dec 22 05:30:14 2026\n"
+            f"skip {imported}\n"
+            f"skip {pending}\n"
+            f"skip {gone}\n"
+            f"skip {discs[0]}; {discs[1]}\n"
+            f"skip {pending}\n"
+            f"duplicate-keep {imported}\n"
+        )
+        config = yaml.safe_load(self.config.read_text())
+        config["import"]["log"] = str(log)
+        self.config.write_text(yaml.safe_dump(config))
+
+        code, summary, command = self.run_import(lambda: 0, today=1)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(summary["mode"], "retry_skipped")
+        self.assertIn("--noincremental", command)
+        retry_log = Path(command[command.index("--from-logfile") + 1])
+        # Imported and vanished albums drop out, repeats collapse, and the
+        # two-disc album stays one entry so beets retries it whole.
+        self.assertEqual(
+            retry_log.read_text(),
+            f"skip {pending}\nskip {discs[0]}; {discs[1]}\n",
+        )
+
+    def test_retry_day_with_nothing_skipped_runs_no_import(self):
+        create_library(self.database, tracks=8)
+        config = yaml.safe_load(self.config.read_text())
+        config["import"]["log"] = str(self.root / "missing.log")
+        self.config.write_text(yaml.safe_dump(config))
+
+        code, summary, command = self.run_import(lambda: 0, today=1)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(summary["status"], "completed")
+        self.assertIsNone(command)
+
+    def test_retry_day_does_not_override_explicit_paths(self):
+        create_library(self.database, tracks=8)
+        _, summary, command = self.run_import(
+            lambda: 0, ["/data/music/Artist/Album"], today=1
+        )
+        self.assertEqual(summary["mode"], "new_albums")
+        self.assertEqual(command[-1], "/data/music/Artist/Album")
 
     def test_incremental_no_change_is_success_with_existing_tracks(self):
         create_library(self.database, tracks=8)
@@ -211,7 +290,8 @@ class TestNightlyConfiguration(unittest.TestCase):
         self.assertEqual(
             Path(CONFIG["statefile"]).parent, Path(CONFIG["library"]).parent
         )
-        self.assertTrue(CONFIG["import"]["incremental_skip_later"])
+        # Skips are recorded; the monthly retry pass revisits them.
+        self.assertFalse(CONFIG["import"]["incremental_skip_later"])
         self.assertEqual(CONFIG["import"]["quiet_fallback"], "skip")
         self.assertFalse(CONFIG["import"]["move"])
         self.assertFalse(CONFIG["import"]["copy"])

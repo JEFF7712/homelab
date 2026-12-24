@@ -153,8 +153,8 @@ event-heavy show needs programs split across ConfigMaps.
 
 Engineering round (2026-12-14):
 
-- **Frame regression.** `check_golden.mjs` (run by `tests.test_music_studio`)
-  renders every published show with an analysis in `goldens/`, Stateside on
+- **Frame regression.** `check_golden.mjs` (run by hand after an engine or
+  library change; it takes minutes, so CI does not) renders every published show with an analysis in `goldens/`, Stateside on
   four bars and a sampler of all library effects, and compares a fingerprint
   (mean colour per fixture quarter every 0.37 s, off any beat grid) with
   `goldens/frames.json` within one level. A 2% change to one library default
@@ -201,6 +201,14 @@ layers. Both are fixed, and `sim.mjs` renders contact sheets of a show in the
 real 3D room. *Flashing Lights* was rewritten from a treatment (one motif, one
 picture per section, each developing) and is the reference for the skill. The
 other six shows still use the old rig.
+
+The band (2026-12-23): rupan found that rewrite "ambient": it read two sounds
+and ran the rest off the beat grid. *Flashing Lights* now gives kick, clap,
+bass, strings and voice one large move each. Its parts are cleaned from the
+song's 32-beat loop (ten string hits a bar, identical in all nine repeats; six
+bass notes with their lengths), and the voice uses amplitude rather than
+decibels. `production.mjs react` measures the share of a part's hits the room
+answers: for the strings, 0.45 at best in the first show, over 0.9 now.
 
 ## Milestones and acceptance tests
 

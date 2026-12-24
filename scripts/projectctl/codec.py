@@ -18,7 +18,7 @@ def _validate(value: Any, depth: int = 0) -> None:
         return
     if type(value) is int and abs(value) <= MAX_INTEGER:
         return
-    if isinstance(value, str) and all(32 <= ord(char) <= 126 for char in value):
+    if isinstance(value, str) and value.isascii() and value.isprintable():
         return
     if isinstance(value, dict):
         for key, item in value.items():

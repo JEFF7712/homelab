@@ -4,7 +4,10 @@ metadata:
   name: obsidian
   namespace: flux-system
 spec:
-  interval: 1m0s
+  # A new Git revision reconciles immediately; a shorter interval only
+  # re-applies the same commit and re-polls every health check (see
+  # websites.yaml, 2026-12-23).
+  interval: 10m0s
   path: ./gitops/obsidian
   prune: true
   sourceRef:
