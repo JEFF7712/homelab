@@ -79,3 +79,49 @@ spec:
     requests:
       storage: 20Gi
   volumeName: jellyfin-config-nvme-05
+---
+# Lidarr config on homelab-05 local NVMe. Its SQLite database corrupted on
+# the NFS claim lidarr-config twice (2026-09, 2026-12-07; the second silently
+# stopped every scheduled task for 17 days). Only Lidarr's own state lives
+# here (~9 GiB: database, MediaCover); the lidarr-extended working tree and
+# Lidarr's backups stay on the NFS claim as subPath mounts, so backups keep
+# NAS snapshots and restic.
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+  name: lidarr-config-nvme-05
+spec:
+  capacity:
+    storage: 50Gi
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: local-nvme
+  local:
+    path: /persist/lidarr
+  nodeAffinity:
+    required:
+      nodeSelectorTerms:
+        - matchExpressions:
+            - key: kubernetes.io/hostname
+              operator: In
+              values:
+                - homelab-05
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+  name: lidarr-config-05
+  namespace: media
+spec:
+  accessModes:
+    - ReadWriteOnce
+  storageClassName: local-nvme
+  resources:
+    requests:
+      storage: 50Gi
+  volumeName: lidarr-config-nvme-05
