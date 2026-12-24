@@ -231,6 +231,43 @@ Details that matter:
 - Mean power and room-wide flashes are limited automatically on the final
   frames, so write freely; `check` reports when the limiter had to act.
 
+## The loop: look at everything, at least four times
+
+You can see the whole show; do not judge it from the code or a few chosen
+frames. Run at least four rounds before rupan sees anything, and keep the
+better version of each comparison. The first idea for a move is rarely the
+best one.
+
+1. **Audition moves.** Before composing, write four to six candidates for each
+   sound as functions of no arguments, wrapped in `led(...)`, with different
+   shapes (an arch, a slash, a waveform, a key), not one shape in new colours.
+   `node watch.mjs variants TIMELINE defs.fx out.png boom 40 52 k1,k2,k3 --events FILE`
+   draws each through the same hits. Pick by eye. Moves that share a shape
+   (every bar lit at once) read as one move.
+2. **Film the song.** `node watch.mjs film SHOW.json DIR --parts boom,clap,bassline,riff --signals voice.punch`
+   draws every eighth note in about 20 seconds, eight bars a page, over lanes of
+   what plays. Open every page. Look for hits the light ignores, white that
+   bleaches colour, moves hidden under others, sections that swap only hue,
+   and opposite colours (cyan with amber) mixing to grey.
+3. **Slow down.** `node watch.mjs gesture SHOW.json out.png EVENT FROM TO` follows
+   hits from 25 ms before to 450 ms after: is the attack sharp, does it travel,
+   is it gone before the next?
+4. **Rank the weak passages.** `node watch.mjs weak SHOW.json --parts ...` lists eight
+   beats at a time, worst first: parts ignored, low contrast, looks repeated.
+5. **Ask a critic who does not know your intentions.** Make a packet with
+   `film --blind` (lanes named A, B, C) and gesture sheets named by letter, and
+   give a fresh agent only those files and [critic.md](critic.md). From the
+   second round give it both versions as X and Y, in an order you vary. If it
+   cannot tell which move follows which part, neither will a listener. Do this
+   only when the person has allowed subagents; otherwise answer the brief
+   yourself from the blind pages.
+6. **Check the exact room** with `sim.mjs` for the final candidates (`watch.mjs shots`
+   suggests a moment per clip). The fast view flattens the room onto one wall
+   and is a sketch: trust `sim.mjs` for brightness, and check the Lounge view,
+   where a climax can look dark.
+
+Tell rupan what the loop cannot judge: nobody has heard it with the music.
+
 ## Review and deliver
 
 ```sh
