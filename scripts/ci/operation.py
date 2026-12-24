@@ -297,10 +297,6 @@ def run_operation(name: str, catalog: dict[str, Any]) -> None:
         )
         subprocess.run(
             [
-                "nix",
-                "develop",
-                "./flake#ops",
-                "-c",
                 "bash",
                 "-euo",
                 "pipefail",

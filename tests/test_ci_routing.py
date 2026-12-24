@@ -359,11 +359,9 @@ class CommitRangeTest(unittest.TestCase):
         for extra in ({"CI_COMMIT_TAG": "release"}, {"CI_FULL_VALIDATION": "1"}):
             self.assertEqual(determine(self.root, dict(self.env, **extra)).mode, "full")
 
-    def test_a_push_to_main_runs_the_whole_unit_suite(self) -> None:
+    def test_a_push_to_main_runs_the_full_gate(self) -> None:
         scope = determine(self.root, dict(self.env, CI_COMMIT_BRANCH="main"))
-        self.assertEqual(scope.mode, "scoped")
-        self.assertEqual(scope.checks, ("python", "docs"))
-        self.assertEqual(scope.test_modules, ())
+        self.assertEqual((scope.mode, scope.paths), ("full", ("README.md",)))
         # A pull request's branch is its target, and other branches stay scoped.
         for extra in (
             {"CI_PIPELINE_SOURCE": "pull_request", "CI_COMMIT_BRANCH": "main"},
