@@ -20,7 +20,7 @@ items:
   - image: quay.io/prometheus-operator/prometheus-operator:v0.95.2@sha256:7986c2afa118c9dea07d01c5e1a29555824582e92f6ee8607591d1a7178acf29  # yamllint disable-line rule:line-length
   - image: ghcr.io/jkroepke/kube-webhook-certgen:1.11.1@sha256:8009b04f9873f7279b5adee37fdd03b6a9aa7b6751d4f69fde2683010e41cd1f  # yamllint disable-line rule:line-length
   # loki 7.7.0
-  - image: docker.io/grafana/loki-canary:3.6.20@sha256:4f38ce9f80d0fcc2cbc2d823b14b434e46f58a4780e9500da5c5d37b7cb31621  # yamllint disable-line rule:line-length
+  - image: docker.io/grafana/loki-canary:3.6.21@sha256:8c0034954ee9fabac072a2a28ea64ef4a15d133e3ad0f5465f6f17a02ef374d1  # yamllint disable-line rule:line-length
   # alloy 1.17.0
   - image: docker.io/grafana/alloy:v1.23.0@sha256:b209f37fad4426ba7ce4bc9911a5b4db3d369502543558845c7d3699fd48fb74  # yamllint disable-line rule:line-length
   # ntfy 1.7.0
