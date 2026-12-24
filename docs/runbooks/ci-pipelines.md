@@ -562,9 +562,8 @@ and the distinction between this deployment authority and agent read access.
 For NixOS fleet changes, run `deploy-fleet`. It builds every changed host
 and previews each activation (`switch-to-configuration dry-activate`) before
 the first switch, so a host whose build or activation would fail stops the
-run with the fleet untouched; it replaced a separate `deploy-fleet-dry-run`
-prerequisite that cost about 3 minutes per deployment. The dry-run operation
-remains for evidence (`just deployment-report`) and is not required.
+run with the fleet untouched. `just deployment-report` gathers evidence without
+deploying.
 The task request authorizes the operation. They consider the configured fleet
 and skip hosts already running their desired closure; the CI policy rejects per-run variable overrides,
 so they do not provide host-level target selection. The operation catalog

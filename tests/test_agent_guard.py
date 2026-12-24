@@ -88,7 +88,7 @@ class GuardClassificationTest(unittest.TestCase):
             "just ship",
             "just ship --deploy none",
             "just ship --deploy auto --no-merge",
-            "just ship --deploy deploy-fleet-dry-run,deploy-fleet",
+            "just ship --deploy opnsense-plan,opnsense-apply",
             "python -m scripts.agent.ship --deploy=opnsense-apply",
             "git push git-agent:JEFF7712/homelab.git HEAD",
             "git push --force-with-lease git-agent:JEFF7712/homelab.git feat/x",
