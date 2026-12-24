@@ -463,7 +463,7 @@ function mirror(geometry, width, height, finish) {
   return plane;
 }
 
-// One panorama by day and the same city by night (bake/view.py), looked up by
+// The neighbourhood by day and by night (bake/view.py), looked up by
 // bearing and elevation so the view shifts correctly with every step.
 const outdoors = `
   uniform sampler2D viewDay,viewNight;
@@ -509,10 +509,10 @@ export async function glazing(renderer, scene, scan, files, shared) {
       gl_FragColor=vec4(squash((1.-f)*.86*outside(normalize(point-cameraPosition))+back),1.);
     }`;
   const north = mirror(T.mergeGeometries(faces.north), 768, 512, pane);
-  north.position.z = -2.35;
+  north.position.z = -2.374;
   const west = mirror(T.mergeGeometries(faces.west), 384, 384, pane);
   west.rotation.y = Math.PI / 2;
-  west.position.x = -5.45;
+  west.position.x = -5.474;
   const tv = mirror(
     new T.PlaneGeometry(0.94, 0.53),
     512,

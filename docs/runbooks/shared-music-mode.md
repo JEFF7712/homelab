@@ -1385,13 +1385,13 @@ The scripts live in `gitops/websites/music-studio/bake`:
 | `atlas.py` | One light atlas for the furnishings, and `room.mesh.gz`. |
 | `light.py` | The traced layers, in `$work/light`. Skips layers that exist. |
 | `photos.py` | The rug, laminate, velour, chenille and zebra wood, cut from the room's own photos. |
-| `view.py` | The city outside by day and night, graded from one CC0 panorama. It stands in for the real view, which would show where the flat is. |
+| `view.py` | The neighbourhood outside by day and by night: bare trees, houses and distant blocks modelled and rendered in Blender. It resembles the real view without showing where the flat is. |
 | `maps.mjs`, `draw.js` | The other finish maps, from Poly Haven scans (CC0) and drawings made here. |
 | `pack.py` | `assets/room.zip`, the one file the page downloads. |
 
 Use Blender 5.2, Node 24 and Open Image Denoise (`nixpkgs#openimagedenoise`),
 which cleans the traced layers. Set `OIDN` to its `oidnDenoise` program, and
-`PLAYWRIGHT` and `CHROME` for `maps.mjs`. `photos.py` and `view.py` need Python
+`PLAYWRIGHT` and `CHROME` for `maps.mjs`. `photos.py` needs Python
 with NumPy, SciPy and OpenCV, and `$photos` holds the full-size JPEG previews
 inside the iPhone DNG files. Only the flattened swatches are published. Keep the working directory private and outside
 Git, with the RoomPlan `room.json` inside. The published mesh holds only the
@@ -1408,7 +1408,7 @@ run "$work/room.blend" atlas.py
 rm -rf "$work/light"            # after any change of shape or strip position
 run "$work/atlas.blend" light.py 0.45
 python bake/photos.py "$photos" "$maps"
-python bake/view.py "$HOME/music-studio/v2/tex/src/sunset_jhbcentral_4k.hdr" "$maps"
+blender -b --factory-startup --python-exit-code 1 --python bake/view.py -- "$maps"
 node bake/maps.mjs "$HOME/music-studio/v2/tex/src" "$maps"
 run --factory-startup pack.py "$maps"
 node --test check_pack.mjs
