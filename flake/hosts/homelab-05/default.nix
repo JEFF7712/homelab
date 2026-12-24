@@ -48,6 +48,9 @@ in
     # Jellyfin config (local PV jellyfin-config-nvme-05), moved from homelab-04.
     "d /persist/jellyfin 0750 1000 1000 -"
     "d /persist/jellyfin/config 0750 1000 1000 -"
+    # Lidarr config (local PV lidarr-config-nvme-05); its SQLite database
+    # corrupted twice on NFS.
+    "d /persist/lidarr 0750 1000 1000 -"
   ];
 
   # The e1000e transmit queue hung on 2026-10-16 and never recovered.
