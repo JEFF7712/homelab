@@ -197,7 +197,7 @@ class ShipOperatorTest(unittest.TestCase):
         shipper.summary = {
             "branch": "feat/x",
             "pull_request": "https://git/pulls/9",
-            "operations": [{"operation": "deploy-fleet-dry-run", "pipeline": 41}],
+            "operations": [{"operation": "opnsense-plan", "pipeline": 41}],
         }
         shipper.deadline = ship.time.monotonic() + 60
         shipper.say = unittest.mock.Mock()
@@ -529,7 +529,7 @@ class ShipPlanRetryTest(unittest.TestCase):
                 "event": "deployment",
                 "parent": 10,
                 "status": "success",
-                "deploy_to": "deploy-ci-host-dry-run",
+                "deploy_to": "deploy-agent-workspace-host-dry-run",
             },
             {
                 "event": "deployment",
@@ -544,7 +544,9 @@ class ShipPlanRetryTest(unittest.TestCase):
                 "deploy_to": "deploy-fleet",
             },
         ]
-        self.assertEqual(shipper.completed_operations(10), {"deploy-ci-host-dry-run"})
+        self.assertEqual(
+            shipper.completed_operations(10), {"deploy-agent-workspace-host-dry-run"}
+        )
 
     def test_a_concurrent_duplicate_run_counts_as_completed(self) -> None:
         shipper = ship.Shipper.__new__(ship.Shipper)

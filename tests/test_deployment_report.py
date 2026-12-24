@@ -455,8 +455,6 @@ class ProtectedDeploymentReportTest(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         catalog = json.loads((root / "config/ci/operations.json").read_text())
         operations = {
-            "deploy-fleet-dry-run": [],
-            "deploy-ci-host-dry-run": ["--target", "homelab-04"],
             "deploy-agent-workspace-host-dry-run": ["--target", "homelab-04"],
         }
         for name, targets in operations.items():

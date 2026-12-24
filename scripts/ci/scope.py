@@ -89,6 +89,11 @@ _LANES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("scripts/registry/", ("python", "registry")),
     ("scripts/home_assistant/", ("python", "home-assistant")),
     ("hooks/", ("agent",)),
+    (".claude/settings.json", ("agent",)),
+    (".codex/", ("agent",)),
+    (".cursor/", ("agent",)),
+    (".mcp.json", ("agent",)),
+    ("opencode.json", ("agent",)),
     (".opencode/", ("agent",)),
     (".muse/harness/", ("agent",)),
     ("gitops/", ("gitops",)),
@@ -108,7 +113,7 @@ _LANES: tuple[tuple[str, tuple[str, ...]], ...] = (
 
 # Python mounted into workloads from gitops/ (directories, or an exact
 # file for an extensionless script) that scripts/checks/python.sh
-# lints and type-checks (scripts/agent/checks.py routes the same prefixes).
+# lints and type-checks.
 _PYTHON_GITOPS_PREFIXES = (
     "gitops/observability/network-monitor/",
     "gitops/media/spotify-sync/",

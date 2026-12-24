@@ -510,7 +510,6 @@ class PolicyTest(unittest.TestCase):
         # the nightly run no longer waits for a separate dry run.
         workflows = self.nightly_workflows()
         self.assertEqual(workflows["deploy-fleet"]["depends_on"], [VALIDATION])
-        self.assertNotIn("deploy-fleet-dry-run", workflows)
         self.assertEqual(self.catalog["deploy-fleet"]["prerequisite"], "")
         self.assertEqual(self.catalog["deploy-ci-host"]["prerequisite"], "")
 
@@ -620,7 +619,6 @@ class PolicyTest(unittest.TestCase):
                     else "scheduled-read-only"
                 )
                 self.assertEqual(workflow["concurrency"]["group"], expected)
-        self.assertNotIn("deploy-fleet-dry-run", SCHEDULES["maintenance"])
         # The whole-lock read-back takes minutes; every 30 minutes it used a
         # sixth of the runners' registry time.
         self.assertNotIn("registry-drift-check", SCHEDULES["maintenance"])

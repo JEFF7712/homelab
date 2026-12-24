@@ -5,7 +5,6 @@ import subprocess
 import unittest
 from pathlib import Path
 
-from scripts.agent.checks import PYTHON_GITOPS_PREFIXES
 from scripts.ci.scope import _PYTHON_GITOPS_PREFIXES
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,10 +56,9 @@ class PythonGatePathsTest(unittest.TestCase):
                 self.assertNotIn(path, formatted)
 
     def test_routed_gitops_python_is_linted_and_type_checked(self) -> None:
-        self.assertEqual(PYTHON_GITOPS_PREFIXES, _PYTHON_GITOPS_PREFIXES)
         ruff = _bash_array("ruff_paths") + _bash_array("ruff_lint_only_paths")
         pyright = _bash_array("pyright_paths")
-        for prefix in PYTHON_GITOPS_PREFIXES:
+        for prefix in _PYTHON_GITOPS_PREFIXES:
             with self.subTest(prefix=prefix):
                 if not prefix.endswith("/"):
                     # An exact extensionless script: ruff and pyright skip it

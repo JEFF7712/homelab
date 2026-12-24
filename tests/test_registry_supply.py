@@ -1128,12 +1128,6 @@ class RegistryCatalogContractTests(unittest.TestCase):
         self.assertIn("just registry-reconcile-retention", script)
         self.assertIn("registry-retention-reconcile", SCHEDULES["maintenance"])
 
-    def test_resolve_reads_local_sources_with_node_credentials(self) -> None:
-        script = self.script("registry-resolve")
-        self.assertIn("REGISTRY_NODE_PASSWORD_FILE", script)
-        self.assertLess(script.index("inventory"), script.index("resolve --inventory"))
-        self.assertFalse(self.catalog["registry-resolve"]["mutation"])
-
 
 def lock_record(
     raw: bytes, *, tag: str = "1.0", repository: str = "library/demo"

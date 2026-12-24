@@ -94,7 +94,7 @@ as a runtime file.
 The retired migration identity has no policy entry, htpasswd entry, or CI
 credential. The old bootstrap import path is removed. Node rollout verifies the
 full lock with the read-only node identity before activation. The ongoing
-`registry-update-import` operation uses the upstream-only `importer` identity.
+`registry-lock-import` operation uses the upstream-only `importer` identity.
 
 Zot authorization roles are intentionally separate:
 
@@ -136,7 +136,7 @@ If it already exists, verify its pool identity, mountpoint, ownership, and conte
 Use [`just ship`](ship.md) for requested source changes. It routes ordinary
 fleet changes and follows promotion patches; explicit registry maintenance uses
 the hyphenated operation keys in `config/ci/operations.json`, including
-`deploy-registry-platform`, `deploy-registry-dns`, `deploy-registry-node-01`
+`deploy-registry-platform`, `deploy-registry-node-01`
 through `deploy-registry-node-05`, and their catalog prerequisites. Inspect the
 operation before selecting it: platform and node bootstrap steps install runtime
 credentials and are broader than an ordinary NixOS service update. The node
@@ -321,19 +321,9 @@ values are 1 through 8).
 
 For an upstream update, resolve the upstream tag, verify publisher authenticity according to that image's policy, copy the immutable digest and required referrers, verify the destination, then propose the local digest change. A local tag alone is not update discovery.
 
-The on-demand `registry-resolve` Woodpecker operation (no schedule runs it) produces an inventory, candidate lock, and exact
-copy plan without changing the registry. It shares `registry-content` with the
-other registry clients and uploads diagnostics even when resolution fails.
-For existing local upstream mirrors, it verifies the local manifest digest
-before falling back to the upstream registry, while preserving the canonical
-upstream identity in the candidate. Docker Hub reads use `registry-1.docker.io`;
-OCI credentials are selected for the requested registry.
-After review, the Woodpecker `registry-update-import` operation
-copies and verifies only the candidate's upstream records under the serialized
-content lock. Promote
-the candidate lock and matching overlay digest changes in a normal reviewed
-Git commit only after that operation succeeds. Registry operations run on
-Woodpecker (see docs/runbooks/ci-pipelines.md).
+`registry-advance` does this for tracked images, one step per scheduled run. To
+work out a candidate by hand, `just registry-resolve` writes an inventory and
+resolves it without changing the registry.
 
 The CI lock gate validates the lock before inspecting the live cluster. A
 rollout can briefly leave old pods running after the new digest is committed,
@@ -341,10 +331,7 @@ so the gate refreshes and checks live policy up to ten times, with 20 seconds
 between failures. Invalid locks fail immediately; policy that does not converge
 still fails with the check's exit status.
 
-`registry-update-import` is explicitly selected after reviewing the candidate
-and its retention plan. The candidate is a proposal: importing it without
-retention tags can leave content unreferenced and eligible for collection. The Woodpecker `registry-lock-import` operation is the
-opposite case: it runs on the maintenance cron and on any main push that
+The Woodpecker `registry-lock-import` operation runs on the maintenance cron and on any main push that
 changes the lock (when the push diff cannot be read, it runs
 anyway). It
 re-imports the lock that is already committed and reviewed, so no decision is
@@ -607,7 +594,7 @@ Every ordinary Woodpecker operation requires successful `validation-v2` for its
 source and the catalog's declared prerequisite. `registry-lock-import` runs on
 lock-changing main pushes and maintenance to restore the committed
 lock. Both process current declarations first, so maintenance retries an
-image import canceled by a newer main push before checking older retained digests. `registry-update-import` is an explicitly selected candidate import.
+image import canceled by a newer main push before checking older retained digests.
 Drift checks notify and fail their own workflow; they do not replace source
 validation or exact-digest verification. See [CI pipelines](ci-pipelines.md).
 
