@@ -1875,6 +1875,44 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/atuin/registry-sources.yaml:10"
+      ],
+      "destination_repository": "upstream/ghcr.io/atuinsh/atuin",
+      "destination_tags": [
+        "18.28.0",
+        "retention-deployed-a48cb1a4821244db"
+      ],
+      "digest": "sha256:a48cb1a4821244db2e6c5dd05016acacc95fa0a0f2a4c0083c6e879bee28d80a",
+      "id": "upstream-atuinsh-atuin-765cb3ab90e7",
+      "kind": "upstream",
+      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:a48cb1a4821244db2e6c5dd05016acacc95fa0a0f2a4c0083c6e879bee28d80a",
+        "reference": "ghcr.io/atuinsh/atuin:18.28.0@sha256:a48cb1a4821244db2e6c5dd05016acacc95fa0a0f2a4c0083c6e879bee28d80a",
+        "registry": "ghcr.io",
+        "repository": "atuinsh/atuin",
+        "tag": "18.28.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "gitops/observability/registry-sources.yaml:27"
       ],
       "destination_repository": "upstream/docker.io/binwiederhier/ntfy",

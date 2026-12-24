@@ -45,7 +45,10 @@ let
   ];
 in
 {
-  imports = [ ./host-secrets.nix ];
+  imports = [
+    ./host-secrets.nix
+    ./scrutiny.nix
+  ];
 
   options.homelab.base = {
     tmpfsSize = lib.mkOption {

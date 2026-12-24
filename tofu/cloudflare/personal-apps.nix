@@ -27,4 +27,5 @@
   "arcade.rupan.dev"
   "approvals.rupan.dev"
   "vault.rupan.dev"
+  "atuin.rupan.dev"
 ]

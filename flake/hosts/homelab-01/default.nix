@@ -14,6 +14,7 @@
   systemd.tmpfiles.rules = [
     "d /persist/postgres/cnpg/identity-postgres-1 0700 26 26 -"
     "d /persist/minecraft 0750 1000 1000 -"
+    "d /persist/atuin 0750 1000 1000 -"
   ];
 
   homelab.kubernetesCiCredentials.issuer = true;

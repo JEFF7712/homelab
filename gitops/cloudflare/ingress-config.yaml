@@ -148,4 +148,8 @@ data:
         service: http://join.minecraft:8081
       - hostname: auth.rupan.dev
         service: http://authentik.identity:80
+      - hostname: atuin.rupan.dev
+        service: http://atuin.atuin:80
+      - hostname: scrutiny.rupan.dev
+        service: http://scrutiny.cloudflare:8080
       - service: http_status:404
