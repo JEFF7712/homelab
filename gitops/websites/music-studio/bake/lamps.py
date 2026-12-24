@@ -90,7 +90,9 @@ def seal():
         (2.29, 4.4, 5.18, 5.6),
     ]:
         solid(box[0], box[1], -0.2, 2.6, box[2], box[3])
-    solid(2.6, 4.5, -0.2, 2.6, -0.335, 0.165, pi / 4)
+    # Behind the wall that cuts the corner. Studio yaw runs the other way
+    # round in Blender's axes.
+    solid(2.6, 4.5, -0.2, 2.6, -0.335, 0.165, -pi / 4)
 
     def wall(a0, a1, holes, place):
         """One pierced outer wall along x or z."""

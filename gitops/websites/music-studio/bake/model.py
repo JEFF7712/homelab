@@ -117,11 +117,11 @@ for name, color, rough, extra in [
     ("almond", 0xCFC4A9, 0.45, {}),
     ("blind", 0xE9E4D8, 0.55, {}),
     ("nickel", 0xB9B5AC, 0.28, {"metal": 1}),
-    ("steel", 0x9FA1A3, 0.34, {"metal": 1}),
+    ("steel", 0xB4B6B8, 0.32, {"metal": 0.72}),
     ("brass", 0xD6A848, 0.22, {"metal": 1}),
     ("porcelain", 0xE9E6DF, 0.18, {}),
     ("appliance", 0xE6E5E0, 0.25, {}),
-    ("laminate", 0xC7B79E, 0.38, {"map": "vinyl", "tile": 0.7, "relief": 0.1}),
+    ("laminate", 0xC3B399, 0.36, {"map": "plaster", "tile": 0.16, "relief": 0.12}),
     ("terracotta", 0xB8694A, 0.85, {"map": "plaster", "tile": 0.3, "relief": 0.6}),
     ("soil", 0x2E211B, 1.0, {}),
     ("leaf", 0x46603A, 0.5, {}),
@@ -1969,7 +1969,7 @@ def interior_doors():
                 box(
                     "oak",
                     (w / 2, h / 2 + 0.008, 0),
-                    (w - 0.012, h, 0.036),
+                    (w - 0.003, h, 0.036),
                     0.002,
                     grain="y",
                 )

@@ -84,12 +84,26 @@ export function buildShell(scan) {
     if (!/^(Wall|Floor)/.test(name)) continue;
     const [vertices, indices] = scan[name];
     lift += 0.0003;
-    for (const chart of charts(name, vertices, indices)) {
+    const sides = charts(name, vertices, indices);
+    const corners = new Map();
+    for (const { points, normals } of sides) {
+      const [n] = normals;
+      for (const key of new Set(points.map((p) => p.join()))) {
+        const sum = corners.get(key) ?? [0, 0, 0];
+        corners.set(
+          key,
+          sum.map((t, k) => t + n[k]),
+        );
+      }
+    }
+    for (const chart of sides) {
       // Neighbouring walls share planes. A hair of clearance settles which
-      // one shows.
-      chart.points = chart.points.map((p, i) =>
-        p.map((t, k) => t + lift * chart.normals[i][k]),
-      );
+      // one shows. Each corner moves along every face it belongs to, so the
+      // wall grows without opening slits at its edges.
+      chart.points = chart.points.map((p) => {
+        const push = corners.get(p.join());
+        return p.map((t, k) => t + lift * push[k]);
+      });
       chart.finish = name.startsWith("Wall") ? "wall" : "floor";
       list.push(chart);
     }

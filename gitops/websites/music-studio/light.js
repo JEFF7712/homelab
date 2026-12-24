@@ -99,7 +99,7 @@ export const lightCode = (count) => `
       float blur=clamp(2.*a*dist,R,2.);
       vec3 c=texture(table,vec2(column(x,len),row(blur,float(k),0.,${count}.))).rgb*blur/(3.1416*R);
       vec3 f=f0+(1.-f0)*pow(1.-max(0.,dot(h,eye)),5.);
-      gloss+=f*c*lobe*mix(.12,1.,open)*smoothstep(0.,.08,facing);
+      gloss+=f*c*lobe*mix(.03,1.,open)*smoothstep(0.,.08,facing);
     }
   }`;
 
