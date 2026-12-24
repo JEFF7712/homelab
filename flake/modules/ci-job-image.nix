@@ -36,7 +36,7 @@ in
   config = lib.mkIf (sandbox.enable || sandbox.acceptTunnel) {
     # Only this module replaces the image; a job container is all that uses it,
     # so every prune would otherwise delete it between jobs.
-    virtualisation.docker.autoPrune.flags = [
+    virtualisation.docker.autoPrune.flags = lib.mkAfter [
       "--filter"
       "label!=${label}"
     ];

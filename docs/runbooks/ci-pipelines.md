@@ -161,7 +161,8 @@ Validation steps invoke `python -m scripts.ci.validate repository`:
   module that names its path (`ROOT / "gitops" / ...` written in parts too, or a
   directory of it at least three levels deep), and any test whose `glob`,
   `rglob` or `iterdir` matches it. The tests that run are the touched ones and
-  those that import a touched module, directly or through others. Over the 200
+  those that import a touched module, directly or through others. A Nix change
+  also runs the tests that evaluate the flake. Over the 200
   merges before 2026-12-24 that is 12 of 228 modules at the median.
 - **The full gate** runs for what can change every verdict: `scripts/checks/`,
   `config/ci/`, the justfile, flake inputs and the gate's own `scripts/ci/`
