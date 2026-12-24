@@ -243,6 +243,35 @@ class TestRun(unittest.TestCase):
         self.assertEqual(problems, ["timed out"])
         self.assertIn(("PUT", "/api/v1/album/monitor"), calls)
 
+    def test_queue_timeout_still_runs_unmonitor_pass(self):
+        calls = []
+
+        def fake_api(method, base, api_key, path, body=None, timeout=None):
+            calls.append((method, path))
+            if path.startswith("/api/v1/queue"):
+                raise MOD["ApiError"]("queue timed out")
+            if path == "/api/v1/artist":
+                return 200, [{"id": 1}]
+            if path.startswith("/api/v1/album"):
+                return 200, [album(1, files=1), album(2)]
+            if path.startswith("/api/v1/track"):
+                return 200, [track(1, "r1", has_file=True), track(2, "r1")]
+            return 202, {}
+
+        saved_api = MOD["api"]
+        MOD["api"] = fake_api
+        mod_env = MOD["os"].environ
+        saved = dict(mod_env)
+        mod_env.update({"LIDARR_API_KEY": "k", "RETENTION_DAYS": "3"})
+        try:
+            rc = MOD["run"]()
+        finally:
+            MOD["api"] = saved_api
+            mod_env.clear()
+            mod_env.update(saved)
+        self.assertEqual(rc, 1)
+        self.assertIn(("PUT", "/api/v1/album/monitor"), calls)
+
     def test_fetch_queue_requests_unknown_artists(self):
         calls = []
 
