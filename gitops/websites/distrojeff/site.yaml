@@ -1,3 +1,7 @@
 profile: static
 image: registry.rupan.dev/apps/distrojeff-site@sha256:add81bdcdd9a96bc57fc6fb96b1686e63126f9e357a5c9f8e9aecd357f2439ee
 service_name: distrojeff-site-svc
+# 7-day peak under 16 MiB (2026-12-23); the 128Mi default reserved 8x that.
+memory:
+  request: 32Mi
+  limit: 256Mi

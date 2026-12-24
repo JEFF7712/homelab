@@ -68,10 +68,11 @@ spec:
           ports:
             - name: http
               containerPort: 5984
+          # 7-day peaks 27m CPU and 157Mi (2026-12-23).
           resources:
             requests:
-              cpu: 200m
-              memory: 512Mi
+              cpu: 50m
+              memory: 256Mi
             limits:
               memory: 1Gi
           volumeMounts:

@@ -4,3 +4,7 @@ protect_namespace: true
 extra_manifests:
   - inquiry-script.yaml
   - inquiry.yaml
+# 7-day peak under 16 MiB (2026-12-23); the 128Mi default reserved 8x that.
+memory:
+  request: 32Mi
+  limit: 256Mi
