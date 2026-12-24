@@ -80,6 +80,55 @@ class MirrorStepTest(unittest.TestCase):
         )
 
 
+class UnusedRecordsTest(unittest.TestCase):
+    def test_an_update_drops_only_unused_records_of_its_own_image(self) -> None:
+        def entry(repository: str, digest: str, kind: str = "upstream") -> dict:
+            return {
+                "kind": kind,
+                "destination_repository": repository,
+                "digest": digest,
+            }
+
+        lock = {
+            "images": [
+                entry("upstream/a", "unused"),
+                entry("upstream/a", "replaced"),
+                entry("upstream/a", "new"),
+                entry("upstream/b", "unused"),
+                entry("apps/a", "unused", "first-party"),
+            ]
+        }
+        advance.drop_unused(lock, {"upstream/a"}, {"replaced", "new"})
+        self.assertEqual(
+            [(e["destination_repository"], e["digest"]) for e in lock["images"]],
+            [
+                ("upstream/a", "replaced"),
+                ("upstream/a", "new"),
+                ("upstream/b", "unused"),
+                ("apps/a", "unused"),
+            ],
+        )
+
+    def test_the_replaced_version_counts_as_used(self) -> None:
+        old, new = "sha256:" + "a" * 64, "sha256:" + "b" * 64
+        with tempfile.TemporaryDirectory() as directory:
+            root = pathlib.Path(directory)
+
+            def commit(name: str, text: str) -> None:
+                path = root / name
+                path.parent.mkdir(exist_ok=True)
+                path.write_text(text)
+                identity = ("-c", "user.name=t", "-c", "user.email=t@t")
+                advance.git(root, "add", "-A")
+                advance.git(root, *identity, "commit", "-qm", "t")
+
+            advance.git(root, "init", "-q")
+            commit("gitops/app.yaml", old)
+            commit("registry/images.lock.json", "sha256:" + "c" * 64)
+            commit("gitops/app.yaml", new)
+            self.assertEqual(advance.referenced(root, "HEAD~1", "HEAD"), {old, new})
+
+
 class AdoptStepTest(unittest.TestCase):
     def files(self, digest: str) -> list[tuple[str, str]]:
         return [

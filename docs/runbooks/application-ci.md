@@ -150,12 +150,8 @@ the nix-agent lock record and deployment manifest. It preserves the live
 observation snapshot while Flux rolls out the desired digest. Other application
 promotions remain on the protected manual-review path.
 
-Provision the local publisher through the manual protected
-`provision-darkbit-publisher` homelab CI operation. It replaces only the Darkbit
-entry with its lock-derived policy and refuses any unrelated policy change, preserves
-all existing htpasswd entries, checks for concurrent changes and retains
-root-only rollback files before restarting Zot. Do not replace an existing
-local publisher implicitly.
+Create or rotate a publisher login with `just registry-provision-publisher
+<repository>` from an operator machine (`scripts/registry/provision_publisher.py`).
 
 The source cutover passed live acceptance on 2026-10-08. Darkbit source PR 1
 passed authenticated checkout and application validation and merged under

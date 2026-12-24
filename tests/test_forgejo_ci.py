@@ -1058,8 +1058,11 @@ class PolicyTest(unittest.TestCase):
         self.request["pipeline"].update(
             author="homelab-agent",
             event="deployment",
-            deploy_to="provision-darkbit-publisher",
+            deploy_to="deploy-fleet",
         )
+        operation = dict(self.catalog["deploy-fleet"])
+        operation.pop("agent")
+        self.catalog["deploy-fleet"] = operation
         with self.assertRaisesRegex(ValueError, "authority or is destructive"):
             configuration(
                 self.request, self.catalog, self.parent, SHA, authority_changes=[]

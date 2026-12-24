@@ -98,6 +98,30 @@ def merge_lock(lock: dict[str, Any], records: Iterable[dict[str, Any]]) -> list[
     return added
 
 
+def drop_unused(lock: dict[str, Any], repositories: set[str], used: set[str]) -> None:
+    """Forget upstream records of these repositories that nothing references.
+
+    Without this every update left its predecessors in the lock, and the
+    scheduled import checked all of them (225 of 397 on 2026-12-24). The
+    registry keeps the images themselves.
+    """
+    lock["images"] = [
+        entry
+        for entry in lock["images"]
+        if entry.get("kind") != "upstream"
+        or entry["destination_repository"] not in repositories
+        or entry["digest"] in used
+    ]
+
+
+def referenced(root: pathlib.Path, *revisions: str) -> set[str]:
+    """Digests any file outside registry/ names in one of the revisions."""
+    found = git(
+        root, "grep", "-hoE", "sha256:[0-9a-f]{64}", *revisions, "--", ":!registry"
+    )
+    return set(found.split())
+
+
 def mirror(root: pathlib.Path, base: str) -> list[str]:
     sources = added_sources(
         git(root, "diff", f"{base}...HEAD", "--", "gitops", "registry")
@@ -138,6 +162,13 @@ def mirror(root: pathlib.Path, base: str) -> list[str]:
     if {r["id"] for r in resolved} != {r["id"] for r in records}:
         raise SystemExit("resolve did not return every selected record")
     added = merge_lock(lock, resolved)
+    # The base's references include the version being replaced, so an adopt can
+    # still be reverted to a locked digest.
+    drop_unused(
+        lock,
+        {record["destination_repository"] for record in resolved},
+        referenced(root, base, "HEAD") | {record["digest"] for record in resolved},
+    )
     (root / LOCK).write_text(json.dumps(lock, indent=2, sort_keys=True) + "\n")
     return added
 

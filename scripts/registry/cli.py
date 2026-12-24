@@ -25,7 +25,6 @@ from .core import (
     copy_lock,
     copy_plan,
     discover_inventory,
-    discover_upstream_updates,
     filter_transient_observed_errors,
     load_inventory,
     load_lock,
@@ -206,25 +205,6 @@ def _parser() -> argparse.ArgumentParser:
     )
     access_control.add_argument("--lock", type=pathlib.Path, required=True)
     access_control.add_argument("--output", type=pathlib.Path, required=True)
-
-    discover = subparsers.add_parser(
-        "discover-upstream",
-        help="semantically discover upstream image version updates",
-    )
-    discover.add_argument("--lock", type=pathlib.Path, required=True)
-    discover.add_argument("--report", type=pathlib.Path, required=True)
-    discover.add_argument(
-        "--constraint",
-        choices=("patch", "minor", "major", "all"),
-        default="minor",
-    )
-    discover.add_argument(
-        "--only",
-        action="append",
-        default=None,
-        help="limit discovery to destination repositories (repeatable)",
-    )
-    _network_options(discover)
 
     scan = subparsers.add_parser(
         "scan", help="scan locked images with trivy into an audit-cves scans file"
@@ -520,18 +500,6 @@ def main(argv: Sequence[str] | None = None) -> int:
                 }
             )
             return 0
-        if args.command == "discover-upstream":
-            lock = load_lock(args.lock)
-            client = _client(args)
-            report = discover_upstream_updates(
-                client,
-                lock,
-                constraint=args.constraint,
-                only=set(args.only) if args.only else None,
-            )
-            atomic_write_json(args.report, report)
-            _print(report)
-            return 0 if report["status"] == "ok" else 1
         if args.command == "scan":
             if shutil.which(args.trivy) is None:
                 raise RegistryError(f"trivy binary not found: {args.trivy}")
