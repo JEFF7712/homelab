@@ -1,120 +1,78 @@
 ---
-apiVersion: batch/v1
-kind: CronJob
+# Website health (every 5 minutes) and image-change (every 15 minutes)
+# monitors in one long-lived pod; website-monitor/run.sh schedules them and
+# reports failures through readiness.
+apiVersion: apps/v1
+kind: Deployment
 metadata:
-  name: website-healthcheck
+  name: website-monitor
   namespace: automation
 spec:
-  schedule: '*/5 * * * *'
-  concurrencyPolicy: Forbid
-  successfulJobsHistoryLimit: 2
-  failedJobsHistoryLimit: 3
-  jobTemplate:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: website-monitor
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: website-monitor
     spec:
-      template:
-        spec:
-          serviceAccountName: automation-runner
-          restartPolicy: OnFailure
+      serviceAccountName: automation-runner
+      securityContext:
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: monitor
+          image: registry.rupan.dev/upstream/docker.io/alpine/k8s@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9  # yamllint disable-line rule:line-length
+          command: [/bin/sh, /etc/website-monitor/scripts/run.sh]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
           securityContext:
-            seccompProfile:
-              type: RuntimeDefault
-          containers:
-            - name: healthcheck
-              image: registry.rupan.dev/upstream/docker.io/alpine/k8s@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9  # yamllint disable-line rule:line-length
-              resources:
-                requests:
-                  cpu: 50m
-                  memory: 64Mi
-                limits:
-                  memory: 256Mi
-              securityContext:
-                allowPrivilegeEscalation: false
-                capabilities:
-                  drop:
-                    - ALL
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                runAsUser: 65532
-                runAsGroup: 65532
-              command:
-                - /bin/sh
-                - /config/healthcheck.sh
-              env:
-                - name: NTFY_TOKEN
-                  valueFrom:
-                    secretKeyRef:
-                      name: renovate-secrets
-                      key: ntfy-token
-              volumeMounts:
-                - name: config
-                  mountPath: /config
-                  readOnly: true
-          volumes:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+          env:
+            - name: NTFY_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: renovate-secrets
+                  key: ntfy-token
+          readinessProbe:
+            exec:
+              command: [test, -f, /tmp/healthy]
+            initialDelaySeconds: 20
+            periodSeconds: 30
+            timeoutSeconds: 5
+          volumeMounts:
+            - name: automation-config
+              mountPath: /etc/website-monitor/automation
+              readOnly: true
+            - name: scripts
+              mountPath: /etc/website-monitor/scripts
+              readOnly: true
             - name: config
-              projected:
-                defaultMode: 493
-                sources:
-                  - configMap:
-                      name: automation-config
-                  - configMap:
-                      name: website-monitor-config
----
-apiVersion: batch/v1
-kind: CronJob
-metadata:
-  name: website-image-watch
-  namespace: automation
-spec:
-  schedule: '*/15 * * * *'
-  concurrencyPolicy: Forbid
-  successfulJobsHistoryLimit: 2
-  failedJobsHistoryLimit: 3
-  jobTemplate:
-    spec:
-      template:
-        spec:
-          serviceAccountName: automation-runner
-          restartPolicy: OnFailure
-          securityContext:
-            seccompProfile:
-              type: RuntimeDefault
-          containers:
-            - name: image-watch
-              image: registry.rupan.dev/upstream/docker.io/alpine/k8s@sha256:458c9a0c7d1d2b41405b932f03a55d0564b303d29ef65b6e7fbfdd0c989b47a9  # yamllint disable-line rule:line-length
-              resources:
-                requests:
-                  cpu: 50m
-                  memory: 64Mi
-                limits:
-                  memory: 256Mi
-              securityContext:
-                allowPrivilegeEscalation: false
-                capabilities:
-                  drop:
-                    - ALL
-                readOnlyRootFilesystem: true
-                runAsNonRoot: true
-                runAsUser: 65532
-                runAsGroup: 65532
-              command:
-                - /bin/sh
-                - /config/image-watch.sh
-              env:
-                - name: NTFY_TOKEN
-                  valueFrom:
-                    secretKeyRef:
-                      name: renovate-secrets
-                      key: ntfy-token
-              volumeMounts:
-                - name: config
-                  mountPath: /config
-                  readOnly: true
-          volumes:
-            - name: config
-              projected:
-                defaultMode: 493
-                sources:
-                  - configMap:
-                      name: automation-config
-                  - configMap:
-                      name: website-monitor-config
+              mountPath: /config
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: automation-config
+          configMap:
+            name: automation-config
+        - name: scripts
+          configMap:
+            name: website-monitor-config
+        - name: config
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}

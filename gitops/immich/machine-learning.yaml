@@ -50,9 +50,12 @@ spec:
               port: 3003
             initialDelaySeconds: 30
             periodSeconds: 15
+          # 7-day CPU peak 55m (2026-12-23): the 500m request reserved half a
+          # core of homelab-05 for idle time. The 4-core limit still serves
+          # import bursts; contention only shrinks its share.
           resources:
             requests:
-              cpu: 500m
+              cpu: 100m
               memory: 1Gi
             limits:
               cpu: "4"

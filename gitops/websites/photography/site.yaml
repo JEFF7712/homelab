@@ -1,2 +1,6 @@
 profile: static
 image: registry.rupan.dev/apps/photography@sha256:8ad06cb67f854b10466a3fa278499117c6b979e182de1be869d2222a09ceeceb
+# 7-day peak under 16 MiB (2026-12-23); the 128Mi default reserved 8x that.
+memory:
+  request: 32Mi
+  limit: 256Mi
