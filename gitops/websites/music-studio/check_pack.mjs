@@ -37,7 +37,7 @@ test("the shipped room decodes to sound geometry", async () => {
     }
     triangles += index.length / 3;
   }
-  assert.ok(triangles > 50000 && triangles < 260000, String(triangles));
+  assert.ok(triangles > 50000 && triangles < 300000, String(triangles));
   assert.ok(model.blocks.length > 50);
 });
 

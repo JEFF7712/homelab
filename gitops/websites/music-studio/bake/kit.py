@@ -117,6 +117,30 @@ def box(mat, c, size, bevel=0.003, seg=1, yaw=0, pitch=0, roll=0, name="Box", **
         return emit(name, from_bmesh(name, bm), mat, **kw)
 
 
+def cut(ob, c, size, corner=0.0):
+    """Saw an upright, optionally round-cornered opening through a finished
+    part, for things set into it."""
+    tool = box("wall", c, size, bevel=0, name="Cutter")
+    if corner:
+        rounding = tool.modifiers.new("Round", "BEVEL")
+        rounding.width, rounding.segments = corner, 6
+        rounding.limit_method = "WEIGHT"
+        weights = tool.data.attributes.new("bevel_weight_edge", "FLOAT", "EDGE")
+        for edge in tool.data.edges:
+            a, b = (tool.data.vertices[i].co for i in edge.vertices)
+            weights.data[edge.index].value = float(abs(a.z - b.z) > size[1] * 0.5)
+    saw = ob.modifiers.new("Cut", "BOOLEAN")
+    saw.object, saw.operation, saw.solver = tool, "DIFFERENCE", "EXACT"
+    bpy.context.view_layer.update()
+    mesh = bpy.data.meshes.new_from_object(
+        ob.evaluated_get(bpy.context.evaluated_depsgraph_get())
+    )
+    ob.modifiers.clear()
+    ob.data = mesh
+    bpy.data.objects.remove(tool)
+    return ob
+
+
 def lathe(mat, c, profile, seg=32, name="Turned", scale=(1, 1), cap=True, **kw):
     """Revolve (radius, height) points about the vertical axis."""
     bm = bmesh.new()
