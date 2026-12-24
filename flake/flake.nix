@@ -259,10 +259,13 @@
 
         # CI jobs run as root over a writable /nix/store, where any bytecode
         # Python writes beside a store module alters that path.
+        # Lanes that evaluate "path:" copy the checkout while others run, and
+        # fail when a temporary cache file vanishes under them.
         devShells.ci = pkgs.mkShellNoCC {
           HOMELAB_DEV_SHELL = "ci";
           MATRIX_LD_LIBRARY_PATH = matrixLibraryPath;
           PYTHONDONTWRITEBYTECODE = "1";
+          RUFF_NO_CACHE = "true";
           packages = ciPackages;
         };
 
@@ -296,6 +299,7 @@
           HOMELAB_DEV_SHELL = "ops";
           MATRIX_LD_LIBRARY_PATH = matrixLibraryPath;
           PYTHONDONTWRITEBYTECODE = "1";
+          RUFF_NO_CACHE = "true";
           packages = ciPackages ++ opsPackages;
         };
 
