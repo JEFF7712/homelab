@@ -101,3 +101,27 @@ kubectl exec -n media deploy/lidarr -c lidarr -- sh -c \
   'curl -s -H "X-Api-Key: $LIDARR_API_KEY" \
   http://localhost:8686/api/v1/health'
 ```
+
+## Lidarr database corruption
+
+`LidarrDatabaseCorrupt` (Loki rule) fires when Lidarr logs
+`database disk image is malformed` or TaskManager fails on startup. The
+health page stays clean while every scheduled task (RSS sync, import lists,
+refresh, backups) silently stops; `/api/v1/system/task` then lists only
+RefreshMonitoredDownloads. On 2026-12-07 a broken
+`IX_ScheduledTasks_TypeName` index did this for 17 days on the NFS claim.
+
+The lidarr-extended image has Python's sqlite3 module:
+
+```sh
+kubectl exec -n media deploy/lidarr -c lidarr -- python3 -c "
+import sqlite3
+c = sqlite3.connect('file:/config/lidarr.db?mode=ro', uri=True, timeout=60)
+print(c.execute('PRAGMA integrity_check(50)').fetchall())"
+```
+
+Before any repair, take an online copy with `sqlite3.Connection.backup()`
+to a new file under `/config`. An index-only fault is fixed with
+`REINDEX <index>`; re-run the integrity check, then delete the pod so
+TaskManager reloads its tasks. Damage to table data means restoring a zip
+from `/config/Backups/scheduled` instead.

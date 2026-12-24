@@ -111,6 +111,25 @@ data:
               summary: "Music Assistant lost its Home Assistant link"
               description: "MA lost its HA link; restart the music-assistant Deployment."
 
+          # Lidarr's SQLite corrupted on NFS on 2026-12-07; TaskManager then
+          # failed on every start and RSS, refresh and backups stopped for 17
+          # days with a clean health page. Runbook: arr-queue-hygiene.md.
+          - alert: LidarrDatabaseCorrupt
+            expr: |
+              count_over_time(
+                {namespace="media", container="lidarr"}
+                |~ "database disk image is malformed|TaskManager failed while processing \\[ApplicationStartedEvent"
+                [10m]
+              ) > 0
+            for: 0m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Lidarr database corruption or scheduler failure"
+              description: >-
+                Lidarr logged SQLite corruption or a TaskManager failure, so its
+                scheduled tasks may have stopped; run PRAGMA integrity_check.
+
       - name: host-security-alerts
         # The operator laptop runs sudo interactively all day, so its sudo
         # prompts and root shells are expected rather than suspicious.
