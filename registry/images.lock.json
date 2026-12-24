@@ -54,10 +54,10 @@
       ],
       "destination_repository": "apps/lidarr-extended",
       "destination_tags": [
-        "0.1.0",
-        "retention-deployed-8d5da9f7ebb46e6d"
+        "ci-34005-93cdd8c75d52",
+        "retention-candidate-116c52eb2c177a8d"
       ],
-      "digest": "sha256:8d5da9f7ebb46e6d28da2ae904d3ecf18de11c8395e03bf56a802464cd110385",
+      "digest": "sha256:116c52eb2c177a8d3b1a88aec56a3010029649ddca3be965ea2267c0fd44da90",
       "id": "first-party-apps-lidarr-extended-c59cbeca30f2",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -67,7 +67,7 @@
       "producer": {
         "location": "external-image-repository:registry.rupan.dev/apps/lidarr-extended",
         "owner": "jeff7712",
-        "pipeline_status": "unverified"
+        "pipeline_status": "verified-ci-build-published"
       },
       "referrers": {
         "required": [],
@@ -76,13 +76,13 @@
       "resolution": {
         "status": "source-registry-verified"
       },
-      "retention_class": "deployed",
+      "retention_class": "candidate",
       "source": {
-        "digest": "sha256:8d5da9f7ebb46e6d28da2ae904d3ecf18de11c8395e03bf56a802464cd110385",
-        "reference": "registry.rupan.dev/apps/lidarr-extended:0.1.0@sha256:8d5da9f7ebb46e6d28da2ae904d3ecf18de11c8395e03bf56a802464cd110385",
+        "digest": "sha256:116c52eb2c177a8d3b1a88aec56a3010029649ddca3be965ea2267c0fd44da90",
+        "reference": "registry.rupan.dev/apps/lidarr-extended:ci-34005-93cdd8c75d52@sha256:116c52eb2c177a8d3b1a88aec56a3010029649ddca3be965ea2267c0fd44da90",
         "registry": "registry.rupan.dev",
         "repository": "apps/lidarr-extended",
-        "tag": "0.1.0"
+        "tag": "ci-34005-93cdd8c75d52"
       }
     },
     {
