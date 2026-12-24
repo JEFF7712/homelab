@@ -14,6 +14,8 @@
 #     quarantine directory on the same PVC for manual review (beets import
 #     or delete),
 #   - posts a digest to ntfy when NTFY_URL/NTFY_TOPIC are set.
+# It then unmonitors fileless albums whose every recording is already owned
+# elsewhere (duplicate singles that otherwise stay wanted forever).
 #
 # Queue removal is the load-bearing behavior; file-move failures are
 # reported but never fail the run. API failures exit nonzero so the

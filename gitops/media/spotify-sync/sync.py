@@ -310,7 +310,7 @@ class LidarrClient:
 
 
 class SyncEngine:
-    STATE_VERSION = 2
+    STATE_VERSION = 3
 
     def __init__(self, args: argparse.Namespace) -> None:
         self.args = args
@@ -368,6 +368,19 @@ class SyncEngine:
             "version": self.STATE_VERSION,
             "playlists": playlists if isinstance(playlists, dict) else {},
         }
+
+    def cached_tracks(self, playlist: dict[str, Any]) -> list[dict[str, Any]] | None:
+        """Tracks from the last sync when the playlist snapshot is unchanged.
+
+        Refetching every playlist hourly costs ~190 Spotify calls and earned
+        a ~17 h Retry-After ban (2026-12-23); unchanged snapshots need none.
+        """
+        snapshot = playlist.get("snapshot_id")
+        old = self.state["playlists"].get(playlist["id"], {})
+        tracks = old.get("tracks")
+        if snapshot and old.get("snapshot_id") == snapshot and isinstance(tracks, list):
+            return tracks
+        return None
 
     def save_state(self) -> None:
         payload = json.dumps(self.state, indent=2, sort_keys=True) + "\n"
@@ -482,6 +495,9 @@ class SyncEngine:
                     logger.info("Would monitor %s in Lidarr", artist)
                 else:
                     self.lidarr.put(f"/api/v1/artist/{record['id']}", payload)
+                    # Search only this artist: a library-wide MissingAlbumSearch
+                    # walks ~12k wanted albums and gets indexers rate-limited.
+                    self.lidarr.command("ArtistSearch", artistId=record["id"])
                 record["monitored"] = True
                 monitored += 1
                 logger.info("Enabled Lidarr monitoring for %s", artist)
@@ -500,8 +516,15 @@ class SyncEngine:
             playlists = playlists[: self.args.max_playlists]
         playlist_tracks: dict[str, list[dict[str, Any]]] = {}
         accessible_playlists: list[dict[str, Any]] = []
+        reused = 0
         for playlist in playlists:
             playlist_id = playlist["id"]
+            cached = self.cached_tracks(playlist)
+            if cached is not None:
+                playlist_tracks[playlist_id] = cached
+                accessible_playlists.append(playlist)
+                reused += 1
+                continue
             try:
                 playlist_tracks[playlist_id] = self.spotify.playlist_tracks(playlist_id)
             except urllib.error.HTTPError as error:
@@ -515,6 +538,11 @@ class SyncEngine:
                 continue
             accessible_playlists.append(playlist)
         playlists = accessible_playlists
+        logger.info(
+            "Fetched %d changed playlists, reused %d unchanged",
+            len(playlists) - reused,
+            reused,
+        )
         filenames = self.playlist_filenames(playlists)
         artist_names = sorted(
             {
@@ -528,8 +556,6 @@ class SyncEngine:
         added, monitored = self.ensure_artists(artist_names, self.existing_artists)
         if added or monitored:
             logger.info("Lidarr artist changes: %d added, %d enabled", added, monitored)
-            if not self.args.dry_run:
-                self.lidarr.command("MissingAlbumSearch")
 
         total_tracks = 0
         matched_tracks = 0
@@ -560,6 +586,7 @@ class SyncEngine:
                 "name": name,
                 "filename": filename,
                 "snapshot_id": playlist.get("snapshot_id"),
+                "tracks": tracks,
                 "track_count": len(tracks),
                 "matched_count": matched,
                 "missing_count": len(tracks) - matched,
