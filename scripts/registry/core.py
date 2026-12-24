@@ -30,7 +30,8 @@ DEFAULT_REGISTRY = "registry.rupan.dev"
 # First-party repositories granted to their scoped publisher before their
 # first lock record exists (scripts/ci/service_release.py song-timeline).
 RESERVED_FIRST_PARTY = ("apps/song-timeline",)
-# projectctl-pull reads the clone plugin plus every image a projectctl contract runs.
+# projectctl-pull, the registry login of the development projects' CI, reads the
+# clone plugin plus every image their contracts run.
 PROJECTCTL_PULL_REPOSITORIES = frozenset(
     {"upstream/docker.io/woodpeckerci/plugin-git"}
     | {

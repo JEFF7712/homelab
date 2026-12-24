@@ -32,7 +32,7 @@ class DeploymentRiskTest(unittest.TestCase):
         }
         candidate = {
             "scripts/ci/policy.py": "100755 a",
-            "config/projectctl/new.json": "100644 c",
+            "config/uptime/new.json": "100644 c",
             "services/app.py": "100644 d",
         }
         self.assertEqual(

@@ -46,7 +46,7 @@ CronJob; init containers count, since verify checks their digests too. An
 adopt applies the same test to each consumer file and moves only those that
 pass. Producer base images
 (gitops/producer-base-images/base-images.yaml) need no workload to mirror;
-their consumers here are projectctl's CI step images
+their consumers here are the development projects' CI step images
 (config/ci/projectctl-contracts.json), where a bad image fails a project's
 build without touching a running service. The Woodpecker clone image is
 enforcement code and stays with the operator. A RollingUpdate keeps the old pod

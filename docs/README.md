@@ -27,8 +27,7 @@ evidence from that time, not permanent health or capacity guarantees.
 - [Local development](runbooks/local-development.md)
 - [Remote interactive coding sessions](runbooks/remote-agent-sessions.md)
 - [Agent workspace operations](runbooks/agent-workspaces.md)
-- [projectctl](runbooks/projectctl.md)
-- [Registry node credential rotation](runbooks/projectctl-registry-rotation.md)
+- [Registry node credential rotation](runbooks/registry-node-rotation.md)
 
 ### CI, releases and recovery
 

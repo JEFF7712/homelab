@@ -65,7 +65,6 @@
       remoteHosts = [ "home-pc-01" ];
     in
     {
-      nixosModules.projectctl = import ./modules/projectctl.nix;
       nixosConfigurations =
         let
           mkHost =
@@ -207,7 +206,6 @@
       in
       {
         packages = {
-          projectctl = import ./packages/projectctl.nix { inherit pkgs; };
           topology = topology;
           opnsense-config = opnsense.package;
           tofu-config = tofuConfig.package;

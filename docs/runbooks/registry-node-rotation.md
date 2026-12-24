@@ -15,7 +15,7 @@ were canceled without replaying their deployment tasks. The remaining registry
 import finished before Zot restarted.
 
 The replacement is encrypted in secrets/registry-node.sops.json with the same
-two operator recovery recipients as projectctl.sops.json. Protected host backups
+two operator recovery recipients as the other operator secrets. Protected host backups
 live in unique /persist/registry-node-backup-* directories, mode 0700, with
 mode 0600 backup files. Local ignored receipts and encrypted CI recovery payloads
 are under .agent-state/registry-node-rotation in the rotation worktree.
@@ -134,8 +134,7 @@ credential, so treat that as temporary recovery and require a new rotation
 before worker activation. Check etcd quorum and node readiness before continuing
 a rolling reload. Keep operator recovery access independent of registry pulls.
 
-See the [registry operator procedure](local-registry.md) and
-[projectctl runbook](projectctl.md).
+See the [registry operator procedure](local-registry.md).
 
 ## Observed Woodpecker UI compatibility issue
 
