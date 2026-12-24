@@ -1879,6 +1879,44 @@
       ],
       "destination_repository": "upstream/ghcr.io/atuinsh/atuin",
       "destination_tags": [
+        "18.29.0",
+        "retention-deployed-b489e06ee1b02738"
+      ],
+      "digest": "sha256:b489e06ee1b0273856e93ee82ff27060b62ee85f986f28b5f46f1bf237b29e93",
+      "id": "upstream-atuinsh-atuin-0bf65c16df7b",
+      "kind": "upstream",
+      "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:b489e06ee1b0273856e93ee82ff27060b62ee85f986f28b5f46f1bf237b29e93",
+        "reference": "ghcr.io/atuinsh/atuin:18.29.0@sha256:b489e06ee1b0273856e93ee82ff27060b62ee85f986f28b5f46f1bf237b29e93",
+        "registry": "ghcr.io",
+        "repository": "atuinsh/atuin",
+        "tag": "18.29.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/atuin/registry-sources.yaml:10"
+      ],
+      "destination_repository": "upstream/ghcr.io/atuinsh/atuin",
+      "destination_tags": [
         "18.28.0",
         "retention-deployed-a48cb1a4821244db"
       ],
