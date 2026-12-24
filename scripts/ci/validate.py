@@ -2,33 +2,19 @@ import argparse
 import json
 import os
 import subprocess
+import sys
+from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
+from typing import NamedTuple
 
-from scripts.ci.contract import build_report
 from scripts.ci.scope import Scope, determine
 
-
-def matrix_checks() -> int:
-    for command in (
-        [
-            "env",
-            "-u",
-            "PYTHONPATH",
-            "uv",
-            "--directory",
-            "services/led-matrix",
-            "sync",
-            "--frozen",
-            "--no-dev",
-            "--no-install-project",
-        ],
-        ["bash", "scripts/checks/led-matrix.sh"],
-    ):
-        code = subprocess.call(command)
-        if code:
-            return code
-    return 0
-
+MATRIX = (
+    "env -u PYTHONPATH uv --directory services/led-matrix sync"
+    " --frozen --no-dev --no-install-project"
+    " && bash scripts/checks/led-matrix.sh"
+)
+DOCS = "python -m scripts.checks.docs && python scripts/checks/whitespace.py"
 
 # What the LED matrix gate reads: the service, its check and its tools.
 MATRIX_INPUTS = (
@@ -56,73 +42,123 @@ def matrix_inputs_changed(scope: Scope) -> bool:
 UNIT_TEST_JOBS = "4"
 
 
-def _scoped_commands(scope: Scope) -> list[tuple[list[str], dict[str, str] | None]]:
-    commands: list[tuple[list[str], dict[str, str] | None]] = []
-    provisioned = False
-    for check in scope.checks:
-        kind, _, arg = check.partition(":")
-        if kind == "agent":
-            commands.append((["bash", "scripts/checks/agent-workflows.sh"], None))
-        elif kind == "python":
-            env = {"CI_UNIT_TEST_JOBS": UNIT_TEST_JOBS}
-            if scope.test_modules:
-                env["CI_SCOPED_TEST_MODULES"] = " ".join(scope.test_modules)
-            commands.append((["bash", "scripts/checks/python.sh"], env))
-        elif kind == "registry":
-            commands.append((["bash", "scripts/checks/registry.sh"], None))
-        elif kind == "nix":
-            commands.append((["bash", "scripts/checks/nix.sh", arg], None))
-        elif kind == "gitops":
-            commands.append((["bash", "scripts/checks/gitops.sh"], None))
-        elif kind == "tofu":
-            if not provisioned:
-                commands.append((["just", "provision-check-deps"], None))
-                provisioned = True
-            commands.append((["bash", "scripts/checks/tofu.sh"], None))
-        elif kind == "home-assistant":
-            commands.append((["bash", "scripts/checks/home-assistant.sh"], None))
-        elif kind == "docs":
-            commands.append((["python", "-m", "scripts.checks.docs"], None))
-            commands.append((["python", "scripts/checks/whitespace.py"], None))
-    if any(
+class Lane(NamedTuple):
+    name: str
+    command: str
+    env: dict[str, str] = {}
+
+
+def lanes(scope: Scope) -> list[Lane]:
+    """The checks a branch change needs; each is one shell command."""
+    modules = " ".join(scope.test_modules)
+    commands = {
+        "agent": Lane("agent", "bash scripts/checks/agent-workflows.sh"),
+        "python": Lane(
+            "python",
+            "bash scripts/checks/python.sh",
+            {
+                "CI_UNIT_TEST_JOBS": UNIT_TEST_JOBS,
+                **({"CI_SCOPED_TEST_MODULES": modules} if modules else {}),
+            },
+        ),
+        "tests": Lane(
+            "tests",
+            f"python -m scripts.ci.tests --jobs {UNIT_TEST_JOBS}"
+            f" --output artifacts/ci/unit-tests.xml {modules}",
+        ),
+        "registry": Lane("registry", "bash scripts/checks/registry.sh"),
+        # The unit suite this check repeats runs in the lanes above, scoped.
+        "flake": Lane(
+            "flake",
+            "bash scripts/checks/flake.sh",
+            {"CI_FLAKE_EXCLUDE": "repository-contract"},
+        ),
+        "gitops": Lane("gitops", "bash scripts/checks/gitops.sh"),
+        "tofu": Lane(
+            "tofu", "just provision-check-deps && bash scripts/checks/tofu.sh"
+        ),
+        "home-assistant": Lane(
+            "home-assistant",
+            "bash scripts/checks/home-assistant.sh",
+            {"CHECK_FROM_ALL": "1"},
+        ),
+        "docs": Lane("docs", DOCS),
+    }
+    if scope.mode == "matrix":
+        selected = [Lane("matrix", MATRIX), commands["docs"]]
+    elif scope.mode == "documentation":
+        selected = [commands["docs"]]
+    else:
+        selected = [
+            Lane(check, f"bash scripts/checks/nix.sh {check.partition(':')[2]}")
+            if check.startswith("nix:")
+            else commands[check]
+            for check in scope.checks
+        ]
+    if "flake" not in scope.checks and any(
         path.startswith(("flake/hosts/", "opnsense_reconciler/", "tofu/opnsense/"))
         for path in scope.paths
     ):
-        commands.append((["just", "topology"], None))
-    return commands
+        selected.append(Lane("topology", "just topology"))
+    return [*selected, Lane("secrets", "bash scripts/checks/secrets.sh")]
 
 
-def _repository_scoped(scope: Scope) -> int:
-    for command, extra_env in _scoped_commands(scope):
-        env = dict(os.environ)
-        # Scoped lanes run their own tests; the full-gate partition flag
-        # would otherwise shrink python.sh to the Nix-integration subset.
-        env.pop("CI_UNIT_TESTS_EXTERNAL", None)
-        # Each lane states its own module scope; an inherited one (this code
-        # running inside another scoped lane) would shrink a full suite.
-        env.pop("CI_SCOPED_TEST_MODULES", None)
-        if extra_env:
-            env.update(extra_env)
-        print(f"CI scoped: {' '.join(command)}", flush=True)
-        code = subprocess.call(command, env=env)
+def run_lane(lane: Lane) -> tuple[int, str]:
+    env = dict(os.environ)
+    # Scoped lanes run their own tests; the full-gate partition flag would
+    # otherwise shrink python.sh to the Nix-integration subset. An inherited
+    # module scope (this code running inside another scoped lane) would shrink
+    # a full suite.
+    env.pop("CI_UNIT_TESTS_EXTERNAL", None)
+    env.pop("CI_SCOPED_TEST_MODULES", None)
+    result = subprocess.run(
+        [sys.executable, "-m", "scripts.ci.run", f"check-{lane.name}", "--"]
+        + ["bash", "-euo", "pipefail", "-c", lane.command],
+        env={**env, **lane.env},
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+    )
+    return result.returncode, result.stdout
+
+
+def run_lanes(selected: list[Lane]) -> int:
+    """Run every lane at once, printing each log when its lane finishes.
+
+    Failed lanes print last, where a truncated log tail still shows them.
+    """
+    failed = []
+    with ThreadPoolExecutor(max_workers=len(selected)) as pool:
+        futures = {pool.submit(run_lane, lane): lane for lane in selected}
+        for future in as_completed(futures):
+            code, output = future.result()
+            if code:
+                failed.append((futures[future].name, code, output))
+            else:
+                print(f"===== {futures[future].name} =====\n{output}", flush=True)
+    for name, code, output in failed:
+        print(f"===== {name} failed with exit {code} =====\n{output}", flush=True)
+    return 1 if failed else 0
+
+
+def full_gate(scope: Scope) -> int:
+    if Path("services/led-matrix").is_dir() and matrix_inputs_changed(scope):
+        code = subprocess.call(["bash", "-euo", "pipefail", "-c", MATRIX])
         if code:
             return code
-    return 0
+    code = subprocess.call(["just", "provision-check-deps"])
+    if code:
+        return code
+    env = dict(os.environ, CI_UNIT_TESTS_EXTERNAL="1")
+    return subprocess.call(["just", "check"], env=env)
 
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser()
-    parser.add_argument("gate", choices=("repository", "flake", "cache", "fleet"))
-    parser.add_argument("--flake", default="./flake")
+    parser.add_argument("gate", choices=("repository",))
     parser.add_argument("--full", action="store_true", help="force full gate")
     args = parser.parse_args(argv)
-    if args.gate == "fleet":
-        code = subprocess.call(
-            ["nix", "flake", "check", args.flake, "--no-write-lock-file"]
-        )
-        if code:
-            return code
-        return subprocess.call(["bash", "scripts/ci/cache.sh", args.flake])
     if args.full:
         scope = Scope("full", "forced by --full flag")
     else:
@@ -133,68 +169,7 @@ def main(argv: list[str] | None = None) -> int:
         json.dumps(scope.report()) + "\n"
     )
     print(f"CI {args.gate}: {scope.mode} ({scope.reason})", flush=True)
-    if args.gate == "cache":
-        if scope.mode != "full":
-            print(
-                "No fleet inputs changed; the deployer prepares only changed host closures."
-            )
-            return 0
-        return subprocess.call(["bash", "scripts/ci/cache.sh", args.flake])
-    if scope.mode == "documentation":
-        for command in (
-            ["python", "-m", "scripts.checks.docs"],
-            ["python", "scripts/checks/whitespace.py"],
-        ):
-            code = subprocess.call(command)
-            if code:
-                return code
-        return 0
-    if scope.mode == "matrix":
-        if args.gate != "repository":
-            return 0
-        code = matrix_checks()
-        if code:
-            return code
-        for command in (
-            ["python", "-m", "scripts.checks.docs"],
-            ["python", "scripts/checks/whitespace.py"],
-        ):
-            code = subprocess.call(command)
-            if code:
-                return code
-        return 0
-    if scope.mode == "scoped":
-        if args.gate != "repository":
-            print(
-                "No fleet inputs changed; the deployer prepares only changed host closures."
-            )
-            return 0
-        return _repository_scoped(scope)
-    if args.gate == "repository":
-        if Path("services/led-matrix").is_dir() and matrix_inputs_changed(scope):
-            code = matrix_checks()
-            if code:
-                return code
-        code = subprocess.call(["just", "provision-check-deps"])
-        if code:
-            return code
-        env = dict(os.environ, CI_UNIT_TESTS_EXTERNAL="1")
-        if scope.mode == "application":
-            # No flake lane runs the sandboxed suite for an application
-            # change, so the Python lane must: deferring it here and skipping
-            # the flake check ran no unit tests at all, and two such changes
-            # (0ecf9c30, 067a9dc2) merged with tests that read them failing.
-            env["SKIP_FLAKE_CHECK"] = "1"
-            env["CI_UNIT_TEST_JOBS"] = UNIT_TEST_JOBS
-            del env["CI_UNIT_TESTS_EXTERNAL"]
-        return subprocess.call(["just", "check"], env=env)
-    code = build_report(args.flake, Path("artifacts/ci/tests.xml"))
-    if code or scope.mode == "application":
-        return code
-    env = dict(os.environ, NIX_SHOW_STATS="1")
-    return subprocess.call(
-        ["nix", "flake", "check", args.flake, "--no-write-lock-file"], env=env
-    )
+    return full_gate(scope) if scope.mode == "full" else run_lanes(lanes(scope))
 
 
 if __name__ == "__main__":

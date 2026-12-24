@@ -1,19 +1,17 @@
 import ast
-import base64
 import contextlib
+import io
 import json
 import os
 import shutil
 import subprocess
 import tempfile
 import unittest
-import xml.etree.ElementTree as ET
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.ci.contract import REPORT_BEGIN, REPORT_END, build_report
 from scripts.ci.scope import _GATE_MODULES, Scope, classify, determine, reading_tests
-from scripts.ci.validate import main, matrix_inputs_changed
+from scripts.ci.validate import Lane, lanes, main, matrix_inputs_changed, run_lanes
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -68,22 +66,31 @@ class ScopeTest(unittest.TestCase):
             self.assertEqual(
                 scope.test_modules, ("tests.test_face", "tests.test_kiosk")
             )
-            # A python lane without named modules runs the whole suite and
-            # must not be narrowed to the readers.
-            scope = classify(
-                ["scripts/deploy_fleet.py", "registry/images.lock.json"], readers
-            )
-            self.assertIn("python", scope.checks)
-            self.assertIn("tests.test_service_release", scope.test_modules)
-            self.assertEqual(
-                classify(["scripts/deploy_fleet.py"], readers).test_modules, ()
-            )
-            # Application and documentation scopes keep their own lanes.
-            self.assertEqual(
-                classify(["home-assistant/www/jarvis/config.json"], readers).mode,
-                "application",
-            )
+            scope = classify(["home-assistant/www/jarvis/config.json"], readers)
+            self.assertEqual(scope.checks, ("tests", "home-assistant"))
+            self.assertEqual(scope.test_modules, ("tests.test_face",))
             self.assertEqual(classify(["README.md"], readers).mode, "documentation")
+
+    def test_changes_select_the_tests_that_import_what_reads_them(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            for name, source in {
+                "scripts/tools/base.py": 'DATA = ROOT / "gitops/site/web/data.json"\n',
+                "scripts/tools/middle.py": "from .base import DATA\n",
+                "tests/test_direct.py": "import scripts.tools.base\n",
+                "tests/test_through.py": (
+                    "from scripts.tools import (\n    middle,  # comment\n)\n"
+                ),
+                "tests/test_other.py": "from scripts.tools import unrelated\n",
+            }.items():
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                (root / name).write_text(source)
+            readers = reading_tests(root)
+            both = {"tests.test_direct", "tests.test_through"}
+            self.assertEqual(readers("scripts/tools/base.py"), both)
+            self.assertEqual(readers("gitops/site/web/data.json"), both)
+            self.assertEqual(readers("scripts/tools/middle.py"), {"tests.test_through"})
+            self.assertEqual(readers("tests/test_other.py"), {"tests.test_other"})
 
     def test_tests_that_scan_a_directory_read_what_the_scan_matches(self) -> None:
         """#2008 added gitops namespaces and skipped the test that scans them."""
@@ -132,7 +139,7 @@ class ScopeTest(unittest.TestCase):
             # scan of a temporary directory reads none of it.
             self.assertEqual(readers("README.md"), {"tests.test_walk"})
             scope = classify(["gitops/karakeep/app.yaml"], readers)
-            self.assertEqual(scope.checks, ("python", "gitops"))
+            self.assertEqual(scope.checks, ("tests", "gitops"))
             self.assertIn("tests.test_namespaces", scope.test_modules)
 
     def test_repository_namespace_scans_join_gitops_changes(self) -> None:
@@ -141,18 +148,11 @@ class ScopeTest(unittest.TestCase):
             reading_tests(ROOT)("gitops/karakeep/app.yaml"),
         )
 
-    def test_documentation_and_application_allowlist(self) -> None:
-        for paths, expected in (
-            (["README.md", "docs/runbooks/example.md"], "documentation"),
-            (["gitops/voice/satellite/satellite.py"], "application"),
-            (["home-assistant/www/jarvis/index.html", "README.md"], "application"),
-            (
-                ["gitops/voice/satellite.yaml", "docs/research/example.md"],
-                "application",
-            ),
-        ):
-            with self.subTest(paths=paths):
-                self.assertEqual(classify(paths).mode, expected)
+    def test_only_documentation_paths_are_documentation(self) -> None:
+        self.assertEqual(
+            classify(["README.md", "docs/runbooks/example.md"]).mode, "documentation"
+        )
+        self.assertEqual(classify(["skills/example/SKILL.md"]).mode, "scoped")
 
     def test_narrowly_mapped_changes_are_scoped(self) -> None:
         for paths, checks, modules in (
@@ -198,7 +198,7 @@ class ScopeTest(unittest.TestCase):
             (["tofu/opnsense/main.tf"], ("tofu",), ()),
             (
                 ["registry/images.lock.json"],
-                ("python", "registry"),
+                ("tests", "registry"),
                 ("tests.test_service_release",),
             ),
             (["registry/observed-images.json"], ("registry",), ()),
@@ -209,7 +209,7 @@ class ScopeTest(unittest.TestCase):
             ),
             (
                 ["tests/test_registry_supply.py"],
-                ("python", "registry"),
+                ("python",),
                 ("tests.test_registry_supply",),
             ),
             (
@@ -227,6 +227,15 @@ class ScopeTest(unittest.TestCase):
                 ("gitops", "home-assistant"),
                 (),
             ),
+            (["home-assistant/configuration.yaml"], ("home-assistant",), ()),
+            (["scripts/home_assistant/plan.py"], ("python", "home-assistant"), ()),
+            (["flake/modules/k3s.nix"], ("flake",), ()),
+            (["flake/modules/bridge.py"], ("python", "flake"), ()),
+            (["gitops/voice/extra.nix"], ("flake",), ()),
+            (["tofu/cloudflare-access/inventory.nix"], ("flake", "tofu"), ()),
+            (["config/uptime/endpoints.json"], ("docs",), ()),
+            (["services/song-timeline/jobs.py"], ("docs",), ()),
+            (["skills/example/critic.md"], ("docs",), ()),
         ):
             with self.subTest(paths=paths):
                 scope = classify(paths)
@@ -237,26 +246,25 @@ class ScopeTest(unittest.TestCase):
     def test_unknown_shared_and_mixed_changes_remain_exhaustive(self) -> None:
         for path in (
             "flake/flake.nix",
-            "flake/modules/k3s.nix",
+            "flake/flake.lock",
+            "config/ci/operations.json",
+            ".sops.yaml",
             "scripts/ci/scope.py",
             "scripts/ci/policy.py",
             "scripts/ci/applications.py",
             "scripts/ci/cache.sh",
             "scripts/ci/nested/helper.py",
             "scripts/checks/python.sh",
-            "config/agent-workspaces/workspaces.json",
-            "home-assistant/configuration.yaml",
             "docs/research/probe.py",
-            "gitops/voice/extra.nix",
             "gitops/voice/../clusters/example.yaml",
-            "unknown.md",
+            "unknown.txt",
             "/README.md",
         ):
             with self.subTest(path=path):
                 self.assertEqual(classify(["README.md", path]).mode, "full")
         self.assertEqual(classify([]).mode, "full")
         self.assertEqual(
-            classify(["gitops/apps/app.yaml", "flake/modules/k3s.nix"]).mode, "full"
+            classify(["gitops/apps/app.yaml", "flake/flake.nix"]).mode, "full"
         )
 
     def test_gate_modules_include_every_scripts_ci_module_they_import(self) -> None:
@@ -418,7 +426,7 @@ class CommitRangeTest(unittest.TestCase):
             dict(
                 self.env,
                 CI_PIPELINE_EVENT="push",
-                CI_PIPELINE_FILES=json.dumps(["flake/modules/k3s.nix"]),
+                CI_PIPELINE_FILES=json.dumps(["flake/flake.lock"]),
             ),
         )
         self.assertEqual(scope.mode, "full")
@@ -480,173 +488,84 @@ class CommitRangeTest(unittest.TestCase):
         self.assertEqual(scope.paths, ("README.md",))
 
 
-class SandboxReportTest(unittest.TestCase):
-    def test_successful_build_copies_sandbox_report(self) -> None:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            built = root / "store"
-            built.mkdir()
-            data = b'<testsuite tests="1"><testcase name="passed" /></testsuite>'
-            (built / "tests.xml").write_bytes(data)
-            result = subprocess.CompletedProcess(
-                [], 0, json.dumps([{"outputs": {"out": str(built)}}])
-            )
-            with patch(
-                "scripts.ci.contract.subprocess.run", return_value=result
-            ) as run:
-                output = root / "artifacts/tests.xml"
-                self.assertEqual(build_report("./flake", output), 0)
-            self.assertEqual(output.read_bytes(), data)
-            self.assertEqual(run.call_count, 1)
-            self.assertIn(
-                "./flake#checks.x86_64-linux.repository-contract", run.call_args.args[0]
-            )
-
-    def test_failed_build_recovers_original_failure_report(self) -> None:
-        data = b'<testsuite tests="1" failures="1"><testcase name="failed"><failure>detail</failure></testcase></testsuite>'
-        log = (
-            "build output\n"
-            + REPORT_BEGIN
-            + "\n"
-            + base64.encodebytes(data).decode()
-            + REPORT_END
-            + "\n"
-        )
-        with tempfile.TemporaryDirectory() as temporary:
-            output = Path(temporary) / "tests.xml"
-            results = [
-                subprocess.CompletedProcess([], 100, ""),
-                subprocess.CompletedProcess([], 0, log),
-            ]
-            with patch("scripts.ci.contract.subprocess.run", side_effect=results):
-                self.assertEqual(build_report("./flake", output), 100)
-            self.assertEqual(output.read_bytes(), data)
-
-    def test_missing_corrupt_and_empty_reports_fail_with_infrastructure_case(
-        self,
-    ) -> None:
-        for result in (
-            subprocess.CompletedProcess([], 1, ""),
-            subprocess.CompletedProcess([], 0, "not json"),
-            subprocess.CompletedProcess([], 0, "[]"),
-        ):
-            with (
-                self.subTest(result=result),
-                tempfile.TemporaryDirectory() as temporary,
-            ):
-                output = Path(temporary) / "tests.xml"
-                output.write_text("stale report")
-                with patch("scripts.ci.contract.subprocess.run", return_value=result):
-                    self.assertNotEqual(build_report("./flake", output), 0)
-                self.assertEqual(ET.parse(output).getroot().get("errors"), "1")
-
-
 class ValidationLaneTest(unittest.TestCase):
-    def test_matrix_runs_service_tests_without_providers_or_fleet_build(self) -> None:
-        code, commands, builds = self.invoke("repository", "matrix")
-        self.assertEqual(code, 0)
-        self.assertIn(["bash", "scripts/checks/led-matrix.sh"], commands)
-        self.assertFalse(any("provision-check-deps" in command for command in commands))
-        self.assertEqual(builds, 0)
-        self.assertEqual(self.invoke("repository", "matrix", 7)[0], 7)
-        for gate in ("cache", "flake"):
-            self.assertEqual(self.invoke(gate, "matrix"), (0, [], 0))
+    def names(self, scope: Scope) -> list[str]:
+        return [lane.name for lane in lanes(scope)]
 
-    def invoke(
-        self,
-        gate: str,
-        mode: str,
-        failure: int = 0,
-        checks: tuple[str, ...] = (),
-        test_modules: tuple[str, ...] = (),
-        paths: tuple[str, ...] = (),
-    ) -> tuple[int, list[list[str]], int]:
-        with tempfile.TemporaryDirectory() as temporary:
-            env = dict(os.environ, CI_JOB_ID="test")
-            with (
-                contextlib.chdir(temporary),
-                patch.dict(os.environ, env),
-                patch(
-                    "scripts.ci.validate.determine",
-                    return_value=Scope(
-                        mode,
-                        "test",
-                        paths=paths,
-                        checks=checks,
-                        test_modules=test_modules,
-                    ),
-                ),
-                patch(
-                    "scripts.ci.validate.subprocess.call", return_value=failure
-                ) as call,
-                patch("scripts.ci.validate.build_report", return_value=0) as build,
-            ):
-                code = main([gate])
-            commands = [item.args[0] for item in call.call_args_list]
-            return code, commands, build.call_count
+    def test_each_scope_runs_only_its_lanes_and_always_scans_for_secrets(self) -> None:
+        for scope, expected in (
+            (Scope("documentation", "test"), ["docs", "secrets"]),
+            (Scope("matrix", "test"), ["matrix", "docs", "secrets"]),
+            (
+                Scope("scoped", "test", checks=("tests", "nix:homelab-01", "gitops")),
+                ["tests", "nix:homelab-01", "gitops", "secrets"],
+            ),
+        ):
+            with self.subTest(scope=scope):
+                self.assertEqual(self.names(scope), expected)
 
-    def test_documentation_runs_checks_without_tests_providers_or_fleet_builds(
-        self,
-    ) -> None:
-        for gate in ("repository", "flake"):
-            code, commands, builds = self.invoke(gate, "documentation")
-            self.assertEqual(code, 0)
-            self.assertEqual(
-                commands,
-                [
-                    ["python", "-m", "scripts.checks.docs"],
-                    ["python", "scripts/checks/whitespace.py"],
-                ],
-            )
-            self.assertEqual(builds, 0)
-        self.assertEqual(self.invoke("cache", "documentation"), (0, [], 0))
-        self.assertEqual(self.invoke("repository", "documentation", 3)[0], 3)
-
-    def test_scoped_runs_only_mapped_checks_without_full_gate(self) -> None:
-        code, commands, builds = self.invoke(
-            "repository",
-            "scoped",
-            checks=("python", "registry", "nix:homelab-01", "gitops", "tofu"),
-            test_modules=("tests.test_example",),
-        )
-        self.assertEqual(code, 0)
-        self.assertEqual(
-            commands,
-            [
-                ["bash", "scripts/checks/python.sh"],
-                ["bash", "scripts/checks/registry.sh"],
-                ["bash", "scripts/checks/nix.sh", "homelab-01"],
-                ["bash", "scripts/checks/gitops.sh"],
-                ["just", "provision-check-deps"],
-                ["bash", "scripts/checks/tofu.sh"],
-            ],
-        )
-        self.assertEqual(builds, 0)
-        for gate in ("flake", "cache"):
-            self.assertEqual(
-                self.invoke(gate, "scoped", checks=("gitops",)), (0, [], 0)
-            )
-        self.assertEqual(
-            self.invoke("repository", "scoped", 3, checks=("gitops",))[0], 3
-        )
-
-    def test_scoped_network_changes_build_topology(self) -> None:
+    def test_network_changes_build_topology_unless_the_flake_lane_does(self) -> None:
         for path in (
             "flake/hosts/homelab-01/default.nix",
             "opnsense_reconciler/assignments.json",
             "tofu/opnsense/homelab.auto.tfvars",
         ):
             with self.subTest(path=path):
-                code, commands, _ = self.invoke("repository", "scoped", paths=(path,))
-                self.assertEqual(code, 0)
-                self.assertEqual(commands, [["just", "topology"]])
-        self.assertEqual(self.invoke("repository", "scoped", 7, paths=(path,))[0], 7)
+                self.assertIn("topology", self.names(Scope("scoped", "test", (path,))))
+                self.assertNotIn(
+                    "topology",
+                    self.names(Scope("scoped", "test", (path,), checks=("flake",))),
+                )
+        self.assertNotIn(
+            "topology", self.names(Scope("scoped", "test", ("tofu/cloudflare/a.tf",)))
+        )
 
-    def test_unrelated_scoped_changes_do_not_build_topology(self) -> None:
-        for path in ("tofu/cloudflare/main.tf", "scripts/home_assistant/check.py"):
-            self.assertEqual(
-                self.invoke("repository", "scoped", paths=(path,)), (0, [], 0)
+    def test_named_modules_reach_the_lanes_that_run_tests(self) -> None:
+        modules = ("tests.test_a", "tests.test_b")
+        for check in ("python", "tests"):
+            lane = lanes(Scope("scoped", "test", (), (check,), modules))[0]
+            self.assertIn(
+                "tests.test_a tests.test_b", lane.command + str(lane.env), check
             )
+        # Without named modules the python lane runs the whole suite.
+        whole = lanes(Scope("scoped", "test", (), ("python",)))[0]
+        self.assertNotIn("CI_SCOPED_TEST_MODULES", whole.env)
+
+    def test_one_failing_lane_fails_the_gate_and_every_log_prints(self) -> None:
+        output = io.StringIO()
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            patch.dict(
+                os.environ,
+                {"CI_TIMING_DIR": temporary, "CI_SCOPED_TEST_MODULES": "tests.stale"},
+            ),
+            contextlib.redirect_stdout(output),
+        ):
+            code = run_lanes(
+                [
+                    Lane("bad", "echo broken; exit 3"),
+                    Lane("good", 'echo "scope:${CI_SCOPED_TEST_MODULES:-none}"'),
+                ]
+            )
+            self.assertEqual(run_lanes([Lane("good", "true")]), 0)
+        self.assertEqual(code, 1)
+        self.assertIn("scope:none", output.getvalue())
+        self.assertIn("bad failed with exit 3", output.getvalue())
+        self.assertIn("broken", output.getvalue())
+
+    def test_full_scope_runs_the_whole_gate(self) -> None:
+        with (
+            tempfile.TemporaryDirectory() as temporary,
+            contextlib.chdir(temporary),
+            patch("scripts.ci.validate.determine", return_value=Scope("full", "test")),
+            patch("scripts.ci.validate.subprocess.call", return_value=0) as call,
+        ):
+            self.assertEqual(main(["repository"]), 0)
+        self.assertEqual(
+            [item.args[0] for item in call.call_args_list],
+            [["just", "provision-check-deps"], ["just", "check"]],
+        )
+        self.assertEqual(call.call_args.kwargs["env"]["CI_UNIT_TESTS_EXTERNAL"], "1")
 
     def test_full_gate_skips_the_matrix_only_when_its_inputs_are_unchanged(
         self,
@@ -660,106 +579,6 @@ class ValidationLaneTest(unittest.TestCase):
             with self.subTest(paths=paths):
                 scope = Scope("full", "test", paths)
                 self.assertEqual(matrix_inputs_changed(scope), expected)
-
-    def test_application_runs_the_unit_suite_in_the_repository_lane(self) -> None:
-        """No flake lane runs for an application change; deferring the suite to
-        it ran no unit tests, and 0ecf9c30 and 067a9dc2 merged broken."""
-        environments = {}
-
-        def call(command, env=None, **kwargs):
-            environments[" ".join(command)] = env or {}
-            return 0
-
-        for mode in ("application", "full"):
-            with (
-                tempfile.TemporaryDirectory() as temporary,
-                contextlib.chdir(temporary),
-                patch.dict(os.environ, {"CI_JOB_ID": "test"}),
-                patch(
-                    "scripts.ci.validate.determine", return_value=Scope(mode, "test")
-                ),
-                patch("scripts.ci.validate.subprocess.call", side_effect=call),
-                patch("scripts.ci.validate.build_report", return_value=0),
-            ):
-                self.assertEqual(main(["repository"]), 0)
-            with self.subTest(mode=mode):
-                check = environments["just check"]
-                if mode == "application":
-                    self.assertEqual(check.get("SKIP_FLAKE_CHECK"), "1")
-                    self.assertNotIn("CI_UNIT_TESTS_EXTERNAL", check)
-                    self.assertEqual(check.get("CI_UNIT_TEST_JOBS"), "4")
-                else:
-                    self.assertEqual(check.get("CI_UNIT_TESTS_EXTERNAL"), "1")
-
-    def test_scoped_python_lane_runs_the_suite_in_parallel(self) -> None:
-        environments = {}
-
-        def call(command, env=None, **kwargs):
-            environments[" ".join(command)] = env or {}
-            return 0
-
-        for modules in ((), ("tests.test_example",)):
-            with (
-                tempfile.TemporaryDirectory() as temporary,
-                contextlib.chdir(temporary),
-                # A scope inherited from an enclosing scoped lane, as when
-                # this suite itself runs in CI, must not leak into the lane.
-                patch.dict(
-                    os.environ,
-                    {"CI_JOB_ID": "test", "CI_SCOPED_TEST_MODULES": "tests.stale"},
-                ),
-                patch(
-                    "scripts.ci.validate.determine",
-                    return_value=Scope(
-                        "scoped", "test", checks=("python",), test_modules=modules
-                    ),
-                ),
-                patch("scripts.ci.validate.subprocess.call", side_effect=call),
-            ):
-                self.assertEqual(main(["repository"]), 0)
-            with self.subTest(modules=modules):
-                lane = environments["bash scripts/checks/python.sh"]
-                self.assertEqual(lane.get("CI_UNIT_TEST_JOBS"), "4")
-                self.assertEqual(
-                    lane.get("CI_SCOPED_TEST_MODULES"), " ".join(modules) or None
-                )
-
-    def test_application_keeps_sandbox_tests_and_repository_validation(self) -> None:
-        self.assertEqual(self.invoke("flake", "application"), (0, [], 1))
-        code, commands, _ = self.invoke("repository", "application")
-        self.assertEqual(code, 0)
-        self.assertEqual(
-            commands, [["just", "provision-check-deps"], ["just", "check"]]
-        )
-        self.assertEqual(self.invoke("cache", "application"), (0, [], 0))
-
-    def test_full_lane_builds_contract_and_validates_the_entire_flake(self) -> None:
-        self.assertEqual(
-            self.invoke("flake", "full"),
-            (0, [["nix", "flake", "check", "./flake", "--no-write-lock-file"]], 1),
-        )
-        self.assertEqual(
-            self.invoke("cache", "full"),
-            (0, [["bash", "scripts/ci/cache.sh", "./flake"]], 0),
-        )
-
-    def test_fleet_preflight_always_requires_full_flake_and_builds_even_for_docs(
-        self,
-    ) -> None:
-        self.assertEqual(
-            self.invoke("fleet", "documentation"),
-            (
-                0,
-                [
-                    ["nix", "flake", "check", "./flake", "--no-write-lock-file"],
-                    ["bash", "scripts/ci/cache.sh", "./flake"],
-                ],
-                0,
-            ),
-        )
-        code, commands, _ = self.invoke("fleet", "application", 2)
-        self.assertEqual(code, 2)
-        self.assertEqual(len(commands), 1)
 
 
 class PythonGateTest(unittest.TestCase):
@@ -794,7 +613,7 @@ class PythonGateTest(unittest.TestCase):
                 CI_UNIT_TESTS_EXTERNAL=external,
                 CI_SCOPED_TEST_MODULES=scoped_modules,
                 CI_TEST_REPORT="",
-                CI_UNIT_TEST_JOBS=jobs,
+                CI_UNIT_TEST_JOBS=jobs or "1",
                 PYRIGHT_STATUS=str(pyright_status),
             )
             result = subprocess.run(
@@ -821,7 +640,16 @@ class PythonGateTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(
             args,
-            ["-m", "unittest", "tests.test_example", "tests.test_other", "-v"],
+            [
+                "-m",
+                "scripts.ci.tests",
+                "--jobs",
+                "1",
+                "--output",
+                "artifacts/ci/unit-tests.xml",
+                "tests.test_example",
+                "tests.test_other",
+            ],
         )
 
     def test_local_python_gate_keeps_the_complete_unit_suite(self) -> None:
@@ -843,8 +671,5 @@ class PythonGateTest(unittest.TestCase):
                 "artifacts/ci/unit-tests.xml",
             ],
         )
-        # Named modules stay a direct run; partitioning stays with its lane.
-        _, args = self.run_gate("0", scoped_modules="tests.test_example", jobs="4")
-        self.assertEqual(args, ["-m", "unittest", "tests.test_example", "-v"])
         _, args = self.run_gate("1", jobs="4")
         self.assertIn("--nix-integration", args)

@@ -90,6 +90,8 @@ evidence from that time, not permanent health or capacity guarantees.
 - [Shared inference server](runbooks/inference.md)
 - [Web analytics (Umami)](runbooks/analytics.md)
 - [Vaultwarden password manager](runbooks/vaultwarden.md)
+- [Atuin shell-history sync](runbooks/atuin.md)
+- [Scrutiny drive health](runbooks/scrutiny.md)
 - [Media download-chain credentials](runbooks/arr-credentials.md)
 - [Lidarr queue hygiene](runbooks/arr-queue-hygiene.md)
 - [Nightly beets tagging](runbooks/beets.md)

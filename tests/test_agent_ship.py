@@ -49,11 +49,7 @@ class ShipPlanTest(unittest.TestCase):
         )
         self.assertEqual(
             plan.run,
-            [
-                "matrix-publish",
-                "deploy-home-assistant-dry-run",
-                "deploy-home-assistant",
-            ],
+            ["matrix-publish", "deploy-home-assistant"],
         )
         self.assertEqual(plan.held, {})
 

@@ -61,7 +61,8 @@ pyright_pid=$!
 
 if [[ -n "${CI_SCOPED_TEST_MODULES:-}" ]]; then
   read -ra scoped_modules <<< "$CI_SCOPED_TEST_MODULES"
-  python -m unittest "${scoped_modules[@]}" -v &
+  python -m scripts.ci.tests --jobs "${CI_UNIT_TEST_JOBS:-1}" \
+    --output artifacts/ci/unit-tests.xml "${scoped_modules[@]}" &
 elif [[ "${CI_UNIT_TESTS_EXTERNAL:-0}" == "1" ]]; then
   # repository-contract runs the suite in the Nix sandbox, where every module
   # that needs a real nix (shutil.which("nix")) skips, so run those here.

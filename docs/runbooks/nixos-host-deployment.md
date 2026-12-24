@@ -163,7 +163,10 @@ or a comma-separated list are supported. Omitting `--target` deploys the full
 configured fleet, skipping unchanged live systems.
 
 The deployer runs its connectivity and readiness preflight by default. It
-prepares changed closures, then cordons and drains affected k3s nodes. Live switches on homelab-05 leave
+prepares changed closures and previews each activation. It cordons and drains a
+k3s node only when the preview would stop or restart k3s, containerd or the
+network services (`POD_UNITS` in `scripts/deploy_fleet.py`), or cannot be read;
+any other switch leaves the node's pods running. Live switches on homelab-05 leave
 `app=jellyfin` running because its local storage and GPU pin it to that node.
 Reboots still drain it. Host service interruptions can still affect streams.
 Between
@@ -415,7 +418,7 @@ restarts units). A service with `Restart=` that dies soon after each start is
 SIGSYS-looping monerod for 28 minutes on 2026-11-16. So once no unit is newly
 failed, the deployer samples every loaded service with
 `systemctl show --property=Id,NRestarts,ActiveState,SubState,ActiveEnterTimestamp '*.service'`
-every 10 seconds for 40 seconds (`CRASH_LOOP_*` in `scripts/deploy_fleet.py`):
+every 10 seconds for 20 seconds (`CRASH_LOOP_*` in `scripts/deploy_fleet.py`):
 
 - `NRestarts` counts only automatic restarts. Restarts by the switch itself,
   manual starts and timer activations do not count, and only the increase

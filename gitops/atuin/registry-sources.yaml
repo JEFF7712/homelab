@@ -1,0 +1,10 @@
+# Inventory-only upstream image declarations for gitops/atuin consumers.
+# Renovate tracks these tagged references; the workloads pin the mirrored
+# digest. Not listed in kustomization.yaml: never applied to the cluster.
+apiVersion: v1
+kind: List
+metadata:
+  name: atuin-registry-sources
+items:
+  # Atuin sync server (atuin.yaml)
+  - image: ghcr.io/atuinsh/atuin:18.29.0@sha256:b489e06ee1b0273856e93ee82ff27060b62ee85f986f28b5f46f1bf237b29e93  # yamllint disable-line rule:line-length

@@ -141,36 +141,22 @@ Validation steps invoke `python -m scripts.ci.validate repository`:
   policy list; scheduled, tagged and unlisted runs scan the whole tree.
 - **LED matrix checks** run in a full gate only when the service, its check or
   the flake's tools changed, or when the changed paths are unknown.
-- **Documentation changes**: When a change modifies only documentation and
-  markdown files, only docs and whitespace checks run, completing in ~2 seconds.
-- **Application changes**: When changes are confined to allowlisted application
-  areas (e.g. Home Assistant configurations, automations, custom components),
-  repository validation runs with `SKIP_FLAKE_CHECK=1` and the whole unit suite
-  in the Python lane, avoiding full fleet evaluation. Until 2026-11-20 this lane
-  deferred the unit suite to a flake lane that never ran for these changes, so
-  they ran no unit tests and two broke main (0ecf9c30, 067a9dc2).
-- **Scoped changes**: When every changed path maps to a narrow check, only those
-  checks run: Python sources and tests (`python.sh`, with only the changed
-  `tests.test_*` modules when tests are what changed), `gitops/` and `schemas/`
-  (`gitops.sh`), `tofu/` (`tofu.sh` after provider provisioning), `registry/`
-  and registry code (`registry.sh`), agent tooling (`agent-workflows.sh`), and
-  single-host Nix changes under `flake/hosts/<host>/` (`nix.sh <host>`). Mixed
-  narrow changes run the union of their checks. A scoped lane also runs every
-  unit test that names a changed file, or a directory of it at least three
-  levels deep, including `ROOT / "flake" / "hosts" / ...` written in parts
-  (`reading_tests` in `scripts/ci/scope.py`). It also runs every test whose
-  `glob`, `rglob` or `iterdir` of a repository directory matches a changed
-  path: `(ROOT / "gitops").rglob("*.yaml")` reads every manifest, and a
-  directory part no literal names reads the whole tree. #2008 merged two
-  unclassified namespaces because the test that scans them did not run.
-  Validation infrastructure
-  (`scripts/checks/`, CI config, flake inputs, and the gate's own
-  `scripts/ci/` modules), shared Nix modules, and any unmapped path still force
-  the full gate. The gate's modules are those that select, run or report
-  validation or generate pipelines, plus everything they import
-  (`_GATE_MODULES` in `scripts/ci/scope.py`, kept closed by a test), and the
-  `scripts/ci/` shell scripts. The other `scripts/ci/` modules are deploy and
-  release helpers and take the Python lane.
+- **Scoped changes**: every changed path maps to the checks that read it
+  (`_LANES` in `scripts/ci/scope.py`): manifests, Home Assistant, OpenTofu,
+  registry, Nix hosts or modules, Python lint, or docs. The lanes run at once
+  (`scripts/ci/validate.py`), each with a secret scan beside it.
+- **Unit tests are selected, not run whole.** `reading_tests` builds one graph
+  of the repository's Python modules. A change touches the module it edits, any
+  module that names its path (`ROOT / "gitops" / ...` written in parts too, or a
+  directory of it at least three levels deep), and any test whose `glob`,
+  `rglob` or `iterdir` matches it. The tests that run are the touched ones and
+  those that import a touched module, directly or through others. Over the 200
+  merges before 2026-12-24 that is 12 of 228 modules at the median.
+- **The full gate** runs for what can change every verdict: `scripts/checks/`,
+  `config/ci/`, the justfile, flake inputs and the gate's own `scripts/ci/`
+  modules (`_GATE_MODULES`, kept closed by a test), and for any path no rule
+  maps. Those 200 merges would have run it 26 times instead of 75. Map a new
+  top-level path in `_LANES` rather than leaving it unmapped.
 - **Main pushes** use the policy mirror's complete first-parent Git diff with
   rename detection disabled, preserving both sides of moved files. The same
   scoped classification applies as on branches, except that a documentation

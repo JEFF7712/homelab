@@ -326,6 +326,31 @@
       ];
       type = "self_hosted";
     };
+    # The atuin CLI cannot complete an Access login. Its own account login
+    # gates sync, history is end-to-end encrypted, and registration is
+    # closed (docs/runbooks/atuin.md).
+    bypass_atuin = {
+      app_launcher_visible = false;
+      auto_redirect_to_identity = false;
+      destinations = [
+        {
+          type = "public";
+          uri = "atuin.rupan.dev";
+        }
+      ];
+      domain = "atuin.rupan.dev";
+      enable_binding_cookie = false;
+      http_only_cookie_attribute = true;
+      name = "Bypass - Atuin";
+      options_preflight_bypass = false;
+      policies = [
+        {
+          id = "\${cloudflare_zero_trust_access_policy.bypass.id}";
+          precedence = 1;
+        }
+      ];
+      type = "self_hosted";
+    };
     # Bitwarden clients cannot complete an Access login; Vaultwarden's own
     # login and two-step login gate the vault (docs/runbooks/vaultwarden.md).
     bypass_vaultwarden = {

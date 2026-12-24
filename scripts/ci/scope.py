@@ -28,16 +28,6 @@ _DOCUMENTATION = {
     "CLAUDE.md",
 }
 
-_APPLICATION_PREFIXES = (
-    "home-assistant/custom_components/",
-    "home-assistant/automations/",
-    "home-assistant/blueprints/",
-    "home-assistant/dashboards/",
-    "home-assistant/themes/",
-    "gitops/home-assistant/",
-    "scripts/home_assistant/",
-)
-
 # Validation infrastructure: any change here can weaken every other lane,
 # so it always forces the full gate.
 _FULL_PREFIXES = ("scripts/checks/", ".woodpecker/", "config/ci/")
@@ -52,7 +42,6 @@ _GATE_MODULES = {
     "applications.py",
     "build_users.py",
     "container_release.py",
-    "contract.py",
     "deployment_risk.py",
     "deployment_source.py",
     "development_projects.py",
@@ -77,18 +66,43 @@ def _gate_path(path: PurePosixPath) -> bool:
     return len(path.parts) != 3 or path.suffix != ".py" or path.name in _GATE_MODULES
 
 
-# Deterministic execution order for scoped checks, mirroring all.sh.
+# Deterministic report order for scoped checks, mirroring all.sh.
 _CHECK_ORDER = (
     "agent",
     "python",
+    "tests",
     "registry",
     "nix",
+    "flake",
     "gitops",
     "tofu",
     "home-assistant",
     "docs",
 )
 
+# The checks a changed path needs besides the unit tests that read or import
+# it; the first matching prefix wins. "docs" (links and whitespace) stands
+# for paths no other lane reads.
+_LANES: tuple[tuple[str, tuple[str, ...]], ...] = (
+    ("scripts/registry/", ("python", "registry")),
+    ("scripts/home_assistant/", ("python", "home-assistant")),
+    ("hooks/", ("agent",)),
+    (".opencode/", ("agent",)),
+    (".muse/harness/", ("agent",)),
+    ("gitops/", ("gitops",)),
+    ("schemas/", ("gitops",)),
+    ("home-assistant/", ("home-assistant",)),
+    ("tofu/", ("tofu",)),
+    ("registry/", ("registry",)),
+    ("inventory/", ("flake", "tofu")),
+    ("skills/", ("docs",)),
+    (".agents/skills/", ("docs",)),
+    (".claude/skills/", ("docs",)),
+    ("services/", ("docs",)),
+    ("config/", ("docs",)),
+    ("scripts/", ("docs",)),
+    ("renovate.json", ("docs",)),
+)
 
 # Python mounted into workloads from gitops/ (directories, or an exact
 # file for an extensionless script) that scripts/checks/python.sh
@@ -137,6 +151,42 @@ def _path_literals(source: str) -> set[str]:
     return found
 
 
+# A test that names one of these component directories reads all of it.
+_COMPONENT_PREFIXES = ("services/", "skills/", "scripts/")
+_IMPORT_ROOTS = ("scripts", "opnsense_reconciler", "tests")
+
+
+def _module_name(path: PurePosixPath) -> str:
+    parts = path.with_suffix("").parts
+    return ".".join(parts[:-1] if parts[-1] == "__init__" else parts)
+
+
+_IMPORT = re.compile(
+    r"^[ \t]*(?:from[ \t]+(\.*)([\w.]*)[ \t]+import[ \t]+(\([^)]*\)|[^\n]+)"
+    r"|import[ \t]+([^\n]+))",
+    re.MULTILINE,
+)
+
+
+def _imports(source: str, module: str, package: bool) -> set[str]:
+    """Dotted names a module imports, relative imports resolved."""
+    names: set[str] = set()
+    for dots, base, imported, plain in _IMPORT.findall(source):
+        if plain:
+            names.update(item.split()[0] for item in plain.split(",") if item.split())
+            continue
+        if dots:
+            parents = module.split(".")
+            parents = parents[: len(parents) - len(dots) + package]
+            base = ".".join([*parents, *filter(None, [base])])
+        names.add(base)
+        listed = re.sub(r"#.*", "", imported).strip("()")
+        names.update(
+            f"{base}.{item.split()[0]}" for item in listed.split(",") if item.split()
+        )
+    return names
+
+
 _SCANS = {"glob", "rglob", "iterdir"}
 
 
@@ -172,10 +222,17 @@ def _scanned_patterns(source: str) -> set[str]:
     gitops/ and skipped the test that classifies every namespace. A scan
     whose directory is only partly known reads from the deepest known part.
     """
+    if not any(f".{scan}(" in source for scan in _SCANS):
+        return set()
     try:
         tree = ast.parse(source)
     except SyntaxError:
         return set()
+    nodes = [
+        node
+        for node in ast.walk(tree)
+        if isinstance(node, (ast.Assign, ast.For, ast.comprehension, ast.Call))
+    ]
     # Flow-insensitive: a name bound to repository paths keeps them, and a
     # loop over a literal string collection binds each of its values.
     paths: dict[str, set[str]] = {}
@@ -205,7 +262,7 @@ def _scanned_patterns(source: str) -> set[str]:
         return None
 
     for _ in range(3):
-        for node in ast.walk(tree):
+        for node in nodes:
             if isinstance(node, ast.Assign) and len(node.targets) == 1:
                 target = node.targets[0]
                 if isinstance(target, ast.Name):
@@ -222,7 +279,7 @@ def _scanned_patterns(source: str) -> set[str]:
                 elif (values := _strings(collection)) is not None:
                     strings[node.target.id] = values
     patterns = set()
-    for node in ast.walk(tree):
+    for node in nodes:
         if not (
             isinstance(node, ast.Call)
             and isinstance(node.func, ast.Attribute)
@@ -246,36 +303,97 @@ def _scanned_patterns(source: str) -> set[str]:
     return patterns
 
 
-def reading_tests(root: Path) -> Callable[[str], set[str]]:
-    """Map a changed path to the test modules that read it.
+def _reads(path: str, literals: set[str]) -> bool:
+    """Whether a module naming these paths reads the changed one.
 
-    A test reads a path it names exactly, a directory of it that is at
-    least three levels deep (FACE_DIR = ROOT / "home-assistant" / "www" /
-    "jarvis"), or a path one of its directory scans matches; naming a
-    shallower directory like gitops/media would select most of the suite.
+    It reads a path it names exactly, and every file of a directory it names
+    that is at least three levels deep (FACE_DIR = ROOT / "home-assistant" /
+    "www" / "jarvis") or one component (services/bus-display); a shallower
+    directory like gitops/media would select most of the suite.
     """
-    index: dict[str, tuple[set[str], set[str]]] = {}
-    for test in sorted((root / "tests").glob("test_*.py")):
-        source = test.read_text(errors="replace")
-        index[_test_module(test.name)] = (
-            _path_literals(source),
-            _scanned_patterns(source),
+    return any(
+        literal == path
+        or (
+            path.startswith(literal + "/")
+            and (literal.count("/") >= 2 or literal.startswith(_COMPONENT_PREFIXES))
         )
+        for literal in literals
+    )
+
+
+def reading_tests(root: Path) -> Callable[[str], set[str]]:
+    """Map a changed path to the unit test modules it can affect.
+
+    Every repository Python module is a node. A change touches the module it
+    edits, the modules that name its path, and the tests whose directory scans
+    match it; the tests to run are the touched ones and those that import a
+    touched module, directly or through others.
+    """
+    literals: dict[str, set[str]] = {}
+    scans: dict[str, set[str]] = {}
+    importers: dict[str, set[str]] = {}
+    for directory in _IMPORT_ROOTS:
+        for file in (root / directory).rglob("*.py"):
+            module = _module_name(PurePosixPath(file.relative_to(root).as_posix()))
+            source = file.read_text(errors="replace")
+            literals[module] = _path_literals(source)
+            if module.startswith("tests.test_"):
+                scans[module] = _scanned_patterns(source)
+            for name in _imports(source, module, file.name == "__init__.py"):
+                importers.setdefault(name, set()).add(module)
 
     def readers(path: str) -> set[str]:
         changed = PurePosixPath(path)
-        return {
+        pending = [module for module, names in literals.items() if _reads(path, names)]
+        pending += [
             module
-            for module, (literals, patterns) in index.items()
-            if any(
-                literal == path
-                or (literal.count("/") >= 2 and path.startswith(literal + "/"))
-                for literal in literals
-            )
-            or any(changed.full_match(pattern) for pattern in patterns)
-        }
+            for module, patterns in scans.items()
+            if any(changed.full_match(pattern) for pattern in patterns)
+        ]
+        if changed.suffix == ".py":
+            pending.append(_module_name(changed))
+        seen: set[str] = set()
+        while pending:
+            module = pending.pop()
+            if module not in seen:
+                seen.add(module)
+                pending += importers.get(module, ())
+        return {module for module in seen if module in scans}
 
     return readers
+
+
+def _checks_for(name: str) -> tuple[str, ...] | None:
+    """Checks for one changed path; None when only the full gate covers it."""
+    path = PurePosixPath(name)
+    if (
+        path.is_absolute()
+        or ".." in path.parts
+        or name in _FULL_PATHS
+        or name.startswith(_FULL_PREFIXES)
+        or _gate_path(path)
+    ):
+        return None
+    if path.suffix == ".md":
+        return ("docs",)
+    if path.suffix == ".nix":
+        # Hosts evaluate alone; every other Nix file can reach several.
+        if path.parts[:2] == ("flake", "hosts") and len(path.parts) >= 4:
+            return (f"nix:{path.parts[2]}",)
+        return ("flake", "tofu") if name.startswith("tofu/") else ("flake",)
+    if name.startswith(_PYTHON_GITOPS_PREFIXES) and (
+        path.suffix == ".py" or name in _PYTHON_GITOPS_PREFIXES
+    ):
+        return ("python", "gitops")
+    if name.startswith("flake/modules/"):
+        return ("python", "flake") if path.suffix == ".py" else ("flake",)
+    for prefix, checks in _LANES:
+        if name.startswith(prefix):
+            python = path.suffix == ".py" and prefix == "scripts/"
+            return ("python",) if python else checks
+    if path.suffix == ".py" and name.startswith(("opnsense_reconciler/", "tests/test")):
+        return ("python",)
+    return None
 
 
 def classify(
@@ -283,123 +401,41 @@ def classify(
 ) -> Scope:
     """Choose the validation lanes for changed paths.
 
-    With `readers` (from `reading_tests`), the unit tests that read a changed
-    file run with any scoped lane, so a contract test outside the changed
-    area cannot be skipped.
+    A branch runs the checks its paths map to and, with `readers` (from
+    `reading_tests`), the unit tests that read or import a changed file.
     """
     if not paths:
         return Scope("full", "no changed paths")
-    application = False
-    matrix = False
-    documentation = False
+    if any(name.startswith("services/led-matrix/") for name in paths):
+        others = [n for n in paths if not n.startswith("services/led-matrix/")]
+        if all(_checks_for(name) == ("docs",) for name in others):
+            return Scope(
+                "matrix", "only matrix service and documentation", tuple(paths)
+            )
+        return Scope("full", "matrix and other application changes", tuple(paths))
     checks: set[str] = set()
     test_modules: set[str] = set()
-    read_by: set[str] = set()
     for name in paths:
-        path = PurePosixPath(name)
-        if readers is not None and not name.startswith("services/led-matrix/"):
-            read_by |= readers(name)
-        if (
-            path.is_absolute()
-            or ".." in path.parts
-            or name in _FULL_PATHS
-            or name.startswith(_FULL_PREFIXES)
-            or _gate_path(path)
-        ):
+        mapped = _checks_for(name)
+        if mapped is None:
             return Scope("full", "unmapped or infrastructure path", tuple(paths))
-        if name in _DOCUMENTATION or (
-            name.startswith("docs/") and path.suffix == ".md"
-        ):
-            documentation = True
-            continue
-        if path.suffix == ".nix":
-            parts = path.parts
-            if (
-                len(parts) >= 4
-                and parts[0] == "flake"
-                and parts[1] == "hosts"
-                and parts[2]
-            ):
-                checks.add(f"nix:{parts[2]}")
-                continue
-            return Scope("full", "unmapped or infrastructure path", tuple(paths))
-        if (
-            name.startswith(("gitops/voice/", "home-assistant/www/"))
-            or name.startswith(_APPLICATION_PREFIXES)
-            or (name.startswith("tests/test_home_assistant_") and path.suffix == ".py")
-        ):
-            application = True
-            continue
-        if name.startswith("services/led-matrix/"):
-            matrix = True
-            continue
-        if name.startswith(_PYTHON_GITOPS_PREFIXES) and (
-            path.suffix == ".py" or name in _PYTHON_GITOPS_PREFIXES
-        ):
-            checks.update(("gitops", "python"))
-            continue
-        if name.startswith(("gitops/", "schemas/")):
-            checks.add("gitops")
-            continue
-        if name.startswith("tofu/"):
-            checks.add("tofu")
-            continue
-        if name.startswith("registry/"):
-            checks.add("registry")
-            if name in _RELEASE_RECORDS:
-                # Service releases find their inventory and lock records by
-                # exact ID; a regenerated inventory renamed them and broke
-                # main twice (#570, 2026-11-11) with only this check run.
-                checks.add("python")
-                test_modules.add("tests.test_service_release")
-            continue
-        if name.startswith("scripts/registry/") or name.startswith(
-            "tests/test_registry_"
-        ):
-            checks.update(("python", "registry"))
-            if name.startswith("tests/"):
-                test_modules.add(_test_module(name))
-            continue
-        if name.startswith(
-            ("scripts/agent/", "hooks/", ".opencode/", ".muse/harness/")
-        ) or name.startswith("tests/test_agent_"):
-            checks.add("agent")
-            continue
-        if (
-            name.startswith(("scripts/", "opnsense_reconciler/"))
-            and path.suffix == ".py"
-        ):
-            checks.add("python")
-            continue
-        if name.startswith("tests/test_") and path.suffix == ".py":
-            checks.add("python")
+        checks.update(mapped)
+        if re.fullmatch(r"tests/test_\w+\.py", name):
             test_modules.add(_test_module(name))
-            continue
-        return Scope("full", "unmapped or infrastructure path", tuple(paths))
-    if matrix and not application and not checks:
-        return Scope("matrix", "only matrix service and documentation", tuple(paths))
-    if matrix:
-        return Scope("full", "matrix and other application changes", tuple(paths))
-    if application and not checks:
-        return Scope(
-            "application",
-            "only allowlisted application assets and documentation",
-            tuple(paths),
-        )
-    if not checks:
-        return Scope("documentation", "only documentation", tuple(paths))
-    # Application and documentation scopes keep their own lanes (application
-    # runs the whole unit suite); a scoped lane gains the tests that read it.
-    # A python lane without named modules already runs the whole suite.
-    if read_by and ("python" not in checks or test_modules):
-        checks.add("python")
-        test_modules |= read_by
-    if application:
-        checks.add("home-assistant")
-    if documentation:
-        checks.add("docs")
+        elif name in _RELEASE_RECORDS:
+            # Service releases find their inventory and lock records by
+            # exact ID; a regenerated inventory renamed them and broke
+            # main twice (#570, 2026-11-11).
+            test_modules.add("tests.test_service_release")
+        if readers is not None:
+            test_modules |= readers(name)
+    if all(name in _DOCUMENTATION or name.startswith("docs/") for name in paths):
+        if checks == {"docs"}:
+            return Scope("documentation", "only documentation", tuple(paths))
+    if test_modules and "python" not in checks:
+        checks.add("tests")
     ordered = tuple(
-        sorted(checks, key=lambda c: _CHECK_ORDER.index(c.partition(":")[0]))
+        sorted(checks, key=lambda c: (_CHECK_ORDER.index(c.partition(":")[0]), c))
     )
     return Scope(
         "scoped",
@@ -455,7 +491,7 @@ def determine(root: Path, env: Mapping[str, str] | None = None) -> Scope:
     checks = tuple(
         sorted(
             {
-                *scope.checks,
+                *(check for check in scope.checks if check != "tests"),
                 "python",
                 *(("docs",) if scope.mode == "documentation" else ()),
             },

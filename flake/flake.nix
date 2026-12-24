@@ -355,7 +355,7 @@
             }
             ''
               cd ${../.}
-              python -m scripts.ci.tests --output "$out/tests.xml" --log-report --exclude-module test_zot_registry_module --jobs "$NIX_BUILD_CORES"
+              python -m scripts.ci.tests --output "$out/tests.xml" --exclude-module test_zot_registry_module --jobs "$NIX_BUILD_CORES"
             '';
 
         checks.agent-workspace-network =

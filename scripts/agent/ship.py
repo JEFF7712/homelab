@@ -776,18 +776,10 @@ class Shipper:
         return branch, self.git("rev-parse", "HEAD", cwd=cwd)
 
     def local_checks(self, cwd: Path) -> None:
-        # CI runs the scoped checks on the pushed head a minute later, so by
-        # default only the formatting gate runs here (about 20 s instead of
-        # check-changed's 1-4 minutes); --full-checks restores the latter.
-        command = (
-            ["just", "check-changed", "origin/main"]
-            if self.args.full_checks
-            else ["just", "fmt-check"]
-        )
-        self.say("running " + " ".join(command[:2]))
-        result = subprocess.run(command, cwd=cwd)
+        self.say("running just check-changed")
+        result = subprocess.run(["just", "check-changed", "origin/main"], cwd=cwd)
         if result.returncode:
-            raise ShipError(f"{' '.join(command[:2])} failed; fix before shipping")
+            raise ShipError("just check-changed failed; fix before shipping")
 
     def push(self, branch: str, cwd: Path) -> None:
         probe = subprocess.run(
@@ -1639,7 +1631,7 @@ class Shipper:
                         "title": f"{source}: promote published image",
                         "body": f"Automatic promotion emitted by the {source} operation.",
                         "deploy": "auto",
-                        "no_checks": True,
+                        "full_checks": False,
                         "verify": [],
                     }
                 )
@@ -1726,7 +1718,8 @@ class Shipper:
                     f"holding {route} ({', '.join(operations)}): infrastructure route; "
                     f"rerun with --deploy {','.join(operations)} to request approval"
                 )
-        if not self.args.no_checks:
+        # CI runs the same checks, formatting included, on the pushed head.
+        if self.args.full_checks:
             self.local_checks(cwd)
         self.push(branch, cwd)
         pull = self.pull_request(branch, cwd)
@@ -1770,12 +1763,9 @@ def main(argv: list[str] | None = None) -> int:
         help="task-specific live acceptance command; repeatable, runs after deployment",
     )
     parser.add_argument(
-        "--no-checks", action="store_true", help="skip the local checks entirely"
-    )
-    parser.add_argument(
         "--full-checks",
         action="store_true",
-        help="run just check-changed locally instead of only just fmt-check",
+        help="run just check-changed locally before pushing",
     )
     parser.add_argument(
         "--no-merge", action="store_true", help="stop once the PR is green"

@@ -64,7 +64,8 @@
       "karakeep.rupan.dev",
       "audiobooks.rupan.dev",
       "books.rupan.dev",
-      "media.rupan.dev"
+      "media.rupan.dev",
+      "atuin.rupan.dev"
     ],
     "media": [
       "jellyfin.rupan.dev",
@@ -99,7 +100,8 @@
       "auth.rupan.dev",
       "grafana.rupan.dev",
       "ntfy.rupan.dev",
-      "renovate-status.rupan.dev"
+      "renovate-status.rupan.dev",
+      "scrutiny.rupan.dev"
     ]
   }
 }

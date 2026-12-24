@@ -90,6 +90,14 @@ class ClassifyCrashLoopsTest(unittest.TestCase):
         )
         self.assertEqual(unsettled, {"monero.service"})
 
+    def test_unit_waiting_for_its_first_restart_is_unsettled(self):
+        # RestartSec=30s: no restart yet in a 20 s window.
+        waiting = unit(0, "activating", "auto-restart", "a")
+        self.assertEqual(
+            classify_crash_loops(series(unit(0), waiting, waiting)),
+            ({}, {"monero.service"}),
+        )
+
     def test_unit_restarted_once_at_switch_and_now_running_is_not_flagged(self):
         # Its switch-time restart is in NRestarts before the first sample.
         steady = unit(1, "active", "running", "switch")
