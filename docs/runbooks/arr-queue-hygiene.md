@@ -31,17 +31,27 @@ search stay on). Note: a Prowlarr full sync may re-enable it; re-check
 `arr-queue-hygiene` (nightly 06:15 America/Chicago, manifest
 `gitops/media/arr-queue-hygiene.yaml`, script
 `gitops/media/arr-queue-hygiene/hygiene.py`) purges queue items stuck in
-`importFailed` longer than `RETENTION_DAYS` (default 3):
+`importFailed` longer than `RETENTION_DAYS` (default 3) and curates the
+wanted list:
 
-1. Bulk-removes them from the Lidarr queue (`removeFromClient=false`,
+1. Bulk-removes them from the Lidarr queue (`removeFromClient=true`,
    `blocklist=false`, so a later metadata refresh can still import a
    re-grab).
 2. Moves their `/config/extended/import/<dir>` folders to a dated
    quarantine directory on the same PVC.
 3. Posts a digest to ntfy when `NTFY_URL` / `NTFY_TOPIC` are set.
 
-It never unmonitors artists/albums, so request pressure from soularr is
-unchanged; unmatching releases will re-download and re-stall. That is
+4. Unmonitors redundant wanted albums: monitored albums with no files whose
+   every track's MusicBrainz recording is already on disk in another album
+   of the same artist (duplicate single release groups, singles already
+   owned on an album). Lidarr imports such a download into the copy it
+   already has as an "upgrade", so the duplicate stayed wanted forever and
+   soularr re-grabbed it hourly (Mustard "100 Bands", 18 loops by
+   2026-12-24). Re-monitor an album in the Lidarr UI to override; the job
+   only touches albums with zero files.
+
+It never unmonitors artists or albums with any unowned recording, so
+request pressure from soularr is otherwise unchanged; unmatching releases will re-download and re-stall. That is
 expected. The permanent fix for a repeat offender is curation: unmonitor
 the album in Lidarr, or manual-import it once (see below).
 
