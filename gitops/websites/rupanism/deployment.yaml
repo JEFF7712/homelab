@@ -41,7 +41,7 @@ spec:
               cpu: 500m
               memory: 256Mi
             requests:
-              cpu: 25m
+              cpu: 100m
               memory: 128Mi
           volumeMounts:
             - name: tmp

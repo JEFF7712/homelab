@@ -249,7 +249,7 @@ spec:
               cpu: 500m
               memory: {site.memory_limit}
             requests:
-              cpu: 25m
+              cpu: 100m
               memory: {site.memory_request}
           volumeMounts:
             - name: tmp
