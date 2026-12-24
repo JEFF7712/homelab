@@ -4,6 +4,7 @@ import os
 import re
 import subprocess
 import tempfile
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -69,57 +70,6 @@ def superseded_pulls(pulls: list[dict], label: str, branch: str) -> list[dict]:
             or LEGACY_BRANCH.fullmatch(pull["head"]["ref"])
         )
     ]
-
-
-def _assert_nix_agent_only(changed: list[str]) -> None:
-    consumers = {
-        "gitops/websites/nixagent/site.yaml",
-        "gitops/websites/nixagent/deployment.yaml",
-    }
-    if set(changed) != consumers | {"registry/images.lock.json"}:
-        raise ValueError("Automatic promotion may change only the nix-agent digest")
-    for path in sorted(consumers):
-        _assert_digest_only(path)
-    previous = json.loads(
-        subprocess.check_output(
-            ["git", "show", "HEAD:registry/images.lock.json"], text=True
-        )
-    )
-    current = json.loads(Path("registry/images.lock.json").read_text())
-    previous.pop("generated_at", None)
-    current.pop("generated_at", None)
-    previous_images = previous.get("images", [])
-    current_images = current.get("images", [])
-    old_target = [
-        item
-        for item in previous_images
-        if item.get("destination_repository") == "apps/nix-agent-site"
-    ]
-    new_target = [
-        item
-        for item in current_images
-        if item.get("destination_repository") == "apps/nix-agent-site"
-    ]
-    if len(old_target) != 1 or len(new_target) != 1:
-        raise ValueError("Automatic promotion requires one locked nix-agent image")
-    previous["images"] = sorted(
-        (
-            item
-            for item in previous_images
-            if item.get("destination_repository") != "apps/nix-agent-site"
-        ),
-        key=lambda item: json.dumps(item, sort_keys=True),
-    )
-    current["images"] = sorted(
-        (
-            item
-            for item in current_images
-            if item.get("destination_repository") != "apps/nix-agent-site"
-        ),
-        key=lambda item: json.dumps(item, sort_keys=True),
-    )
-    if previous != current or old_target == new_target:
-        raise ValueError("Automatic promotion changed unrelated lock policy")
 
 
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
@@ -196,9 +146,9 @@ def advance_pull(token: str, pull: dict, *, rebase: bool = True) -> str:
 
     Returns "merged", "pending" while checks run, or "behind" when the merge
     was refused for an outdated head and `rebase` is false. A run used to
-    wait here for up to 30 minutes, past the 15-minute promote schedule, so
-    the next run failed as an overlap while this one held a trusted CI slot
-    (2026-12-16 to 22); now the next run picks the open PR up again.
+    wait for up to 30 minutes, past the 15-minute promote schedule, so the
+    next run failed as an overlap while this one held a trusted CI slot
+    (2026-12-16 to 22); callers now wait briefly or leave the PR to the next run.
     """
     number = int(pull["number"])
     current = _api(token, f"/pulls/{number}")
@@ -206,7 +156,6 @@ def advance_pull(token: str, pull: dict, *, rebase: bool = True) -> str:
     if any(state in {"failure", "error"} for state in states):
         raise ValueError("Required homelab validation failed for promotion PR")
     if not all(state == "success" for state in states):
-        print(f"Awaiting required validation on PR #{number}; a later run merges it")
         return "pending"
     try:
         _api(token, f"/pulls/{number}/merge", data={"Do": "merge"})
@@ -219,10 +168,27 @@ def advance_pull(token: str, pull: dict, *, rebase: bool = True) -> str:
         if not rebase:
             return "behind"
         _api(token, f"/pulls/{number}/update?style=rebase", data={})
-        print(f"Rebased PR #{number} onto main; a later run merges it once validated")
+        print(f"Rebased PR #{number} onto main; its checks run again")
         return "pending"
     print(f"Required validation passed; merged PR #{number}")
     return "merged"
+
+
+MERGE_WAIT_SECONDS = 300
+
+
+def merge_when_validated(token: str, pull: dict) -> None:
+    """Merge a promotion as soon as its checks pass, about a minute.
+
+    A digest change runs only the checks that read it. When they take longer
+    than the wait, the next run finds the open PR and merges it.
+    """
+    deadline = time.monotonic() + MERGE_WAIT_SECONDS
+    while advance_pull(token, pull) != "merged":
+        if time.monotonic() >= deadline:
+            print("Still waiting for the required checks; the next run merges it")
+            return
+        time.sleep(5)
 
 
 def main() -> None:
@@ -240,10 +206,8 @@ def main() -> None:
     if not changed:
         return
     scope = os.environ.get("CI_AUTO_MERGE_PROMOTION", "")
-    auto_merge = scope in {"nix-agent-site", "first-party"}
-    if scope == "nix-agent-site":
-        _assert_nix_agent_only(changed)
-    elif scope == "first-party":
+    auto_merge = scope == "first-party"
+    if auto_merge:
         _assert_first_party_digests_only(changed)
     if any(not Path(path).is_file() for path in changed):
         raise ValueError("Promotion cannot delete files")
@@ -270,7 +234,7 @@ def main() -> None:
     if existing:
         print(f"Promotion is already awaiting review: {existing['html_url']}")
         if auto_merge:
-            advance_pull(token, existing)
+            merge_when_validated(token, existing)
         return
     subprocess.run(["git", "add", "--", *changed], check=True)
     subprocess.run(
@@ -325,7 +289,7 @@ def main() -> None:
         pull = json.load(response)
     print(f"Promotion is ready for review: {pull['html_url']}")
     if auto_merge:
-        print("A later promote run merges it once the required checks pass")
+        merge_when_validated(token, pull)
 
 
 if __name__ == "__main__":

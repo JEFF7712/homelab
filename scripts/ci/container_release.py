@@ -41,6 +41,12 @@ def encode(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
 
 
+def pack(raw: bytes) -> bytes:
+    """A layer's reproducible gzip. Level 1 is about 15 times faster than the
+    default and 6% larger; one large layer took minutes at each step."""
+    return gzip.compress(raw, 1, mtime=0)
+
+
 def descriptor(data: bytes, media: str) -> dict[str, Any]:
     return {"mediaType": media, "digest": digest(data), "size": len(data)}
 
@@ -813,13 +819,13 @@ def assemble(
     for item in manifest["layers"]:
         layers.append(store(output, read_blob(base_root, item), item["mediaType"]))
     app_raw = collect_files(source, files, uid, gid)
-    layers.append(store(output, gzip.compress(app_raw, mtime=0), LAYER))
+    layers.append(store(output, pack(app_raw), LAYER))
     with tarfile.open(fileobj=io.BytesIO(app_raw), mode="r") as archive:
         app_members = set(archive.getnames())
     supply_raw = collect_supply(
         base_root, supply, scripts, app_members, python, uid, gid
     )
-    layers.append(store(output, gzip.compress(supply_raw, mtime=0), LAYER))
+    layers.append(store(output, pack(supply_raw), LAYER))
     config = copy.deepcopy(config)
     config["created"] = CREATED
     config["rootfs"]["diff_ids"].append(digest(app_raw))
@@ -945,14 +951,12 @@ def publish(
     supply_raw = collect_supply(
         base_root, supply, scripts, app_members, python, uid, gid
     )
-    expected_layers = [
-        descriptor(gzip.compress(app_raw, mtime=0), LAYER),
-        descriptor(gzip.compress(supply_raw, mtime=0), LAYER),
-    ]
+    packed = [pack(app_raw), pack(supply_raw)]
+    expected_layers = [descriptor(layer, LAYER) for layer in packed]
     if manifest["layers"][-2:] != expected_layers:
         raise ValueError("Artifact layers do not match checked source and supply")
-    for item, raw in zip(expected_layers, (app_raw, supply_raw)):
-        if read_blob(root, item) != gzip.compress(raw, mtime=0):
+    for item, layer in zip(expected_layers, packed):
+        if read_blob(root, item) != layer:
             raise ValueError("Artifact layer bytes differ from build contract")
     tag = f"0.0.{1000000 + number}"
     status, _, prior = registry.request("GET", f"/v2/{repository}/manifests/{tag}")
