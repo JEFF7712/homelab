@@ -11,3 +11,15 @@ patches:
       - op: add
         path: /metadata/labels/pod-security.kubernetes.io~1enforce
         value: baseline
+  # The defaults (4 workers, 30 s dependency requeue) made every dependency
+  # hop cost 30 s although a reconcile takes about 2 s.
+  - target:
+      kind: Deployment
+      name: kustomize-controller
+    patch: |
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --concurrent=12
+      - op: add
+        path: /spec/template/spec/containers/0/args/-
+        value: --requeue-dependency=5s

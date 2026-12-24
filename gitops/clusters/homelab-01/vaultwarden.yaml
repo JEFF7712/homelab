@@ -10,9 +10,6 @@ spec:
   sourceRef:
     kind: GitRepository
     name: flux-system
-  dependsOn:
-    - name: eso
-    - name: storage
   healthChecks:
     - apiVersion: apps/v1
       kind: Deployment
