@@ -12,7 +12,5 @@ spec:
     name: flux-system
   dependsOn:
     - name: home-assistant
-    - name: secrets
-    - name: eso
   wait: true
   timeout: 3m0s

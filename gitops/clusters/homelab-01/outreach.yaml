@@ -12,8 +12,6 @@ spec:
     name: flux-system
   dependsOn:
     - name: automation
-    - name: secrets
-    - name: storage
   healthChecks:
     - apiVersion: apps/v1
       kind: Deployment

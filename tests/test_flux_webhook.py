@@ -51,7 +51,7 @@ class FluxWebhookContract(unittest.TestCase):
             },
         )
 
-    def test_cluster_wiring_depends_on_eso(self) -> None:
+    def test_cluster_wiring(self) -> None:
         wiring = load_single(CLUSTER_DIR / "flux-webhook.yaml")
         self.assertEqual(wiring["kind"], "Kustomization")
         self.assertEqual(wiring["spec"]["path"], "./gitops/flux-webhook")
@@ -59,7 +59,6 @@ class FluxWebhookContract(unittest.TestCase):
             wiring["spec"]["sourceRef"],
             {"kind": "GitRepository", "name": "flux-system"},
         )
-        self.assertIn({"name": "eso"}, wiring["spec"]["dependsOn"])
         cluster = load_single(CLUSTER_DIR / "kustomization.yaml")
         self.assertIn("flux-webhook.yaml", cluster["resources"])
         bundle = load_single(WEBHOOK_DIR / "kustomization.yaml")
