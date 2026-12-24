@@ -117,6 +117,17 @@ watchdog always runs ungated, and `cache-publish` runs ungated whenever a
 schedule defers or skips, so a red main no longer lets the Nix cache go cold. See the scheduling section below and
 `scripts/ci/policy.py`.
 
+### Job image
+
+Jobs of this repository start from an image each CI host builds for itself
+(`flake/modules/ci-job-image.nix`): the pinned `nixos/nix` image with the `ci`
+and `ops` shells already in its store, so a job does not spend about 20 s
+copying them. The `ci-job-image` unit rebuilds it when a host deployment changes
+the shells. An image older than main's shells still works; the job copies the
+difference. A failed build keeps the previous image, or the plain one. To rebuild
+by hand, remove `localhost/homelab-ci-job:shells` and restart the unit
+(`journalctl -u ci-job-image`). The image prunes skip it by its label.
+
 ### Safe change-based scoping
 
 Validation steps invoke `python -m scripts.ci.validate repository`:

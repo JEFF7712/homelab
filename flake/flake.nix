@@ -80,6 +80,7 @@
               specialArgs = {
                 inherit fleetInventory;
                 releaseMirrorPackage = forgejo-release-mirror.packages.x86_64-linux.default;
+                ciShellRoots = self.ciShellRoots.x86_64-linux;
               };
               modules = [
                 { nixpkgs.overlays = [ kernelModulesOverlay ]; }
@@ -286,6 +287,28 @@
           PYTHONDONTWRITEBYTECODE = "1";
           packages = ciPackages;
         };
+
+        # What `nix develop` needs for the CI shells, for the image CI hosts
+        # build (modules/ci-job-image.nix): the shells' inputs, the flake
+        # inputs they are evaluated from, and the bash it runs.
+        ciShellRoots = [
+          self.devShells.${system}.ci.inputDerivation
+          self.devShells.${system}.ops.inputDerivation
+          pkgs.bashInteractive
+          pkgs.bashInteractive.man
+        ]
+        ++ map (input: input.outPath) [
+          nixpkgs
+          flake-utils
+          flake-utils.inputs.systems
+          forgejo-release-mirror
+          disko
+          impermanence
+          niks3
+          sops-nix
+          nix-topology
+          tofunix
+        ];
 
         # Protected CI operations: the CI tools plus registry, cache, and
         # release clients, without the virtualization and GUI closure (qemu,

@@ -181,7 +181,7 @@ in
         if [ "$before" -ge ${toString (cfg.dockerPruneBelowFreeGiB * gib)} ]; then
           exit 0
         fi
-        docker image prune --all --force --filter until=2h || true
+        docker image prune --all --force --filter until=2h --filter label!=homelab.ci-job || true
         docker builder prune --all --force --filter until=2h || true
         echo "docker-pressure-prune: $((before >> 30)) GiB free before, $(($(avail) >> 30)) GiB after"
       '';
