@@ -14,6 +14,8 @@ DEPENDENCY = "/nix/store/" + "b" * 32 + "-dependency"
 
 STUBS = {
     "nix": f"""
+printf '%s\\n' "$*" >> "$RECEIPT/nix"
+if [[ "$*" == *laptop-smoke* && "$NIKS3_MODE" == boot-failure ]]; then exit 1; fi
 case "$1" in
   build) printf '%s\\n' {OUTPUT} ;;
   flake) printf '{{}}\\n' ;;
@@ -48,12 +50,14 @@ exit 0
 
 class CachePublishTests(unittest.TestCase):
     def publish(
-        self, niks3_token: str | None, mode: str = "ok"
+        self, niks3_token: str | None, mode: str = "ok", target: str = "nixos-iso"
     ) -> tuple[subprocess.CompletedProcess[str], dict[str, str | None]]:
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             (root / "scripts/ci").mkdir(parents=True)
             shutil.copy(ROOT / "scripts/ci/cache.sh", root / "scripts/ci")
+            (root / "flake/checks").mkdir(parents=True)
+            (root / "flake/checks/laptop-smoke.nix").touch()
             receipt = root / "receipt"
             receipt.mkdir()
             bin_dir = root / "bin"
@@ -75,7 +79,7 @@ class CachePublishTests(unittest.TestCase):
             if niks3_token is not None:
                 env["NIKS3_TOKEN"] = niks3_token
             result = subprocess.run(
-                ["bash", str(root / "scripts/ci/cache.sh"), "./flake", "nixos-iso"],
+                ["bash", str(root / "scripts/ci/cache.sh"), "./flake", target],
                 env=env,
                 text=True,
                 capture_output=True,
@@ -85,9 +89,21 @@ class CachePublishTests(unittest.TestCase):
                 name: (receipt / name).read_text()
                 if (receipt / name).exists()
                 else None
-                for name in ["attic", "niks3", "niks3-token"]
+                for name in ["attic", "niks3", "niks3-token", "nix"]
             }
             return result, receipts
+
+    def test_laptop_boot_gates_publication(self) -> None:
+        result, receipts = self.publish("test-token", "boot-failure", "nixos-laptop")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIsNone(receipts["niks3"])
+        result, receipts = self.publish("test-token", target="nixos-laptop")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        commands = (receipts["nix"] or "").splitlines()
+        self.assertIn("laptop-smoke", commands[0])
+        self.assertIn("--max-jobs 1 --cores 2", commands[1])
+        for name in ("c", "python", "cbe", "ml", "homelab"):
+            self.assertIn(f"./flake#devShells.x86_64-linux.{name}", commands[1].split())
 
     def test_pushes_every_unique_path_to_niks3_only(self) -> None:
         result, receipts = self.publish("test-niks3-token")
