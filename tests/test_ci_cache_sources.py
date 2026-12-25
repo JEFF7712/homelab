@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from scripts.ci.cache_missing import missing
 from scripts.ci.cache_sources import source_paths
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -85,7 +86,25 @@ class CacheTargetsTest(unittest.TestCase):
             for target in self.population_targets()
             if "#checks.x86_64-linux." in target
         }
-        self.assertEqual(checks, set(json.loads(result.stdout)))
+        # The unit suite reruns on every commit, so publishing it caches nothing.
+        self.assertEqual(
+            checks, set(json.loads(result.stdout)) - {"repository-contract"}
+        )
+
+
+class CacheMissingTest(unittest.TestCase):
+    def test_only_targets_the_cache_serves_completely_are_skipped(self) -> None:
+        jobs = [
+            {"attr": "target0", "outputs": {"out": "/nix/store/a-host"}},
+            {
+                "attr": "target1",
+                "outputs": {"out": "/nix/store/a", "dev": "/nix/store/b"},
+            },
+            {"attr": "target2", "error": "evaluation failed"},
+        ]
+        lines = [json.dumps(job) + "\n" for job in jobs]
+        served = {"/nix/store/a-host", "/nix/store/a"}
+        self.assertEqual(missing(lines, served.__contains__), ["target1", "target2"])
 
 
 class CacheSourcesTest(unittest.TestCase):

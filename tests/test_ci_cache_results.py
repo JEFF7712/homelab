@@ -133,7 +133,7 @@ class CacheResultsTest(unittest.TestCase):
                 f"#!{sys.executable}\n"
                 "import sys\n"
                 "assert sys.argv[1:4] == ['--query', '--requisites', '--include-outputs']\n"
-                "assert len(sys.argv[4:]) == 26\n"
+                "assert len(sys.argv[4:]) == 25\n"
                 "print('/nix/store/build-input')\n"
             )
             niks3 = directory / "niks3"
@@ -146,12 +146,20 @@ class CacheResultsTest(unittest.TestCase):
                 " for path in paths.split():\n"
                 "  print(json.dumps({'path': path, 'status': 'ok'}))\n"
             )
-            for binary in (fast, nix, nix_store, niks3):
+            evaluate = directory / "nix-eval-jobs"
+            evaluate.write_text(
+                f"#!{sys.executable}\n"
+                "import json, re, sys\n"
+                "selection = sys.argv[sys.argv.index('--select') + 1]\n"
+                "for name in re.findall(r'(target\\d+) =', selection):\n"
+                " print(json.dumps({'attr': name, 'outputs': {'out': '/nix/store/' + name}}))\n"
+            )
+            for binary in (fast, nix, nix_store, niks3, evaluate):
                 binary.chmod(0o755)
             receipt = directory / "pushed"
             environment = dict(os.environ)
             environment.pop("HOMELAB_CACHE_BUILDER", None)
-            built = {f"/nix/store/system{i}" for i in range(26)} | {
+            built = {f"/nix/store/system{i}" for i in range(25)} | {
                 "/nix/store/source",
                 "/nix/store/build-input",
             }
@@ -177,6 +185,8 @@ class CacheResultsTest(unittest.TestCase):
                             **environment,
                             "PATH": str(directory) + os.pathsep + os.environ["PATH"],
                             "NIKS3_TOKEN": "test-only",
+                            # Nothing listens here, so every target is missing.
+                            "HOMELAB_CACHE_URL": "http://127.0.0.1:9",
                             "STRAY": stray,
                             "FAILED": failed,
                             "CALLS": str(calls),
@@ -207,7 +217,7 @@ class CacheResultsTest(unittest.TestCase):
                             "checks.x86_64-linux.niks3-cache-service",
                         ],
                     )
-                    self.assertEqual(len(targets) + len(serial), 26)
+                    self.assertEqual(len(targets) + len(serial), 25)
                     self.assertEqual(
                         targets[0][1],
                         "nixosConfigurations.nas-01.config.system.build.toplevel",
