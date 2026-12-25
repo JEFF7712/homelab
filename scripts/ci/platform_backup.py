@@ -31,6 +31,52 @@ def snapshot_database(source: Path, target: Path) -> None:
                 raise ValueError(f"Invalid SQLite backup: {source.name}")
 
 
+def delete_subvolume(path: Path) -> None:
+    subprocess.run(["btrfs", "subvolume", "delete", str(path)], check=True)
+
+
+def clone_database(root: Path, relative: Path, target: Path, frozen: Path) -> None:
+    """Clone a live SQLite database out of an atomic btrfs snapshot of root.
+
+    Backing up through SQLite writes a full copy: 12 GB every hour for
+    Woodpecker's database, mostly to an SSD (2026-12-24). A clone shares its
+    blocks. The snapshot holds the database and its log at one instant, so
+    opening the clone recovers it like a restart after a power loss.
+    """
+    target.parent.mkdir(parents=True, exist_ok=True)
+    subprocess.run(
+        ["btrfs", "subvolume", "snapshot", "-r", str(root), str(frozen)], check=True
+    )
+    try:
+        for suffix in ("", "-wal", "-journal"):
+            source = frozen / relative.with_name(relative.name + suffix)
+            if source.is_file() or not suffix:
+                subprocess.run(
+                    [
+                        "cp",
+                        "--reflink=always",
+                        str(source),
+                        str(target.with_name(target.name + suffix)),
+                    ],
+                    check=True,
+                )
+    finally:
+        delete_subvolume(frozen)
+    with closing(sqlite3.connect(target)) as database:
+        database.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
+        if database.execute("PRAGMA integrity_check").fetchone() != ("ok",):
+            raise ValueError(f"Invalid SQLite backup: {relative.name}")
+
+
+def remove_interrupted_stages(backup_base: Path) -> None:
+    """Drop what a killed run left; the unit never overlaps itself."""
+    frozen = backup_base / "frozen"
+    if frozen.exists():
+        delete_subvolume(frozen)
+    for stage in backup_base.glob("platform-backup-*"):
+        shutil.rmtree(stage)
+
+
 def snapshot_sqlite_tree(source: Path, target: Path) -> None:
     if source.is_symlink() or any(path.is_symlink() for path in source.rglob("*")):
         raise ValueError("Application state must not contain symlinks")
@@ -612,6 +658,7 @@ def run_backup(
     )
     backup_base = persist_root / "platform-backup"
     backup_base.mkdir(mode=0o700, parents=True, exist_ok=True)
+    remove_interrupted_stages(backup_base)
     with tempfile.TemporaryDirectory(
         prefix="platform-backup-", dir=backup_base
     ) as temporary:
@@ -692,9 +739,9 @@ def run_backup(
                     if src_file.exists():
                         shutil.copy2(src_file, stage / "tofu-state" / name)
             else:
-                snapshot_database(
-                    persist_root / "woodpecker/server-data/woodpecker.sqlite",
-                    stage / "woodpecker/server-data/woodpecker.sqlite",
+                database = Path("woodpecker/server-data/woodpecker.sqlite")
+                clone_database(
+                    persist_root, database, stage / database, backup_base / "frozen"
                 )
                 wp_dir = persist_root / "woodpecker"
                 if wp_dir.exists():

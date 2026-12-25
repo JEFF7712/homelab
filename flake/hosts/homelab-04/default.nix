@@ -32,6 +32,7 @@ in
     ../../modules/repo-monitor.nix
     ../../modules/release-mirror.nix
     ../../modules/agent-workspaces.nix
+    ../../modules/agent-workspace-backup.nix
     ../../modules/agent-workspace-network.nix
   ];
 
@@ -170,6 +171,7 @@ in
     enable = true;
     aggregateMemoryMaxMiB = 14336;
   };
+  homelab.agentWorkspaceBackup.enable = true;
   services.agent-workspace-network = {
     enable = true;
     # Rupan's personal VM is a full development environment: Forgejo Git and

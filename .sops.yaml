@@ -49,6 +49,12 @@ creation_rules:
   - path_regex: secrets/shared/platform-backup\.sops\.yaml$
     key_groups:
       - age: [*operator_flux, *operator_recovery, *homelab-04, *nas-01]
+  - path_regex: secrets/shared/agent-workspace-backup\.sops\.yaml$
+    key_groups:
+      - age: [*operator_flux, *operator_recovery, *homelab-04]
+  - path_regex: secrets/shared/agent-workspace-backup-htpasswd\.sops\.yaml$
+    key_groups:
+      - age: [*operator_flux, *operator_recovery, *nas-01]
   - path_regex: secrets/shared/k3s\.sops\.yaml$
     key_groups:
       - age: [*operator_flux, *operator_recovery, *homelab-02, *homelab-03, *homelab-04, *homelab-05]

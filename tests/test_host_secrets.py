@@ -247,6 +247,17 @@ class HostSecretsTest(unittest.TestCase):
                     self.evaluated[host]["units"]["platform-backup"],
                 )
 
+    def test_workspace_backups_can_log_in_to_the_backup_server(self) -> None:
+        nas = self.evaluated["nas-01"]
+        self.assertIn(
+            nas["templates"]["restic-server.htpasswd"]["path"],
+            nas["units"]["restic-rest-server"],
+        )
+        self.assertIn(
+            "/run/secrets/agent-workspace-backup.env",
+            self.evaluated["homelab-04"]["units"]["agent-workspace-backup"],
+        )
+
     def test_nas_state_and_registry_credentials_use_sops(self) -> None:
         nas = self.evaluated["nas-01"]
         for name in (

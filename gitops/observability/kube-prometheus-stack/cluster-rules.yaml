@@ -219,6 +219,19 @@ spec:
               No offsite copy to home-pc-01 has completed in 10 days. Check
               immich-offsite-copy.service on adguard-netbird-01.
 
+        - alert: AgentWorkspaceBackupStale
+          expr: >-
+            time() - agent_workspace_backup_last_success_timestamp_seconds{job="homelab-04-node"} > 172800
+            or absent(agent_workspace_backup_last_success_timestamp_seconds{job="homelab-04-node"})
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: "Agent workspace backup is stale"
+            description: >-
+              The agent VM disks on homelab-04 have not been backed up to nas-01 for
+              over 2 days. Read journalctl -u agent-workspace-backup on homelab-04.
+
         - alert: ZfsPoolDegraded
           expr: node_zfs_zpool_state{job="nas-01-node",state!="online"} > 0
           for: 5m
