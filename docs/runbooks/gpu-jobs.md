@@ -1,0 +1,50 @@
+# GPU jobs
+
+Two NVIDIA cards serve the cluster, 4 GB each and never shared: homelab-04's
+T1000 and homelab-05's T600. A pod that requests `nvidia.com/gpu: 1` gets a
+whole card, and one that finds none free stays `Pending` until it can start.
+That is the queue; there is no Kueue or other queue controller.
+
+```sh
+just gpu-run IMAGE -- COMMAND ARGS...
+just gpu-run --memory 1Gi --env NAME=VALUE --pvc models:/models IMAGE -- COMMAND
+just gpu-run --detach IMAGE -- COMMAND     # submit and return
+kubectl get jobs -A -l app=gpu-run         # what is queued or running
+```
+
+Options go before the image. The command prints why the Job is waiting, then
+its logs, and exits with the Job's status. Ctrl-C stops following and leaves the
+Job in the queue. Finished Jobs and their logs are removed after a day.
+
+- Jobs run in `inference` by default: DNS and public HTTPS out, nothing in the
+  cluster or on the LAN. `--pvc` mounts a claim of the Job's namespace, so use
+  `--namespace` to reach another app's data. Files outside a claim are lost.
+- The container runs as uid 1000 with no capabilities. An image that insists on
+  root fails.
+- `--memory` (default 2Gi) is both the reservation and the limit. A node needs
+  the card and that much unreserved memory, or the Job waits.
+- `--max-hours` (default 6) counts from the start, not from submission.
+- Waiting Jobs have no strict order: the scheduler retries each in turn, and a
+  small one can start before a larger one.
+
+For a schedule, commit a CronJob to the owning app with the same GPU request,
+`runtimeClassName: nvidia` and `nvidia.com/gpu.present` node selector.
+`song-timeline` creates its Jobs from its own server
+([song-timeline.md](song-timeline.md)). LLM requests need no Job: call the
+[inference server](inference.md).
+
+## A Job that never starts
+
+`gpu-run` prints the scheduler's reason. `Insufficient nvidia.com/gpu` means a
+card is held, `Insufficient memory` that a node's pods have reserved it:
+
+```sh
+kubectl describe node homelab-05 | sed -n '/^Allocated/,$p'
+```
+
+The inference server holds the T1000 and most of homelab-04's 5.5 GiB, so
+Jobs in practice run on homelab-05. Keep at least 2 GiB there unreserved:
+song-timeline's worker asks for that much and waited 13 hours on 2026-12-25
+beside an idle card. Pods that need nothing from homelab-05 belong elsewhere.
+`KubePodStuckPending` skips `gpu-run-*` pods; `KubeJobNotCompleted` still
+reports one that has not finished after 12 hours.

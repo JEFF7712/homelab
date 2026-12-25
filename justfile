@@ -42,6 +42,11 @@ canvas-token *args:
 canvas-vendor tag *args:
     python -m scripts.canvas_vendor {{tag}} {{args}}
 
+# Run a command on the next free cluster GPU (docs/runbooks/gpu-jobs.md).
+[positional-arguments]
+gpu-run *args:
+    HOMELAB_AUTHORIZED=1 python -m scripts.gpu_run "$@"
+
 # Read-only one-shot diagnosis of a Flux Kustomization or namespace.
 diag name *args:
     python -m scripts.agent.diag {{name}} {{args}}
