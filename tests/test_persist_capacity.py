@@ -244,6 +244,9 @@ class HomelabFourRetentionTest(unittest.TestCase):
             maxFree = config.nix.settings.max-free;
             exporterFlags = config.services.prometheus.exporters.node.extraFlags;
             collectors = config.services.prometheus.exporters.node.enabledCollectors;
+            exporterPort = config.services.prometheus.exporters.node.port;
+            firewall = config.networking.firewall.extraInputRules;
+            monero = config.services.monero.enable || config.services.tor.enable;
             usageExec = usage.serviceConfig.ExecStart;
             usageTimer = config.systemd.timers.persist-usage-metrics.timerConfig.OnCalendar;
             pruneScript = config.systemd.services.docker-pressure-prune.script;
@@ -277,7 +280,13 @@ class HomelabFourRetentionTest(unittest.TestCase):
         self.assertEqual(self.config["maxFree"], 64 * GIB)
 
     def test_usage_metrics_reach_the_host_exporter(self) -> None:
-        self.assertIn("textfile", self.config["collectors"])
+        self.assertEqual(
+            self.config["collectors"], ["systemd", "filesystem", "textfile"]
+        )
+        self.assertEqual(
+            (self.config["exporterPort"], self.config["monero"]), (9101, False)
+        )
+        self.assertIn("tcp dport 9101 accept", self.config["firewall"])
         self.assertIn(
             "--collector.textfile.directory=/var/lib/persist-usage-metrics",
             self.config["exporterFlags"],

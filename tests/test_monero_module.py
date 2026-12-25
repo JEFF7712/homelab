@@ -63,13 +63,6 @@ def _evaluated(extra_config: str) -> str:
         diskCheck = toString cfg.systemd.services.monero-disk-check.serviceConfig.ExecStart;
         timer = cfg.systemd.timers.monero-disk-check.timerConfig.OnCalendar;
         tmpfiles = cfg.systemd.tmpfiles.rules;
-        exporter = {{
-          enable = cfg.services.prometheus.exporters.node.enable;
-          port = cfg.services.prometheus.exporters.node.port;
-          collectors = cfg.services.prometheus.exporters.node.enabledCollectors;
-          extraFlags = cfg.services.prometheus.exporters.node.extraFlags;
-          openFirewall = cfg.services.prometheus.exporters.node.openFirewall;
-        }};
       }}
     """
     proc = subprocess.run(
@@ -248,47 +241,6 @@ class MoneroModuleTests(unittest.TestCase):
         )
         self.assertNotEqual(proc.returncode, 0)
         self.assertIn("/persist", proc.stderr)
-
-
-class MoneroHostTests(unittest.TestCase):
-    """The deployed host: homelab-04 runs monerod behind the onion only."""
-
-    @classmethod
-    def setUpClass(cls) -> None:
-        if shutil.which("nix") is None:
-            raise unittest.SkipTest("nix is required for host evaluation")
-        proc = subprocess.run(
-            [
-                "nix",
-                "eval",
-                "--json",
-                f"path:{ROOT}?dir=flake#nixosConfigurations.homelab-04.config",
-                "--apply",
-                "c: { egress = c.networking.nftables.tables.monero-egress.content;"
-                " firewall = c.networking.firewall.extraInputRules;"
-                " extra = c.services.monero.extraConfig;"
-                " resolved = c.services.resolved.enable; }",
-            ],
-            capture_output=True,
-            text=True,
-            timeout=600,
-            check=True,
-        )
-        cls.host = json.loads(proc.stdout)
-
-    def test_clearnet_inbound_is_closed(self) -> None:
-        self.assertNotIn("dport 18080", self.host["firewall"])
-        self.assertIn("p2p-bind-ip=127.0.0.1", self.host["extra"])
-        self.assertIn("anonymous-inbound=", self.host["extra"])
-
-    def test_egress_filter_covers_monerod_and_tor(self) -> None:
-        chains = _chains(self.host["egress"])
-        self.assertIn("monero", chains)
-        self.assertIn("tor", chains)
-        # The host resolves through the systemd-resolved stub, so monerod
-        # needs no LAN resolver allowance.
-        self.assertTrue(self.host["resolved"])
-        self.assertFalse(any("10.0.30." in line for line in chains["monero"]))
 
 
 class MoneroPreflightBehaviorTests(unittest.TestCase):

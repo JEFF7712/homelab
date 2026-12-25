@@ -157,12 +157,6 @@ in
       description = "systemd IOWriteBandwidthMax for monerod on ioDevice.";
     };
 
-    exporterPort = lib.mkOption {
-      type = lib.types.port;
-      default = 9101;
-      description = "Host node exporter port for Monero host metrics. 9100 is taken by the k3s node-exporter DaemonSet on shared hosts.";
-    };
-
     restrictedRpc = {
       enable = lib.mkOption {
         type = lib.types.bool;
@@ -274,24 +268,8 @@ in
       '';
     };
 
-    # Host metrics with the systemd and filesystem collectors enabled, so
-    # Prometheus sees monerod unit state and /persist capacity. Scraped as
-    # homelab-04-node (see the kube-prometheus-stack scrape config).
-    services.prometheus.exporters.node = {
-      enable = true;
-      port = cfg.exporterPort;
-      enabledCollectors = [
-        "systemd"
-        "filesystem"
-      ];
-      extraFlags = [ "--collector.disable-defaults" ];
-      openFirewall = false;
-    };
-
     networking.firewall.extraInputRules = lib.mkAfter ''
       ${lib.optionalString cfg.openP2P "tcp dport ${toString cfg.p2pPort} accept"}
-      ip saddr ${fleetInventory.networks.infrastructure.cidr} tcp dport ${toString cfg.exporterPort} accept
-      ip saddr 10.42.0.0/16 tcp dport ${toString cfg.exporterPort} accept
       ${lib.optionalString cfg.restrictedRpc.enable "ip saddr { ${lib.concatStringsSep ", " cfg.restrictedRpc.allowedCidrs} } tcp dport ${toString cfg.restrictedRpc.port} accept"}
     '';
 

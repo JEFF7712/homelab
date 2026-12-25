@@ -34,7 +34,6 @@ class SandboxConfigurationTest(unittest.TestCase):
             workerKubelet = worker.services.k3s.extraFlags;
             serverLimits = server.systemd.slices.ci.sliceConfig;
             serverKubelet = server.services.k3s.extraFlags;
-            serverMonero = server.systemd.services.monero.serviceConfig;
             workerSecrets = lib.mapAttrs (_: secret: toString secret.sopsFile) worker.sops.secrets;
             tunnel = worker.systemd.services.woodpecker-sandbox-tunnel.serviceConfig;
             tunnelRules = server.services.openssh.extraConfig;
@@ -108,8 +107,6 @@ class SandboxConfigurationTest(unittest.TestCase):
             "--kubelet-arg=system-reserved=cpu=3,memory=24576Mi",
             self.config["serverKubelet"],
         )
-        self.assertEqual(self.config["serverMonero"]["MemoryHigh"], "1536M")
-        self.assertEqual(self.config["serverMonero"]["MemoryMax"], "2G")
 
     def test_rpc_uses_pinned_ssh_without_exposing_the_server_listener(self) -> None:
         self.assertEqual(self.config["grpc"], "127.0.0.1:9000")

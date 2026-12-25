@@ -21,7 +21,6 @@ in
     ../../modules/k3s-server.nix
     ../../modules/kiosk.nix
     ../../modules/workshop-display.nix
-    ../../modules/monero.nix
     ../../modules/persist-capacity.nix
     ../../modules/moonlight-client.nix
     ../../modules/nvidia.nix
@@ -138,23 +137,9 @@ in
     ];
   };
 
-  # /persist is shared by Monero, CI, agent VMs and the Nix store; see
+  # /persist is shared by CI, agent VMs and the Nix store; see
   # docs/runbooks/nixos-host-deployment.md (Disk capacity on homelab-04).
   homelab.persistCapacity.enable = true;
-
-  homelab.monero.enable = true;
-  homelab.monero.tor.enable = true;
-  # The building's upstream router never forwards WAN 18080, so clearnet
-  # inbound cannot arrive; peers reach the node through the onion listener.
-  homelab.monero.openP2P = false;
-  environment.persistence."/persist".directories = [ "/var/lib/tor" ];
-  # monerod peaked at about 1 GiB, mostly reclaimable LMDB pages; the 8G
-  # default left that room to CI. Tor runs in its own unit.
-  homelab.monero.memoryHigh = "1536M";
-  homelab.monero.memoryMax = "2G";
-
-  # System partition (ESP is part1) holding the btrfs /persist subvolume.
-  homelab.monero.ioDevice = "/dev/disk/by-id/nvme-PC_SN810_NVMe_WDC_1024GB_230907801780-part2";
 
   homelab.disk.device = "/dev/disk/by-id/nvme-PC_SN810_NVMe_WDC_1024GB_230907801780";
 
@@ -164,8 +149,9 @@ in
     primaryInterface = "enp0s31f6";
     nodeIp = fleetInventory.hosts.homelab-04.address;
     serverAddress = fleetInventory.k3sEndpoint;
-    # The image filesystem is the shared 953 GiB /persist (Monero, agent
-    # workspaces, Woodpecker), above 70% for reasons image GC cannot fix: the
+    # The image filesystem is the shared 953 GiB /persist (the stopped
+    # Monero node's chain, agent workspaces, Woodpecker), above 70% for
+    # reasons image GC cannot fix: the
     # kubelet owns only about 10 GiB of images. Start image GC at 95% (about
     # 48 GiB free), before the Nix store's 32 GiB min-free and the 15 GiB
     # imagefs eviction threshold (98.4%).

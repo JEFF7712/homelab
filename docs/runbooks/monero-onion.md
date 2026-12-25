@@ -1,5 +1,10 @@
 # Monero onion P2P
 
+**The node is stopped (2026-12-24)** and `homelab-04` no longer imports
+`flake/modules/monero.nix`. Its chain stays in `/persist/monero` and its onion
+key in `/persist/var/lib/tor`. To run it again, revert the commit that disabled
+it. The rest of this page describes the running node.
+
 `homelab-04` runs a Tor v3 onion service for monerod's anonymous P2P listener
 on port 18084. Tor connects to `127.0.0.1:18084`; the onion address is read
 from `/var/lib/tor/onion/monero/hostname` at startup and supplied to monerod
