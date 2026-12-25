@@ -1318,7 +1318,7 @@
       ],
       "node_runtime": "node",
       "node_seeds": [],
-      "node_test": false
+      "node_test": true
     },
     {
       "id": "rupanism",

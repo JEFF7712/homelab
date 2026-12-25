@@ -85,7 +85,7 @@ nix develop ./flake -c python -m unittest tests.test_application_ci tests.test_f
 ### Node test suites
 
 A node release can set `"node_test": true` in `config/ci/applications.json`
-(uwagent does; it needs retained supply and no seeds). Its
+(rupan-dev and uwagent do; it needs retained supply and no seeds). Its
 `application-validation` workflow then gains two steps on PRs and pushes:
 `prepare-test-inputs` downloads the pinned toolchains and npm cache with
 `supply_read_password` and runs no repository code, and `application-tests`

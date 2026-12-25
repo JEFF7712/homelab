@@ -746,7 +746,9 @@ class NodeReleaseTest(unittest.TestCase):
         )
         self.assertEqual(len(validation["steps"]), 1)
         catalog = load_catalog(ROOT / "config/ci/applications.json")
-        self.assertEqual([a.id for a in catalog if a.node_test], ["uwagent"])
+        self.assertEqual(
+            [a.id for a in catalog if a.node_test], ["rupan-dev", "uwagent"]
+        )
 
     def test_node_test_contract_fails_closed(self) -> None:
         good = self.node_app()

@@ -606,10 +606,11 @@ lists, and `tests/test_prepare_platform.py` pins the deliberate grants:
 | `madgrades_token` | `cron`, `deployment` | `uwagent-grades-refresh` |
 | `forgejo_publish_token` | `cron`, `deployment` | scheduled publishers, including `uwagent-grades-refresh` |
 
-Application repositories' secrets are not derived. uwagent (Woodpecker repo 36)
-`supply_read_password` allows `push`, `pull_request` and `manual`, which its
-node test steps need ([application CI](application-ci.md)); restore that list
-by hand after a rebuild.
+Application repositories' secrets are not derived. In rupan-dev
+(Woodpecker repo 4) and uwagent (repo 36), `supply_read_password` allows `push`,
+`pull_request` and `manual`, which their node test steps need
+([application CI](application-ci.md)); restore that list by hand after a
+rebuild.
 
 On 2026-11-17 the live events were reconciled with these lists (operator
 approved): `github_token` lost `push` (`sync-to-github` moved from main pushes

@@ -4,8 +4,9 @@ Node application releases install dependencies offline from a retained npm
 cache snapshot, `<app>-supply/<version>/npm-cache.tar.gz` in Forgejo generic
 packages, pinned by sha256 in `config/ci/applications.json`. A release whose
 lockfile needs a package that is missing from the snapshot fails with
-`ENOTCACHED` and `Offline dependency install failed`. Application PR checks do
-not run this install, so the failure first appears in the release pipeline.
+`ENOTCACHED` and `Offline dependency install failed`. Applications
+with `node_test` run this install in PR validation, so they fail there; for the
+rest the failure first appears in the release pipeline.
 
 ## Refreshing a snapshot
 
