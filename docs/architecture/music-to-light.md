@@ -220,6 +220,16 @@ colour, five sounds sharing one shape and a last hook weaker than the second.
 Four rounds later it preferred the new version on all seven scores against the
 round before. These are an agent's opinions of still pictures, not a listener's.
 
+Room, signature, drops (2026-12-25): rupan asked for the colour and level of the
+whole room to be composed, for the main synth of *We Found Love* to have an
+iconic effect, and for builds that make the drops hit. Measured, that show's
+average room colour was red or orange in every section, the bars answered a
+third of the riff's hits in the drops, and the builds were twice as bright as
+the drops after them. The rework gives the riff one signature throughout and
+each section its own room colour; the light after a drop is now 1.4 to 1.6
+times the build before it, from about half. `watch.mjs room` and `watch.mjs
+drops` report both.
+
 ## Milestones and acceptance tests
 
 1. **Next — commission the dining strip.** The [player](../../scripts/music_score/player.mjs)

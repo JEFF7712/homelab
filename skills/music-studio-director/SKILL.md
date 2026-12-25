@@ -81,6 +81,35 @@ ambient narrative". Before any code:
 - One motif for the most recognisable sung line, returning with it.
 - Design moves for this song's sounds. Do not reuse another show's set.
 
+- Find the sound everybody would hum (the riff, the hook line, one famous
+  sample) and give it the best move in the show: one signature that a viewer
+  could name, kept from the first bar to the last. It may change size, colour
+  and silhouette (small, in a diamond, in a heart, wall high), never its motion.
+  Audition at least six. rupan missed exactly this in the first We Found Love
+  (2026-12-25), where the riff wore a new effect in every section and the bars
+  ignored two thirds of its hits in the drops.
+
+**Plan the room before the bars.** rupan (2026-12-25): the bars have an effect,
+but the light also fills the room, and how lit it is and in what colour matters
+as much. The ceiling rails and the counter carry it.
+
+- One room colour per section, written in the plan, with a clear change at the
+  arrivals. Set the bars against it (a red heart in a blue room). Colours that
+  are close together (red, pink, gold) add up to the same warm glow on the
+  walls; large areas of yellow turn brown. Add a colour the cover lacks when
+  the song needs contrast.
+- Plan the light level too: low verses, rising builds, flooded drops.
+- `node watch.mjs room SHOW.json --parts riff` lists the room's colour and light
+  per clip and whether the bars answer the signature part.
+
+**Drops hit by contrast.** Keep the build at about half the light of the drop
+and without white; make it tighter, not only fuller (faster, narrower, then
+everything sucked into a point), hold real darkness until the first beat, and
+change the room's colour with the hit. Never hit with the whole room white: the
+power limit cuts it to a quarter of its light and it looks grey. White bars in a
+saturated room are far brighter. `node watch.mjs drops SHOW.json 144,240` gives
+the light before and after; `lift` should be at least 1.4.
+
 Get the parts right first; raw detector events are too leaky to play:
 
 - Most songs loop. Find the loop, average events over its repeats and keep the
