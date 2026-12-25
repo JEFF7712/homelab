@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import { react } from "./react.mjs";
-import { camera, clock, film, shots, weak } from "./watch.mjs";
+import { camera, clock, drops, film, hueName, room, shots, weak } from "./watch.mjs";
 import assert from "node:assert/strict";
 import { inflateSync } from "node:zlib";
 import { inspect, validate, revise, preview, clip, warm } from "./production.mjs";
@@ -323,4 +323,8 @@ test("the fast room view puts light where the fixtures are and films every bar",
   assert.equal(film(show, bundle, { parts: ["knock"] }).length, 3);
   assert.deepEqual(weak(show, bundle, ["knock"])[0].clips, ["Ignores"]);
   assert.deepEqual(shots(show).map((s) => s.clip), ["Answers", "Ignores"]);
+  assert.deepEqual(room(show, bundle, ["knock"]).map((r) => [r.clip, r.room]), [["Answers", "white"], ["Ignores", "white"]]);
+  assert.deepEqual([[0, 0.05, 1], [1, 0, 0], [0, 0, 0]].map(hueName), ["blue", "red", "dark"]);
+  const loud = createShow('title("D"); clip(0, 16, WHITE * 0.3); clip(16, 32, WHITE * 0.7);', song, { bars: 8 });
+  assert.ok(drops(loud, bundle, [16])[0].lift > 1.4);
 });
