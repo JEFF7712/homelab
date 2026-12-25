@@ -406,10 +406,10 @@ full-platform RTO remain untested in the recovered environment.
 ## Woodpecker database files
 
 homelab-04's hourly snapshot holds `woodpecker.sqlite` and, when present,
-`woodpecker.sqlite-wal`, taken at one instant. Restore both into
-`/persist/woodpecker/server-data` with `woodpecker-server` stopped, and remove
-any older `-wal` or `-shm` file there first. Without its log the database can
-be inconsistent.
+`woodpecker.sqlite-journal` or `woodpecker.sqlite-wal`, taken at one instant.
+Restore them together into `/persist/woodpecker/server-data` with
+`woodpecker-server` stopped, and remove any older `-journal`, `-wal` or `-shm`
+file there first. Without its journal the database can be inconsistent.
 
 ## Weekly platform restore drill
 

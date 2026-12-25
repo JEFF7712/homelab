@@ -321,6 +321,30 @@ class PlatformBackupMaintenanceTests(unittest.TestCase):
 
 
 class PlatformBackupVerifyRestoreTests(unittest.TestCase):
+    def test_verify_rolls_back_a_transaction_the_snapshot_caught(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            live = Path(temporary) / "live.sqlite"
+            restored = Path(temporary) / "restored"
+            restored.mkdir()
+            with closing(sqlite3.connect(live)) as connection:
+                connection.execute("CREATE TABLE evidence (value BLOB)")
+                connection.execute("INSERT INTO evidence VALUES ('committed')")
+                connection.commit()
+                # A tiny cache spills uncommitted pages into the database.
+                connection.execute("PRAGMA cache_size=1")
+                connection.execute("UPDATE evidence SET value = 'uncommitted'")
+                for _ in range(50):
+                    connection.execute("INSERT INTO evidence VALUES (zeroblob(9000))")
+                for name in ("live.sqlite", "live.sqlite-journal"):
+                    shutil.copy(Path(temporary) / name, restored / name)
+            verify_restored_backup(restored)
+            with closing(sqlite3.connect(restored / "live.sqlite")) as connection:
+                self.assertEqual(
+                    connection.execute("SELECT value FROM evidence").fetchall(),
+                    [("committed",)],
+                )
+            self.assertFalse((restored / "live.sqlite-journal").exists())
+
     def test_verify_restored_backup_detects_clean_and_corrupt_databases(self) -> None:
         with tempfile.TemporaryDirectory() as temp_dir:
             root = Path(temp_dir)
