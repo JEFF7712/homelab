@@ -321,6 +321,17 @@ spec:
             summary: "NVMe critical warning on {{ $labels.device }}"
             description: "NVMe drive {{ $labels.device }} reported critical warning on {{ $labels.host }}."
 
+        - alert: SmartNvmeWearHigh
+          expr: smartctl_device_percentage_used > 80
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "SSD {{ $labels.device }} on {{ $labels.host }} has used {{ $value }}% of its rated life"
+            description: >-
+              Plan its replacement, and find what writes to it: compare
+              rate(node_disk_written_bytes_total[1d]) with other hosts.
+
         - alert: SmartNvmeAvailableSpareLow
           expr: smartctl_device_available_spare < 15
           for: 15m

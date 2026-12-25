@@ -19,9 +19,9 @@ for every fleet host through `flake/modules/common-base.nix`.
   (persistent timer), labelled with its hostname, posting to
   `http://10.0.30.11:8080`. home-pc-01 is NetBird-only and not covered.
 - **Alerting:** Scrutiny has no Prometheus metrics and sends no notifications.
-  SMART alerts stay with the nas-01 smartctl exporter (`SmartDevice*` rules in
-  `cluster-rules.yaml`). Use Scrutiny for trends and for the hosts that the
-  exporter does not cover.
+  The same module runs the smartctl exporter (port 9633) on every host, and the
+  `Smart*` rules in `cluster-rules.yaml` alert on it, including
+  `SmartNvmeWearHigh` above 80% of an SSD's rated life. Use Scrutiny for trends.
 
 History is not backed up. Losing it costs only trend data; the next collector
 run repopulates current values.
