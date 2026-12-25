@@ -403,6 +403,14 @@ restore overlay and dependency closure. The second copy remains deferred.
 Forgejo, Zot, Woodpecker, Kubernetes, Darkbit release/promotion/rollback and
 full-platform RTO remain untested in the recovered environment.
 
+## Woodpecker database files
+
+homelab-04's hourly snapshot holds `woodpecker.sqlite` and, when present,
+`woodpecker.sqlite-wal`, taken at one instant. Restore both into
+`/persist/woodpecker/server-data` with `woodpecker-server` stopped, and remove
+any older `-wal` or `-shm` file there first. Without its log the database can
+be inconsistent.
+
 ## Weekly platform restore drill
 
 `platform-restore-drill.service` on nas-01 runs from a timer every two
