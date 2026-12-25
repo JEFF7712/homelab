@@ -11167,11 +11167,11 @@
       ],
       "destination_repository": "upstream/ghcr.io/vavallee/bindery",
       "destination_tags": [
-        "retention-deployed-fd8c42389fc2f3d0",
-        "v1.56.0"
+        "retention-deployed-9a8f4744afb360dc",
+        "v1.58.0"
       ],
-      "digest": "sha256:fd8c42389fc2f3d00da8773adacc3589e8987962983f266cb9a50a363c92f1ad",
-      "id": "upstream-vavallee-bindery-31ee8b56c6e2",
+      "digest": "sha256:9a8f4744afb360dc1702db8fba144fde5251b045eb216e4588cad94ed608f6ca",
+      "id": "upstream-vavallee-bindery-f51b2afea876",
       "kind": "upstream",
       "media_type": "application/vnd.oci.image.index.v1+json",
       "platforms": [
@@ -11189,167 +11189,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:fd8c42389fc2f3d00da8773adacc3589e8987962983f266cb9a50a363c92f1ad",
-        "reference": "ghcr.io/vavallee/bindery:v1.56.0@sha256:fd8c42389fc2f3d00da8773adacc3589e8987962983f266cb9a50a363c92f1ad",
+        "digest": "sha256:9a8f4744afb360dc1702db8fba144fde5251b045eb216e4588cad94ed608f6ca",
+        "reference": "ghcr.io/vavallee/bindery:v1.58.0@sha256:9a8f4744afb360dc1702db8fba144fde5251b045eb216e4588cad94ed608f6ca",
         "registry": "ghcr.io",
         "repository": "vavallee/bindery",
-        "tag": "v1.56.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:60"
-      ],
-      "destination_repository": "upstream/ghcr.io/vavallee/bindery",
-      "destination_tags": [
-        "retention-deployed-b3aeb2859de6d4b1",
-        "v1.54.1"
-      ],
-      "digest": "sha256:b3aeb2859de6d4b1cb47a56aaba0b92ccc5493c22e8a8765a6efa50cc14db48e",
-      "id": "upstream-vavallee-bindery-b0a5e5214fb0",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:b3aeb2859de6d4b1cb47a56aaba0b92ccc5493c22e8a8765a6efa50cc14db48e",
-        "reference": "ghcr.io/vavallee/bindery:v1.54.1@sha256:b3aeb2859de6d4b1cb47a56aaba0b92ccc5493c22e8a8765a6efa50cc14db48e",
-        "registry": "ghcr.io",
-        "repository": "vavallee/bindery",
-        "tag": "v1.54.1"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:60"
-      ],
-      "destination_repository": "upstream/ghcr.io/vavallee/bindery",
-      "destination_tags": [
-        "retention-deployed-3ba46ddae8d66123",
-        "v1.55.0"
-      ],
-      "digest": "sha256:3ba46ddae8d66123539761104adc82763ddff70d3c1d934e5f107af287ce04ec",
-      "id": "upstream-vavallee-bindery-bcf7fa4afe81",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:3ba46ddae8d66123539761104adc82763ddff70d3c1d934e5f107af287ce04ec",
-        "reference": "ghcr.io/vavallee/bindery:v1.55.0@sha256:3ba46ddae8d66123539761104adc82763ddff70d3c1d934e5f107af287ce04ec",
-        "registry": "ghcr.io",
-        "repository": "vavallee/bindery",
-        "tag": "v1.55.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:60"
-      ],
-      "destination_repository": "upstream/ghcr.io/vavallee/bindery",
-      "destination_tags": [
-        "retention-deployed-ef2f2c70c55fec18",
-        "v1.53.3"
-      ],
-      "digest": "sha256:ef2f2c70c55fec187ac2a4834fa2820161dd7831503fc91e6b04f1e2e8f0d126",
-      "id": "upstream-vavallee-bindery-bd3f821971f2",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:ef2f2c70c55fec187ac2a4834fa2820161dd7831503fc91e6b04f1e2e8f0d126",
-        "reference": "ghcr.io/vavallee/bindery:v1.53.3@sha256:ef2f2c70c55fec187ac2a4834fa2820161dd7831503fc91e6b04f1e2e8f0d126",
-        "registry": "ghcr.io",
-        "repository": "vavallee/bindery",
-        "tag": "v1.53.3"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:60"
-      ],
-      "destination_repository": "upstream/ghcr.io/vavallee/bindery",
-      "destination_tags": [
-        "1.53.2",
-        "retention-deployed-5089b373d97cd748"
-      ],
-      "digest": "sha256:5089b373d97cd74846ee5b3022844cba0d0139e57234676a57202a92bf5cec12",
-      "id": "upstream-vavallee-bindery-e81fc2cd5f3c",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:5089b373d97cd74846ee5b3022844cba0d0139e57234676a57202a92bf5cec12",
-        "reference": "ghcr.io/vavallee/bindery:1.53.2@sha256:5089b373d97cd74846ee5b3022844cba0d0139e57234676a57202a92bf5cec12",
-        "registry": "ghcr.io",
-        "repository": "vavallee/bindery",
-        "tag": "1.53.2"
+        "tag": "v1.58.0"
       }
     },
     {
