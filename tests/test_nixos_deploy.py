@@ -193,6 +193,37 @@ class FinishTests(unittest.TestCase):
         self.assertEqual(forgejo.calls, [])
 
 
+class ProposalTests(unittest.TestCase):
+    def test_update_scope(self) -> None:
+        for nightly in (True, False):
+            with (
+                self.subTest(nightly=nightly),
+                patch.object(nixos_deploy, "Checkout") as checkout,
+                patch.object(nixos_deploy.subprocess, "run") as run,
+            ):
+                checkout.return_value.path = Path("/checkout")
+                checkout.return_value.git.return_value.returncode = 0
+                nixos_deploy.propose(
+                    MagicMock(update_pull=lambda: None), "token", nightly=nightly
+                )
+                expected = list(nixos_deploy.AI_INPUTS) if nightly else []
+                run.assert_called_once_with(
+                    ["nix", "flake", "update", "--flake", "/checkout", *expected],
+                    check=True,
+                )
+
+    def test_failed_update_still_delivers_main(self) -> None:
+        with (
+            patch.dict("os.environ", FORGEJO_PUBLISH_TOKEN="token"),
+            patch("sys.argv", ["deploy", "nightly"]),
+            patch.object(nixos_deploy, "propose", side_effect=ValueError("bad pin")),
+            patch.object(nixos_deploy, "advance") as advance,
+            self.assertRaisesRegex(ValueError, "bad pin"),
+        ):
+            nixos_deploy.main()
+        advance.assert_called_once()
+
+
 class CatalogTests(unittest.TestCase):
     def test_schedules_and_credentials(self) -> None:
         catalog = json.loads((ROOT / "config/ci/operations.json").read_text())
