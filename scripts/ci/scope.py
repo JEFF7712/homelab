@@ -433,7 +433,8 @@ def classify(
         if mapped is None:
             return Scope("full", "unmapped or infrastructure path", tuple(paths))
         checks.update(mapped)
-        if re.fullmatch(r"tests/test_\w+\.py", name):
+        if readers is None and re.fullmatch(r"tests/test_\w+\.py", name):
+            # With readers, a test module selects itself unless it was deleted.
             test_modules.add(_test_module(name))
         elif name in _RELEASE_RECORDS:
             # Service releases find their inventory and lock records by
