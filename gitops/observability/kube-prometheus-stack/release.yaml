@@ -102,6 +102,32 @@ spec:
                   - 10.0.30.20:9633
                 labels:
                   host: nas-01
+          - job_name: fleet-smartctl
+            static_configs:
+              - targets:
+                  - 10.0.30.11:9633
+                labels:
+                  host: homelab-01
+              - targets:
+                  - 10.0.30.12:9633
+                labels:
+                  host: homelab-02
+              - targets:
+                  - 10.0.30.13:9633
+                labels:
+                  host: homelab-03
+              - targets:
+                  - 10.0.30.14:9633
+                labels:
+                  host: homelab-04
+              - targets:
+                  - 10.0.30.15:9633
+                labels:
+                  host: homelab-05
+              - targets:
+                  - 10.0.30.10:9633
+                labels:
+                  host: adguard-netbird-01
           - job_name: nas-01-ups
             scrape_interval: 30s
             metrics_path: /ups_metrics

@@ -3,11 +3,13 @@
 # homelab-01 over the infrastructure VLAN. The hub keeps its InfluxDB on
 # localhost; only the web/API port is reachable, and only from the
 # infrastructure network and pods (cloudflared serves scrutiny.rupan.dev
-# behind owner-only Access). Prometheus alerting on SMART stays with the
-# smartctl exporter on nas-01; Scrutiny adds trends and fleet-wide coverage.
+# behind owner-only Access). Scrutiny keeps the trends; Prometheus alerts come
+# from the smartctl exporter, which also runs on every host: while only nas-01
+# had it, homelab-04's SSD passed its rated life unnoticed (2026-12-24).
 {
   config,
   lib,
+  pkgs,
   fleetInventory,
   ...
 }:
@@ -43,6 +45,25 @@ in
       # The collector must never queue behind a down hub; the daily timer
       # (Persistent) retries the next day.
       systemd.services.scrutiny-collector.serviceConfig.TimeoutStartSec = "10min";
+
+      services.prometheus.exporters.smartctl = {
+        enable = true;
+        port = 9633;
+        listenAddress = "0.0.0.0";
+        maxInterval = "10m";
+      };
+      # The module grants NVMe access through udev when the device appears, so
+      # a host that gains the exporter without a reboot needs it here.
+      systemd.services.prometheus-smartctl-exporter.serviceConfig.ExecStartPre =
+        "+${pkgs.writeShellScript "smartctl-exporter-nvme-access" ''
+          for device in /dev/nvme[0-9]; do
+            [ -e "$device" ] || continue
+            ${pkgs.acl}/bin/setfacl -m g:smartctl-exporter-access:rw "$device"
+          done
+        ''}";
+      networking.firewall.extraInputRules = lib.mkAfter ''
+        ip saddr { ${fleetInventory.networks.infrastructure.cidr}, 10.42.0.0/16 } tcp dport 9633 accept
+      '';
     }
     (lib.mkIf isHub {
       services.scrutiny = {
