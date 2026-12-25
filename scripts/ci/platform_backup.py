@@ -310,11 +310,16 @@ SQLITE_PATTERNS = ("*.sqlite", "*.sqlite3", "*.db")
 
 
 def verify_restored_backup(restore_path: Path) -> None:
+    """Check a restored copy, recovering its databases as a first start would.
+
+    A snapshot can catch a transaction in progress; only a writable connection
+    may roll back its journal.
+    """
     for pattern in SQLITE_PATTERNS:
         for db_file in restore_path.rglob(pattern):
             try:
                 with closing(
-                    sqlite3.connect(f"file:{db_file}?mode=ro", uri=True)
+                    sqlite3.connect(f"file:{db_file}?mode=rw", uri=True)
                 ) as conn:
                     result = conn.execute("PRAGMA integrity_check").fetchone()
                     if result != ("ok",):
@@ -358,6 +363,7 @@ DRILL_MAX_AGE = datetime.timedelta(days=2)
 DRILL_INCLUDES = (
     "*.sqlite",
     "*.sqlite-wal",
+    "*.sqlite-journal",
     "*.db",
     "*/homelab.git",
     "/applications/couchdb",
