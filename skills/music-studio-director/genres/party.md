@@ -26,3 +26,17 @@ Example: `shows/we-found-love.fx`.
   `fill` is a cue for a quick run across the bars.
 - **Breakdowns** drop to the voice and one dim colour, so the next build has
   somewhere to climb from.
+
+Learned on the second `shows/we-found-love.fx` (2026-12-24):
+
+- Party shows can afford pictures if they move with the beat: a dance floor of
+  tiles, jumping columns, a heart that beats. On eight bars draw a picture bar
+  by bar (a top and a bottom height for each bar); formulas turn to blobs.
+- Do not build with white strobes. Whole-room flashes on every snare meet the
+  flash limiter and come out as flat grey. Land something with each snare
+  instead (a tile, a row, a drop of fill) so the build grows, then go black.
+- Kick and offbeat are already four flashes a second at 128 BPM. Give the
+  offbeat a small, local answer (bar tips, part of the ceiling), not the room.
+- A chorus that returns needs a new state each time: drawn, beating, split in
+  halves, filling, then trading colours with the room. Do not pile the crowd on
+  top of the chorus picture; alternate them.
