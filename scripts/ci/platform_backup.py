@@ -35,37 +35,48 @@ def delete_subvolume(path: Path) -> None:
     subprocess.run(["btrfs", "subvolume", "delete", str(path)], check=True)
 
 
-def clone_database(root: Path, relative: Path, target: Path, frozen: Path) -> None:
-    """Clone a live SQLite database out of an atomic btrfs snapshot of root.
-
-    Backing up through SQLite writes a full copy: 12 GB every hour for
-    Woodpecker's database, mostly to an SSD (2026-12-24). A clone shares its
-    blocks. The snapshot holds the database and its log at one instant, so
-    opening the clone recovers it like a restart after a power loss.
-    """
-    target.parent.mkdir(parents=True, exist_ok=True)
+def upload(cwd: Path, paths: list[str]) -> None:
     subprocess.run(
-        ["btrfs", "subvolume", "snapshot", "-r", str(root), str(frozen)], check=True
+        [
+            "restic",
+            "--retry-lock",
+            "5m",
+            "backup",
+            "--tag",
+            "sovereign-platform",
+            *paths,
+        ],
+        cwd=cwd,
+        check=True,
+    )
+
+
+def backup_woodpecker(persist_root: Path, frozen: Path) -> None:
+    """Back up Woodpecker straight from an atomic btrfs snapshot.
+
+    Any copy of its 12 GB database, even a reflink of its many small extents,
+    writes several GB to the SSD every hour (2026-12-24). The snapshot holds
+    the database and its log at one instant, so a restore must keep both: the
+    first open replays the log, like a restart after a power loss.
+    """
+    subprocess.run(
+        ["btrfs", "subvolume", "snapshot", "-r", str(persist_root), str(frozen)],
+        check=True,
     )
     try:
-        for suffix in ("", "-wal", "-journal"):
-            source = frozen / relative.with_name(relative.name + suffix)
-            if source.is_file() or not suffix:
-                subprocess.run(
-                    [
-                        "cp",
-                        "--reflink=always",
-                        str(source),
-                        str(target.with_name(target.name + suffix)),
-                    ],
-                    check=True,
-                )
+        woodpecker = frozen / "woodpecker"
+        database = woodpecker / "server-data/woodpecker.sqlite"
+        if not database.is_file():
+            raise ValueError("Woodpecker database is missing")
+        sidecars = (
+            database.with_name(database.name + suffix)
+            for suffix in ("-wal", "-journal")
+        )
+        files = [database, *(path for path in sidecars if path.is_file())]
+        files += sorted(path for path in woodpecker.iterdir() if path.is_file())
+        upload(frozen, [str(path.relative_to(frozen)) for path in files])
     finally:
         delete_subvolume(frozen)
-    with closing(sqlite3.connect(target)) as database:
-        database.execute("PRAGMA wal_checkpoint(TRUNCATE)").fetchone()
-        if database.execute("PRAGMA integrity_check").fetchone() != ("ok",):
-            raise ValueError(f"Invalid SQLite backup: {relative.name}")
 
 
 def remove_interrupted_stages(backup_base: Path) -> None:
@@ -346,6 +357,7 @@ DRILL_MAX_AGE = datetime.timedelta(days=2)
 # /applications; restic's "*" does not match that empty leading component.
 DRILL_INCLUDES = (
     "*.sqlite",
+    "*.sqlite-wal",
     "*.db",
     "*/homelab.git",
     "/applications/couchdb",
@@ -659,6 +671,9 @@ def run_backup(
     backup_base = persist_root / "platform-backup"
     backup_base.mkdir(mode=0o700, parents=True, exist_ok=True)
     remove_interrupted_stages(backup_base)
+    if host != "nas-01":
+        backup_woodpecker(persist_root, backup_base / "frozen")
+        return
     with tempfile.TemporaryDirectory(
         prefix="platform-backup-", dir=backup_base
     ) as temporary:
@@ -666,103 +681,73 @@ def run_backup(
         datasets: list[str] = []
         snapshots: list[str] = []
         try:
-            if host == "nas-01":
-                suffix = "platform-backup-" + datetime.datetime.now(
-                    datetime.UTC
-                ).strftime("%Y%m%dT%H%M%S")
-                # Forgejo and Garage keep metadata on zroot and data on tank.
-                # Metadata is captured first so the data snapshot is never older
-                # than what the metadata references; datasets sharing a pool
-                # are snapshotted atomically.
-                tank_datasets = ["tank/forgejo", "tank/s3"]
-                if cluster_snapshot:
-                    tank_datasets.append("tank/cluster")
-                for pool_datasets in (["zroot/persist"], tank_datasets):
-                    pool_snapshots = [
-                        dataset + "@" + suffix for dataset in pool_datasets
-                    ]
-                    subprocess.run(["zfs", "snapshot", *pool_snapshots], check=True)
-                    snapshots.extend(pool_snapshots)
-
-                persist_snap = persist_root / ".zfs" / "snapshot" / suffix
-                for directory in ["forgejo", "garage"]:
-                    src = (
-                        persist_snap / directory
-                        if persist_snap.is_dir()
-                        else persist_root / directory
-                    )
-                    shutil.copytree(src, stage / directory, symlinks=True)
-                niks3_src = (
-                    persist_snap / "niks3"
-                    if persist_snap.is_dir()
-                    else persist_root / "niks3"
-                )
-                if niks3_src.is_dir():
-                    shutil.copytree(niks3_src, stage / "niks3", symlinks=True)
-
-                for dataset in ["tank/forgejo", "tank/s3"]:
-                    datasets.append("/" + dataset + "/.zfs/snapshot/" + suffix)
-
-                if bookshelf_relative is not None:
-                    snapshot_sqlite_tree(
-                        Path("/tank/cluster/.zfs/snapshot")
-                        / suffix
-                        / bookshelf_relative,
-                        stage / "applications/bookshelf",
-                    )
-                if home_assistant_relative is not None:
-                    snapshot_home_assistant_config(
-                        Path("/tank/cluster/.zfs/snapshot")
-                        / suffix
-                        / home_assistant_relative,
-                        stage / "applications/home-assistant",
-                    )
-                if couchdb_relative is not None:
-                    snapshot_couchdb(
-                        Path("/tank/cluster/.zfs/snapshot") / suffix / couchdb_relative,
-                        stage / "applications/couchdb",
-                    )
-                if vaultwarden_relative is not None:
-                    snapshot_vaultwarden_data(
-                        Path("/tank/cluster/.zfs/snapshot")
-                        / suffix
-                        / vaultwarden_relative,
-                        stage / "applications/vaultwarden",
-                    )
-
-                snapshot_database(
-                    persist_root / "tofu-state/state.sqlite",
-                    stage / "tofu-state/state.sqlite",
-                )
-                for name in ["credentials.json", "server.pem", "server-key.pem"]:
-                    src_file = persist_root / "tofu-state" / name
-                    if src_file.exists():
-                        shutil.copy2(src_file, stage / "tofu-state" / name)
-            else:
-                database = Path("woodpecker/server-data/woodpecker.sqlite")
-                clone_database(
-                    persist_root, database, stage / database, backup_base / "frozen"
-                )
-                wp_dir = persist_root / "woodpecker"
-                if wp_dir.exists():
-                    for path in wp_dir.iterdir():
-                        if path.is_file():
-                            shutil.copy2(path, stage / "woodpecker" / path.name)
-
-            subprocess.run(
-                [
-                    "restic",
-                    "--retry-lock",
-                    "5m",
-                    "backup",
-                    "--tag",
-                    "sovereign-platform",
-                    ".",
-                    *datasets,
-                ],
-                cwd=stage,
-                check=True,
+            suffix = "platform-backup-" + datetime.datetime.now(datetime.UTC).strftime(
+                "%Y%m%dT%H%M%S"
             )
+            # Forgejo and Garage keep metadata on zroot and data on tank.
+            # Metadata is captured first so the data snapshot is never older
+            # than what the metadata references; datasets sharing a pool
+            # are snapshotted atomically.
+            tank_datasets = ["tank/forgejo", "tank/s3"]
+            if cluster_snapshot:
+                tank_datasets.append("tank/cluster")
+            for pool_datasets in (["zroot/persist"], tank_datasets):
+                pool_snapshots = [dataset + "@" + suffix for dataset in pool_datasets]
+                subprocess.run(["zfs", "snapshot", *pool_snapshots], check=True)
+                snapshots.extend(pool_snapshots)
+
+            persist_snap = persist_root / ".zfs" / "snapshot" / suffix
+            for directory in ["forgejo", "garage"]:
+                src = (
+                    persist_snap / directory
+                    if persist_snap.is_dir()
+                    else persist_root / directory
+                )
+                shutil.copytree(src, stage / directory, symlinks=True)
+            niks3_src = (
+                persist_snap / "niks3"
+                if persist_snap.is_dir()
+                else persist_root / "niks3"
+            )
+            if niks3_src.is_dir():
+                shutil.copytree(niks3_src, stage / "niks3", symlinks=True)
+
+            for dataset in ["tank/forgejo", "tank/s3"]:
+                datasets.append("/" + dataset + "/.zfs/snapshot/" + suffix)
+
+            if bookshelf_relative is not None:
+                snapshot_sqlite_tree(
+                    Path("/tank/cluster/.zfs/snapshot") / suffix / bookshelf_relative,
+                    stage / "applications/bookshelf",
+                )
+            if home_assistant_relative is not None:
+                snapshot_home_assistant_config(
+                    Path("/tank/cluster/.zfs/snapshot")
+                    / suffix
+                    / home_assistant_relative,
+                    stage / "applications/home-assistant",
+                )
+            if couchdb_relative is not None:
+                snapshot_couchdb(
+                    Path("/tank/cluster/.zfs/snapshot") / suffix / couchdb_relative,
+                    stage / "applications/couchdb",
+                )
+            if vaultwarden_relative is not None:
+                snapshot_vaultwarden_data(
+                    Path("/tank/cluster/.zfs/snapshot") / suffix / vaultwarden_relative,
+                    stage / "applications/vaultwarden",
+                )
+
+            snapshot_database(
+                persist_root / "tofu-state/state.sqlite",
+                stage / "tofu-state/state.sqlite",
+            )
+            for name in ["credentials.json", "server.pem", "server-key.pem"]:
+                src_file = persist_root / "tofu-state" / name
+                if src_file.exists():
+                    shutil.copy2(src_file, stage / "tofu-state" / name)
+
+            upload(stage, [".", *datasets])
         finally:
             failures: list[Exception] = []
             for snapshot in snapshots:

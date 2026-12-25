@@ -146,7 +146,7 @@ class HomeAssistantConfigBackupTests(unittest.TestCase):
 
 
 def fake_btrfs(command: list[str]) -> bool:
-    """Stand in for btrfs and reflinks, which the test filesystem may lack."""
+    """Stand in for btrfs, which the test filesystem may lack."""
     if command[:3] == ["btrfs", "subvolume", "snapshot"]:
         source, target = Path(command[-2]), Path(command[-1])
         shutil.copytree(
@@ -154,8 +154,6 @@ def fake_btrfs(command: list[str]) -> bool:
         )
     elif command[:3] == ["btrfs", "subvolume", "delete"]:
         shutil.rmtree(command[-1])
-    elif command[0] == "cp":
-        shutil.copy2(command[-2], command[-1])
     else:
         return False
     return True
@@ -172,6 +170,7 @@ class PlatformBackupStagingTests(unittest.TestCase):
                 connection.execute("CREATE TABLE evidence (value TEXT)")
                 connection.execute("INSERT INTO evidence VALUES ('superseded')")
 
+            (persist / "woodpecker/signature.pem").write_text("key")
             leftover = persist / "platform-backup/platform-backup-killed"
             leftover.mkdir(parents=True)
             (leftover / "stale.sqlite").write_text("partial")
@@ -186,15 +185,20 @@ class PlatformBackupStagingTests(unittest.TestCase):
                 self.assertIn("backup", command)
                 uploads.append(command)
                 self.assertFalse(leftover.exists())
-                self.assertEqual(cwd.parent, persist / "platform-backup")
-                with sqlite3.connect(
-                    cwd / "woodpecker/server-data/woodpecker.sqlite"
+                # What a restore gets: only the uploaded files, the log included.
+                restored = persist / "restored"
+                restored.mkdir()
+                for path in command[command.index("sovereign-platform") + 1 :]:
+                    shutil.copy(cwd / path, restored)
+                self.assertTrue((restored / "signature.pem").exists())
+                verify_restored_backup(restored)
+                with closing(
+                    sqlite3.connect(restored / "woodpecker.sqlite")
                 ) as connection:
                     self.assertEqual(
                         connection.execute("SELECT value FROM evidence").fetchone(),
                         ("retained",),
                     )
-                self.assertEqual(cwd.stat().st_mode & 0o777, 0o700)
 
             run.side_effect = verify_stage
             # An open connection keeps the last commit in the write-ahead log.
