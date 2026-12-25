@@ -145,6 +145,22 @@ class HomeAssistantConfigBackupTests(unittest.TestCase):
                 run_backup("nas-01", home_assistant_config=Path(path))
 
 
+def fake_btrfs(command: list[str]) -> bool:
+    """Stand in for btrfs and reflinks, which the test filesystem may lack."""
+    if command[:3] == ["btrfs", "subvolume", "snapshot"]:
+        source, target = Path(command[-2]), Path(command[-1])
+        shutil.copytree(
+            source, target, ignore=shutil.ignore_patterns("platform-backup")
+        )
+    elif command[:3] == ["btrfs", "subvolume", "delete"]:
+        shutil.rmtree(command[-1])
+    elif command[0] == "cp":
+        shutil.copy2(command[-2], command[-1])
+    else:
+        return False
+    return True
+
+
 class PlatformBackupStagingTests(unittest.TestCase):
     @patch("scripts.ci.platform_backup.subprocess.run")
     def test_snapshot_uses_persistent_storage_and_cleans_up(self, run):
@@ -154,11 +170,22 @@ class PlatformBackupStagingTests(unittest.TestCase):
             database.parent.mkdir(parents=True)
             with sqlite3.connect(database) as connection:
                 connection.execute("CREATE TABLE evidence (value TEXT)")
-                connection.execute("INSERT INTO evidence VALUES ('retained')")
+                connection.execute("INSERT INTO evidence VALUES ('superseded')")
 
-            def verify_stage(command, *, cwd, check):
-                self.assertIn("backup", command)
+            leftover = persist / "platform-backup/platform-backup-killed"
+            leftover.mkdir(parents=True)
+            (leftover / "stale.sqlite").write_text("partial")
+            (persist / "platform-backup/frozen").mkdir()
+
+            uploads = []
+
+            def verify_stage(command, *, check, cwd=None):
                 self.assertTrue(check)
+                if fake_btrfs(command):
+                    return
+                self.assertIn("backup", command)
+                uploads.append(command)
+                self.assertFalse(leftover.exists())
                 self.assertEqual(cwd.parent, persist / "platform-backup")
                 with sqlite3.connect(
                     cwd / "woodpecker/server-data/woodpecker.sqlite"
@@ -170,8 +197,15 @@ class PlatformBackupStagingTests(unittest.TestCase):
                 self.assertEqual(cwd.stat().st_mode & 0o777, 0o700)
 
             run.side_effect = verify_stage
-            run_backup("homelab-04", persist_root=persist)
-            run.assert_called_once()
+            # An open connection keeps the last commit in the write-ahead log.
+            with closing(sqlite3.connect(database)) as live:
+                live.execute("PRAGMA journal_mode=WAL")
+                live.execute("DELETE FROM evidence")
+                live.execute("INSERT INTO evidence VALUES ('retained')")
+                live.commit()
+                self.assertTrue(database.with_name(database.name + "-wal").exists())
+                run_backup("homelab-04", persist_root=persist)
+            self.assertEqual(len(uploads), 1)
             self.assertEqual(list((persist / "platform-backup").iterdir()), [])
 
     @patch("scripts.ci.platform_backup.subprocess.run")
@@ -218,7 +252,12 @@ class PlatformBackupStagingTests(unittest.TestCase):
             database.parent.mkdir(parents=True)
             with sqlite3.connect(database) as connection:
                 connection.execute("CREATE TABLE evidence (value TEXT)")
-            run.side_effect = subprocess.CalledProcessError(1, ["restic", "backup"])
+
+            def fail_upload(command, **kwargs):
+                if not fake_btrfs(command):
+                    raise subprocess.CalledProcessError(1, command)
+
+            run.side_effect = fail_upload
             with self.assertRaises(subprocess.CalledProcessError):
                 run_backup("homelab-04", persist_root=persist)
             self.assertEqual(list((persist / "platform-backup").iterdir()), [])

@@ -148,6 +148,32 @@ homelab_path_disk_usage_bytes{job="homelab-04-node",path=~"/persist/agent-worksp
 If the guest does not boot, restore the saved `domain.xml.before-discard-*`,
 `virsh define` it and start the domain again.
 
+## Backup and restore
+
+`agent-workspace-backup` (`flake/modules/agent-workspace-backup.nix`) backs up
+`/persist/agent-workspaces` daily at 07:10 from a btrfs snapshot, while the
+guests run. A restored guest starts as after a power loss. The encrypted
+repository is `/tank/backups/restic/agent-workspaces` on nas-01;
+`adguard-netbird-01` copies it off-host nightly. It keeps 7 daily, 4 weekly and
+3 monthly snapshots, and prunes and checks on Sundays. A failure never fails the
+unit; `AgentWorkspaceBackupStale` fires after two days without a success.
+
+The password is in `secrets/shared/agent-workspace-backup.sops.yaml`, which the
+operator keys can also decrypt, so losing homelab-04 does not lose the backup.
+To restore one guest as root on homelab-04:
+
+```sh
+virsh shutdown agent-rupan          # wait for "shut off"
+set -a; . /run/secrets/agent-workspace-backup.env; set +a
+export RESTIC_REST_USERNAME=agent-workspaces
+export RESTIC_REPOSITORY=rest:https://restic.rupan.dev/agent-workspaces/
+restic snapshots
+restic restore latest:/persist/agent-workspace-backup/frozen/agent-workspaces/rupan \
+  --target /persist/agent-workspaces/rupan.restored
+# Move the old directory aside, put the restored one in its place, then:
+virsh start agent-rupan
+```
+
 ## Access and acceptance
 
 Each recovery guest is narrowly routed: `adguard-netbird-01` has host routes to `172.31.10.2/32` and `172.31.10.6/32` via `homelab-04`, and the host permits that router as an ingress source. NetBird grants each workspace only to its owner's specific peer on TCP 22 and 443. The account configuration is reconciled from `config/netbird/agent-workspaces.json`.

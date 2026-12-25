@@ -223,5 +223,31 @@ class OffsiteBackupAlertTests(unittest.TestCase):
         )
 
 
+class AgentWorkspaceBackupAlertTests(unittest.TestCase):
+    run_case = BackupAlertTests.run_case
+    SUCCESS = (
+        'agent_workspace_backup_last_success_timestamp_seconds{job="homelab-04-node"}'
+    )
+    JOB: ClassVar[dict[str, str]] = {"severity": "warning", "job": "homelab-04-node"}
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        if shutil.which("promtool") is None:
+            raise unittest.SkipTest("promtool is required for behavioral PromQL cases")
+        groups = yaml.safe_load(RULES.read_text())["spec"]["groups"]
+        cluster_group = next(g for g in groups if g["name"] == "cluster.rules")
+        alert = "AgentWorkspaceBackupStale"
+        rules = [r for r in cluster_group["rules"] if r.get("alert") == alert]
+        for rule in rules:
+            rule.pop("annotations", None)
+        cls.group = {"name": "agent-workspace-backup.rules", "rules": rules}
+
+    def test_warns_after_two_days_or_without_a_metric(self) -> None:
+        series = [{"series": self.SUCCESS, "values": "0+0x6000"}]
+        self.run_case(series, "47h", {"AgentWorkspaceBackupStale": []})
+        self.run_case(series, "50h", {"AgentWorkspaceBackupStale": [self.JOB]})
+        self.run_case([], "2h", {"AgentWorkspaceBackupStale": [self.JOB]})
+
+
 if __name__ == "__main__":
     unittest.main()

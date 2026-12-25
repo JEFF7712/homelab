@@ -54,6 +54,7 @@ in
           || cfg.vaultwardenDataPath != ""
         ) " /tank/cluster";
       path = [
+        pkgs.btrfs-progs
         pkgs.restic
         pkgs.systemd
         pkgs.zfs

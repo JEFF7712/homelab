@@ -1,5 +1,6 @@
 # Restic REST server for workstation backups (the operator laptop's
-# preserved system state and home configuration). Repositories are private
+# preserved system state and home configuration) and the agent workspace disks
+# (agent-workspace-backup.nix). Repositories are private
 # per htpasswd user and encrypted client-side; tank/backups' daily sanoid
 # snapshots keep 30 days of history even if a client prunes or overwrites
 # its own repository, and adguard-netbird-01 pulls them off-host nightly.
@@ -41,9 +42,16 @@ in
       }
     ];
 
-    sops.secrets.restic-server-htpasswd = {
+    sops.secrets.restic-server-htpasswd = { };
+    sops.secrets.agent-workspace-backup-htpasswd.sopsFile = ../../secrets/shared/agent-workspace-backup-htpasswd.sops.yaml;
+    # One line per user; the server reads a single file.
+    sops.templates."restic-server.htpasswd" = {
       owner = "restic";
       restartUnits = [ "restic-rest-server.service" ];
+      content = ''
+        ${config.sops.placeholder.restic-server-htpasswd}
+        ${config.sops.placeholder.agent-workspace-backup-htpasswd}
+      '';
     };
     sops.secrets.cloudflare-dns-api-token = { };
 
@@ -52,7 +60,7 @@ in
       inherit (cfg) dataDir;
       listenAddress = "127.0.0.1:${toString port}";
       privateRepos = true;
-      htpasswd-file = config.sops.secrets.restic-server-htpasswd.path;
+      htpasswd-file = config.sops.templates."restic-server.htpasswd".path;
       # adguard-netbird-01 pulls the repositories off-host as backup-reader,
       # a member of the restic group (nas-backup-source.nix).
       extraFlags = [ "--group-accessible-repos" ];

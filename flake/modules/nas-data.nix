@@ -38,6 +38,9 @@ let
     "nix-nix-iso-data-*"
     "thumbs"
     "encoded-video"
+    # About 60 GB with a high daily turnover; adguard-netbird-01 keeps the
+    # second copy.
+    "restic/agent-workspaces"
   ];
   # tank is one HDD and holds the NFS exports. Backups that read it in
   # parallel saturate it and stall NFS clients (Prowlarr liveness-looped on
