@@ -637,6 +637,13 @@ let
     echo "Running integrity check with data verification sample..."
     ${pkgs.restic}/bin/restic check --read-data-subset=1/10
     echo "Integrity check passed."
+    drill=$(${pkgs.coreutils}/bin/mktemp -d)
+    trap 'rm -rf -- "$drill"' EXIT
+    sample=/run/backup-source/nas/backups/syncthing/laptop/documents/.laptop-restore-probe
+    ${pkgs.restic}/bin/restic restore latest --host adguard-netbird-01-syncthing \
+      --tag syncthing --include "$sample" --target "$drill" --verify
+    test "$(cat "$drill$sample")" = "laptop-restore-v1"
+    echo "Laptop Syncthing recovery probe verified."
   '';
 
   # Offsite copy to home-pc-01's append-only REST server over NetBird

@@ -30,6 +30,7 @@ resources:
   - grafana/dashboard-jarvis.yaml
   - grafana/dashboard-gpu.yaml
   - grafana/dashboard-hosts.yaml
+  - grafana/dashboard-laptop.yaml
   - grafana/dashboard-repository-health.yaml
   - grafana/dashboard-autonomy.yaml
   - grafana/dashboard-zfs.yaml

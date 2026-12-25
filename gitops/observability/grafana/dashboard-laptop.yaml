@@ -1,0 +1,480 @@
+# yamllint disable rule:line-length
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-laptop
+  namespace: observability
+  labels:
+    grafana_dashboard: '1'
+data:
+  laptop.json: |
+    {
+      "title": "Laptop health",
+      "uid": "laptop-health",
+      "schemaVersion": 39,
+      "refresh": "5m",
+      "time": {
+        "from": "now-24h",
+        "to": "now"
+      },
+      "templating": {
+        "list": [
+          {
+            "name": "logs",
+            "type": "datasource",
+            "query": "loki",
+            "hide": 2
+          }
+        ]
+      },
+      "panels": [
+        {
+          "id": 1,
+          "title": "Battery charge",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\",unit=\"laptop-health.service\"} |= \"laptop_sample\" | logfmt | unwrap capacity | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "Battery charge"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 2,
+          "title": "Battery health",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\",unit=\"laptop-health.service\"} |= \"laptop_sample\" | logfmt | unwrap health | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "Battery health"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 3,
+          "title": "Battery current × voltage",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 8,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\",unit=\"laptop-health.service\"} |= \"laptop_sample\" | logfmt | unwrap watts | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "Battery current × voltage"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "watt"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 4,
+          "title": "Battery cycles",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 8,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\",unit=\"laptop-health.service\"} |= \"laptop_sample\" | logfmt | unwrap cycle_count | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "Battery cycles"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 5,
+          "title": "CPU package",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 16,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\",unit=\"laptop-health.service\"} |= \"laptop_sample\" | logfmt | unwrap cpu_c | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "CPU package"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "celsius"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 6,
+          "title": "CPU 0 frequency",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 16,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\",unit=\"laptop-health.service\"} |= \"laptop_sample\" | logfmt | unwrap cpu_khz | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "CPU 0 frequency"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "kHz"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 7,
+          "title": "Package throttle events since boot",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 24,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\",unit=\"laptop-health.service\"} |= \"laptop_sample\" | logfmt | unwrap throttles | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "Package throttle events since boot"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 8,
+          "title": "GPU active time since boot",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 24,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\",unit=\"laptop-health.service\"} |= \"laptop_sample\" | logfmt | unwrap gpu_ms | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "GPU active time since boot"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "ms"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 9,
+          "title": "Memory pressure (10 seconds)",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 32,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\",unit=\"laptop-health.service\"} |= \"laptop_sample\" | logfmt | unwrap psi | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "Memory pressure (10 seconds)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 10,
+          "title": "OOM kills since boot",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 32,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\",unit=\"laptop-health.service\"} |= \"laptop_sample\" | logfmt | unwrap oom | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "OOM kills since boot"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 11,
+          "title": "Free space on Nix volume",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 40,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\",unit=\"laptop-health.service\"} |= \"laptop_sample\" | logfmt | unwrap free_gib | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "Free space on Nix volume"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "gbytes"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 12,
+          "title": "System generation",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 40,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\",unit=\"laptop-health.service\"} |= \"laptop_sample\" | logfmt | unwrap generation | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "System generation"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 13,
+          "title": "Battery drop during sleep (points)",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 48,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample\" |= \"sleep_drop=\" | logfmt | unwrap sleep_drop | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "Battery drop during sleep (points)"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 14,
+          "title": "Local switch duration",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 48,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample\" |= \"switch_seconds=\" | logfmt | unwrap switch_seconds | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "Local switch duration"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 15,
+          "title": "NAS connected at panel open",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 56,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample\" |= \"sync=\" | logfmt | unwrap sync | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "NAS connected at panel open"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bool"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 16,
+          "title": "Deployment current at panel open",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 56,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample\" |= \"deploy=\" | logfmt | unwrap deploy | __error__=\"\" [10m]) by (hostname)",
+              "legendFormat": "Deployment current at panel open"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bool"
+            },
+            "overrides": []
+          }
+        }
+      ]
+    }
