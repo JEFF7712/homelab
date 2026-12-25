@@ -301,8 +301,9 @@ def main() -> None:
     arguments = parser.parse_args()
     token = os.environ["FORGEJO_PUBLISH_TOKEN"]
     forgejo = Forgejo(token)
+    nightly = arguments.schedule == "nightly"
     try:
-        propose(forgejo, token, nightly=arguments.schedule == "nightly")
+        propose(forgejo, token, nightly=nightly)
         finish(forgejo, token)
     finally:
         # A broken upstream pin must not strand validated main commits.
