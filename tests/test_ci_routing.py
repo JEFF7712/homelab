@@ -94,6 +94,9 @@ class ScopeTest(unittest.TestCase):
             self.assertEqual(readers("tests/test_other.py"), {"tests.test_other"})
             # Tests that evaluate the flake read any Nix file unnamed.
             self.assertEqual(readers("flake/modules/a.nix"), {"tests.test_flake"})
+            # A deleted or renamed test file has nothing left to run.
+            scope = classify(["tests/test_gone.py", "tests/test_other.py"], readers)
+            self.assertEqual(scope.test_modules, ("tests.test_other",))
 
     def test_tests_that_scan_a_directory_read_what_the_scan_matches(self) -> None:
         """#2008 added gitops namespaces and skipped the test that scans them."""

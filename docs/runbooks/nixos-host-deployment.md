@@ -304,7 +304,7 @@ and cannot say which consumer grew. `flake/modules/persist-capacity.nix`
   minutes and, below 110 GiB free (`dockerPruneBelowFreeGiB`), prunes images
   and build cache unused for two hours. The daily `docker-prune` keeps 48
   hours of CI cache, which swung by up to 70 GiB a day and pushed `/persist`
-  past the 90% `MoneroPersistSpaceCritical` line in December 2026. The
+  past the 90% `PersistSpaceCritical` line in December 2026. The
   journal line `docker-pressure-prune: N GiB free before, M GiB after`
   records each prune.
 

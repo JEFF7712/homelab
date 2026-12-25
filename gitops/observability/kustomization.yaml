@@ -13,7 +13,7 @@ resources:
   - kube-prometheus-stack/gpu-rules.yaml
   # Jarvis is disabled (gitops/voice/kustomization.yaml); restore with it.
   # - kube-prometheus-stack/jarvis-rules.yaml
-  - kube-prometheus-stack/monero-rules.yaml
+  - kube-prometheus-stack/persist-space-rules.yaml
   - kube-prometheus-stack/media-rules.yaml
   - kube-prometheus-stack/omarchy-vm-rules.yaml
   - kube-prometheus-stack/repo-monitor-rules.yaml

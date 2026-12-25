@@ -2,6 +2,7 @@
   config,
   lib,
   pkgs,
+  fleetInventory,
   ...
 }:
 let
@@ -80,7 +81,7 @@ in
         When the Docker data root has less free space than this, prune images
         and build cache unused for two hours. CI build cache swung by up to
         70 GiB a day on homelab-04 against a daily prune of anything older than
-        48 hours, and pushed /persist past the 90% Monero alert. Null disables
+        48 hours, and pushed /persist past its 90% alert. Null disables
         the check.
       '';
     };
@@ -110,12 +111,25 @@ in
       max-free = cfg.maxFreeGiB * gib;
     };
 
-    # The host node exporter itself is declared by monero.nix (port 9101,
-    # scraped as <host>-node); this adds its textfile collector.
+    # Host metrics, scraped as homelab-04-node (kube-prometheus-stack). Port
+    # 9100 belongs to the k3s node-exporter DaemonSet.
     services.prometheus.exporters.node = {
-      enabledCollectors = [ "textfile" ];
-      extraFlags = [ "--collector.textfile.directory=${textfileDirectory}" ];
+      enable = true;
+      port = 9101;
+      enabledCollectors = [
+        "systemd"
+        "filesystem"
+        "textfile"
+      ];
+      extraFlags = [
+        "--collector.disable-defaults"
+        "--collector.textfile.directory=${textfileDirectory}"
+      ];
+      openFirewall = false;
     };
+    networking.firewall.extraInputRules = lib.mkAfter ''
+      ip saddr { ${fleetInventory.networks.infrastructure.cidr}, 10.42.0.0/16 } tcp dport 9101 accept
+    '';
     systemd.tmpfiles.rules = [ "d ${textfileDirectory} 0755 root root -" ];
 
     systemd.services.persist-usage-metrics = {

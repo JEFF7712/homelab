@@ -10,12 +10,12 @@ from typing import ClassVar
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-RULES = ROOT / "gitops/observability/kube-prometheus-stack/monero-rules.yaml"
+RULES = ROOT / "gitops/observability/kube-prometheus-stack/persist-space-rules.yaml"
 RELEASE = ROOT / "gitops/observability/kube-prometheus-stack/release.yaml"
 KUSTOMIZATION = ROOT / "gitops/observability/kustomization.yaml"
 
 
-class MoneroAlertTests(unittest.TestCase):
+class PersistSpaceAlertTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         cls.rules = yaml.safe_load(RULES.read_text())
@@ -30,32 +30,27 @@ class MoneroAlertTests(unittest.TestCase):
         return alerts
 
     def test_persist_warning_fires_at_eighty_percent(self) -> None:
-        rule = self._alerts()["MoneroPersistSpaceWarning"]
+        rule = self._alerts()["PersistSpaceWarning"]
         self.assertEqual(rule["labels"]["severity"], "warning")
         self.assertIn('mountpoint="/persist"', rule["expr"])
         self.assertIn('job="homelab-04-node"', rule["expr"])
         self.assertIn("0.80", rule["expr"])
 
-    def test_persist_critical_and_unit_failure_page(self) -> None:
+    def test_persist_critical_pages(self) -> None:
         alerts = self._alerts()
-        critical = alerts["MoneroPersistSpaceCritical"]
+        critical = alerts["PersistSpaceCritical"]
         self.assertEqual(critical["labels"]["severity"], "critical")
         self.assertIn("0.90", critical["expr"])
-        failed = alerts["MoneroServiceFailed"]
-        self.assertEqual(failed["labels"]["severity"], "critical")
-        self.assertIn('name="monero.service"', failed["expr"])
-        # A missing series (collector gap) must page, not stay silent.
-        self.assertIn("absent(", failed["expr"])
 
     def test_scrape_and_routing_wire_alerts_to_ntfy(self) -> None:
         scrape_configs = self.release["spec"]["values"]["prometheus"]["prometheusSpec"][
             "additionalScrapeConfigs"
         ]
-        monero_jobs = [
+        host_jobs = [
             job for job in scrape_configs if job["job_name"] == "homelab-04-node"
         ]
-        self.assertEqual(len(monero_jobs), 1)
-        targets = monero_jobs[0]["static_configs"][0]["targets"]
+        self.assertEqual(len(host_jobs), 1)
+        targets = host_jobs[0]["static_configs"][0]["targets"]
         self.assertIn("10.0.30.14:9101", targets)
 
         config = self.release["spec"]["values"]["alertmanager"]["config"]
@@ -66,10 +61,8 @@ class MoneroAlertTests(unittest.TestCase):
         inhibits = config["inhibit_rules"]
         self.assertTrue(
             any(
-                rule.get("source_matchers")
-                == ['alertname = "MoneroPersistSpaceCritical"']
-                and rule.get("target_matchers")
-                == ['alertname = "MoneroPersistSpaceWarning"']
+                rule.get("source_matchers") == ['alertname = "PersistSpaceCritical"']
+                and rule.get("target_matchers") == ['alertname = "PersistSpaceWarning"']
                 for rule in inhibits
             )
         )
@@ -106,22 +99,17 @@ class MoneroAlertTests(unittest.TestCase):
     def test_rules_file_is_reconciled(self) -> None:
         kustomization = yaml.safe_load(KUSTOMIZATION.read_text())
         self.assertIn(
-            "kube-prometheus-stack/monero-rules.yaml",
+            "kube-prometheus-stack/persist-space-rules.yaml",
             kustomization["resources"],
         )
 
 
-class MoneroPromtoolTests(unittest.TestCase):
+class PersistSpacePromtoolTests(unittest.TestCase):
     """Behavioral PromQL cases run against the reconciled rules file."""
 
     POINTS = 30
     SIZE_GIB = 100
     FS_LABELS: ClassVar[dict] = {"job": "homelab-04-node", "mountpoint": "/persist"}
-    UNIT_LABELS: ClassVar[dict] = {
-        "job": "homelab-04-node",
-        "name": "monero.service",
-        "state": "active",
-    }
 
     @classmethod
     def setUpClass(cls) -> None:
@@ -136,11 +124,11 @@ class MoneroPromtoolTests(unittest.TestCase):
                     return rule
         raise KeyError(alertname)
 
-    def _run_case(self, name, avail_gib, unit_state, expectations) -> None:
+    def _run_case(self, name, avail_gib, expectations) -> None:
         # Expectations are (alertname, labels) with None meaning silence.
         # Promtool compares full labels and annotations, so firing alerts
         # carry the complete series label set plus the rule's annotations.
-        tmp = Path(tempfile.mkdtemp(prefix="monero-promtool-"))
+        tmp = Path(tempfile.mkdtemp(prefix="persist-promtool-"))
         self.addCleanup(shutil.rmtree, tmp, True)
         (tmp / "rules.yaml").write_text(yaml.safe_dump({"groups": self.groups}))
         series = [
@@ -153,13 +141,6 @@ class MoneroPromtoolTests(unittest.TestCase):
                 "values": f"{self.SIZE_GIB}+0x{self.POINTS - 1}",
             },
         ]
-        if unit_state is not None:
-            series.append(
-                {
-                    "series": 'node_systemd_unit_state{job="homelab-04-node",name="monero.service",state="active"}',
-                    "values": f"{unit_state}+0x{self.POINTS - 1}",
-                }
-            )
         alert_tests = []
         for alertname, labels in expectations:
             if labels is None:
@@ -203,15 +184,13 @@ class MoneroPromtoolTests(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, f"{name}:\n{proc.stdout}\n{proc.stderr}")
 
-    def test_healthy_filesystem_and_unit_fire_nothing(self) -> None:
+    def test_healthy_filesystem_fires_nothing(self) -> None:
         self._run_case(
             "healthy",
             50,
-            "1",
             [
-                ("MoneroPersistSpaceWarning", None),
-                ("MoneroPersistSpaceCritical", None),
-                ("MoneroServiceFailed", None),
+                ("PersistSpaceWarning", None),
+                ("PersistSpaceCritical", None),
             ],
         )
 
@@ -219,14 +198,12 @@ class MoneroPromtoolTests(unittest.TestCase):
         self._run_case(
             "warning",
             19,
-            "1",
             [
                 (
-                    "MoneroPersistSpaceWarning",
+                    "PersistSpaceWarning",
                     {**self.FS_LABELS, "severity": "warning"},
                 ),
-                ("MoneroPersistSpaceCritical", None),
-                ("MoneroServiceFailed", None),
+                ("PersistSpaceCritical", None),
             ],
         )
 
@@ -234,48 +211,14 @@ class MoneroPromtoolTests(unittest.TestCase):
         self._run_case(
             "critical",
             9,
-            "1",
             [
                 (
-                    "MoneroPersistSpaceWarning",
+                    "PersistSpaceWarning",
                     {**self.FS_LABELS, "severity": "warning"},
                 ),
                 (
-                    "MoneroPersistSpaceCritical",
+                    "PersistSpaceCritical",
                     {**self.FS_LABELS, "severity": "critical"},
-                ),
-                ("MoneroServiceFailed", None),
-            ],
-        )
-
-    def test_inactive_service_pages(self) -> None:
-        self._run_case(
-            "inactive",
-            50,
-            "0",
-            [
-                ("MoneroPersistSpaceWarning", None),
-                ("MoneroPersistSpaceCritical", None),
-                (
-                    "MoneroServiceFailed",
-                    {**self.UNIT_LABELS, "severity": "critical"},
-                ),
-            ],
-        )
-
-    def test_missing_collector_pages(self) -> None:
-        # absent() preserves the selector labels on this Prometheus version,
-        # so the page identifies the host and unit even with no series.
-        self._run_case(
-            "missing",
-            50,
-            None,
-            [
-                ("MoneroPersistSpaceWarning", None),
-                ("MoneroPersistSpaceCritical", None),
-                (
-                    "MoneroServiceFailed",
-                    {**self.UNIT_LABELS, "severity": "critical"},
                 ),
             ],
         )

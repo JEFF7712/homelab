@@ -351,9 +351,9 @@ spec:
             equal:
               - node
           - source_matchers:
-              - alertname = "MoneroPersistSpaceCritical"
+              - alertname = "PersistSpaceCritical"
             target_matchers:
-              - alertname = "MoneroPersistSpaceWarning"
+              - alertname = "PersistSpaceWarning"
             equal:
               - instance
               - mountpoint
