@@ -21,7 +21,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: web
-          image: registry.rupan.dev/apps/rupan-dev@sha256:20e15bd385b44b2d24fe59915f043ba280c5c102919d15670cf0ec7b6bd43ee2  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/apps/rupan-dev@sha256:81a6c73a005db14b0fafe15c1e8702c5b60d3ccbcf1b207fe5eb9165386b902e  # yamllint disable-line rule:line-length
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
