@@ -16,8 +16,18 @@ spec:
         app: immich-machine-learning
     spec:
       automountServiceAccountToken: false
-      nodeSelector:
-        kubernetes.io/hostname: homelab-05
+      # CPU-only with its model cache on NFS, so any node will do except
+      # homelab-05: its unreserved memory is what lets GPU Jobs start there
+      # (docs/runbooks/gpu-jobs.md).
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                      - homelab-05
       securityContext:
         seccompProfile:
           type: RuntimeDefault
@@ -27,9 +37,8 @@ spec:
           env:
             - name: MPLCONFIGDIR
               value: /tmp/matplotlib
-              # CPU-only: the T600 goes to the voice stack. Background
-              # indexing jobs run slower; interactive photo serving is
-              # unaffected.
+              # CPU-only: the T600 is for GPU Jobs. Background indexing
+              # jobs run slower; interactive photo serving is unaffected.
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -51,7 +60,7 @@ spec:
             initialDelaySeconds: 30
             periodSeconds: 15
           # 7-day CPU peak 55m (2026-12-23): the 500m request reserved half a
-          # core of homelab-05 for idle time. The 4-core limit still serves
+          # core for idle time. The 4-core limit still serves
           # import bursts; contention only shrinks its share.
           resources:
             requests:

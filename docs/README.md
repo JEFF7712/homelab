@@ -84,6 +84,7 @@ evidence from that time, not permanent health or capacity guarantees.
 - [Song timelines](runbooks/song-timeline.md)
 - [Canvas cache and MCP server](runbooks/canvas.md)
 - [Shared inference server](runbooks/inference.md)
+- [GPU jobs](runbooks/gpu-jobs.md)
 - [Web analytics (Umami)](runbooks/analytics.md)
 - [Vaultwarden password manager](runbooks/vaultwarden.md)
 - [Atuin shell-history sync](runbooks/atuin.md)
