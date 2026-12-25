@@ -112,6 +112,18 @@ def steady(clean, raw, p, n, mask, low=0.55, high=1.6):
     )
 
 
+def rims(a, border, known):
+    """Light the rim of each chart from the room around it (light.py). Where
+    nothing near it was traced either, leave it dark."""
+    to, source = border
+    ok = known.ravel()[source]
+    ok &= np.cumsum(ok, 1) <= 3
+    flat = a.reshape(-1, a.shape[2]).copy()
+    total = (flat[source] * ok[..., None]).sum(1)
+    flat[to] = total / np.maximum(1, ok.sum(1))[:, None]
+    return flat.reshape(a.shape)
+
+
 def webp(name, a, quality):
     h, w = a.shape[:2]
     if a.ndim == 2 or a.shape[2] == 1:
@@ -149,6 +161,15 @@ scales = {}
 for target, (sharp, soft) in SIZES.items():
     big_, soft_ = (np.load(light / f"surface-{target}-{k}.npz") for k in (2048, 1024))
     wide, close = ([z[k] for k in ("p", "n", "mask")] for z in (big_, soft_))
+    edges = {
+        k: tuple(
+            np.load(light / f"borders-{target}-{k}.npz")[t] for t in ("to", "source")
+        )
+        for k in (2048, 1024)
+    }
+    rim = {k: np.zeros((k, k, 1), "f4") for k in edges}
+    for k, (to, _) in edges.items():
+        rim[k].reshape(-1)[to] = 1
     mask, fine = (z[2].astype("f4")[..., None] for z in (wide, close))
 
     def shrink(a, m, size):
@@ -163,8 +184,12 @@ for target, (sharp, soft) in SIZES.items():
             open_ = z["open"][..., None]
             facing = mask * (open_ > 2e-4)
             share = np.clip(z["direct"][..., None] / np.maximum(open_, 2e-4), 0, 1.5)
-            clean = denoise(flood(share * facing, facing[..., 0]))
-            clean = steady(clean, share, wide[0], wide[1], facing[..., 0] > 0)
+            traced = facing[..., 0] > 0
+            # Before the denoiser spreads them inward, and again after it.
+            filled = rims(share * facing, edges[2048], traced)
+            clean = denoise(flood(filled, np.maximum(facing, rim[2048])[..., 0]))
+            clean = steady(clean, share, wide[0], wide[1], traced)
+            clean = rims(clean, edges[2048], traced)
             share = np.clip(clean, 0, 1).copy()
             if target == "furniture":
                 # The same share, summed over each cell before dividing.
@@ -173,6 +198,7 @@ for target, (sharp, soft) in SIZES.items():
                 n = int(2048 * 0.12) // 8 * 8
                 share[:n] = np.clip(lit[:n] / np.maximum(clear[:n], 2e-4), 0, 0.8)
                 facing[:n] = 1
+            facing = np.maximum(facing, rim[2048])
             seen = shrink(share, facing, sharp)
             files[f"{target}-{name}-seen.webp"] = webp(
                 f"{target}-{name}-seen", seen, 60
@@ -180,19 +206,25 @@ for target, (sharp, soft) in SIZES.items():
         whole = z["light"]
         big = whole.shape[0] == 2048
         cover = mask if big else fine
-        clean = denoise(flood(whole * cover, cover[..., 0]))
+        edge, near = edges[whole.shape[0]], rim[whole.shape[0]]
+        filled = rims(whole * cover, edge, cover[..., 0] > 0)
+        clean = denoise(flood(filled, np.maximum(cover, near)[..., 0]))
         # Sunbeams have true hard edges; leave those to the denoiser.
         if name != "sun":
             clean = steady(clean, whole, *close[:2], close[2])
+        clean = rims(clean, edge, cover[..., 0] > 0)
+        # Rims repeat the glowing parts, which would stretch the scale.
+        top = float(np.percentile(np.where(cover > 0, clean, 0), 99.95))
         if target == "furniture":
             whole = cells(clean, whole, cover)
             cover = cover.copy()
             n = whole.shape[0] // 256
+            cover = np.maximum(cover, near)
             cover[: int(whole.shape[0] * 0.12) // n * n] = 1
         else:
             whole = clean
+            cover = np.maximum(cover, near)
         whole = shrink(whole, cover, 1024 if big else soft)
-        top = float(np.percentile(whole, 99.95))
         scales[f"{target}-{name}"] = round(top, 7)
         files[f"{target}-{name}.webp"] = webp(
             f"{target}-{name}", np.cbrt(np.clip(whole / top, 0, 1)), 84
@@ -210,4 +242,5 @@ files["room.mesh"] = (work / "room.mesh.gz").read_bytes()
 with ZipFile(site / "assets/room.zip", "w", ZIP_STORED) as archive:
     for name in sorted(files):
         archive.writestr(ZipInfo(name), files[name])
+print("scales", scales)
 print("room.zip", (site / "assets/room.zip").stat().st_size)

@@ -11,7 +11,7 @@ spec:
   template:
     metadata:
       annotations:
-        studio.rupan.dev/assets: c13adc3c02ff77d79b37d289be7819241e564de1f1fc145d57d3016da6421998
+        studio.rupan.dev/assets: 79ac23e029852ba0ee8ee5575d30042b188968020510de188e8be9de58df5331
       labels:
         app: music-studio-web
     spec:
@@ -156,6 +156,30 @@ spec:
             - name: assets-28
               mountPath: /assets/28
               readOnly: true
+            - name: assets-29
+              mountPath: /assets/29
+              readOnly: true
+            - name: assets-30
+              mountPath: /assets/30
+              readOnly: true
+            - name: assets-31
+              mountPath: /assets/31
+              readOnly: true
+            - name: assets-32
+              mountPath: /assets/32
+              readOnly: true
+            - name: assets-33
+              mountPath: /assets/33
+              readOnly: true
+            - name: assets-34
+              mountPath: /assets/34
+              readOnly: true
+            - name: assets-35
+              mountPath: /assets/35
+              readOnly: true
+            - name: assets-36
+              mountPath: /assets/36
+              readOnly: true
             - name: visual
               mountPath: /visual
               readOnly: true
@@ -277,6 +301,30 @@ spec:
         - name: assets-28
           configMap:
             name: studio-assets-28
+        - name: assets-29
+          configMap:
+            name: studio-assets-29
+        - name: assets-30
+          configMap:
+            name: studio-assets-30
+        - name: assets-31
+          configMap:
+            name: studio-assets-31
+        - name: assets-32
+          configMap:
+            name: studio-assets-32
+        - name: assets-33
+          configMap:
+            name: studio-assets-33
+        - name: assets-34
+          configMap:
+            name: studio-assets-34
+        - name: assets-35
+          configMap:
+            name: studio-assets-35
+        - name: assets-36
+          configMap:
+            name: studio-assets-36
         - name: visual
           configMap:
             name: studio-visual
