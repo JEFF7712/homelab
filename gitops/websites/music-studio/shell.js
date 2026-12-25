@@ -77,6 +77,47 @@ function hidden({ points, normals }) {
   );
 }
 
+// Whether a point is inside a scan part: count the faces above it.
+function inside([vertices, indices], [x, y, z]) {
+  let crossings = 0;
+  for (let i = 0; i < indices.length; i += 3) {
+    const [a, b, c] = [0, 1, 2].map((k) => vertices[indices[i + k]]);
+    const side = (p, q) =>
+      (q[0] - p[0]) * (z - p[2]) - (q[2] - p[2]) * (x - p[0]);
+    const [u, v, w] = [side(b, c), side(c, a), side(a, b)];
+    if (!((u > 0 && v > 0 && w > 0) || (u < 0 && v < 0 && w < 0))) continue;
+    if ((u * a[1] + v * b[1] + w * c[1]) / (u + v + w) > y) crossings++;
+  }
+  return crossings % 2 === 1;
+}
+
+// A face that runs into a neighbouring wall, and is out of sight otherwise.
+// The clearance below would leave a millimetre of it showing as a black line
+// down the join.
+function buried(chart, scan) {
+  const { name, points, normals } = chart;
+  const partly = hidden(chart) && Math.abs(normals[0][1]) < 0.5;
+  const walls = Object.keys(scan).filter(
+    (other) => other !== name && other.startsWith("Wall"),
+  );
+  for (let i = 0; i < points.length; i += 3)
+    for (const near of [0, 1, 2, 3]) {
+      // The middle of each triangle, then points toward its corners.
+      const p = [0, 1, 2].map((k) => {
+        const [a, b, c] = [0, 1, 2].map((j) => points[i + j][k]);
+        const middle = (a + b + c) / 3;
+        const corner = [middle, a, b, c][near];
+        // Off the diagonals and mid-lines that other faces share.
+        return middle + 0.93 * (corner - middle) + 0.011 * normals[i][k];
+      });
+      p[0] += 0.0013;
+      p[2] += 0.0007;
+      const covered = walls.some((other) => inside(scan[other], p));
+      if (covered === partly) return partly;
+    }
+  return !partly;
+}
+
 export function buildShell(scan) {
   const list = [];
   let lift = 0;
@@ -97,6 +138,7 @@ export function buildShell(scan) {
       }
     }
     for (const chart of sides) {
+      chart.buried = name.startsWith("Wall") && buried(chart, scan);
       // Neighbouring walls share planes. A hair of clearance settles which
       // one shows. Each corner moves along every face it belongs to, so the
       // wall grows without opening slits at its edges.
@@ -167,6 +209,7 @@ export function buildShell(scan) {
   }
   const finishes = {};
   for (const c of list) {
+    if (c.buried) continue;
     const g = (finishes[c.finish] ??= {
       position: [],
       normal: [],

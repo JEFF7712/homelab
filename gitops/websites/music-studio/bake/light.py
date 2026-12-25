@@ -17,6 +17,7 @@ from pathlib import Path
 
 import bpy
 import numpy as np
+from mathutils.kdtree import KDTree
 
 sys.path.insert(0, str(Path(__file__).parent))
 import itertools
@@ -107,6 +108,76 @@ def surface(ob, name, size):
     return p, n, mask
 
 
+def borders(ob, name, size, p, n, mask):
+    """Which traced texels should light the ones along each chart's rim.
+
+    A chart thinner than a texel never catches a sample, and the page's filter
+    reads one texel past every rim. Filled from their neighbours on the atlas,
+    such edges glow with the light of some other part of the room. List the
+    nearest traced texels in the room for each of them instead."""
+    path = out / f"borders-{name}-{size}.npz"
+    if path.exists():
+        return
+    mesh = ob.data
+    loops, verts, faces = len(mesh.loops), len(mesh.vertices), len(mesh.polygons)
+    vert, uv = np.empty(loops, "i4"), np.empty(loops * 2, "f4")
+    mesh.loops.foreach_get("vertex_index", vert)
+    mesh.uv_layers["light"].data.foreach_get("uv", uv)
+    co, up = np.empty(verts * 3, "f4"), np.empty(faces * 3, "f4")
+    mesh.vertices.foreach_get("co", co)
+    mesh.polygons.foreach_get("normal", up)
+    first, count = np.empty(faces, "i4"), np.empty(faces, "i4")
+    mesh.polygons.foreach_get("loop_start", first)
+    mesh.polygons.foreach_get("loop_total", count)
+    uv, co, up = uv.reshape(-1, 2) * size, co.reshape(-1, 3), up.reshape(-1, 3)
+    face = np.repeat(np.arange(faces), count)
+    start = np.arange(loops)
+    end = start + 1
+    end[first + count - 1] = first
+    # Walk every face edge in half-texel steps.
+    steps = np.ceil(np.linalg.norm(uv[end] - uv[start], axis=1) * 2).astype("i8") + 1
+    edge = np.repeat(start, steps)
+    turn = np.arange(len(edge)) - np.repeat(np.cumsum(steps) - steps, steps)
+    t = (turn / np.maximum(1, steps[edge] - 1)).astype("f4")[:, None]
+    spot = uv[edge] * (1 - t) + uv[end[edge]] * t
+    best = np.full(size * size, np.inf, "f4")
+    owner = np.full(size * size, -1, "i8")
+    for dy in range(-2, 3):
+        for dx in range(-2, 3):
+            cell = np.floor(spot).astype("i8") + (dx, dy)
+            far = np.linalg.norm(cell + 0.5 - spot, axis=1)
+            ok = ((cell >= 0) & (cell < size)).all(1) & (far < 1.6)
+            at = cell[:, 1] * size + cell[:, 0]
+            ok[ok] = ~mask.ravel()[at[ok]]
+            which = np.flatnonzero(ok)
+            which = which[np.argsort(-far[which], kind="stable")]
+            nearer = far[which] < best[at[which]]
+            which = which[nearer]
+            best[at[which]] = far[which]
+            owner[at[which]] = which
+    to = np.flatnonzero(owner >= 0)
+    e, t = edge[owner[to]], t[owner[to]]
+    where = co[vert[e]] * (1 - t) + co[vert[end[e]]] * t
+    facing = up[face[e]]
+    known = np.flatnonzero(mask)[:: 2 if size == SHARP else 1]
+    p, n = p.reshape(-1, 3), n.reshape(-1, 3)
+    tree = KDTree(len(known))
+    for i, c in enumerate(p[known]):
+        tree.insert(c, i)
+    tree.balance()
+    source = np.empty((len(to), 24), "i4")
+    for row, c in zip(source, where):
+        row[:] = [i for _, i, _ in tree.find_n(c, 24)]
+    source = known[source]
+    # A texel around the corner sees another part of the room: count a right
+    # angle as five centimetres.
+    cost = np.linalg.norm(p[source] - where[:, None], axis=-1)
+    cost += 0.05 * (1 - (n[source] * facing[:, None]).sum(-1))
+    order = np.argsort(cost, axis=1)
+    np.savez(path, to=to, source=np.take_along_axis(source, order, 1).astype("i4"))
+    print(name, size, "rim texels", len(to), flush=True)
+
+
 def unblocked(fixture, p, n):
     """The same line integral light.js evaluates, for an evenly lit strip."""
     total = np.zeros(p.shape[:2], "f4")
@@ -139,6 +210,8 @@ for name in LAYERS:
     lit(name, (1, 1, 1), 0)
 for target, ob in targets.items():
     sharp, soft = surface(ob, target, SHARP), surface(ob, target, SOFT)
+    borders(ob, target, SHARP, *sharp)
+    borders(ob, target, SOFT, *soft)
     print(target, "covers", round(float(sharp[2].mean()), 3), flush=True)
     for name in LAYERS:
         path = out / f"{target}-{name}.npz"
