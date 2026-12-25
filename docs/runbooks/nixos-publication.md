@@ -31,11 +31,13 @@ closure is already in niks3. `scripts/ci/nixos_deploy.py` owns it:
   the laptop toplevel, and defers when `nix-cascade-guard` reports an uncached
   nixpkgs. It opens a single `flake-lock/weekly` PR and never replaces an open
   one. Then it does what `nixos-deploy` does.
-- `nixos-deploy` (`nightly` cron) finishes the open update PR: it waits for
-  `ci/woodpecker/application-validation`, publishes the PR head's closure,
-  and merges. A failed or unmergeable candidate is closed and the run fails;
-  the next weekly run proposes a fresh one. It then publishes the validated
-  main tip and fast-forwards `deploy/laptop` to it. It never force-pushes, and a
+- `nixos-deploy` (`nightly` cron) proposes only Claude Code, Codex,
+  Cursor, Antigravity and llm-agents (OpenCode and Pi) on the same branch
+  when no PR is open. Both runs finish the open PR by waiting for
+  `ci/woodpecker/application-validation`, publishing the PR head's closure,
+  and merging. A failed or unmergeable candidate is closed and the run fails;
+  both runs still attempt to publish the validated
+  main tip and fast-forward `deploy/laptop` to it. It never force-pushes, and a
   deploy branch that is not an ancestor of main fails the run.
 
 Both push as `homelab-publisher` with `forgejo_publish_token`, which needs

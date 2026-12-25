@@ -3,7 +3,7 @@
 The laptop runs comin against `deploy/laptop` with local builds disabled, so
 that branch may only name a commit whose closure is already in the niks3 cache.
 
-The weekly run proposes one flake.lock update PR, never replacing an open one.
+Weekly runs refresh the full lock. Nightly runs refresh only AI tools.
 Both runs then finish that PR (wait for the required nixos-config status,
 publish the candidate's closure, merge) and advance: publish the validated
 main tip and fast-forward `deploy/laptop` to it. Retries keep the candidate's
@@ -39,7 +39,13 @@ CASCADE_EXIT = 10
 VALIDATION_POLLS = 120
 POLL_SECONDS = 15
 PUBLISHER = "homelab-publisher"
-COMMIT_MESSAGE = "flake.lock: weekly update"
+AI_INPUTS = (
+    "claude-code-nix",
+    "codex-cli-nix",
+    "code-cursor-nix",
+    "antigravity-nix",
+    "opencode-nix",
+)
 
 
 def validation_state(statuses: list[dict[str, Any]] | None) -> str:
@@ -214,15 +220,18 @@ def advance(forgejo: Forgejo, token: str) -> None:
     print(f"published {main} and advanced {DEPLOY_BRANCH}")
 
 
-def propose(forgejo: Forgejo, token: str) -> None:
+def propose(forgejo: Forgejo, token: str, *, nightly: bool = False) -> None:
     """Open the update PR with a fresh lock unless one is already open."""
     if forgejo.update_pull() is not None:
         print("an update PR is already open; finishing it instead of replacing it")
         return
     with tempfile.TemporaryDirectory(prefix="nixos-lock-update-") as directory:
         checkout = Checkout(token, Path(directory))
+        inputs = AI_INPUTS if nightly else ()
+        title = "flake.lock: daily AI tools" if nightly else "flake.lock: weekly update"
         subprocess.run(
-            ["nix", "flake", "update", "--flake", str(checkout.path)], check=True
+            ["nix", "flake", "update", "--flake", str(checkout.path), *inputs],
+            check=True,
         )
         if (
             checkout.git("diff", "--quiet", "--", "flake.lock", check=False).returncode
@@ -230,7 +239,7 @@ def propose(forgejo: Forgejo, token: str) -> None:
         ):
             print("flake.lock is already current")
             return
-        checkout.git("commit", "-m", COMMIT_MESSAGE, "--", "flake.lock")
+        checkout.git("commit", "-m", title, "--", "flake.lock")
         installable = f"{checkout.path}#{TOPLEVEL}"
         subprocess.run(["nix", "eval", "--raw", f"{installable}.drvPath"], check=True)
         guard = subprocess.run(
@@ -242,14 +251,14 @@ def propose(forgejo: Forgejo, token: str) -> None:
             check=False,
         )
         if guard.returncode == CASCADE_EXIT:
-            print("updated nixpkgs is not in the binary cache yet; next week retries")
+            print("updated nixpkgs is not in the binary cache yet; deferring update")
             return
         if guard.returncode != 0:
             raise ValueError(f"cascade guard failed with exit {guard.returncode}")
         checkout.git("push", "--force", "origin", f"HEAD:refs/heads/{UPDATE_BRANCH}")
         candidate = checkout.head()
     pull = forgejo.call(
-        "POST", "/pulls", {"base": MAIN, "head": UPDATE_BRANCH, "title": COMMIT_MESSAGE}
+        "POST", "/pulls", {"base": MAIN, "head": UPDATE_BRANCH, "title": title}
     )
     print(f"opened update PR {pull['html_url']} for {candidate}")
 
@@ -292,10 +301,13 @@ def main() -> None:
     arguments = parser.parse_args()
     token = os.environ["FORGEJO_PUBLISH_TOKEN"]
     forgejo = Forgejo(token)
-    if arguments.schedule == "weekly":
-        propose(forgejo, token)
-    finish(forgejo, token)
-    advance(forgejo, token)
+    nightly = arguments.schedule == "nightly"
+    try:
+        propose(forgejo, token, nightly=nightly)
+        finish(forgejo, token)
+    finally:
+        # A broken upstream pin must not strand validated main commits.
+        advance(forgejo, token)
 
 
 if __name__ == "__main__":
