@@ -7,11 +7,15 @@
 //   node watch.mjs variants TIMELINE.json DEFS.fx OUT.png EVENT FROM TO name,name [--events FILE]
 //   node watch.mjs weak SHOW.json --parts a,b
 //   node watch.mjs shots SHOW.json
+//   node watch.mjs room SHOW.json --parts riff
+//   node watch.mjs drops SHOW.json 144,240
 //
 // film draws the whole song, eight bars a page. gesture draws the frames after
 // several hits of one part. variants draws several candidate effects through
 // the same hits. weak ranks passages that need work. shots lists one telling
-// moment per clip for sim.mjs, the exact 3D room.
+// moment per clip for sim.mjs, the exact 3D room. room lists, per clip, the
+// colour and light of the whole room and whether the bars answer the parts that
+// matter most. drops compares the light before and after each drop (in beats).
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { pathToFileURL } from "node:url";
 import { createShow, geometry, playable, withSongData } from "./fx-show.js";
@@ -298,6 +302,60 @@ export function shots(show) {
     });
 }
 
+const names = ["red", "orange", "yellow", "green", "cyan", "blue", "violet", "pink"];
+const lightOf = (show, from, to) => {
+  const c = [0, 0, 0];
+  let n = 0;
+  for (let t = from; t < to; t += 1 / RATE) {
+    const { rgb } = show.frame(Math.min(show.duration, Math.max(0, t)));
+    for (let j = 0; j < rgb.length; j += 3) for (let k = 0; k < 3; k++) c[k] += linear[rgb[j + k]];
+    n += rgb.length / 3;
+  }
+  return c.map((v) => v / Math.max(1, n));
+};
+// The room's colour by hue: the light on the walls is the sum of every pixel.
+export function hueName([r, g, b]) {
+  const hi = Math.max(r, g, b),
+    d = hi - Math.min(r, g, b);
+  if (hi < 0.002) return "dark";
+  if (d < 0.3 * hi) return "white";
+  const h = ((hi === r ? ((g - b) / d + 6) % 6 : hi === g ? (b - r) / d + 2 : (r - g) / d + 4) * 60 + 360) % 360;
+  return names[h < 12 || h >= 348 ? 0 : h < 40 ? 1 : h < 70 ? 2 : h < 160 ? 3 : h < 205 ? 4 : h < 255 ? 5 : h < 290 ? 6 : 7];
+}
+
+export function room(show, bundle, parts) {
+  const { events } = song(bundle);
+  return show.scenes
+    .filter((s) => (s.end ?? show.duration) - s.start > 1.5)
+    .map((s) => {
+      const end = s.end ?? show.duration,
+        c = lightOf(show, s.start, end);
+      const heard = react(show, Object.fromEntries(parts.map((p) => [p, events[p] ?? []])), s.start, end);
+      return {
+        time: +s.start.toFixed(1),
+        clip: s.name,
+        room: hueName(c),
+        light: +((100 * (c[0] + c[1] + c[2])) / 3).toFixed(1),
+        bars: Object.fromEntries(Object.entries(heard).map(([k, v]) => [k, v.groups.find((g) => g.group === "bars").answered])),
+      };
+    });
+}
+
+// Mean light of the eight beats before a drop (less the last two), its last
+// half beat, its first beat and its first eight. A drop hits by contrast.
+export function drops(show, bundle, beats) {
+  const { time } = clock(bundle.timeline);
+  const light = (a, b) => {
+    const c = lightOf(show, a, b);
+    return +((100 * (c[0] + c[1] + c[2])) / 3).toFixed(1);
+  };
+  return beats.map((d) => {
+    const before = light(time(d - 8), time(d - 2)),
+      after = light(time(d), time(d + 8));
+    return { beat: d, before, hush: light(time(d - 0.5), time(d) - 0.03), hit: light(time(d), time(d + 1)), after, lift: +(after / Math.max(0.1, before)).toFixed(2) };
+  });
+}
+
 async function main([action, file, ...args]) {
   const option = (name) => {
     const at = args.indexOf("--" + name);
@@ -333,6 +391,8 @@ async function main([action, file, ...args]) {
   }
   if (action === "weak") return console.log(weak(show, bundle, parts).map((r) => JSON.stringify(r)).join("\n"));
   if (action === "shots") return console.log(JSON.stringify(shots(show)));
-  throw Error("Choose film, gesture, variants, weak or shots");
+  if (action === "room") return console.log(room(show, bundle, parts).map((r) => JSON.stringify(r)).join("\n"));
+  if (action === "drops") return console.log(drops(show, bundle, args[0].split(",").map(Number)).map((r) => JSON.stringify(r)).join("\n"));
+  throw Error("Choose film, gesture, variants, weak, shots, room or drops");
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) await main(process.argv.slice(2));

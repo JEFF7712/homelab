@@ -1,16 +1,18 @@
 // timeline: aa54a8b58400dbeb6c218a09ccfc713f377221cdc07a07e94f697dcbf9a8af43
-// concept: A house party on a dance floor of light: the riff flips the tiles, the crowd jumps on the kick, every build-up snare drops a tile until the floor is full, Rihanna dances as a gold ribbon, and 'We found love' is a heart that is drawn, beats, fills up and finally trades red and white with the whole room.
+// concept: A club planned from the room inward: the synth riff bursts pillars open, open, open, open, snap, snap from the middle of the couch, in a diamond, a heart and at last the full wall; builds fill and are sucked into one point; and the drops flood the room blue, then split it pink and blue on every kick around a red heart.
 title("We Found Love");
-// A house party. The couch is a dance floor of 32 tiles and everyone on it.
-//   riff    six hits a bar flip the floor's pattern, or hop big blocks about
-//   kick    the crowd jumps: every other column leaps, then the others
-//   offbeat the ceiling answers in gold, boom-tss
-//   snares  drop a tile each onto the floor until it is full, then the drop
-//   voice   a gold ribbon dancing over the floor
-// The words bring the pictures: yellow diamonds, light through an open door,
-// a heartbeat, and for "We found love" a heart, first in outline, then whole
-// and beating, then on top of everything. The Talk That Talk cover's red and
-// pink lips, gold rings and white. Composed in linear light.
+// A club, planned from the room inward: every section has one room colour, and
+// the couch bars play against it. Dark blue verses, builds that fill and then
+// collapse to a point, drops that flood everything.
+//   synth riff  the song's signature: pillars burst open, open, open, open,
+//               then snap, snap, always from the middle outward. In the verse
+//               they stand in a gold diamond, in the chorus in a heart, in the
+//               drops the full height of the wall
+//   kick        slams the whole room's colour; the crowd jumps
+//   snares      land the tiles of the build
+//   voice       a pink ribbon, or the heart filling
+// The builds stay at about half the light of the drops: the hit is the contrast.
+// Red heart, blue room. Composed in linear light.
 
 const led = (c) => pow(clamp(c), 1 / 2.8);
 const RED = [1, 0, 0.012];
@@ -26,53 +28,41 @@ const low = () => on("counter");
 // The couch as a dance floor: 8 columns by 4 rows of tiles with dark seams.
 const row = () => floor(u * 4);
 const tileEdge = () => smoothstep(0.02, 0.09, fract(u * 4)) * smoothstep(0.98, 0.91, fract(u * 4));
+const BLUE = [0, 0.05, 1];
+const CYAN = [0, 0.5, 1];
+const VIOLET = [0.3, 0, 1];
 const tint = (k) => {
   const c = floor(mod(k, 3));
-  return c < 1 ? RED : c < 2 ? GOLD : PINK;
+  return c < 1 ? PINK : c < 2 ? CYAN : VIOLET;
 };
-
 const far = () => abs(slot() - 3.5);
-const rA = () => since("riff");
-const nR = () => count("riff");
 const kA = () => since("boom");
 const oA = () => since("off");
+const cA = () => since("clap");
+const beatN = () => floor(beat + 0.03);
 
-// THE FLOOR. Six designs, one a hit; the colour turns over every bar.
-const design = () => {
-  const p = mod(nR() - 1, 6);
-  return p < 1 ? step(row(), 0.5) : p < 2 ? step(1.6, far()) : p < 3 ? step(abs(row() - 1.5), 0.6) : p < 4 ? step(far(), 1.6) : p < 5 ? step(2.5, row()) : step(0.5, mod(slot() + row(), 2));
-};
-const floorFlip = (level) => couch() * tileEdge() * design() * tint(floor((nR() - 1) / 2)) * (0.22 + 0.78 * exp(-5 * rA())) * level;
-// Four big blocks hopping to the other half on every hit, trading colours.
-const hop = (level) => {
-  const c = floor(slot() / 2);
-  return couch() * smoothstep(0.02, 0.06, fract(u * 2)) * step(0.5, mod(c + floor(u * 2) + nR(), 2)) * tint(c + nR()) * (0.25 + 0.75 * exp(-5 * rA())) * level;
-};
-// Drop two: one huge formation a beat, one colour a beat.
-const formation = (level) => {
-  const p = mod(floor(beat + 0.03), 4);
-  const on1 = p < 1 ? step(u, 0.5) : p < 2 ? step(1.6, far()) : p < 3 ? step(0.5, u) : step(far(), 1.6);
-  return couch() * on1 * tint(floor(beat + 0.03)) * (0.25 + 0.75 * exp(-3.5 * kA())) * level;
-};
-// Squares opening from the middle.
-const squares = (level) => {
-  const d = max(far() - 0.5, abs(row() - 1.5) - 0.5);
-  return couch() * tileEdge() * step(abs(d - mod(nR() - 1, 4)), 0.3) * tint(floor((nR() - 1) / 4)) * (0.25 + 0.75 * exp(-4 * rA())) * level;
-};
-// The riff on the rails, in blocks, when the couch is busy.
-const railTiles = (col, level) => rails() * col * step(0.5, mod(floor(u * 6) + f + nR(), 2)) * (0.15 + 0.85 * exp(-6 * rA())) * level;
+// THE ROOM. Ceiling and counter in one colour, a breath of it on the couch wall.
+const room = (col, level, wallLevel = 0.05) => (rails() + low()) * col * level + couch() * col * level * wallLevel;
+const snapBack = (level = 0.5) => on("windows") * ICE * exp(-15 * oA()) * level;
+const pump = (base1 = 0.3) => base1 + (1 - base1) * exp(-3.2 * kA());
 
-// THE CROWD. Alternate columns leap to full height on the kick and fall.
-const crowd = (level, reach = 1) => {
-  const top = reach * (0.1 + 0.95 * exp(-2.6 * kA()));
-  return couch() * step(0.5, mod(slot() + floor(beat + 0.03), 2)) * smoothstep(top + 0.02, top - 0.02, u) * tint(floor(beat + 0.03)) * level
-    + couch() * step(mod(slot() + floor(beat + 0.03), 2), 0.5) * smoothstep(0.12, 0.08, u) * RED * 0.5 * level;
-};
-const thump = (level) => low() * RED * exp(-6 * kA()) * level;
-const tips = (level) => couch() * smoothstep(0.88, 0.92, u) * ICE * exp(-16 * oA()) * level;
-const tss = (level) => rails() * GOLD * step(0.5, mod(floor(u * 5) + floor(beat), 2)) * exp(-8 * oA()) * 0.6 * level;
-const strobeClap = (level) => (on("windows") + low()) * ICE * exp(-12 * since("clap")) * level;
-const confetti = (level) => couch() * step(0.9, hash(slot(), floor(u * 12), count("off"))) * mix(ICE, tint(floor(hash(slot(), floor(u * 12), 7) * 3)), 0.8) * exp(-4 * oA()) * level;
+// THE SIGNATURE. The riff hits at 0, .75, 1.5, 2.25, 3 and 3.5 of every bar.
+const hitAt = (k) => (k < 4 ? k * 0.75 : k < 5 ? 3 : 3.5);
+const age = (k) => mod(beat - hitAt(k) + 0.02, 4) * 0.469;
+const opened = (k) => (k < 4 ? step(abs(far() - 0.5 - k), 0.1) : k < 5 ? step(abs(far() - 2), 0.6) : step(far(), 0.6));
+const within = (lo, hi) => smoothstep(lo - 0.015, lo + 0.015, u) * smoothstep(hi + 0.015, hi - 0.015, u);
+const riffX = (lo, hi, col, level = 1, keep = 3) =>
+  couch() * within(lo, hi) * sum(6, (k) => opened(k) * (col * exp(-keep * age(k)) + ICE * 0.55 * exp(-24 * age(k)))) * level;
+// The same six hits along the rails, for when the couch belongs to someone else.
+const riffRails = (col, level = 1) =>
+  rails() * sum(6, (k) => (k < 4 ? step(abs(abs(2 * u - 1) - 0.125 - 0.25 * k), 0.125) : k < 5 ? step(abs(abs(2 * u - 1) - 0.5), 0.25) : step(abs(2 * u - 1), 0.25)) * (col * exp(-4 * age(k)) + ICE * exp(-16 * age(k)))) * level;
+// Silhouettes it can wear.
+const gemLow = (size) => 0.5 - max(0, 0.5 - 0.13 * (far() - 0.5)) * size;
+const gemTop = (size) => 0.5 + max(0, 0.5 - 0.13 * (far() - 0.5)) * size;
+const gems = (size, col) =>
+  couch() * within(gemLow(size), gemTop(size)) * sum(6, (k) => opened(k) * ((k < 4 ? col : GOLD * 1.2) * exp(-3 * age(k)) + ICE * 0.4 * exp(-24 * age(k))));
+const wingLow = (size) => 0.5 - (0.2 + 0.086 * far()) * size;
+const wingTop = (size) => 0.5 + (0.2 + 0.086 * far()) * size;
 
 // THE HEART, drawn bar by bar.
 const hTop = () => (far() < 1 ? 0.76 : far() < 2 ? 1 : far() < 3 ? 0.97 : 0.8);
@@ -87,113 +77,115 @@ const outline = (size) => {
   const l1 = 0.56 + (hLow() - 0.56) * size;
   return couch() * max(bell((u - t1) / 0.05), bell((u - l1) / 0.05)) * step(far(), 0.6 + 3.2 * size);
 };
-const runner = () => {
-  const a = atan2(u - 0.55, (slot() - 3.5) / 7) / TAU;
-  const d = abs(fract(a - nR() / 12 + 0.5) - 0.5);
-  return bell(min(d, abs(d - 0.5)) / 0.07);
+const heartBeat = () => 0.88 + 0.16 * exp(-4.5 * kA());
+const heartRiff = (col, level = 1) => riffX(hLow(), hTop(), col, level, 3.5);
+
+// THE CROWD, jumping in the lower half, under the signature.
+const crowd = (reach, level, col = PINK) => {
+  const top = reach * (0.12 + 0.95 * exp(-2.6 * kA()));
+  return couch() * step(0.5, mod(slot() + beatN(), 2)) * smoothstep(top + 0.02, top - 0.02, u) * col * level;
 };
-const bigHeart = (level) => RED * heart(0.86 + 0.18 * exp(-4.5 * kA())) * (0.45 + 0.75 * exp(-4 * kA())) * level;
-const beatAge = () => ph * 0.469;
-const pulse = () => exp(-4.5 * beatAge());
+const confetti = (level) => couch() * step(0.92, hash(slot(), floor(u * 12), count("off"))) * mix(ICE, tint(floor(hash(slot(), floor(u * 12), 7) * 3)), 0.5) * exp(-4 * oA()) * level;
+const hop = (level) => {
+  const c = floor(slot() / 2);
+  const k = count("riff");
+  return couch() * smoothstep(0.02, 0.06, fract(u * 2)) * step(0.5, mod(c + floor(u * 2) + k, 2)) * (tint(c + k) * (0.2 + 0.9 * exp(-4 * since("riff"))) + ICE * 0.45 * exp(-26 * since("riff"))) * level;
+};
+const strobeClap = (level) => on("windows") * ICE * exp(-12 * cA()) * level;
 
 // RIHANNA. The ribbon.
 const vo = () => env("voice.punch");
 const ribbon = (col, level) => {
   const y1 = 0.5 + 0.4 * vo() * sin(TAU * (slot() / 7 - cb / 4));
-  return couch() * col * bell((u - y1) / (0.045 + 0.09 * vo())) * smoothstep(0.03, 0.2, vo()) * (0.4 + 0.6 * vo()) * 1.3 * level;
-};
-const sungRails = (col, level) => on("dining") * col * smoothstep(vo() + 0.04, vo() - 0.04, abs(2 * u - 1)) * step(0.05, vo()) * level;
-
-// YELLOW DIAMONDS.
-const gem = (cx, size) => couch() * smoothstep(size + 0.05, size - 0.05, abs(slot() - cx) / 2 + abs(u - 0.5) / 0.55);
-const gems = (level) => {
-  const stage = floor(cb / 8) + (beat > 250 ? 2 : 0);
-  const side = mod(nR(), 2) < 1 ? 1 : 0 - 1;
-  const size = 0.3 + 0.7 * exp(-3 * rA());
-  const wide = stage < 2 ? 2 : 2.6;
-  const one = GOLD * gem(3.5 + side * wide, size);
-  const two = stage > 2 ? PINK * gem(3.5 - side * wide, size) : BLACK;
-  return max(max(one, two) * level, self(0) * (stage < 1 ? 0 : 0.84));
-};
-const facets = (level) => {
-  const s0 = 0.3 + 0.55 * mod(nR() - 1, 3);
-  return GOLD * gem(3.5, s0) * (1 - gem(3.5, s0 - 0.42)) * (0.25 + 0.75 * exp(-3 * rA())) * 1.2 * level;
+  return couch() * (col * bell((u - y1) / (0.05 + 0.1 * vo())) + ICE * 0.4 * bell((u - y1) / 0.03)) * smoothstep(0.03, 0.2, vo()) * (0.4 + 0.6 * vo()) * 1.3 * level;
 };
 
-// THE STACK. Every snare of a build lands a tile, white as it lands; the first
-// build stacks from the ground, the second grows from the middle. Full floor,
-// a beat of darkness, drop.
-const landed = () => cp - since("roll") / (cl * 0.469);
-const stack = (order, col) => {
-  const n0 = landed() * 34;
+// THE BUILD, in beats from the end (left): tiles land and the room fills; a
+// line climbs the wall again and again, twice as often each time; then all of
+// it is sucked into one point, and half a beat of nothing.
+const left = () => cl - cb;
+const landed = () => clamp((cb - since("roll") / 0.469) / (cl - 2));
+const stack = (order, cool, hot) => {
+  const n0 = landed() * 33;
   const in1 = step(order, n0);
   const new1 = smoothstep(n0 - 3.2, n0 - 1, order) * in1;
-  return couch() * tileEdge() * (col * in1 * mix(0.35, 0.8, cp) + ICE * new1 * exp(-9 * since("roll")) * 1.2);
+  const p = landed();
+  return couch() * tileEdge() * (mix(cool, hot, smoothstep(0.35, 0.95, p)) * in1 * mix(0.18, 0.42, p * p) + ICE * new1 * exp(-11 * since("roll")) * 0.8);
 };
 const ground = () => row() * 8 + mod(slot() * 3 + row() * 5, 8);
-const outward = () => (max(far() - 0.5, (abs(row() - 1.5) - 0.5) * 3) * 8 + mod(slot() * 3 + row() * 5, 8));
-const climbRails = (col) => rails() * col * step(abs(2 * u - 1), cp) * (0.25 + 0.75 * exp(-8 * since("roll"))) * 0.8 + low() * col * cp * 0.6;
-const blast = () => ICE * exp(-8 * ct);
+const outward = () => max(far() - 0.5, (abs(row() - 1.5) - 0.5) * 3) * 8 + mod(slot() * 3 + row() * 5, 8);
+const climber = () => {
+  const l = left();
+  const at = l > 16 ? fract((32 - l) / 8) : l > 8 ? fract((16 - l) / 4) : l > 4 ? fract((8 - l) / 2) : fract(4 - l);
+  return couch() * PINK * bell((u - at * 1.15 + 0.05) / 0.09) * smoothstep(17, 4, l) * 0.9;
+};
+const filling = (cool, hot) => {
+  const p = clamp(cb / (cl - 2));
+  const col = mix(cool, hot, smoothstep(0.4, 1, p));
+  return (rails() * step(abs(2 * u - 1), 0.1 + p) + low() * step(1 - u, 0.1 + p)) * col * mix(0.1, 0.42, p * p) * (0.55 + 0.45 * exp(-9 * since("roll")));
+};
+const frenzy = () => {
+  const l = left();
+  const rate = l > 4 ? 2 : 4;
+  const side = mod(floor(cb * rate + 0.03), 2);
+  const half = mod(floor(slot() / 2) + side, 2);
+  return couch() * half * mix(VIOLET, PINK, side) * smoothstep(8, 4, l) * exp(-1.6 * fract(cb * rate)) * 0.62;
+};
+// The last two beats: a shutter closing on the middle of the couch.
+const shut = () => smoothstep(2.1, 0.95, left());
+const sucked = (scene) => {
+  const c = shut();
+  const gate = 1 - c;
+  const open1 = couch() * step(far(), 0.6 + 3.4 * gate) * step(abs(u - 0.5), 0.03 + 0.5 * gate) + rails() * step(abs(2 * u - 1), gate) * gate + low() * step(1 - u, gate) * gate;
+  return left() < 0.8 ? BLACK : scene * (left() > 2.1 ? 1 : open1) + ICE * couch() * c * step(far(), 0.6 + 3.4 * gate) * step(abs(u - 0.5), 0.03 + 0.5 * gate) * 0.7 * c;
+};
+// The hit: the couch white, the room already in full colour. A room all in
+// white would be cut to a quarter of its light by the power limit.
+const flood = () => couch() * ICE * 1.1 * exp(-4.5 * ct);
 
-// ---- The synth alone, then the first verse: diamonds.
-clip(0, 16, led(facets(mix(0.25, 0.8, cp)) + rails() * GOLD * 0.12 * cp), { fade: [4, 0], name: "Diamonds" });
-clip(16, 48, led(gems(mix(0.7, 1, cp)) + sungRails(GOLD, 0.9) + on("windows") * GOLD * 0.1 * cp + low() * RED * 0.25 * cp), { name: "Yellow diamonds in the light" });
-// ---- The claps arrive; she dances over the floor.
-clip(48, 80, led(ribbon(GOLD, 1) + couch() * RED * (0.02 + 0.07 * exp(-6 * since("clap"))) + strobeClap(0.45) + railTiles(PINK, 0.7) * on("dining")), { name: "The way I'm feeling" });
-// ---- We found love: the heart, drawn, and a little fuller with every line.
-clip(80, 112, led(PINK * outline(0.92 + 0.1 * pulse()) + ICE * outline(0.92 + 0.1 * pulse()) * runner() * exp(-5 * rA()) * 0.45 + RED * heart(0.92 + 0.1 * pulse()) * (0.04 + 0.14 * floor(cb / 8)) * (0.5 + 0.5 * pulse()) + strobeClap(0.4) + railTiles(PINK, 0.8) * on("dining")), { name: "We found love: a heart in outline" });
-// ---- Build and drop one.
-clip(112, 143, led(stack(ground(), mix(RED, GOLD, row() / 3)) + climbRails(RED)), { name: "The climb" });
-clip(143, 144, BLACK, { name: "Hold it" });
-clip(144, 152, led(max(blast(), crowd(1) + tips(0.4) + thump(1) + tss(1))), { name: "Drop: everybody jumps" });
-clip(152, 160, led(hop(1) + thump(1) + tss(1)), { name: "Drop: blocks hop" });
-clip(160, 168, led(crowd(1) + tips(0.4) + thump(1) + tss(1) + confetti(0.6)), { name: "Drop: jump again" });
-clip(168, 176, led(floorFlip(1.1) + thump(1) + tss(1)), { name: "Drop: the floor flips" });
-// ---- Verse two: light through an open door; then only a heartbeat.
-const door = () => {
-  const w = min(0.6 + 3.2 * vo(), 1.6 + floor(cb / 8));
-  return couch() * (ICE * step(far(), w) * (0.1 + 0.4 * vo()) + GOLD * 0.7 * step(w, far()) * step(far(), w + 1));
-};
-clip(176, 200, led(door() + thump(1) + rails() * RED * exp(-6 * kA()) * 0.5), { name: "Light through an open door" });
-clip(200, 208, led(RED * heart(0.66 + 0.24 * exp(-5 * kA())) * (0.4 + 0.6 * exp(-5 * kA())) + low() * RED * exp(-6 * kA()) * 0.6), { name: "Feel the heartbeat in my mind" });
-clip(208, 232, led(ribbon(GOLD, 1) + couch() * RED * smoothstep(0.26, 0.24, u) * tileEdge() * exp(-5 * kA()) + thump(0.8) + tss(0.6)), { name: "The way I'm feeling, with the kick" });
-clip(232, 239.5, led(stack(ground(), PINK) + climbRails(PINK)), { name: "Quick climb" });
-clip(239.5, 240, BLACK, { name: "Hold it" });
-// ---- We found love: whole, and beating.
-clip(240, 256, led(max(blast(), (floor(cb / 4) == 1 ? PINK * outline(0.92 + 0.12 * exp(-4.5 * kA())) * 1.1 + bigHeart(0.12) : floor(cb / 4) == 2 ? bigHeart(1) * (step(0.5, mod(step(3.5, slot()) + floor(beat + 0.02), 2)) * 0.95 + 0.05) : bigHeart(1)) + thump(1) + railTiles(PINK, 0.9))), { name: "We found love: the heart beats" });
-// The same heart, as a hole in a gold floor.
-const flipped = () => mod(floor(cb / 4), 2);
-const around = () => couch() * (1 - heart(0.95 + 0.12 * exp(-4.5 * kA())));
-clip(256, 272, led((flipped() < 1 ? around() * GOLD * (0.45 + 0.5 * exp(-4 * kA())) : bigHeart(1)) + thump(1) + railTiles(flipped() < 1 ? GOLD : PINK, 0.8)), { name: "We found love: the heart cut out" });
-// ---- The lights go down: diamonds again.
-clip(272, 288, led(facets(0.5) * smoothstep(0, 0.3, cp) + RED * outline(1 + ct * 0.5) * exp(-1.2 * ct)), { name: "Quiet" });
-clip(288, 316, led(gems(0.95) + sungRails(GOLD, 0.9) + low() * RED * 0.25 * cp), { name: "Side by side" });
-clip(316, 320, led(facets(0.6) * (1 - cp)), { name: "Breath" });
-// ---- An empty heart fills from the bottom, a little with every clap, full just
-// before the build.
-const filling = () => {
-  const full = (floor(cb + 0.05) + smoothstep(0, 0.12, since("clap"))) / 30;
-  return PINK * outline(1) * (0.45 + 0.55 * exp(-5 * since("clap"))) + RED * heart(1) * smoothstep(full + 0.02, full - 0.02, u) * (0.5 + 0.5 * exp(-4 * since("clap"))) + ICE * heart(1) * bell((u - full) / 0.03) * exp(-7 * since("clap"));
-};
-clip(320, 352, led(filling() + sungRails(PINK, 0.9) + strobeClap(0.35)), { name: "We found love: the heart fills up" });
-// ---- Build and drop two.
-clip(352, 383, led(stack(outward(), mix(PINK, RED, fract(outward() / 16))) + climbRails(PINK)), { name: "The storm" });
-clip(383, 384, BLACK, { name: "Hold it" });
-clip(384, 392, led(max(blast(), formation(1.2) + thump(1) + tss(1))), { name: "Drop two: giant steps" });
-clip(392, 400, led(hop(1.1) + thump(1) + tss(1)), { name: "Drop two: blocks hop" });
-clip(400, 412, led(crowd(1.1) + tips(0.4) + thump(1) + tss(1) + confetti(1)), { name: "Drop two: everybody jumps" });
-clip(412, 415.5, led(squares(1) + tss(0.8)), { name: "Turn" });
-clip(415.5, 416, BLACK, { name: "Hold it" });
-const struckHeart = () => mix(RED * 1.1, ICE, 0.85 * exp(-9 * kA())) * heart(0.94 + 0.12 * exp(-4.5 * kA())) * (0.6 + 0.6 * exp(-3 * kA()));
-// ---- Last chorus: the heart, the crowd, then the heart trading red and white
-// with the whole room, then both, with glitter thrown out from the middle.
-const glitter = () => {
-  const d = dist(centre("bars"));
-  const lit1 = step(0.92, hash(f, floor(u * 14), floor(beat * 4)));
-  return ICE * lit1 * bell((d - 0.2 - kA() * 7) / 0.8) * 0.9;
-};
-clip(416, 424, led(max(blast(), bigHeart(1.1) + thump(1.2) + railTiles(PINK, 1))), { name: "Last chorus: the heart" });
-clip(424, 432, led(crowd(1.1) + tips(0.4) + thump(1.2) + tss(1.2) + confetti(1)), { name: "Last chorus: the crowd" });
-clip(432, 440, led(mix(ICE * 0.3, RED * 1.1, mod(floor(beat + 0.02), 2) < 1 ? heart(1) : 1 - heart(1)) * (couch() + rails() * 0.6) * (0.5 + 0.5 * exp(-4 * kA())) + thump(1.2)), { name: "Last chorus: red on white, white on red" });
-clip(440, 448, led(struckHeart() + glitter() * (1 - heart(1.12)) + rails() * tint(floor(beat)) * (0.35 + 0.65 * exp(-4 * kA())) + low() * RED * (0.3 + 0.9 * exp(-5 * kA()))), { name: "Last chorus: struck white, whole room" });
-clip(448, END, led(RED * heart(0.68 + 0.2 * pulse()) * (0.3 + 0.7 * pulse()) + PINK * outline(0.68 + 0.2 * pulse()) * 0.5), { fade: [0, 5], name: "Still beating" });
+// ---- Night: the signature alone, small, in the dark.
+clip(0, 16, led(room(BLUE, mix(0, 0.12, cp)) + riffX(wingLow(0.35), wingTop(0.35), CYAN, mix(0.35, 0.8, cp))), { fade: [2, 0], name: "Night: the riff alone" });
+clip(16, 48, led(room(BLUE, mix(0.12, 0.3, cp)) + gems(mix(0.6, 1, cp), cb < 16 ? CYAN : mix(CYAN, PINK, step(0.5, mod(floor(cb / 4), 2)))) + on("dining") * PINK * smoothstep(vo() + 0.04, vo() - 0.04, abs(2 * u - 1)) * step(0.05, vo()) * 0.7), { name: "Yellow diamonds in the light" });
+clip(48, 80, led(room(VIOLET, 0.22 + 0.1 * exp(-6 * cA())) + ribbon(PINK, 1) + riffRails(CYAN, 0.7) + strobeClap(0.4)), { name: "The way I'm feeling" });
+// ---- We found love: a pink heart in a blue room that brightens with each line.
+clip(80, 112, led(room(BLUE, 0.22 + 0.13 * floor(cb / 8)) + PINK * outline(1) * (0.35 + 0.3 * exp(-5 * cA())) + heartRiff(PINK, 0.75 + 0.1 * floor(cb / 8)) + strobeClap(0.35)), { name: "We found love: the riff in a heart" });
+// ---- Build one, drop one: blue flood.
+clip(112, 144, led(sucked(max(stack(ground(), BLUE, PINK) + climber() + filling(BLUE, PINK), frenzy()))), { name: "Build one" });
+clip(144, 152, led(max(flood(), room(BLUE, 1.15 * pump(0.1), 0.22) + riffX(0, 1, CYAN, 1.15)) + snapBack()), { name: "Drop: the riff, wall high" });
+clip(152, 160, led(room(BLUE, 1.15 * pump(0.1), 0.1) + riffX(0.52, 1, CYAN, 1.1) + crowd(0.46, 1) + snapBack()), { name: "Drop: the crowd under it" });
+clip(160, 168, led(room(VIOLET, 1.15 * pump(0.1), 0.1) + hop(1.05) + snapBack()), { name: "Drop: blocks hop" });
+clip(168, 176, led(room(BLUE, 1.15 * pump(0.1), 0.1) + riffX(0.52, 1, CYAN, 1.1) + crowd(0.46, 1.1) + confetti(0.5) + snapBack(0.25)), { name: "Drop: all of it" });
+// ---- Verse two: a white door in a nearly black room; one heartbeat.
+clip(176, 200, led(room(BLUE, 0.1 + 0.18 * exp(-6 * kA())) + couch() * ICE * step(far(), min(0.6 + 3.2 * vo(), 1.6 + floor(cb / 8))) * (0.08 + 0.4 * vo()) + riffRails(BLUE, 0.6)), { name: "Light through an open door" });
+clip(200, 208, led(RED * heart(0.7 + 0.24 * exp(-5 * kA())) * (0.35 + 0.65 * exp(-5 * kA())) + room(RED, 0.25 * exp(-6 * kA()))), { name: "Feel the heartbeat in my mind" });
+clip(208, 232, led(room(VIOLET, 0.45 * pump(0.3)) + ribbon(PINK, 1.1) + riffRails(CYAN, 0.8)), { name: "The way I'm feeling, with the kick" });
+clip(232, 240, led(sucked(max(stack(ground(), VIOLET, PINK) + climber() + filling(VIOLET, PINK), frenzy()))), { name: "Quick build" });
+// ---- We found love: red heart, violet room, beating.
+const heartState = (n0) => (n0 == 1 ? RED * outline(heartBeat()) * 1.2 : RED * heart(heartBeat()) * (n0 == 2 ? 0.06 + 0.94 * step(0.5, mod(step(3.5, slot()) + beatN(), 2)) : 1)) * (0.45 + 0.75 * exp(-4 * kA()));
+clip(240, 256, led(max(flood(), room(VIOLET, pump(0.3), 0.03) + heartState(floor(cb / 4)) + riffRails(ICE, 0.35))), { name: "We found love: the heart beats" });
+clip(256, 272, led(mod(floor(cb / 4), 2) < 1 ? room(BLUE, pump(0.3), 0) + couch() * (1 - heart(1)) * BLUE * 0.5 * pump(0.4) + heartRiff(RED, 1.2) : room(RED, pump(0.3), 0) + couch() * (1 - heart(1)) * RED * 0.5 * pump(0.4) + heartRiff([0, 0.15, 1], 1.4)), { name: "We found love: heart and room trade" });
+// ---- Night again.
+clip(272, 288, led(room(BLUE, 0.1) + RED * outline(1 + ct * 0.5) * exp(-1.2 * ct) + riffX(wingLow(0.35), wingTop(0.35), CYAN, 0.7 * smoothstep(0.3, 0.6, cp))), { name: "Night again" });
+clip(288, 316, led(room(BLUE, mix(0.12, 0.35, cp)) + gems(1, mix(CYAN, PINK, step(0.5, mod(floor(cb / 4), 2)))) + on("dining") * PINK * smoothstep(vo() + 0.04, vo() - 0.04, abs(2 * u - 1)) * step(0.05, vo()) * 0.7), { name: "Side by side" });
+clip(316, 320, led(room(BLUE, 0.35 * (1 - cp)) + riffX(gemLow(1 - cp), gemTop(1 - cp), PINK, 1 - 0.6 * cp)), { name: "Breath" });
+// ---- The heart fills and turns the room from blue to red.
+const poured = () => (floor(cb + 0.05) + smoothstep(0, 0.12, cA())) / 30;
+clip(320, 352, led(room(mix(BLUE, RED, smoothstep(0.15, 0.95, poured())), mix(0.25, 0.75, cp) * (0.7 + 0.3 * exp(-5 * cA())), 0) + PINK * outline(1) * 0.5 + RED * heart(1) * smoothstep(poured() + 0.02, poured() - 0.02, u) * (0.5 + 0.5 * exp(-4 * cA())) + ICE * heart(1) * bell((u - poured()) / 0.035) * exp(-6 * cA()) + riffRails(PINK, 0.5)), { name: "We found love: the heart fills the room" });
+// ---- Build two, drop two: the room itself changes colour on every bar.
+clip(352, 384, led(sucked(max(stack(outward(), RED, PINK) + climber() + filling(RED, PINK), frenzy()))), { name: "Build two" });
+const sideOf = () => mod((on("windows") + couch() * step(slot(), 3.5) > 0 ? 1 : 0) + beatN(), 2);
+const halves = () => (sideOf() > 0.5 ? PINK : [0, 0.22, 1]);
+const club = () => (mod(floor(cb / 4), 2) < 1 ? PINK : BLUE);
+const DEEP = [0, 0.2, 1];
+const against = () => (mod(floor(cb / 4), 2) < 1 ? DEEP : PINK);
+clip(384, 392, led(max(flood(), (rails() + low()) * halves() * 1.3 * pump(0.2) + couch() * halves() * 0.3 * pump(0.2) + riffX(0, 1, halves(), 1.4) + snapBack(0.4))), { name: "Drop two: the room splits and swaps" });
+clip(392, 400, led(room(club(), 1.3 * pump(0.1), 0.1) + hop(1.15) + snapBack()), { name: "Drop two: blocks hop" });
+clip(400, 412, led(room(BLUE, 1.3 * pump(0.1), 0.06) + riffX(0.52, 1, CYAN, 1.3) + crowd(0.46, 1.3) + confetti(0.5) + snapBack()), { name: "Drop two: all of it" });
+clip(412, 416, led(sucked(room(BLUE, 0.9 * pump(0.3), 0.1) + riffX(0, 1, CYAN, 1.1))), { name: "Pull back" });
+// ---- Last chorus: the red heart in the blue flood, the crowd, heart and room
+// trading colours on every beat, then struck white with everything lit.
+clip(416, 424, led(max(flood(), room(BLUE, 1.2 * pump(0.35), 0) + couch() * (1 - heart(1)) * BLUE * 0.3 * pump(0.4) + heartRiff(RED, 1.1) + RED * heart(heartBeat()) * (0.3 + 0.5 * exp(-4 * kA())))), { name: "Last chorus: red heart, blue flood" });
+clip(424, 432, led((rails() + low()) * halves() * 1.3 * pump(0.2) + riffX(0.52, 1, CYAN, 1.3) + crowd(0.46, 1.3) + confetti(0.5)), { name: "Last chorus: the crowd" });
+clip(432, 440, led(mod(beatN(), 2) < 1 ? room(BLUE, 1.2 * pump(0.4), 0) + couch() * (RED * heart(1) * 1.2 + BLUE * (1 - heart(1)) * 0.6) * pump(0.5) : room(RED, 1.2 * pump(0.4), 0) + couch() * (BLUE * heart(1) * 1.2 + RED * (1 - heart(1)) * 0.6) * pump(0.5)), { name: "Last chorus: heart and room trade every beat" });
+clip(440, 448, led(room(mod(beatN(), 2) < 1 ? PINK : BLUE, 1.35 * pump(0.4), 0) + mix(RED * 1.1, ICE, 0.85 * exp(-7 * kA())) * heart(heartBeat() + 0.06) * (0.7 + 0.6 * exp(-3 * kA())) + couch() * (1 - heart(1.05)) * BLUE * 0.4 + confetti(1) * (1 - heart(1.05))), { name: "Last chorus: everything" });
+clip(448, END, led(RED * heart(0.7 + 0.2 * exp(-4.5 * ph * 0.469)) * (0.3 + 0.7 * exp(-4.5 * ph * 0.469)) + room(BLUE, 0.15)), { fade: [0, 5], name: "Still beating" });
