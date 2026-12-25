@@ -19,7 +19,6 @@ if [[ "$target_set" == "homelab" ]]; then
     "$flake#nixosConfigurations.homelab-03.config.system.build.toplevel"
     "$flake#nixosConfigurations.homelab-04.config.system.build.toplevel"
     "$flake#nixosConfigurations.homelab-05.config.system.build.toplevel"
-    "$flake#checks.x86_64-linux.repository-contract"
     "$flake#checks.x86_64-linux.agent-workspace-network"
     "$flake#checks.x86_64-linux.agent-workspace-packet-flow"
     "$flake#checks.x86_64-linux.agent-workspace-host-reservations"
@@ -69,6 +68,31 @@ builder=${HOMELAB_CACHE_BUILDER:-$default_builder}
 NIX_CONFIG="${NIX_CONFIG:-}"$'\nfallback = true'
 export NIX_CONFIG
 started=$SECONDS
+if [[ "$builder" == fast ]]; then
+  # Build only what the cache lacks; see scripts/ci/cache_missing.py. The unit
+  # suite (repository-contract) is no target: its input is the whole tree, so
+  # every commit would run it again here.
+  selection='flake: {'
+  for index in "${!build_targets[@]}"; do
+    selection+=" target${index} = flake.${build_targets[index]#*#};"
+  done
+  nix-eval-jobs --force-recurse --flake "$flake#" --select "$selection }" \
+    --workers 2 --max-memory-size 2048 > "$cache_work/evaluated"
+  python -m scripts.ci.cache_missing \
+    --cache "${HOMELAB_CACHE_URL:-http://10.0.30.20:8090}" \
+    < "$cache_work/evaluated" | sort -V > "$cache_work/missing"
+  mapfile -t missing < "$cache_work/missing"
+  if ((${#missing[@]} == 0)); then
+    echo "Cache is current: all ${#build_targets[@]} targets are published."
+    exit 0
+  fi
+  unpublished=()
+  for name in "${missing[@]}"; do
+    unpublished+=("${build_targets[${name#target}]}")
+  done
+  build_targets=("${unpublished[@]}")
+  printf 'Publishing %s\n' "${build_targets[@]#*#}"
+fi
 # A failed fast-builder target still publishes the targets that built, then
 # fails the run: an all-or-nothing push let one flaky VM check keep every
 # check out of niks3, so each full validation rebuilt them (2026-11-21).

@@ -315,6 +315,11 @@ stalls) and completely decommissioned on 2026-11-17 (`atticd`, port 8080,
   update it.
 - A niks3 path error or exit status fails `cache-publish`, so a niks3 fault
   shows as a red maintenance run.
+- `cache-publish` first asks niks3 which targets it lacks
+  (`scripts/ci/cache_missing.py`) and builds only those, so a run after no
+  relevant change ends after evaluation. Until 2026-12-24 each half-hourly run
+  copied every host closure into its container, about 27 GB of writes, and
+  re-ran the unit suite.
 - A target that fails to build (typically a VM check timing out under load)
   also fails `cache-publish`, but only after the targets that did build are
   pushed. Before 2026-11-21 one flaky check withheld every path, the cache
