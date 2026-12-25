@@ -52,7 +52,7 @@ data:
             expr: |
               count_over_time(
                 {component="system-journal", hostname="laptop-nixos", unit="init.scope"}
-                |~ "(restic-backups-homelab|comin)\\.service: Failed with result"
+                |~ "(restic-backups-homelab|laptop-restore-drill|comin)\\.service: Failed with result"
                 [10m]
               ) > 0
             for: 0m
@@ -60,7 +60,7 @@ data:
               severity: warning
             annotations:
               summary: "Laptop backup or deploy unit failed"
-              description: "restic-backups-homelab or comin failed on {{ $labels.hostname }}; check its journal."
+              description: "Laptop backup, restore drill or comin failed on {{ $labels.hostname }}; check its journal."
 
           # Runs on battery or away from the homelab are skipped without a
           # failure, so a condition that never clears would otherwise stay

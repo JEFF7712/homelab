@@ -21,6 +21,15 @@ the successful operation number, both publication markers, and its signed
 operation receipt. A longer time budget does not establish offline build
 or independent restoration acceptance.
 
+## Laptop boot and shell cache
+
+For revisions with `checks/laptop-smoke.nix`, the laptop publication runs
+the isolated 2 GiB guest first. Failure stops publication and branch advancement.
+The native builder then builds the system and all five named dev shells with
+one job and two cores. The same upload includes their derivation requisites.
+The guest checks Home Manager, greetd and the Nix socket. It does not test
+physical disks, secure boot, the GPU or login with real credentials.
+
 ## Laptop deployment branch
 
 The laptop runs comin against `deploy/laptop` in `JEFF7712/nixos-config` with
