@@ -106,8 +106,7 @@ because the root filesystem is a tmpfs. Plaintext is never evaluated into the
 Nix store. A value that several hosts need, such as a broker credential with
 a consumer on another host, lives once in `secrets/shared/<purpose>.sops.yaml`
 and its consumers set `sopsFile` to it. Kubernetes secrets keep their Flux/ESO
-ownership. The projectctl credentials predate this layout and stay in
-`secrets/projectctl.sops.json`.
+ownership.
 
 Consumers read the sops path directly, or a `sops.templates` file when a
 service needs a composed file such as an `EnvironmentFile`. Declare

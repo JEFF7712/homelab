@@ -21,7 +21,7 @@ class DeploymentSourceTest(unittest.TestCase):
         ]
 
     def test_only_known_disjoint_resource_inputs_preserve_operations(self) -> None:
-        for operation in ("deploy-fleet-dry-run", "deploy-fleet", "deploy-ci-host"):
+        for operation in ("deploy-fleet", "deploy-ci-host"):
             self.assertTrue(
                 compatible_changes(
                     ["services/led-matrix/app.py"], operation, self.catalog, self.routes

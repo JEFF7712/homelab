@@ -29,7 +29,6 @@ in
     ../../modules/woodpecker-backup-source.nix
     ../../modules/approvals.nix
     ../../modules/merge-policy.nix
-    ../../profiles/projectctl-pilot.nix
     ../../modules/platform-backup.nix
     ../../modules/repo-monitor.nix
     ../../modules/release-mirror.nix

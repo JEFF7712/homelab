@@ -216,7 +216,9 @@ spec:
 # for the ffmpeg bootstrap layer; everything else stays read-only.
 # Its own state (SQLite database, MediaCover) is on homelab-05 NVMe: on the
 # NFS claim lidarr-config the database corrupted twice. The lidarr-extended
-# working tree and Lidarr's backups stay on that claim as subPath mounts.
+# working tree and Lidarr's backups stay on that claim as subPath mounts. The
+# state was copied once from that claim (#3167), whose originals remain as
+# the rollback copy.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -243,36 +245,6 @@ spec:
       nodeSelector:
         kubernetes.io/hostname: homelab-05
       initContainers:
-        # One-time copy from the NFS claim, while Recreate keeps the old pod
-        # stopped so the database is consistent. Skips the trees that stay
-        # on NFS and the old database copies; the NFS originals remain as
-        # the rollback copy. Remove once the move is verified.
-        - name: migrate-config
-          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5  # yamllint disable-line rule:line-length
-          command:
-            - sh
-            - -c
-            - |
-              set -eu
-              [ -e /new/.migrated-from-nfs ] && exit 0
-              for entry in /old/* /old/.[!.]*; do
-                [ -e "$entry" ] || continue
-                case "${entry##*/}" in
-                  extended|Backups|lost+found|lidarr.pid|lidarr.db.corrupt-*|lidarr.db.pre-*) continue ;;
-                esac
-                cp -a "$entry" /new/
-              done
-              chown -R 1000:1000 /new
-              touch /new/.migrated-from-nfs
-          securityContext:
-            allowPrivilegeEscalation: false
-            readOnlyRootFilesystem: true
-          volumeMounts:
-            - name: config
-              mountPath: /new
-            - name: nfs-config
-              mountPath: /old
-              readOnly: true
         - name: fix-permissions
           image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5  # yamllint disable-line rule:line-length
           command:

@@ -1,6 +1,5 @@
 from __future__ import annotations
 
-import hashlib
 import json
 import re
 from dataclasses import dataclass
@@ -31,11 +30,8 @@ SUPPORTED_KINDS = frozenset(
 )
 
 
+# The CI step, image and commands of each development project kind.
 CONTRACTS_PATH = Path(__file__).parents[2] / "config/ci/projectctl-contracts.json"
-
-
-def contract_digest() -> str:
-    return "sha256:" + hashlib.sha256(CONTRACTS_PATH.read_bytes()).hexdigest()
 
 
 def contracts() -> dict[str, dict[str, Any]]:
@@ -43,7 +39,7 @@ def contracts() -> dict[str, dict[str, Any]]:
     if document.get("schema_version") != 1 or not isinstance(
         document.get("contracts"), dict
     ):
-        raise ValueError("projectctl contracts must use schema_version 1")
+        raise ValueError("development contracts must use schema_version 1")
     return document["contracts"]
 
 
@@ -240,7 +236,6 @@ def configuration(
     if contract is not None:
         workflow = {
             "when": [{"event": event}],
-            "environment": {"PROJECTCTL_CONTRACT_DIGEST": contract_digest()},
             "labels": {
                 "tier": "sandbox",
                 "type": "docker",

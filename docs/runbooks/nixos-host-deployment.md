@@ -133,9 +133,8 @@ approval path; do not bypass it while recovering a failed deployment.
 
 ## Protected CI deployment
 
-The `deploy-fleet` operation (and the optional `deploy-fleet-dry-run`) in
-`config/ci/operations.json` consider the full configured fleet and skip any
-host already running its evaluated desired closure. The CI policy
+The `deploy-fleet` operation in `config/ci/operations.json` considers the full
+configured fleet and skips any host already running its evaluated desired closure. The CI policy
 rejects per-run variable overrides, so the `DEPLOY_TARGETS` environment is not
 a supported way to scope these operations. Run them only when the full fleet is
 within the authorized change scope. The deploy operation requires fresh

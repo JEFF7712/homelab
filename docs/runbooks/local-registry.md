@@ -76,8 +76,8 @@ jq -r '[.adminPolicy.users[], .repositories[].policies[]?.users[]] | unique[]' \
 The generated policy also grants the dedicated `projectctl-pull` identity read
 access to the locked uv validation and Woodpecker clone image repositories.
 It has no wildcard, application, publication, or administrative permissions.
-Provision its credential only through the reviewed
-[projectctl setup](projectctl.md). Exact repository entries retain node reader
+The development projects' CI pulls with it: each repository's
+`registry.rupan.dev` entry in Woodpecker holds the password. Exact repository entries retain node reader
 and importer permissions because Zot uses the longest matching policy.
 
 The other generated policy identities are `node`, `importer`, `maintenance`, and one
@@ -94,7 +94,7 @@ as a runtime file.
 The retired migration identity has no policy entry, htpasswd entry, or CI
 credential. The old bootstrap import path is removed. Node rollout verifies the
 full lock with the read-only node identity before activation. The ongoing
-`registry-update-import` operation uses the upstream-only `importer` identity.
+`registry-lock-import` operation uses the upstream-only `importer` identity.
 
 Zot authorization roles are intentionally separate:
 
@@ -136,7 +136,7 @@ If it already exists, verify its pool identity, mountpoint, ownership, and conte
 Use [`just ship`](ship.md) for requested source changes. It routes ordinary
 fleet changes and follows promotion patches; explicit registry maintenance uses
 the hyphenated operation keys in `config/ci/operations.json`, including
-`deploy-registry-platform`, `deploy-registry-dns`, `deploy-registry-node-01`
+`deploy-registry-platform`, `deploy-registry-node-01`
 through `deploy-registry-node-05`, and their catalog prerequisites. Inspect the
 operation before selecting it: platform and node bootstrap steps install runtime
 credentials and are broader than an ordinary NixOS service update. The node
@@ -267,11 +267,10 @@ Promotion enforces observed drift only while the snapshot is under a day old.
 An older snapshot describes itself rather than the cluster, so promotion
 prints a warning naming its age instead of failing; before this, manual digest
 bumps left the snapshot pinning superseded digests and blocked every
-first-party promotion. The scheduled `registry-promote-first-party` and
-`registry-promote-nix-agent` operations pass `--allow-observed-drift`: any
-promotion leaves the snapshot pinning the superseded digest until the next
-refresh, so they report drift in `promote-report.json` instead of failing
-on it. `just doctor --live` flags a snapshot older than a week.
+first-party promotion. The scheduled `registry-promote-first-party` operation
+passes `--allow-observed-drift`: any promotion leaves the snapshot pinning the
+superseded digest until the next refresh, so it reports drift in
+`promote-report.json` instead of failing on it. `just doctor --live` flags a snapshot older than a week.
 
 Provision or rotate a scoped publisher with
 `just registry-provision-publisher apps/<name> [...]`. The lock-rendered
@@ -321,19 +320,9 @@ values are 1 through 8).
 
 For an upstream update, resolve the upstream tag, verify publisher authenticity according to that image's policy, copy the immutable digest and required referrers, verify the destination, then propose the local digest change. A local tag alone is not update discovery.
 
-The on-demand `registry-resolve` Woodpecker operation (no schedule runs it) produces an inventory, candidate lock, and exact
-copy plan without changing the registry. It shares `registry-content` with the
-other registry clients and uploads diagnostics even when resolution fails.
-For existing local upstream mirrors, it verifies the local manifest digest
-before falling back to the upstream registry, while preserving the canonical
-upstream identity in the candidate. Docker Hub reads use `registry-1.docker.io`;
-OCI credentials are selected for the requested registry.
-After review, the Woodpecker `registry-update-import` operation
-copies and verifies only the candidate's upstream records under the serialized
-content lock. Promote
-the candidate lock and matching overlay digest changes in a normal reviewed
-Git commit only after that operation succeeds. Registry operations run on
-Woodpecker (see docs/runbooks/ci-pipelines.md).
+`registry-advance` does this for tracked images, one step per scheduled run. To
+work out a candidate by hand, `just registry-resolve` writes an inventory and
+resolves it without changing the registry.
 
 The CI lock gate validates the lock before inspecting the live cluster. A
 rollout can briefly leave old pods running after the new digest is committed,
@@ -341,32 +330,20 @@ so the gate refreshes and checks live policy up to ten times, with 20 seconds
 between failures. Invalid locks fail immediately; policy that does not converge
 still fails with the check's exit status.
 
-`registry-update-import` is explicitly selected after reviewing the candidate
-and its retention plan. The candidate is a proposal: importing it without
-retention tags can leave content unreferenced and eligible for collection. The Woodpecker `registry-lock-import` operation is the
-opposite case: it runs on the maintenance cron and on any main push that
+The Woodpecker `registry-lock-import` operation runs on the maintenance cron and on any main push that
 changes the lock (when the push diff cannot be read, it runs
 anyway). It
 re-imports the lock that is already committed and reviewed, so no decision is
 involved; it exists to heal a partial import or a manifest the collector took.
 The two operations look interchangeable and are not.
 
-### Semantic upstream version discovery & non-automerge policy
+### Upstream version updates
 
-Upstream image versions are tracked using semantic versioning (`SemVer`), respecting distro/flavor suffixes (such as `-alpine`, `-distroless`, `-full`, or `-security-01`):
+Renovate proposes upstream image updates and the scheduled `registry-advance`
+lands the eligible ones (below). An update drops the records of the same image
+that nothing references any more, except the version it replaces, so the lock and
+the scheduled import do not grow. The registry keeps the images.
 
-```sh
-python -m scripts.registry discover-upstream \
-  --lock registry/images.lock.json \
-  --report artifacts/registry/upstream-discovery.json \
-  --constraint minor
-```
-
-Key rules:
-- **Flavor preservation:** An image on `1.27-alpine` will only select candidates with the `-alpine` suffix (e.g., `1.28-alpine`), never cross-upgrading to `-debian` or unsuffixed variants.
-- **Pre-release isolation:** Stable tags will not propose `-rc`, `-beta`, or `-alpha` versions.
-- **Constraints:** `--constraint patch`, `--constraint minor` (default), or `--constraint major`.
-- **Non-automerge policy:** In `renovate.json`, container images managed by `flux`, `kubernetes`, and `dockerfile` have `"automerge": false`. Discovered candidates report `"automerge_permitted": false` because container image updates require manual review and mirroring to `registry.rupan.dev` before gitops manifests can consume them.
 - **No mirror lookups:** Renovate skips every `registry.rupan.dev/**` reference. Mirror tags never repoint (below), so a lookup could never find a newer digest, and Renovate holds no registry credential. An image is tracked only through its tagged upstream declaration in a `registry-sources.yaml` or `base-images.yaml`; images used across several areas are declared in `gitops/shared-images/registry-sources.yaml`. A pin whose upstream tag has since moved is declared under that tag with the pinned digest, so Renovate proposes the current build. Its lock record carries only the retention tag, because the digest is already mirrored and the floating tag may already point elsewhere. LinuxServer images use regex versioning in `renovate.json`, because docker versioning never moves past their `-lsN` suffix. PostgreSQL majors are disabled, including the CNPG `postgresql` and `cloudnative-vectorchord` images.
 - **Declaration bumps carry their lock records:** a Renovate bump to a declaration file runs `python3 -m scripts.registry.declarations` as a post-upgrade task. It resolves each newly declared reference from its upstream registry and appends its lock records to the same branch, leaving every existing record in place, and omits a destination tag the mirror already holds on another digest. Without this, a bump fails the registry check ("consumer is not an exact locked local digest"), and declaration PRs piled up unmerged. Merging such a PR does not move the workload; the scheduled `registry-advance` rebuilds it with its consumers (below). Run the same command locally after editing a declaration by hand.
 - **One PR per chart or image:** Flux and Kubernetes manifest updates are not grouped. A `registry-sources.yaml` or `base-images.yaml` bump needs its import and consumer digest before it does anything, so a combined PR (#95) stalled on its slowest item. Producer base images also stay on Python 3.12 and Node 24; their release pins live outside `base-images.yaml` and move together. No Helm chart bump automerges, and the observability and platform `registry-sources.yaml` files are not tracked at all, because each chart upgrade moves with its images (below).
@@ -423,8 +400,8 @@ operator even when no workload uses the previous digest. Existing consumers
 still pass the usual checks. Chart pins and backup clients keep their own gates.
 
 Producer base images (`gitops/producer-base-images/base-images.yaml`) need no
-consumer to be mirrored. In this repository, their adopters are projectctl's
-CI step images (`config/ci/projectctl-contracts.json`), where a bad image fails
+consumer to be mirrored. In this repository, their adopters are the
+development projects' CI step images (`config/ci/projectctl-contracts.json`), where a bad image fails
 a project build without touching a running service. Producer Dockerfiles in
 other repositories update there. The Woodpecker clone image pinned in
 `flake/modules/woodpecker.nix` is enforcement code: it is mirrored, but the
@@ -607,7 +584,7 @@ Every ordinary Woodpecker operation requires successful `validation-v2` for its
 source and the catalog's declared prerequisite. `registry-lock-import` runs on
 lock-changing main pushes and maintenance to restore the committed
 lock. Both process current declarations first, so maintenance retries an
-image import canceled by a newer main push before checking older retained digests. `registry-update-import` is an explicitly selected candidate import.
+image import canceled by a newer main push before checking older retained digests.
 Drift checks notify and fail their own workflow; they do not replace source
 validation or exact-digest verification. See [CI pipelines](ci-pipelines.md).
 
@@ -643,9 +620,8 @@ point at `registry.rupan.dev/apps/<project>` and GHCR stays a backup push from
 the producer pipelines, not a promotion dependency. Promotion migrates
 remaining externally-pointed records to the local registry once the pinned
 digest is verified there. Flux picks the commit up on its normal interval. End
-to end, a site push reaches the public site in roughly: site CI plus image
-build, then the promotion schedule interval, then Flux reconciliation
-(GitRepository `1m`, Kustomizations `10m`).
+to end, a site push reaches the public site after its image build plus about two
+minutes: promotion starts when the release passes and Flux follows the merge.
 
 ```bash
 python -m scripts.registry promote --lock registry/images.lock.json
@@ -655,8 +631,7 @@ python -m scripts.registry promote --lock registry/images.lock.json --only apps/
 
 The maintenance promotion uses the catalog's scoped Forgejo publication
 credential and `scripts/ci/promote_commit.py` to open and merge a promotion PR
-through required checks. The separate
-`registry-promote-nix-agent` operation owns the nix-agent promotion exception.
+through required checks.
 
 After explicitly migrating a producer pin to Woodpecker's `0.0.(1000000 +
 pipeline number)` tag range, promotion stays in that range. Legacy timestamp

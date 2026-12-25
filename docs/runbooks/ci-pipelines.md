@@ -95,16 +95,12 @@ secrets. PRs never receive production workflows, regardless of target branch or 
 
 ### Event deduplication and status preservation
 
-For same-repository PRs, Forgejo sends both branch push and pull request events.
-The branch push owns `ci/woodpecker/validation-v2`; the PR pipeline records the
-lightweight `pr-validation-reused` workflow without overwriting that required
-status. Fork PRs validate in the PR pipeline. This rule does not mean a green
-reuse workflow proves source validation: the required validation context must
-still succeed for the PR head. If branch deferral cannot be established,
-the policy can reuse an eligible same-commit non-fork push, PR or manual
-validation: success within 24 hours, or pending/running within two hours,
-created under the current policy process. Invalid PR metadata or unavailable
-reuse evidence falls back to source validation.
+Forgejo sends a branch push and a pull request event for every PR commit. The
+branch push validates and owns `ci/woodpecker/validation-v2`; the pull request
+event, and PR edits and closes, start no pipeline at all: the policy answers
+with a workflow whose filter matches nothing, which Woodpecker discards before
+it takes a slot. A fork PR, or one whose metadata the policy cannot read,
+validates in its own pipeline.
 
 Cron reuse is a separate mechanism: a successful main validation for the same
 commit can be reused within 24 hours, and a schedule defers gated work while
@@ -459,17 +455,14 @@ the VIP data-plane watch, GitHub sync, and cache publication. The VIP watch
 (`vip-dataplane-watch`) probes the LoadBalancer VIPs through OPNsense and posts
 to the ntfy `homelab-alerts` topic when one stops answering; it reads the
 Woodpecker secret `ntfy_token` (cron and deployment events; the ntfy publish token, the same
-value as `NTFY_TOKEN` in `gitops/secrets/homelab-values.sops.yaml`). `promote` runs every 15 minutes with
-first-party and nix-agent promotion only; it is the application release
-path. Promotion opens a PR and, when the diff only moves first-party digests
-(`CI_AUTO_MERGE_PROMOTION=first-party`), merges it after required validation.
-No run waits for that validation: each checks the open PR once and merges it
-when every required check has passed, rebasing it if main moved, and
-otherwise leaves it for the next run (`advance_pull` in
-`scripts/ci/promote_commit.py`). Until 2026-12-22 a run polled for up to 30
-minutes, outlived the 15-minute interval and failed the next run as a
-`schedule-overlap` while holding a trusted slot; `registry-advance` follows
-the same rule.
+value as `NTFY_TOKEN` in `gitops/secrets/homelab-values.sops.yaml`). `release` promotes application images:
+the CI policy starts it as soon as an application's release pipeline passes, and it
+runs hourly as a fallback. Promotion opens a PR and, when the diff only moves
+first-party digests (`CI_AUTO_MERGE_PROMOTION=first-party`), waits up to five
+minutes for its required checks and merges it (`merge_when_validated` in
+`scripts/ci/promote_commit.py`). `promote` runs `registry-advance` every 15
+minutes, which never waits: each run checks its open PR once and leaves it to the
+next one.
 `nightly`
 runs the slow proofs once a day: the GC fixture, OPNsense plan, dataplane
 and inventory, NAS proof, the agent-workspace dry run, the fleet deploy and the
@@ -562,9 +555,8 @@ and the distinction between this deployment authority and agent read access.
 For NixOS fleet changes, run `deploy-fleet`. It builds every changed host
 and previews each activation (`switch-to-configuration dry-activate`) before
 the first switch, so a host whose build or activation would fail stops the
-run with the fleet untouched; it replaced a separate `deploy-fleet-dry-run`
-prerequisite that cost about 3 minutes per deployment. The dry-run operation
-remains for evidence (`just deployment-report`) and is not required.
+run with the fleet untouched. `just deployment-report` gathers evidence without
+deploying.
 The task request authorizes the operation. They consider the configured fleet
 and skip hosts already running their desired closure; the CI policy rejects per-run variable overrides,
 so they do not provide host-level target selection. The operation catalog
@@ -655,7 +647,7 @@ config no other pipeline uses.
   `homelab_woodpecker_retention_refused_pipelines` on `homelab-04-node`, and
   `journalctl -u woodpecker-retention`. A run stops after 5 hours; the next
   run continues where it stopped.
-- **References:** ship, the approvals service, the CI policy and projectctl
+- **References:** ship, the approvals service and the CI policy
   look up pipelines only for current main or the newest 50. Pipeline numbers
   quoted in docs, PRs and commits older than 30 days stop resolving, and so
   does `just ship --resume` for a merge older than that.

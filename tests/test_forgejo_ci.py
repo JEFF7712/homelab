@@ -36,6 +36,7 @@ from scripts.ci.platform_backup import snapshot_database
 from scripts.ci.policy import (
     DEPLOY_AUTHORS,
     MAIN_PIPELINE_PAGES,
+    RELEASE_SCHEDULE,
     SCHEDULES,
     STRANDED_SCHEDULE_SECONDS,
     VALIDATION,
@@ -44,10 +45,11 @@ from scripts.ci.policy import (
     StaleMainPush,
     configuration,
     defers_to_branch_push,
-    find_reusable_validation,
     grant_approved,
     held_schedule_targets,
     main_pipelines,
+    promote_after_release,
+    releases,
     resolve_configuration,
     schedule_state,
     schedule_stuck,
@@ -79,6 +81,50 @@ class CloneIdentityPreparationTest(unittest.TestCase):
         for token in ["", "\nOTHER=value", "token\rOTHER=value", "token value"]:
             with self.subTest(token=token), self.assertRaises(ValueError):
                 clone_environment(token)
+
+
+class ReleasePromotionTest(unittest.TestCase):
+    def run_release(
+        self, statuses: list[str], promotions: list[list[dict]]
+    ) -> tuple[bool, list[tuple[str, str]]]:
+        calls: list[tuple[str, str]] = []
+
+        def call(method: str, path: str) -> object:
+            calls.append((method, path))
+            if path == "/repos/4/pipelines/9":
+                return {"status": statuses.pop(0)}
+            if path.startswith("/repos/1/pipelines"):
+                return promotions.pop(0)
+            if method == "GET":
+                return [{"id": 3, "name": "promote"}, {"id": 8, "name": "release"}]
+            return {}
+
+        return promote_after_release(4, 9, call, sleep=lambda _: None), calls
+
+    def test_a_passed_release_starts_the_promotion(self) -> None:
+        other = {"sender": "promote", "status": "running"}
+        started, calls = self.run_release(["pending", "running", "success"], [[other]])
+        self.assertTrue(started)
+        self.assertEqual(calls[-1], ("POST", "/repos/1/cron/8"))
+
+    def test_a_failed_release_promotes_nothing(self) -> None:
+        started, calls = self.run_release(["running", "failure"], [])
+        self.assertFalse(started)
+        self.assertNotIn("POST", [method for method, _ in calls])
+
+    def test_a_release_waits_out_a_promotion_that_may_have_missed_it(self) -> None:
+        busy = [{"sender": "release", "status": "running"}]
+        done = [{"sender": "release", "status": "success"}]
+        started, calls = self.run_release(["success"], [busy, busy, done])
+        self.assertTrue(started)
+        self.assertEqual([method for method, _ in calls].count("POST"), 1)
+
+    def test_only_a_release_pipeline_is_watched(self) -> None:
+        for name, expected in (
+            ("application-release.yaml", True),
+            ("application-validation.yaml", False),
+        ):
+            self.assertEqual(releases({"configs": [{"name": name}]}), expected)
 
 
 class CurrentSourceTest(unittest.TestCase):
@@ -338,17 +384,26 @@ class PolicyTest(unittest.TestCase):
         self.request["pipeline"].update(event="deployment", deploy_to="opnsense-apply")
         return configuration(self.request, self.catalog, self.parent, SHA)
 
-    def test_pr_lifecycle_does_not_replace_mandatory_source_validation(self) -> None:
-        for event in ["pull_request_closed", "pull_request_metadata"]:
-            self.request["pipeline"]["event"] = event
-            result = configuration(self.request, self.catalog, current=SHA)
-            self.assertEqual(
-                [item["name"] for item in result["configs"]], ["pr-lifecycle.yaml"]
-            )
-            workflow = yaml.safe_load(result["configs"][0]["data"])
-            self.assertEqual(workflow["labels"], {"tier": "sandbox", "type": "docker"})
-            self.assertNotEqual(workflow["steps"][0]["name"], VALIDATION)
-            self.assertNotIn("from_secret", json.dumps(workflow))
+    def test_pull_request_events_without_work_start_no_pipeline(self) -> None:
+        for event, deferred in (
+            ("pull_request_closed", False),
+            ("pull_request_metadata", False),
+            ("pull_request", True),
+        ):
+            with self.subTest(event=event):
+                self.request["pipeline"]["event"] = event
+                result = configuration(
+                    self.request, self.catalog, current=SHA, deferred=deferred
+                )
+                (config,) = result["configs"]
+                workflow = yaml.safe_load(config["data"])
+                # Woodpecker deletes a pipeline whose filters match nothing.
+                self.assertEqual(workflow["when"], [{"event": "tag"}])
+                self.assertNotIn(VALIDATION, config["data"])
+        # A pull request no branch push validates still runs the real check.
+        self.request["pipeline"]["event"] = "pull_request"
+        (config,) = configuration(self.request, self.catalog, current=SHA)["configs"]
+        self.assertEqual(config["name"], VALIDATION + ".yaml")
 
     def test_only_current_main_push_gets_automatic_secret_workflows(self) -> None:
         result = configuration(self.request, self.catalog, current=SHA)
@@ -510,7 +565,6 @@ class PolicyTest(unittest.TestCase):
         # the nightly run no longer waits for a separate dry run.
         workflows = self.nightly_workflows()
         self.assertEqual(workflows["deploy-fleet"]["depends_on"], [VALIDATION])
-        self.assertNotIn("deploy-fleet-dry-run", workflows)
         self.assertEqual(self.catalog["deploy-fleet"]["prerequisite"], "")
         self.assertEqual(self.catalog["deploy-ci-host"]["prerequisite"], "")
 
@@ -620,12 +674,11 @@ class PolicyTest(unittest.TestCase):
                     else "scheduled-read-only"
                 )
                 self.assertEqual(workflow["concurrency"]["group"], expected)
-        self.assertNotIn("deploy-fleet-dry-run", SCHEDULES["maintenance"])
         # The whole-lock read-back takes minutes; every 30 minutes it used a
         # sixth of the runners' registry time.
         self.assertNotIn("registry-drift-check", SCHEDULES["maintenance"])
         self.assertIn("registry-drift-check", SCHEDULES["nightly"])
-        self.assertIn("registry-promote-first-party", SCHEDULES["promote"])
+        self.assertEqual(SCHEDULES["release"], ("registry-promote-first-party",))
         # Each promotion leaves the committed live snapshot behind the lock,
         # so enforcing drift would block every later scheduled promotion.
         self.assertIn(
@@ -1052,8 +1105,11 @@ class PolicyTest(unittest.TestCase):
         self.request["pipeline"].update(
             author="homelab-agent",
             event="deployment",
-            deploy_to="provision-darkbit-publisher",
+            deploy_to="deploy-fleet",
         )
+        operation = dict(self.catalog["deploy-fleet"])
+        operation.pop("agent")
+        self.catalog["deploy-fleet"] = operation
         with self.assertRaisesRegex(ValueError, "authority or is destructive"):
             configuration(
                 self.request, self.catalog, self.parent, SHA, authority_changes=[]
@@ -1174,230 +1230,6 @@ class PolicyTest(unittest.TestCase):
         self.request["pipeline"].update(event="deployment", deploy_to="opnsense-apply")
         with self.assertRaises(ValueError):
             configuration(self.request, self.catalog, self.parent, "b" * 40)
-
-    def test_pr_deduplication_reuses_passed_push_validation(self) -> None:
-        pr_request = {
-            "repo": {"id": 1, "owner": "JEFF7712", "name": "homelab"},
-            "pipeline": {
-                "id": 441,
-                "number": 441,
-                "event": "pull_request",
-                "ref": "refs/pull/89/head",
-                "commit": SHA,
-                "author": "rupan",
-                "from_fork": False,
-            },
-        }
-        pr_info = {
-            "state": "open",
-            "base": {"ref": "main", "sha": "b" * 40},
-            "head": {"ref": "feature", "sha": SHA},
-            "merge_base": "b" * 40,
-        }
-        pipelines = [
-            {
-                "id": 440,
-                "number": 440,
-                "event": "push",
-                "ref": "refs/heads/feature",
-                "commit": SHA,
-                "status": "success",
-                "finished": 1000,
-                "created": 900,
-                "from_fork": False,
-            }
-        ]
-        reusable = find_reusable_validation(
-            pr_request,
-            self.catalog,
-            now=1050,
-            pipelines=pipelines,
-            pr_getter=lambda _: pr_info,
-        )
-        self.assertIsNotNone(reusable)
-        self.assertEqual(reusable["id"], 440)
-
-        result = configuration(pr_request, self.catalog, reusable=reusable)
-        self.assertEqual(len(result["configs"]), 1)
-        self.assertEqual(result["configs"][0]["name"], "pr-validation-reused.yaml")
-        workflow = yaml.safe_load(result["configs"][0]["data"])
-        self.assertEqual(workflow["steps"][0]["name"], "pr-validation-reused")
-        self.assertIn("440", workflow["steps"][0]["commands"][0])
-        self.assertNotEqual(workflow["steps"][0]["name"], VALIDATION)
-
-    def test_pr_deduplication_reuses_active_push_validation(self) -> None:
-        pr_request = {
-            "repo": {"id": 1, "owner": "JEFF7712", "name": "homelab"},
-            "pipeline": {
-                "id": 441,
-                "number": 441,
-                "event": "pull_request",
-                "ref": "refs/pull/89/head",
-                "commit": SHA,
-                "author": "rupan",
-                "from_fork": False,
-            },
-        }
-        pr_info = {
-            "state": "open",
-            "base": {"ref": "main"},
-            "head": {"sha": SHA},
-        }
-        for status in ("pending", "running"):
-            pipelines = [
-                {
-                    "id": 440,
-                    "number": 440,
-                    "event": "push",
-                    "commit": SHA,
-                    "status": status,
-                    "created": 1000,
-                    "from_fork": False,
-                }
-            ]
-            reusable = find_reusable_validation(
-                pr_request,
-                self.catalog,
-                now=1050,
-                pipelines=pipelines,
-                pr_getter=lambda _: pr_info,
-            )
-            self.assertIsNotNone(reusable)
-            self.assertEqual(reusable["id"], 440)
-
-    def test_pr_deduplication_invalidation_guards(self) -> None:
-        base_pr_request = {
-            "repo": {"id": 1, "owner": "JEFF7712", "name": "homelab"},
-            "pipeline": {
-                "id": 441,
-                "number": 441,
-                "event": "pull_request",
-                "ref": "refs/pull/89/head",
-                "commit": SHA,
-                "author": "rupan",
-                "from_fork": False,
-            },
-        }
-        base_pr_info = {
-            "state": "open",
-            "base": {"ref": "main"},
-            "head": {"sha": SHA},
-        }
-        base_pipeline = {
-            "id": 440,
-            "number": 440,
-            "event": "push",
-            "commit": SHA,
-            "status": "success",
-            "finished": 1000,
-            "created": 900,
-            "from_fork": False,
-        }
-
-        # Fork PR
-        fork_request = copy.deepcopy(base_pr_request)
-        fork_request["pipeline"]["from_fork"] = True
-        self.assertIsNone(
-            find_reusable_validation(
-                fork_request,
-                self.catalog,
-                now=1050,
-                pipelines=[base_pipeline],
-                pr_getter=lambda _: base_pr_info,
-            )
-        )
-
-        # Base branch changed (targeting non-main)
-        non_main_pr = copy.deepcopy(base_pr_info)
-        non_main_pr["base"]["ref"] = "develop"
-        self.assertIsNone(
-            find_reusable_validation(
-                base_pr_request,
-                self.catalog,
-                now=1050,
-                pipelines=[base_pipeline],
-                pr_getter=lambda _: non_main_pr,
-            )
-        )
-
-        # Force push / commit mismatch in PR
-        out_of_sync_pr = copy.deepcopy(base_pr_info)
-        out_of_sync_pr["head"]["sha"] = "c" * 40
-        self.assertIsNone(
-            find_reusable_validation(
-                base_pr_request,
-                self.catalog,
-                now=1050,
-                pipelines=[base_pipeline],
-                pr_getter=lambda _: out_of_sync_pr,
-            )
-        )
-
-        # PR closed
-        closed_pr = copy.deepcopy(base_pr_info)
-        closed_pr["state"] = "closed"
-        self.assertIsNone(
-            find_reusable_validation(
-                base_pr_request,
-                self.catalog,
-                now=1050,
-                pipelines=[base_pipeline],
-                pr_getter=lambda _: closed_pr,
-            )
-        )
-
-        # Expired validation (> 86400s)
-        expired_pipeline = copy.deepcopy(base_pipeline)
-        expired_pipeline["finished"] = 1000
-        self.assertIsNone(
-            find_reusable_validation(
-                base_pr_request,
-                self.catalog,
-                now=1000 + 86401,
-                pipelines=[expired_pipeline],
-                pr_getter=lambda _: base_pr_info,
-            )
-        )
-
-        # Failed validation
-        failed_pipeline = copy.deepcopy(base_pipeline)
-        failed_pipeline["status"] = "failure"
-        self.assertIsNone(
-            find_reusable_validation(
-                base_pr_request,
-                self.catalog,
-                now=1050,
-                pipelines=[failed_pipeline],
-                pr_getter=lambda _: base_pr_info,
-            )
-        )
-
-        # Self match (pipeline 441 matches candidate 441)
-        self_pipeline = copy.deepcopy(base_pipeline)
-        self_pipeline["id"] = 441
-        self.assertIsNone(
-            find_reusable_validation(
-                base_pr_request,
-                self.catalog,
-                now=1050,
-                pipelines=[self_pipeline],
-                pr_getter=lambda _: base_pr_info,
-            )
-        )
-
-        # Pipeline created before policy start time
-        old_policy_pipeline = copy.deepcopy(base_pipeline)
-        old_policy_pipeline["created"] = 800
-        self.assertIsNone(
-            find_reusable_validation(
-                base_pr_request,
-                self.catalog,
-                now=1050,
-                pipelines=[old_policy_pipeline],
-                pr_getter=lambda _: base_pr_info,
-                policy_start_time=850,
-            )
-        )
 
     def test_pr_injects_merge_base_and_main_uses_scoped_validation(self) -> None:
         pr_request = {
@@ -1581,43 +1413,25 @@ class PolicyTest(unittest.TestCase):
             )
             self.assertNotIn("plan -out", "\n".join(self.catalog[name]["commands"]))
 
-    def test_nix_agent_promotion_is_scoped_and_auto_merges_after_required_ci(
-        self,
-    ) -> None:
-        operation = self.catalog["registry-promote-nix-agent"]
+    def test_the_release_schedule_promotes_application_images(self) -> None:
+        operation = self.catalog["registry-promote-first-party"]
         self.assertTrue(operation["mutation"])
         self.assertEqual(
-            operation["environment"]["FORGEJO_SOURCE_READ_TOKEN"],
-            {"from_secret": "forgejo_source_read_token"},
-        )
-        self.assertEqual(operation["environment"]["TF_HTTP_USERNAME"], "deploy")
-        self.assertEqual(
-            operation["environment"]["TF_HTTP_PASSWORD"],
-            {"from_secret": "state_deploy_password"},
-        )
-        self.assertEqual(
-            operation["environment"]["STATE_CA_FILE"],
-            {"from_secret": "state_ca_file"},
-        )
-        self.assertIn("STATE_CA_FILE", operation["file_secrets"])
-        self.assertEqual(
-            operation["environment"]["CI_AUTO_MERGE_PROMOTION"], "nix-agent-site"
+            operation["environment"]["CI_AUTO_MERGE_PROMOTION"], "first-party"
         )
         command = "\n".join(operation["commands"])
-        self.assertIn("--only apps/nix-agent-site", command)
         self.assertIn("--allow-observed-drift", command)
         self.assertIn("just check-registry", command)
-
         self.request["pipeline"].update(
-            event="cron",
-            ref="refs/heads/main",
-            cron="promote",
-            from_fork=False,
+            event="cron", ref="refs/heads/main", cron=RELEASE_SCHEDULE, from_fork=False
         )
-        result = configuration(self.request, self.catalog, current=SHA)
-        workflows = {item["name"] for item in result["configs"]}
-        self.assertIn("registry-promote-nix-agent.yaml", workflows)
-        self.assertIn("registry-promote-first-party.yaml", workflows)
+        result = configuration(
+            self.request, self.catalog, current=SHA, main_validation="validated"
+        )
+        self.assertEqual(
+            [item["name"] for item in result["configs"]],
+            ["registry-promote-first-party.yaml"],
+        )
 
     def test_signatures_bind_body_target_and_freshness(self) -> None:
         private = Ed25519PrivateKey.generate()

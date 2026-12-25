@@ -25,7 +25,7 @@ class HaCredentialCatalog(unittest.TestCase):
 
     def test_ha_operations_use_only_restricted_issuer_and_pinned_hosts(self) -> None:
         operations = self.operations()
-        self.assertEqual(len(operations), 3)
+        self.assertEqual(len(operations), 1)
         for operation in operations:
             environment = operation["environment"]
             self.assertNotIn("HA_DEPLOYER_KUBECONFIG", environment)

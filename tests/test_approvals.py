@@ -127,7 +127,7 @@ class HeldOperationTest(unittest.TestCase):
     def test_only_operator_mutations_are_held(self) -> None:
         self.assertTrue(held(CATALOG, "deploy-ci-host"))
         self.assertTrue(held(CATALOG, "deploy-fleet"))
-        self.assertFalse(held(CATALOG, "deploy-ci-host-dry-run"))
+        self.assertFalse(held(CATALOG, "deploy-agent-workspace-host-dry-run"))
         self.assertTrue(held(CATALOG, "matrix-publish"))
         with self.assertRaisesRegex(ApprovalError, "Unknown operation"):
             held(CATALOG, "no-such-operation")
@@ -160,16 +160,24 @@ class ApprovalFlowTest(unittest.TestCase):
 
     def test_filing_refuses_unheld_operations_and_bad_parents(self) -> None:
         with self.assertRaisesRegex(ApprovalError, "no approval needed"):
-            self.h.file("deploy-ci-host-dry-run")
+            self.h.file("deploy-agent-workspace-host-dry-run")
         self.h.woodpecker.parent.return_value = {
             "branch": "feat/x",
             "status": "success",
         }
         with self.assertRaisesRegex(ApprovalError, "not a successful main pipeline"):
             self.h.file()
-        self.h.woodpecker.parent.return_value = {"branch": "main", "status": "failure"}
-        with self.assertRaisesRegex(ApprovalError, "not a successful main pipeline"):
-            self.h.file()
+        for status in ("failure", "running"):
+            parent = {"branch": "main", "status": status, "commit": "a" * 40}
+            with self.subTest(status=status):
+                self.h.woodpecker.parent.return_value = parent
+                with self.assertRaisesRegex(ApprovalError, "not a successful main"):
+                    self.h.file()
+                # Validation passed; main-backstop may still be running.
+                self.h.woodpecker.parent.return_value = parent | {
+                    "workflows": [{"name": "validation-v2", "state": "success"}]
+                }
+                self.assertEqual(self.h.file()["state"], "pending")
 
     def test_new_requests_notify_once(self) -> None:
         with mock.patch.object(server, "notify") as notify:

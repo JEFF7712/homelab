@@ -50,6 +50,12 @@ def encode(value: Any) -> bytes:
     return json.dumps(value, sort_keys=True, separators=(",", ":")).encode()
 
 
+def pack(raw: bytes) -> bytes:
+    """A layer's reproducible gzip. Level 1 is about 15 times faster than the
+    default and 6% larger; one large layer took minutes at each step."""
+    return gzip.compress(raw, 1, mtime=0)
+
+
 def descriptor(data: bytes, media: str) -> dict[str, Any]:
     return {"mediaType": media, "digest": digest(data), "size": len(data)}
 
@@ -757,13 +763,13 @@ def assemble(
     check_files_manifest(release_files)
     if files:
         app_raw = collect_tree(source, files, uid, gid, absolute=False)
-        layers.append(store(output, gzip.compress(app_raw, mtime=0), LAYER))
+        layers.append(store(output, pack(app_raw), LAYER))
         app_digest = digest(app_raw)
     else:
         app_digest = None
     check_outputs_manifest(json.dumps(outputs))
     out_raw = collect_tree(source, outputs, uid, gid, absolute=True)
-    layers.append(store(output, gzip.compress(out_raw, mtime=0), LAYER))
+    layers.append(store(output, pack(out_raw), LAYER))
     config = copy.deepcopy(config)
     config["created"] = CREATED
     if app_digest is not None:
@@ -905,18 +911,18 @@ def publish(
     elif config["config"].get("User", "") not in {"101", "101:101", "nginx"}:
         raise ValueError("Static runtime must run as non-root nginx")
     layers = []
-    raws: list[bytes] = []
+    packed: list[bytes] = []
     if files:
         app_raw = collect_tree(source, files, uid, gid, absolute=False)
-        layers.append(descriptor(gzip.compress(app_raw, mtime=0), LAYER))
-        raws.append(app_raw)
+        packed.append(pack(app_raw))
+        layers.append(descriptor(packed[-1], LAYER))
     out_raw = collect_tree(source, outputs, uid, gid, absolute=True)
-    layers.append(descriptor(gzip.compress(out_raw, mtime=0), LAYER))
-    raws.append(out_raw)
+    packed.append(pack(out_raw))
+    layers.append(descriptor(packed[-1], LAYER))
     if manifest["layers"][len(original["layers"]) :] != layers:
         raise ValueError("Artifact layers do not match checked source and outputs")
-    for item, raw in zip(layers, raws):
-        if read_blob(root, item) != gzip.compress(raw, mtime=0):
+    for item, layer in zip(layers, packed):
+        if read_blob(root, item) != layer:
             raise ValueError("Artifact layer bytes differ from build contract")
     tag = f"0.0.{1000000 + number}"
     status, _, prior = registry.request("GET", f"/v2/{repository}/manifests/{tag}")

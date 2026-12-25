@@ -156,54 +156,12 @@
     "prerequisite": "",
     "agent": true
   },
-  "registry-resolve": {
-    "commands": [
-      "export REGISTRY_SOURCE_AUTH_FILE",
-      "python -c 'import base64, json, os; password = open(os.environ[\"REGISTRY_NODE_PASSWORD_FILE\"]).read().strip(); assert password, \"node registry password is empty\"; auth = base64.b64encode(f\"node:{password}\".encode()).decode(); fd = os.open(\"/tmp/registry-node-auth.json\", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); handle = os.fdopen(fd, \"w\"); json.dump({\"auths\": {\"registry.rupan.dev\": {\"auth\": auth}}}, handle); handle.close()'",
-      "export REGISTRY_DEST_AUTH_FILE=/tmp/registry-node-auth.json",
-      "mkdir -p artifacts/registry",
-      "python -m scripts.registry inventory --output artifacts/registry/images.inventory.json",
-      "python -m scripts.registry resolve --inventory artifacts/registry/images.inventory.json --output artifacts/registry/images.lock.candidate.json",
-      "python -m scripts.registry plan --lock artifacts/registry/images.lock.candidate.json > artifacts/registry/copy-plan.candidate.json"
-    ],
-    "environment": {
-      "TF_HTTP_USERNAME": "plan",
-      "TF_HTTP_PASSWORD": {
-        "from_secret": "state_plan_password"
-      },
-      "STATE_CA_FILE": {
-        "from_secret": "state_ca_file"
-      },
-      "REGISTRY_NODE_PASSWORD_FILE": {
-        "from_secret": "registry_node_password_file"
-      },
-      "REGISTRY_SOURCE_AUTH_FILE": {
-        "from_secret": "registry_source_auth_file"
-      },
-      "FORGEJO_SOURCE_READ_TOKEN": {
-        "from_secret": "forgejo_source_read_token"
-      }
-    },
-    "file_secrets": [
-      "REGISTRY_NODE_PASSWORD_FILE",
-      "REGISTRY_SOURCE_AUTH_FILE",
-      "STATE_CA_FILE"
-    ],
-    "group": "registry-content",
-    "needs": [],
-    "outputs": [
-      "artifacts/registry/"
-    ],
-    "automatic": false,
-    "mutation": false,
-    "prerequisite": ""
-  },
   "registry-promote-first-party": {
     "commands": [
       "export REGISTRY_SOURCE_AUTH_FILE",
       "python -c 'import base64, json, os; password = open(os.environ[\"REGISTRY_NODE_PASSWORD_FILE\"]).read().strip(); assert password, \"node registry password is empty\"; auth = base64.b64encode(f\"node:{password}\".encode()).decode(); fd = os.open(\"/tmp/registry-node-auth.json\", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); handle = os.fdopen(fd, \"w\"); json.dump({\"auths\": {\"registry.rupan.dev\": {\"auth\": auth}}}, handle); handle.close()'",
       "export REGISTRY_DEST_AUTH_FILE=/tmp/registry-node-auth.json",
-      "python -m scripts.registry promote --lock registry/images.lock.json --exclude apps/nix-agent-site --allow-observed-drift | tee promote-report.json",
+      "python -m scripts.registry promote --lock registry/images.lock.json --allow-observed-drift | tee promote-report.json",
       "bash -c 'just check-registry'",
       "python -m scripts.ci.promote_commit"
     ],
@@ -228,52 +186,6 @@
         "from_secret": "forgejo_source_read_token"
       },
       "CI_AUTO_MERGE_PROMOTION": "first-party"
-    },
-    "file_secrets": [
-      "REGISTRY_NODE_PASSWORD_FILE",
-      "REGISTRY_SOURCE_AUTH_FILE",
-      "STATE_CA_FILE"
-    ],
-    "group": "registry-content",
-    "needs": [],
-    "outputs": [
-      "promote-report.json"
-    ],
-    "automatic": false,
-    "mutation": true,
-    "prerequisite": "",
-    "agent": true
-  },
-  "registry-promote-nix-agent": {
-    "commands": [
-      "export REGISTRY_SOURCE_AUTH_FILE",
-      "python -c 'import base64, json, os; password = open(os.environ[\"REGISTRY_NODE_PASSWORD_FILE\"]).read().strip(); assert password, \"node registry password is empty\"; auth = base64.b64encode(f\"node:{password}\".encode()).decode(); fd = os.open(\"/tmp/registry-node-auth.json\", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600); handle = os.fdopen(fd, \"w\"); json.dump({\"auths\": {\"registry.rupan.dev\": {\"auth\": auth}}}, handle); handle.close()'",
-      "export REGISTRY_DEST_AUTH_FILE=/tmp/registry-node-auth.json",
-      "python -m scripts.registry promote --lock registry/images.lock.json --only apps/nix-agent-site --allow-observed-drift | tee promote-report.json",
-      "bash -c 'just check-registry'",
-      "python -m scripts.ci.promote_commit"
-    ],
-    "environment": {
-      "REGISTRY_NODE_PASSWORD_FILE": {
-        "from_secret": "registry_node_password_file"
-      },
-      "REGISTRY_SOURCE_AUTH_FILE": {
-        "from_secret": "registry_source_auth_file"
-      },
-      "TF_HTTP_USERNAME": "deploy",
-      "TF_HTTP_PASSWORD": {
-        "from_secret": "state_deploy_password"
-      },
-      "STATE_CA_FILE": {
-        "from_secret": "state_ca_file"
-      },
-      "FORGEJO_PUBLISH_TOKEN": {
-        "from_secret": "forgejo_publish_token"
-      },
-      "FORGEJO_SOURCE_READ_TOKEN": {
-        "from_secret": "forgejo_source_read_token"
-      },
-      "CI_AUTO_MERGE_PROMOTION": "nix-agent-site"
     },
     "file_secrets": [
       "REGISTRY_NODE_PASSWORD_FILE",
@@ -324,48 +236,6 @@
     "mutation": false,
     "prerequisite": ""
   },
-  "registry-update-import": {
-    "commands": [
-      "export REGISTRY_DEST_AUTH_FILE=\"$REGISTRY_IMPORTER_AUTH_FILE\"",
-      "export REGISTRY_SOURCE_AUTH_FILE",
-      "python -m scripts.registry copy --lock artifacts/registry/images.lock.candidate.json --kind upstream --report artifacts/registry/update-import-report.json",
-      "python -m scripts.registry verify --lock artifacts/registry/images.lock.candidate.json --kind upstream --report artifacts/registry/update-verify-report.json"
-    ],
-    "environment": {
-      "REGISTRY_IMPORTER_AUTH_FILE": {
-        "from_secret": "registry_importer_auth_file"
-      },
-      "TF_HTTP_USERNAME": "deploy",
-      "TF_HTTP_PASSWORD": {
-        "from_secret": "state_deploy_password"
-      },
-      "STATE_CA_FILE": {
-        "from_secret": "state_ca_file"
-      },
-      "REGISTRY_SOURCE_AUTH_FILE": {
-        "from_secret": "registry_source_auth_file"
-      },
-      "FORGEJO_SOURCE_READ_TOKEN": {
-        "from_secret": "forgejo_source_read_token"
-      }
-    },
-    "file_secrets": [
-      "REGISTRY_IMPORTER_AUTH_FILE",
-      "REGISTRY_SOURCE_AUTH_FILE",
-      "STATE_CA_FILE"
-    ],
-    "group": "registry-content",
-    "needs": [
-      "registry-resolve"
-    ],
-    "outputs": [
-      "artifacts/registry/"
-    ],
-    "automatic": false,
-    "mutation": true,
-    "prerequisite": "",
-    "agent": true
-  },
   "registry-lock-import": {
     "commands": [
       "export REGISTRY_DEST_AUTH_FILE=\"$REGISTRY_IMPORTER_AUTH_FILE\"",
@@ -404,104 +274,6 @@
     "mutation": true,
     "prerequisite": "",
     "agent": true
-  },
-  "provision-jarvis-publisher": {
-    "commands": [
-      "export PATH=\"/run/current-system/sw/bin:$PATH\"",
-      "mkdir -p ~/.ssh",
-      "cp \"$SSH_DEPLOY_KEY\" ~/.ssh/id_ed25519",
-      "chmod 600 ~/.ssh/id_ed25519",
-      "cp \"$HOSTS_KNOWN\" ~/.ssh/known_hosts",
-      "chmod 600 ~/.ssh/known_hosts",
-      "export SSH_OPTS=\"-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes\"",
-      "export KH_OPTS=\"-o UserKnownHostsFile=$HOME/.ssh/known_hosts\"",
-      "export NIX_SSHOPTS=\"$SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes\"",
-      "python -m unittest tests.test_registry_jarvis_publisher",
-      "just check-registry",
-      "python -m scripts.registry.provision_jarvis"
-    ],
-    "environment": {
-      "HOSTS_KNOWN": {
-        "from_secret": "hosts_known"
-      },
-      "SSH_DEPLOY_KEY": {
-        "from_secret": "fleet_deploy_ssh_key"
-      },
-      "TF_HTTP_USERNAME": "deploy",
-      "TF_HTTP_PASSWORD": {
-        "from_secret": "state_deploy_password"
-      },
-      "STATE_CA_FILE": {
-        "from_secret": "state_ca_file"
-      },
-      "REGISTRY_JARVIS_PUBLISHER_AUTH_FILE": {
-        "from_secret": "registry_jarvis_publisher_auth_file"
-      },
-      "FORGEJO_SOURCE_READ_TOKEN": {
-        "from_secret": "forgejo_source_read_token"
-      }
-    },
-    "file_secrets": [
-      "HOSTS_KNOWN",
-      "REGISTRY_JARVIS_PUBLISHER_AUTH_FILE",
-      "SSH_DEPLOY_KEY",
-      "STATE_CA_FILE"
-    ],
-    "group": "registry-platform",
-    "needs": [],
-    "outputs": [],
-    "automatic": false,
-    "mutation": true,
-    "prerequisite": ""
-  },
-  "provision-pod-agent-publisher": {
-    "commands": [
-      "export PATH=\"/run/current-system/sw/bin:$PATH\"",
-      "mkdir -p ~/.ssh",
-      "cp \"$SSH_DEPLOY_KEY\" ~/.ssh/id_ed25519",
-      "chmod 600 ~/.ssh/id_ed25519",
-      "cp \"$HOSTS_KNOWN\" ~/.ssh/known_hosts",
-      "chmod 600 ~/.ssh/known_hosts",
-      "export SSH_OPTS=\"-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes\"",
-      "export KH_OPTS=\"-o UserKnownHostsFile=$HOME/.ssh/known_hosts\"",
-      "export NIX_SSHOPTS=\"$SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes\"",
-      "python -m unittest tests.test_registry_pod_agent_publisher",
-      "just check-registry",
-      "python -m scripts.registry.provision_pod_agent"
-    ],
-    "environment": {
-      "HOSTS_KNOWN": {
-        "from_secret": "hosts_known"
-      },
-      "SSH_DEPLOY_KEY": {
-        "from_secret": "fleet_deploy_ssh_key"
-      },
-      "TF_HTTP_USERNAME": "deploy",
-      "TF_HTTP_PASSWORD": {
-        "from_secret": "state_deploy_password"
-      },
-      "STATE_CA_FILE": {
-        "from_secret": "state_ca_file"
-      },
-      "REGISTRY_POD_AGENT_PUBLISHER_AUTH_FILE": {
-        "from_secret": "registry_pod_agent_publisher_auth_file"
-      },
-      "FORGEJO_SOURCE_READ_TOKEN": {
-        "from_secret": "forgejo_source_read_token"
-      }
-    },
-    "file_secrets": [
-      "HOSTS_KNOWN",
-      "REGISTRY_POD_AGENT_PUBLISHER_AUTH_FILE",
-      "SSH_DEPLOY_KEY",
-      "STATE_CA_FILE"
-    ],
-    "group": "registry-platform",
-    "needs": [],
-    "outputs": [],
-    "automatic": false,
-    "mutation": true,
-    "prerequisite": ""
   },
   "deploy-registry-platform": {
     "commands": [
@@ -650,54 +422,6 @@
     "prerequisite": "",
     "agent": true
   },
-  "deploy-registry-dns": {
-    "commands": [
-      "export PATH=\"/run/current-system/sw/bin:$PATH\"",
-      "mkdir -p ~/.ssh",
-      "cp \"$SSH_DEPLOY_KEY\" ~/.ssh/id_ed25519",
-      "chmod 600 ~/.ssh/id_ed25519",
-      "cp \"$HOSTS_KNOWN\" ~/.ssh/known_hosts",
-      "chmod 600 ~/.ssh/known_hosts",
-      "export SSH_OPTS=\"-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes\"",
-      "export KH_OPTS=\"-o UserKnownHostsFile=$HOME/.ssh/known_hosts\"",
-      "export NIX_SSHOPTS=\"$SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes\"",
-      "nixos-rebuild --flake ./flake#adguard-netbird-01 --use-remote-sudo switch --target-host rupan@10.0.30.10 --build-host rupan@10.0.30.10",
-      "test \"$(getent ahostsv4 registry.rupan.dev | awk 'NR == 1 { print $1 }')\" = 10.0.30.20",
-      "test \"$(curl --silent --show-error --output /dev/null --write-out '%{http_code}' https://registry.rupan.dev/v2/)\" = 401"
-    ],
-    "environment": {
-      "HOSTS_KNOWN": {
-        "from_secret": "hosts_known"
-      },
-      "SSH_DEPLOY_KEY": {
-        "from_secret": "fleet_deploy_ssh_key"
-      },
-      "TF_HTTP_USERNAME": "deploy",
-      "TF_HTTP_PASSWORD": {
-        "from_secret": "state_deploy_password"
-      },
-      "STATE_CA_FILE": {
-        "from_secret": "state_ca_file"
-      },
-      "FORGEJO_SOURCE_READ_TOKEN": {
-        "from_secret": "forgejo_source_read_token"
-      }
-    },
-    "file_secrets": [
-      "HOSTS_KNOWN",
-      "SSH_DEPLOY_KEY",
-      "STATE_CA_FILE"
-    ],
-    "group": "registry-dns",
-    "needs": [
-      "deploy-registry-platform"
-    ],
-    "outputs": [],
-    "automatic": false,
-    "mutation": true,
-    "prerequisite": "",
-    "agent": true
-  },
   "offsite-backup-start": {
     "commands": [
       "export PATH=\"/run/current-system/sw/bin:$PATH\"",
@@ -780,51 +504,6 @@
       "STATE_CA_FILE"
     ],
     "group": "home-pc-01",
-    "needs": [],
-    "outputs": [],
-    "automatic": false,
-    "mutation": true,
-    "prerequisite": "",
-    "agent": true
-  },
-  "deploy-zigbee-gateway": {
-    "commands": [
-      "export PATH=\"/run/current-system/sw/bin:$PATH\"",
-      "mkdir -p ~/.ssh",
-      "cp \"$SSH_DEPLOY_KEY\" ~/.ssh/id_ed25519",
-      "chmod 600 ~/.ssh/id_ed25519",
-      "cp \"$HOSTS_KNOWN\" ~/.ssh/known_hosts",
-      "chmod 600 ~/.ssh/known_hosts",
-      "export SSH_OPTS=\"-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes\"",
-      "export KH_OPTS=\"-o UserKnownHostsFile=$HOME/.ssh/known_hosts\"",
-      "export NIX_SSHOPTS=\"$SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes\"",
-      "nixos-rebuild --flake ./flake#adguard-netbird-01 --use-remote-sudo switch --target-host rupan@10.0.30.10 --build-host rupan@10.0.30.10",
-      "ssh $SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes rupan@10.0.30.10 'sudo test -e /dev/serial/by-id/usb-SONOFF_SONOFF_Dongle_Lite_MG21_048030cb64a2ef11b809926661ce3355-if00-port0; sudo systemctl is-active mosquitto zigbee2mqtt roku-bridge ledfx-roku-bridge'"
-    ],
-    "environment": {
-      "HOSTS_KNOWN": {
-        "from_secret": "hosts_known"
-      },
-      "SSH_DEPLOY_KEY": {
-        "from_secret": "fleet_deploy_ssh_key"
-      },
-      "TF_HTTP_USERNAME": "deploy",
-      "TF_HTTP_PASSWORD": {
-        "from_secret": "state_deploy_password"
-      },
-      "STATE_CA_FILE": {
-        "from_secret": "state_ca_file"
-      },
-      "FORGEJO_SOURCE_READ_TOKEN": {
-        "from_secret": "forgejo_source_read_token"
-      }
-    },
-    "file_secrets": [
-      "HOSTS_KNOWN",
-      "SSH_DEPLOY_KEY",
-      "STATE_CA_FILE"
-    ],
-    "group": "zigbee-gateway",
     "needs": [],
     "outputs": [],
     "automatic": false,
@@ -1583,61 +1262,6 @@
     "mutation": false,
     "prerequisite": ""
   },
-  "deploy-fleet-dry-run": {
-    "commands": [
-      "export PATH=\"/run/current-system/sw/bin:$PATH\"",
-      "mkdir -p ~/.ssh ~/.kube",
-      "cp \"$SSH_DEPLOY_KEY\" ~/.ssh/id_ed25519",
-      "chmod 600 ~/.ssh/id_ed25519",
-      "cp \"$HOSTS_KNOWN\" ~/.ssh/known_hosts",
-      "chmod 600 ~/.ssh/known_hosts",
-      "export SSH_OPTS=\"-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes\"",
-      "export KH_OPTS=\"-o UserKnownHostsFile=$HOME/.ssh/known_hosts\"",
-      "export NIX_SSHOPTS=\"$SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes\"",
-      "ssh $SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes rupan@10.0.30.11 'sudo cat /etc/rancher/k3s/k3s.yaml' | sed 's/127.0.0.1/10.0.30.11/' > ~/.kube/config",
-      "chmod 600 ~/.kube/config",
-      "export KUBECONFIG=\"$HOME/.kube/config\"",
-      "export PATH=\"/run/current-system/sw/bin:$PATH\"",
-      "export SSH_OPTS=\"-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes\"",
-      "export KH_OPTS=\"-o UserKnownHostsFile=$HOME/.ssh/known_hosts\"",
-      "export NIX_SSHOPTS=\"$SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes\"",
-      "export KUBECONFIG=\"$HOME/.kube/config\"",
-      "just deployment-report --output-dir artifacts/deployment-report/deploy-fleet-dry-run/before",
-      "just deploy-fleet --dry-run",
-      "just deployment-report --output-dir artifacts/deployment-report/deploy-fleet-dry-run/after"
-    ],
-    "environment": {
-      "HOSTS_KNOWN": {
-        "from_secret": "hosts_known"
-      },
-      "SSH_DEPLOY_KEY": {
-        "from_secret": "fleet_deploy_ssh_key"
-      },
-      "TF_HTTP_USERNAME": "plan",
-      "TF_HTTP_PASSWORD": {
-        "from_secret": "state_plan_password"
-      },
-      "STATE_CA_FILE": {
-        "from_secret": "state_ca_file"
-      },
-      "FORGEJO_SOURCE_READ_TOKEN": {
-        "from_secret": "forgejo_source_read_token"
-      }
-    },
-    "file_secrets": [
-      "HOSTS_KNOWN",
-      "SSH_DEPLOY_KEY",
-      "STATE_CA_FILE"
-    ],
-    "group": "homelab-fleet-deploy",
-    "needs": [],
-    "outputs": [
-      "artifacts/deployment-report/deploy-fleet-dry-run/"
-    ],
-    "automatic": false,
-    "mutation": false,
-    "prerequisite": ""
-  },
   "deploy-fleet": {
     "commands": [
       "export PATH=\"/run/current-system/sw/bin:$PATH\"",
@@ -1981,90 +1605,6 @@
     "prerequisite": "",
     "agent": true
   },
-  "deploy-home-assistant-matrix-dashboard-dry-run": {
-    "commands": [
-      "export PATH=\"/run/current-system/sw/bin:$PATH\"",
-      "export KUBECONFIG=\"$(mktemp \"${TMPDIR:-/tmp}/ha-deployer-kubeconfig.XXXXXX\")\"",
-      "trap 'rm -f \"$KUBECONFIG\"' EXIT",
-      "python -m scripts.ci.kube_credentials fetch --key-file \"$HA_ISSUER_SSH_KEY\" --known-hosts \"$HOSTS_KNOWN\" --output \"$KUBECONFIG\"",
-      "if [ -z \"${HASS_TOKEN:-}\" ]; then\n  token_b64=$(kubectl get secret -n home-assistant home-assistant-token \\\n    -o jsonpath='{.data.token}' 2>/dev/null || true)\n  export HASS_TOKEN=$(echo \"$token_b64\" | base64 -d 2>/dev/null || true)\nfi",
-      "if [ -z \"${HASS_TOKEN:-}\" ]; then echo 'ERROR: HASS_TOKEN is empty and cluster secret home-assistant/home-assistant-token is missing or unreadable. Provision it once with: kubectl create secret -n home-assistant generic home-assistant-token --from-literal=token=<HA long-lived access token>' >&2; exit 1; fi",
-      "python -m scripts.home_assistant plan --instance homelab-01 --select dashboard/bedroom-lights --json"
-    ],
-    "environment": {
-      "TF_HTTP_USERNAME": "plan",
-      "TF_HTTP_PASSWORD": {
-        "from_secret": "state_plan_password"
-      },
-      "STATE_CA_FILE": {
-        "from_secret": "state_ca_file"
-      },
-      "FORGEJO_SOURCE_READ_TOKEN": {
-        "from_secret": "forgejo_source_read_token"
-      },
-      "HA_ISSUER_SSH_KEY": {
-        "from_secret": "ha_issuer_ssh_key"
-      },
-      "HOSTS_KNOWN": {
-        "from_secret": "hosts_known"
-      }
-    },
-    "file_secrets": [
-      "STATE_CA_FILE",
-      "HA_ISSUER_SSH_KEY",
-      "HOSTS_KNOWN"
-    ],
-    "group": "home-assistant-homelab-01",
-    "needs": [],
-    "outputs": [],
-    "automatic": false,
-    "mutation": false,
-    "prerequisite": ""
-  },
-  "deploy-home-assistant-matrix-dashboard": {
-    "commands": [
-      "export PATH=\"/run/current-system/sw/bin:$PATH\"",
-      "export KUBECONFIG=\"$(mktemp \"${TMPDIR:-/tmp}/ha-deployer-kubeconfig.XXXXXX\")\"",
-      "trap 'rm -f \"$KUBECONFIG\"' EXIT",
-      "python -m scripts.ci.kube_credentials fetch --key-file \"$HA_ISSUER_SSH_KEY\" --known-hosts \"$HOSTS_KNOWN\" --output \"$KUBECONFIG\"",
-      "if [ -z \"${HASS_TOKEN:-}\" ]; then\n  token_b64=$(kubectl get secret -n home-assistant home-assistant-token \\\n    -o jsonpath='{.data.token}' 2>/dev/null || true)\n  export HASS_TOKEN=$(echo \"$token_b64\" | base64 -d 2>/dev/null || true)\nfi",
-      "if [ -z \"${HASS_TOKEN:-}\" ]; then echo 'ERROR: HASS_TOKEN is empty and cluster secret home-assistant/home-assistant-token is missing or unreadable. Provision it once with: kubectl create secret -n home-assistant generic home-assistant-token --from-literal=token=<HA long-lived access token>' >&2; exit 1; fi",
-      "python -m scripts.home_assistant plan --instance homelab-01 --select dashboard/bedroom-lights --json > plan.json; rc=$?; cat plan.json; test $rc -eq 0",
-      "plan_file=$(python3 -c 'import json; print(json.load(open(\"plan.json\"))[\"plan_file\"])')",
-      "python -m scripts.home_assistant apply --instance homelab-01 --plan-file \"$plan_file\" --yes",
-      "python -m scripts.home_assistant diff --instance homelab-01 --select dashboard/bedroom-lights"
-    ],
-    "environment": {
-      "TF_HTTP_USERNAME": "deploy",
-      "TF_HTTP_PASSWORD": {
-        "from_secret": "state_deploy_password"
-      },
-      "STATE_CA_FILE": {
-        "from_secret": "state_ca_file"
-      },
-      "FORGEJO_SOURCE_READ_TOKEN": {
-        "from_secret": "forgejo_source_read_token"
-      },
-      "HA_ISSUER_SSH_KEY": {
-        "from_secret": "ha_issuer_ssh_key"
-      },
-      "HOSTS_KNOWN": {
-        "from_secret": "hosts_known"
-      }
-    },
-    "file_secrets": [
-      "STATE_CA_FILE",
-      "HA_ISSUER_SSH_KEY",
-      "HOSTS_KNOWN"
-    ],
-    "group": "home-assistant-homelab-01",
-    "needs": [],
-    "outputs": [],
-    "automatic": false,
-    "mutation": true,
-    "prerequisite": "deploy-home-assistant-matrix-dashboard-dry-run",
-    "agent": true
-  },
   "sync-to-github": {
     "commands": [
       "python -m scripts.ci.run mirror -- bash scripts/ci/mirror.sh"
@@ -2152,55 +1692,6 @@
     "outputs": [],
     "automatic": false,
     "mutation": false,
-    "prerequisite": ""
-  },
-  "provision-darkbit-publisher": {
-    "commands": [
-      "export PATH=\"/run/current-system/sw/bin:$PATH\"",
-      "mkdir -p ~/.ssh",
-      "cp \"$SSH_DEPLOY_KEY\" ~/.ssh/id_ed25519",
-      "chmod 600 ~/.ssh/id_ed25519",
-      "cp \"$HOSTS_KNOWN\" ~/.ssh/known_hosts",
-      "chmod 600 ~/.ssh/known_hosts",
-      "export SSH_OPTS=\"-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes\"",
-      "export KH_OPTS=\"-o UserKnownHostsFile=$HOME/.ssh/known_hosts\"",
-      "export NIX_SSHOPTS=\"$SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes\"",
-      "python -m unittest tests.test_registry_darkbit_publisher",
-      "just check-registry",
-      "python -m scripts.registry.provision_darkbit"
-    ],
-    "environment": {
-      "HOSTS_KNOWN": {
-        "from_secret": "hosts_known"
-      },
-      "SSH_DEPLOY_KEY": {
-        "from_secret": "fleet_deploy_ssh_key"
-      },
-      "TF_HTTP_USERNAME": "deploy",
-      "TF_HTTP_PASSWORD": {
-        "from_secret": "state_deploy_password"
-      },
-      "STATE_CA_FILE": {
-        "from_secret": "state_ca_file"
-      },
-      "FORGEJO_SOURCE_READ_TOKEN": {
-        "from_secret": "forgejo_source_read_token"
-      },
-      "REGISTRY_DARKBIT_PUBLISHER_AUTH_FILE": {
-        "from_secret": "registry_darkbit_publisher_auth_file"
-      }
-    },
-    "file_secrets": [
-      "HOSTS_KNOWN",
-      "REGISTRY_DARKBIT_PUBLISHER_AUTH_FILE",
-      "SSH_DEPLOY_KEY",
-      "STATE_CA_FILE"
-    ],
-    "group": "registry-platform",
-    "needs": [],
-    "outputs": [],
-    "automatic": false,
-    "mutation": true,
     "prerequisite": ""
   },
   "nixos-publish": {
@@ -2580,56 +2071,6 @@
     "mutation": true,
     "prerequisite": "",
     "agent": true
-  },
-  "deploy-ci-host-dry-run": {
-    "commands": [
-      "export PATH=\"/run/current-system/sw/bin:$PATH\"",
-      "mkdir -p ~/.ssh ~/.kube",
-      "cp \"$SSH_DEPLOY_KEY\" ~/.ssh/id_ed25519",
-      "chmod 600 ~/.ssh/id_ed25519",
-      "cp \"$HOSTS_KNOWN\" ~/.ssh/known_hosts",
-      "chmod 600 ~/.ssh/known_hosts",
-      "export SSH_OPTS=\"-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes\"",
-      "export KH_OPTS=\"-o UserKnownHostsFile=$HOME/.ssh/known_hosts\"",
-      "export NIX_SSHOPTS=\"$SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes\"",
-      "ssh $SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes rupan@10.0.30.11 'sudo cat /etc/rancher/k3s/k3s.yaml' | sed 's/127.0.0.1/10.0.30.11/' > ~/.kube/config",
-      "chmod 600 ~/.kube/config",
-      "export KUBECONFIG=\"$HOME/.kube/config\"",
-      "just deployment-report --target homelab-04 --output-dir artifacts/deployment-report/deploy-ci-host-dry-run/before",
-      "just deploy-fleet --dry-run --target homelab-04",
-      "just deployment-report --target homelab-04 --output-dir artifacts/deployment-report/deploy-ci-host-dry-run/after"
-    ],
-    "environment": {
-      "HOSTS_KNOWN": {
-        "from_secret": "hosts_known"
-      },
-      "SSH_DEPLOY_KEY": {
-        "from_secret": "fleet_deploy_ssh_key"
-      },
-      "TF_HTTP_USERNAME": "plan",
-      "TF_HTTP_PASSWORD": {
-        "from_secret": "state_plan_password"
-      },
-      "STATE_CA_FILE": {
-        "from_secret": "state_ca_file"
-      },
-      "FORGEJO_SOURCE_READ_TOKEN": {
-        "from_secret": "forgejo_source_read_token"
-      }
-    },
-    "file_secrets": [
-      "HOSTS_KNOWN",
-      "SSH_DEPLOY_KEY",
-      "STATE_CA_FILE"
-    ],
-    "group": "homelab-fleet-deploy",
-    "needs": [],
-    "outputs": [
-      "artifacts/deployment-report/deploy-ci-host-dry-run/"
-    ],
-    "automatic": false,
-    "mutation": false,
-    "prerequisite": ""
   },
   "deploy-ci-host": {
     "commands": [
@@ -3279,43 +2720,6 @@
     "automatic": false,
     "mutation": false,
     "prerequisite": ""
-  },
-  "orchestrator-publish": {
-    "commands": [
-      "nix develop ./flake#ops -c python -m scripts.ci.orchestrator_release coordinate"
-    ],
-    "environment": {
-      "TF_HTTP_USERNAME": "deploy",
-      "TF_HTTP_PASSWORD": {
-        "from_secret": "state_deploy_password"
-      },
-      "STATE_CA_FILE": {
-        "from_secret": "state_ca_file"
-      },
-      "FORGEJO_SOURCE_READ_TOKEN": {
-        "from_secret": "forgejo_source_read_token"
-      },
-      "REGISTRY_ORCHESTRATOR_PUBLISHER_AUTH_FILE": {
-        "from_secret": "registry_orchestrator_publisher_auth_file"
-      },
-      "REGISTRY_ORCHESTRATOR_WORKER_PUBLISHER_AUTH_FILE": {
-        "from_secret": "registry_orchestrator_worker_publisher_auth_file"
-      }
-    },
-    "file_secrets": [
-      "REGISTRY_ORCHESTRATOR_PUBLISHER_AUTH_FILE",
-      "REGISTRY_ORCHESTRATOR_WORKER_PUBLISHER_AUTH_FILE",
-      "STATE_CA_FILE"
-    ],
-    "group": "registry-platform",
-    "needs": [],
-    "outputs": [
-      "artifacts/orchestrator-release/"
-    ],
-    "automatic": false,
-    "mutation": true,
-    "prerequisite": "",
-    "agent": true
   },
   "registry-advance": {
     "commands": [

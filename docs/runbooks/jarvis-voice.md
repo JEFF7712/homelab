@@ -101,10 +101,8 @@ using the production NVIDIA runtime must pass before final release tagging.
 Promotion remains a separate protected GitOps PR. Follow
 `services/voice-supply/README.md` for the retained inputs and offline build recipe.
 Publish only with the `publisher-jarvis-nemotron` identity. The protected file variable
-`REGISTRY_JARVIS_PUBLISHER_AUTH_FILE` supplies that identity; the manual
-`provision_jarvis_publisher` CI job provisions its initial policy and credential.
-It compares existing policy before mutation and retains protected rollback
-files on the NAS. Keep `REGISTRY_HTPASSWD_FILE` synchronized after provisioning.
+`REGISTRY_JARVIS_PUBLISHER_AUTH_FILE` supplies that identity; rotate it
+with `just registry-provision-publisher`. Keep `REGISTRY_HTPASSWD_FILE` synchronized after provisioning.
 
 The accepted 2026-10-14 release is `0.0.1001700`, digest
 `sha256:1133a10e4cea066a025633fd419b76390fef4d0d9bfc685c37c17a1b98208f8d`,

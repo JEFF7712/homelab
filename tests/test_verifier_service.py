@@ -500,7 +500,7 @@ class AuthorityBoundaryTest(unittest.TestCase):
             "hooks/pre-tool-use",
             "CODEOWNERS",
             "AGENTS.md",
-            "scripts/projectctl/authorization.py",
+            "scripts/agent/access.py",
             "opnsense_reconciler/agent_acl.py",
         ):
             with self.subTest(path=path):

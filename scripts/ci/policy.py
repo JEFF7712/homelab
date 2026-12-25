@@ -78,7 +78,6 @@ VALIDATION_COMMAND = (
     'rc=0; wait "$f" || rc=1; wait "$c" || rc=1; '
     "python -m scripts.ci.timings_report || true; exit $rc'"
 )
-START_TIME = int(time.time())
 GRANTS_URL = "http://127.0.0.1:8020/api/grants"
 REPOSITORY_URL = "https://git.rupan.dev/JEFF7712/homelab.git"
 # A branch touching more paths than this almost certainly needs the full
@@ -167,87 +166,18 @@ def api(url: str, token: str) -> Any:
         return json.load(response)
 
 
-def find_reusable_validation(
-    request: dict[str, Any],
-    catalog: dict[str, Any],
-    api_token: str = "",
-    now: int | None = None,
-    pipelines: list[dict[str, Any]] | None = None,
-    pr_getter: Any | None = None,
-    policy_start_time: int = 0,
-) -> dict[str, Any] | None:
-    pipeline = request.get("pipeline", {})
-    if pipeline.get("event") != "pull_request":
-        return None
-    if pipeline.get("from_fork"):
-        return None
-    commit = pipeline.get("commit")
-    if not commit or len(commit) != 40:
-        return None
+def no_pipeline() -> dict[str, Any]:
+    """A configuration for an event that needs no work.
 
-    ref = pipeline.get("ref", "")
-    match = re.match(r"refs/pull/(\d+)/head", ref)
-    if not match:
-        return None
-    pr_number = match.group(1)
-
-    try:
-        if pr_getter is not None:
-            pr_data = pr_getter(pr_number)
-        else:
-            credentials = request.get("netrc", {})
-            if not credentials.get("password"):
-                return None
-            pr_data = api(
-                f"https://git.rupan.dev/api/v1/repos/JEFF7712/homelab/pulls/{pr_number}",
-                credentials["password"],
-            )
-        if pr_data.get("state") != "open":
-            return None
-        if pr_data.get("base", {}).get("ref") != "main":
-            return None
-        if pr_data.get("head", {}).get("sha") != commit:
-            return None
-    except Exception:
-        return None
-
-    now_ts = now if now is not None else int(time.time())
-    if pipelines is None:
-        if not api_token:
-            return None
-        try:
-            pipelines = api(
-                "http://127.0.0.1:8000/api/repos/1/pipelines?per_page=50",
-                api_token,
-            )
-        except Exception:
-            return None
-
-    if pipelines is None:
-        return None
-
-    for candidate in pipelines:
-        if candidate.get("commit") != commit:
-            continue
-        if candidate.get("id") == pipeline.get("id"):
-            continue
-        if candidate.get("from_fork"):
-            continue
-        if candidate.get("event") not in {"push", "pull_request", "manual"}:
-            continue
-        created = candidate.get("created", 0)
-        if policy_start_time and created < policy_start_time:
-            continue
-        status = candidate.get("status")
-        if status == "success":
-            finished = candidate.get("finished", 0)
-            if now_ts - finished <= 86400:
-                return candidate
-        elif status in {"pending", "running"}:
-            if now_ts - created <= 7200:
-                return candidate
-
-    return None
+    Woodpecker deletes a pipeline whose workflows are all filtered out before
+    it takes a slot. This one runs only for a tag, and is returned for others.
+    """
+    workflow = {
+        "when": [{"event": "tag"}],
+        "steps": [{"name": "no-pipeline", "image": IMAGE, "commands": ["true"]}],
+    }
+    data = yaml.safe_dump(workflow, sort_keys=False)
+    return {"configs": [{"name": "no-pipeline.yaml", "data": data}]}
 
 
 # Scheduled operations by Woodpecker cron name, from config/ci/schedules.json.
@@ -418,6 +348,84 @@ def defers_to_branch_push(pipeline: dict[str, Any], pull: dict[str, Any]) -> boo
 REGISTRY_LOCK_PATHS = frozenset(
     {"registry/images.inventory.json", "registry/images.lock.json"}
 )
+
+
+# The schedule (config/ci/schedules.json) that promotes published application
+# images. It runs hourly as a fallback and at once when a release succeeds.
+RELEASE_SCHEDULE = "release"
+RELEASE_POLL_SECONDS = 5
+RELEASE_WAIT_SECONDS = 3600
+RELEASE_LOCK = threading.Lock()
+
+
+def releases(result: dict[str, Any]) -> bool:
+    return any(c["name"] == "application-release.yaml" for c in result["configs"])
+
+
+def promote_after_release(
+    repository: int,
+    number: int,
+    call: Callable[[str, str], Any],
+    sleep: Callable[[float], None] = time.sleep,
+) -> bool:
+    """Start the release schedule once an application's release pipeline passes.
+
+    Best effort: the policy forgets it on a restart, and the schedule's own
+    hourly run then promotes the image. One release waits for the promotion
+    another one started, which may have listed the registry too early for it.
+    """
+    active = {"created", "pending", "running"}
+    status = ""
+    for _ in range(RELEASE_WAIT_SECONDS // RELEASE_POLL_SECONDS):
+        sleep(RELEASE_POLL_SECONDS)
+        status = call("GET", f"/repos/{repository}/pipelines/{number}")["status"]
+        if status not in active:
+            break
+    if status != "success":
+        return False
+    with RELEASE_LOCK:
+        for _ in range(RELEASE_WAIT_SECONDS // RELEASE_POLL_SECONDS):
+            if not any(
+                item.get("sender") == RELEASE_SCHEDULE and item.get("status") in active
+                for item in call("GET", "/repos/1/pipelines?event=cron&perPage=50")
+            ):
+                break
+            sleep(RELEASE_POLL_SECONDS)
+        cron = next(
+            item["id"]
+            for item in call("GET", "/repos/1/cron")
+            if item["name"] == RELEASE_SCHEDULE
+        )
+        call("POST", f"/repos/1/cron/{cron}")
+    return True
+
+
+def watch_release(request: dict[str, Any]) -> None:
+    repository = request["repo"]["id"]
+    number = int(request["pipeline"]["number"])
+    token = os.environ.get("POLICY_API_TOKEN", "")
+
+    def call(method: str, path: str) -> Any:
+        query = urllib.request.Request(
+            "http://127.0.0.1:8000/api" + path,
+            method=method,
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        with urllib.request.urlopen(query, timeout=10) as response:
+            return json.load(response)
+
+    def watch() -> None:
+        name = f"release {repository}/{number}"
+        try:
+            started = promote_after_release(repository, number, call)
+        except Exception as error:
+            # The exception type and HTTP status only, never a response body.
+            code = getattr(error, "code", "")
+            print(f"{name}: not promoted: {type(error).__name__} {code}", flush=True)
+            return
+        print(f"{name}: {'promoting' if started else 'did not pass'}", flush=True)
+
+    threading.Thread(target=watch, daemon=True).start()
 
 
 def push_changed_files(
@@ -649,7 +657,7 @@ def configuration(
     parent: dict[str, Any] | None = None,
     current: str = "",
     now: int | None = None,
-    reusable: dict[str, Any] | None = None,
+    deferred: bool = False,
     merge_base: str = "",
     changed_files: tuple[str, ...] | None = None,
     schedule_overlap: bool = False,
@@ -684,28 +692,8 @@ def configuration(
         "cron",
     }:
         raise ValueError("Unsupported event")
-    if event in {"pull_request_closed", "pull_request_metadata"}:
-        return {
-            "configs": [
-                {
-                    "name": "pr-lifecycle.yaml",
-                    "data": yaml.safe_dump(
-                        {
-                            "when": [{"event": event}],
-                            "labels": {"tier": "sandbox", "type": "docker"},
-                            "steps": [
-                                {
-                                    "name": "pr-lifecycle",
-                                    "image": IMAGE,
-                                    "commands": ["true"],
-                                }
-                            ],
-                        },
-                        sort_keys=False,
-                    ),
-                }
-            ],
-        }
+    if event in {"pull_request_closed", "pull_request_metadata"} or deferred:
+        return no_pipeline()
     main = pipeline.get("ref") == "refs/heads/main" and not pipeline.get("from_fork")
     if main and event == "push" and current and current != pipeline.get("commit"):
         # Woodpecker cancels every other running push pipeline on main when
@@ -767,25 +755,6 @@ def configuration(
         add(target, workflow)
 
     if event != "deployment":
-        if reusable is not None and event == "pull_request":
-            add(
-                "pr-validation-reused",
-                {
-                    "when": [{"event": "pull_request"}],
-                    "labels": {"tier": "sandbox", "type": "docker"},
-                    "steps": [
-                        {
-                            "name": "pr-validation-reused",
-                            "image": IMAGE,
-                            "commands": [
-                                f"echo 'Reusing validation from pipeline #{reusable.get('number', 'unknown')}'"
-                            ],
-                        }
-                    ],
-                },
-            )
-            return {"configs": configs}
-
         if event == "cron" and schedule_overlap:
             commands = (
                 [
@@ -1149,7 +1118,7 @@ def resolve_configuration(
             f"http://127.0.0.1:8000/api/repos/1/pipelines/{number}",
             os.environ["POLICY_API_TOKEN"],
         )
-    reusable = None
+    deferred = False
     merge_base = ""
     changed_files = None
     schedule_overlap = False
@@ -1257,33 +1226,24 @@ def resolve_configuration(
                 changes, request["pipeline"].get("deploy_to", ""), operations, routes
             )
     if request["pipeline"].get("event") == "pull_request":
-        reusable = find_reusable_validation(
-            request,
-            catalog=operations,
-            api_token=os.environ.get("POLICY_API_TOKEN", ""),
-            now=int(time.time()),
-            policy_start_time=START_TIME,
-        )
-        if reusable is None:
-            ref = request["pipeline"].get("ref", "")
-            match = re.match(r"refs/pull/(\d+)/head", ref)
-            if match and request.get("netrc", {}).get("password"):
-                try:
-                    pr_info = api(
-                        f"https://git.rupan.dev/api/v1/repos/JEFF7712/homelab/pulls/{match.group(1)}",
-                        request["netrc"]["password"],
-                    )
-                    merge_base = pr_info.get("merge_base", "")
-                    if defers_to_branch_push(request["pipeline"], pr_info):
-                        reusable = {"number": "the branch push"}
-                except Exception:
-                    pass
+        ref = request["pipeline"].get("ref", "")
+        match = re.match(r"refs/pull/(\d+)/head", ref)
+        if match and request.get("netrc", {}).get("password"):
+            try:
+                pr_info = api(
+                    f"https://git.rupan.dev/api/v1/repos/JEFF7712/homelab/pulls/{match.group(1)}",
+                    request["netrc"]["password"],
+                )
+                merge_base = pr_info.get("merge_base", "")
+                deferred = defers_to_branch_push(request["pipeline"], pr_info)
+            except Exception:
+                pass
     return configuration(
         request,
         operations,
         parent,
         current,
-        reusable=reusable,
+        deferred=deferred,
         merge_base=merge_base,
         changed_files=changed_files,
         schedule_overlap=schedule_overlap,
@@ -1348,6 +1308,8 @@ def main() -> None:
                     mirror,
                     authority_baseline,
                 )
+                if releases(result):
+                    watch_release(request)
             except HumanApprovalRequired as error:
                 self.send_error(403, f"{APPROVAL_REQUIRED}: {error}")
                 return

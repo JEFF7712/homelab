@@ -147,7 +147,7 @@ class ScopeTest(unittest.TestCase):
 
     def test_repository_namespace_scans_join_gitops_changes(self) -> None:
         self.assertIn(
-            "tests.test_orchestrator_manifests",
+            "tests.test_pod_security",
             reading_tests(ROOT)("gitops/karakeep/app.yaml"),
         )
 

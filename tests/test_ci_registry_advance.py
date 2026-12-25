@@ -907,7 +907,7 @@ class HeldChangeTest(unittest.TestCase):
 
 
 class BaseImageTest(unittest.TestCase):
-    """Producer base images mirror without a workload; projectctl's CI steps adopt."""
+    """Producer base images mirror without a workload; development CI steps adopt."""
 
     def test_a_base_images_bump_is_read(self) -> None:
         diff = (
@@ -938,7 +938,7 @@ class BaseImageTest(unittest.TestCase):
             "no workload references the old mirror",
         )
 
-    def test_projectctl_step_images_are_adopted(self) -> None:
+    def test_development_step_images_are_adopted(self) -> None:
         contracts = (
             f'{{"node-build-v1": {{"image": "registry.rupan.dev/{NODE}@{OLD}"' + "}}"
         )
