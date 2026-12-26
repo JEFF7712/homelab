@@ -12,10 +12,11 @@ ROOT = Path(__file__).resolve().parents[1]
 class NasActivationTest(unittest.TestCase):
     """Check that NixOS switches preserve NAS service availability."""
 
-    def evaluate(self) -> dict[str, object]:
+    @classmethod
+    def setUpClass(cls) -> None:
         if shutil.which("nix") is None:
-            self.skipTest("nix is required for configuration evaluation")
-        return json.loads(
+            raise unittest.SkipTest("nix is required for configuration evaluation")
+        cls.config = json.loads(
             subprocess.run(
                 [
                     "nix",
@@ -46,23 +47,22 @@ class NasActivationTest(unittest.TestCase):
     def test_backups_survive_activation(self) -> None:
         # 2026-11-23: the switch killed a 40-minute backup, restarted it, and
         # waited for it to finish before reporting the deploy.
-        evaluated = self.evaluate()
-        self.assertFalse(evaluated["local"])
-        self.assertFalse(evaluated["platform"])
+        self.assertFalse(self.config["local"])
+        self.assertFalse(self.config["platform"])
 
     def test_media_mover_resolves_to_existing_file_owner(self) -> None:
         self.assertEqual(
-            self.evaluate()["mover"], {"uid": 911, "gid": 1001, "isSystemUser": True}
+            self.config["mover"], {"uid": 911, "gid": 1001, "isSystemUser": True}
         )
 
     def test_garage_retries_after_a_busy_pool_timeout(self) -> None:
         self.assertEqual(
-            self.evaluate()["garage"],
+            self.config["garage"],
             {"TimeoutStartSec": "5min", "Restart": "on-failure", "RestartSec": "30s"},
         )
 
     def test_restic_repository_remains_readable_after_activation(self) -> None:
-        restic = self.evaluate()["restic"]
+        restic = self.config["restic"]
         self.assertTrue(restic["createHome"])
         self.assertEqual(restic["home"], restic["dataDir"])
         self.assertEqual(int(restic["homeMode"], 8), 0o750)

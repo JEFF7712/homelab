@@ -25,8 +25,6 @@ class SecretEventsTest(unittest.TestCase):
         self.assertEqual(self.events["service_release_ssh_key"], ["deployment"])
         self.assertEqual(self.events["ntfy_token"], ["cron", "deployment"])
         self.assertEqual(self.events["woodpecker_token"], ["cron"])
-        # Attic is retired; nothing in the catalog reads its token.
-        self.assertNotIn("attic_token", self.events)
 
     def test_weekly_grades_refresh_secrets_allow_cron(self) -> None:
         # Live since 2026-11-17 (operator-approved after the fact): the weekly

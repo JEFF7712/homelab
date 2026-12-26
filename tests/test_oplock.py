@@ -56,14 +56,21 @@ class LockServerTest(unittest.TestCase):
     def hold_in_thread(
         self, group: str, holder: str, events: list[str], release: threading.Event
     ):
+        # Wait for the server's first reply before starting the next client.
+        # Thread creation order alone does not establish queue order.
+        acknowledged = threading.Event()
+
         def run() -> None:
-            with oplock.held(group, holder, address=self.address, log=lambda _: None):
+            with oplock.held(
+                group, holder, address=self.address, log=lambda _: acknowledged.set()
+            ):
                 events.append(f"{holder} in")
                 release.wait(5)
                 events.append(f"{holder} out")
 
         thread = threading.Thread(target=run, daemon=True)
         thread.start()
+        self.assertTrue(acknowledged.wait(5), holder)
         return thread
 
     def wait_for(self, predicate, timeout: float = 5.0) -> None:
@@ -88,8 +95,7 @@ class LockServerTest(unittest.TestCase):
             threads.append(
                 self.hold_in_thread("homelab-fleet-deploy", f"run{index}", events, gate)
             )
-            self.wait_for(lambda index=index: len(self.status()["holders"]) == 1)
-            time.sleep(0.05)
+            self.assertEqual(len(self.status()["holders"]), 1)
         for gate in gates:
             gate.set()
         for thread in threads:
@@ -119,7 +125,6 @@ class LockServerTest(unittest.TestCase):
         events: list[str] = []
         release = threading.Event()
         waiter = self.hold_in_thread("homelab-fleet-deploy", "next", events, release)
-        time.sleep(0.2)
         self.assertEqual(events, [])
         sock.close()
         self.wait_for(lambda: events == ["next in"])
@@ -137,7 +142,6 @@ class LockServerTest(unittest.TestCase):
         events: list[str] = []
         release = threading.Event()
         last = self.hold_in_thread("g", "last", events, release)
-        time.sleep(0.1)
         holder.close()
         self.wait_for(lambda: events == ["last in"])
         release.set()
