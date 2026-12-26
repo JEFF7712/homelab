@@ -42,12 +42,12 @@
   };
 
   # One fixed batch. Its recovery snapshot expires under normal Sanoid retention.
-  systemd.services.media-rebalance-dec12 = {
-    description = "Verify and relocate cold single-link movies to media3";
+  systemd.services.media-rebalance-dec25 = {
+    description = "Verify and relocate cold single-link movies to media2";
     wantedBy = [ "multi-user.target" ];
     requires = [ "media-extra-branches.service" ];
     after = [ "media-extra-branches.service" ];
-    unitConfig.ConditionPathIsDirectory = "/mnt/media-tank/.zfs/snapshot/autosnap_2026-12-12_00:00:11_daily/movies";
+    unitConfig.ConditionPathIsDirectory = "/mnt/media-tank/.zfs/snapshot/autosnap_2026-12-26_00:00:12_daily/movies";
     serviceConfig = {
       Type = "simple";
       User = "media-relocate";

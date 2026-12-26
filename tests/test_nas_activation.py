@@ -30,7 +30,7 @@ class NasActivationTest(unittest.TestCase):
                     "   dataDir = c.services.restic.server.dataDir;"
                     "   readerGroups = c.users.users.backup-reader.extraGroups;"
                     " };"
-                    " mover = let svc = c.systemd.services.media-rebalance-dec12.serviceConfig;"
+                    " mover = let svc = c.systemd.services.media-rebalance-dec25.serviceConfig;"
                     " user = c.users.users.${svc.User}; in {"
                     " inherit (user) uid isSystemUser;"
                     " gid = c.users.groups.${svc.Group}.gid; };"
