@@ -42,9 +42,11 @@ card is held, `Insufficient memory` that a node's pods have reserved it:
 kubectl describe node homelab-05 | sed -n '/^Allocated/,$p'
 ```
 
-The inference server holds the T1000 and most of homelab-04's 5.5 GiB, so
-Jobs in practice run on homelab-05. Keep at least 2 GiB there unreserved:
-song-timeline's worker asks for that much and waited 13 hours on 2026-12-25
-beside an idle card. Pods that need nothing from homelab-05 belong elsewhere.
+Jobs prefer homelab-05. They use homelab-04 when that card is taken, unless
+the [inference server](inference.md) is running there: it holds the T1000 and
+most of homelab-04's 5.5 GiB until ten minutes after its last request.
+
+Keep at least 2 GiB of homelab-05 unreserved: song-timeline's worker asks for
+that much and waited 13 hours on 2026-12-25 beside an idle card. Pods that need nothing from homelab-05 belong elsewhere.
 `KubePodStuckPending` skips `gpu-run-*` pods; `KubeJobNotCompleted` still
 reports one that has not finished after 12 hours.
