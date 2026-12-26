@@ -1,24 +1,25 @@
 # Shared OpenAI-compatible model server (docs/runbooks/inference.md).
 # llama-server runs as a router: a request's "model" field selects a preset
-# from models.ini, which loads on demand and unloads after ten idle minutes,
-# so the GPU's memory is free between batches. Models live on NFS, so the
-# server can run on whichever GPU node is free.
+# from models.ini, which loads on demand. The gateway (gateway.yaml) starts
+# this Deployment for a request and stops it after ten idle minutes, so its
+# GPU and memory are free in between. Models live on NFS, so it can run on
+# any GPU node with the memory to spare.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: llm
+  name: llm-server
   namespace: inference
 spec:
-  replicas: 1
+  # No replicas here: the gateway owns that field, and Flux would reset it.
   strategy:
     type: Recreate
   selector:
     matchLabels:
-      app: llm
+      app: llm-server
   template:
     metadata:
       labels:
-        app: llm
+        app: llm-server
     spec:
       runtimeClassName: nvidia
       nodeSelector:
@@ -79,7 +80,8 @@ spec:
             httpGet:
               path: /health
               port: http
-            periodSeconds: 30
+            # A request is waiting for this.
+            periodSeconds: 3
           livenessProbe:
             httpGet:
               path: /health
@@ -127,11 +129,11 @@ spec:
 apiVersion: v1
 kind: Service
 metadata:
-  name: llm
+  name: llm-server
   namespace: inference
 spec:
   selector:
-    app: llm
+    app: llm-server
   ports:
     - port: 8080
       targetPort: http

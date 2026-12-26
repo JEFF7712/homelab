@@ -71,6 +71,26 @@ def job(args: argparse.Namespace) -> dict[str, Any]:
                     "activeDeadlineSeconds": int(args.max_hours * 3600),
                     "runtimeClassName": "nvidia",
                     "nodeSelector": {"nvidia.com/gpu.present": "true"},
+                    # Only homelab-04 has the memory for the LLM server, so
+                    # leave its card for that while the other one is free.
+                    "affinity": {
+                        "nodeAffinity": {
+                            "preferredDuringSchedulingIgnoredDuringExecution": [
+                                {
+                                    "weight": 100,
+                                    "preference": {
+                                        "matchExpressions": [
+                                            {
+                                                "key": "kubernetes.io/hostname",
+                                                "operator": "In",
+                                                "values": ["homelab-05"],
+                                            }
+                                        ]
+                                    },
+                                }
+                            ]
+                        }
+                    },
                     "automountServiceAccountToken": False,
                     "enableServiceLinks": False,
                     "securityContext": {

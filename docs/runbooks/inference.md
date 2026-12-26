@@ -10,15 +10,24 @@ paid inference is involved, and nothing is exposed outside the cluster.
 | Endpoint | `http://llm.inference.svc.cluster.local:8080/v1` (`/v1/chat/completions`, `/v1/models`) |
 | Server | `llama-server` router mode, image `ghcr.io/ggml-org/llama.cpp` server-cuda12 (`registry-sources.yaml`) |
 | Models | `qwen3-vl-4b` (Q4_K_M, Q8_0 vision projector, fully on the GPU) |
-| Placement | any node labelled `nvidia.com/gpu.present=true`; one whole GPU. Today homelab-04's T1000, since song-timeline holds homelab-05's T600 |
+| Placement | `llm` (the gateway) runs always, without a GPU. `llm-server` runs only while used and takes a whole GPU; in practice homelab-04's T1000, since homelab-05 lacks 4.5 GiB of unreserved memory |
 | Storage | NFS PVC `inference/models`, rebuildable, excluded from the NAS backup (`inference-models-*`) |
 
 ## How it behaves
 
+The gateway (`gateway.py`) answers at the endpoint. A request scales the
+`llm-server` Deployment to one, waits for it and is passed on; ten minutes
+after the last request it scales back to zero, freeing the GPU and 4.5 GiB for
+[GPU jobs](gpu-jobs.md). The first request after a pause therefore waits for a
+pod start and a model load. If no GPU frees up within nine minutes the client
+gets a 503, which Canvas retries. Jobs prefer homelab-05, but one that starts
+on homelab-04 while the server is stopped blocks it until the Job ends. Only
+`/health` is answered without starting the server.
+
 A request's `model` field selects a preset in `models.ini`. The router loads it
 on first use (tens of seconds, read from NFS), keeps one model loaded at a time
-(`--models-max 1`), and unloads it after ten idle minutes, so GPU memory is free
-between batches. Weights load straight into GPU memory (`load-mode = none`);
+(`--models-max 1`), and unloads it after ten idle minutes, which matters
+little now that the gateway stops the whole server. Weights load straight into GPU memory (`load-mode = none`);
 a memory-mapped GGUF stayed resident in host memory and got the server evicted.
 The server reserves 4.5 GiB of host memory; it peaked at 3.9 GiB during canvas
 transcription batches. The host prompt cache is off
@@ -102,12 +111,14 @@ anonymous memory and was OOM-killed at 4 GiB, so keep the default mmap. Delete `
 ```sh
 kubectl -n flux-system get kustomization inference
 kubectl -n inference get pods -o wide
-kubectl -n inference logs deploy/llm -c fetch-models
+kubectl -n inference logs deploy/llm            # starts, stops, requests
 kubectl -n inference port-forward deploy/llm 18080:8080
-curl -s localhost:18080/v1/models
+curl -s localhost:18080/v1/models               # starts the server
+kubectl -n inference logs deploy/llm-server -c fetch-models
 ```
 
-The first start downloads about 9 GB, so the Flux Kustomization allows 60
-minutes. A digest mismatch fails the init container and keeps the previous
-pod serving. Recovery from a bad change is a Git revert; deleting the PVC only
+Flux does not start `llm-server`, so a Ready Kustomization says nothing about
+it: after changing the image, models or presets, send a request. New models
+download on that first start (about 9 GB for an empty volume), and a digest
+mismatch fails the init container. Recovery from a bad change is a Git revert; deleting the PVC only
 costs a fresh download.
