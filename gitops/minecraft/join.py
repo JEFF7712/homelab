@@ -5,7 +5,6 @@ import html
 import json
 import os
 import re
-import time
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -21,30 +20,6 @@ OWNER = "mc-requests.rupan.dev"
 # A leading dot marks a Bedrock gamertag, as Floodgate names them in game.
 NAME = re.compile(r"\.?[a-zA-Z0-9_]{3,16}")
 lock = Lock()
-recent: dict[str, list[float]] = {}
-
-
-def submit(name: str, source: str) -> int:
-    if not NAME.fullmatch(name):
-        return 400
-    with lock:
-        now = time.monotonic()
-        for key in list(recent):
-            recent[key] = [t for t in recent[key] if t > now - 600]
-            if not recent[key]:
-                del recent[key]
-        if len(recent) >= 500 or len(recent.get(source, [])) >= 5:
-            return 429
-        recent.setdefault(source, []).append(now)
-        path = QUEUE / name.lower()
-        if path.exists():
-            return 202
-        if sum(1 for p in QUEUE.iterdir() if NAME.fullmatch(p.name)) >= 1000:
-            return 503
-        temporary = QUEUE / ".new-"
-        temporary.write_text(name)
-        temporary.replace(path)
-        return 202
 
 
 def pending() -> list[tuple[int, str]]:
@@ -105,8 +80,8 @@ def inbox() -> str:
         ".deny{color:#ffbdba;background:#472c36}"
         ".perf{color:#afc8d7;background:#1d3140;padding:10px 18px}</style>"
         f'<p class="perf">{html.escape(perf)}</p>'
-        "<h1>Join requests</h1><p>Confirm each name with your friend. Approving adds "
-        "their Java or Bedrock account to the live allowlist. Rejecting clears the request.</p>"
+        "<h1>Join requests</h1><p>The server is open. Approving only adds "
+        "their Java or Bedrock account to the legacy list. Rejecting clears the request without blocking access.</p>"
         + (body or "<p>No pending requests.</p>")
     )
 
@@ -216,34 +191,25 @@ class Handler(BaseHTTPRequestHandler):
             self.reply(404)
 
     def do_POST(self) -> None:
+        if not self.private:
+            if self.path == "/request":
+                return self.reply(410, "Join directly. No approval is required.")
+            return self.reply(404)
         try:
             size = int(self.headers.get("Content-Length", "0"))
             if not 0 < size <= 128 or "Transfer-Encoding" in self.headers:
                 return self.reply(400)
             raw = self.rfile.read(size).decode("ascii")
-            if self.private:
-                if not (
-                    self.owner()
-                    and self.path in ("/dismiss", "/approve")
-                    and self.headers.get("Origin") == "https://" + OWNER
-                ):
-                    return self.reply(403)
-                field, _, name = raw.partition("=")
-                if field != "name" or not NAME.fullmatch(name):
-                    return self.reply(400)
-                return self.reply(*decide(name, self.path == "/approve"))
-            if (
-                self.path != "/request"
-                or self.headers.get_content_type() != "application/json"
+            if not (
+                self.owner()
+                and self.path in ("/dismiss", "/approve")
+                and self.headers.get("Origin") == "https://" + OWNER
             ):
-                return self.reply(404)
-            payload = json.loads(raw)
-            if not isinstance(payload, dict) or not isinstance(
-                payload.get("name"), str
-            ):
+                return self.reply(403)
+            field, _, name = raw.partition("=")
+            if field != "name" or not NAME.fullmatch(name):
                 return self.reply(400)
-            source = self.headers.get("CF-Connecting-IP", self.client_address[0])
-            self.reply(submit(payload["name"], source))
+            return self.reply(*decide(name, self.path == "/approve"))
         except (ValueError, UnicodeError):
             self.reply(400)
         except OSError:
