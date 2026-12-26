@@ -4,14 +4,11 @@ import json
 import os
 import re
 import sys
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from .git_state import collect_git_state
-from .guard import assess, explain
-from .redact import redact
-from .tasks import TaskError, inspect_verifications, task_path, validate_task_record
+# The guard runs before every shell command and falls open after 3 s, so this
+# module imports only what the guard needs; the other hooks import their own.
 
 VALIDATION_COMMAND = re.compile(
     r"(?:^|[\s;&|])(?:[^\s;&|]*/)?"
@@ -64,6 +61,8 @@ def failure_status(payload: dict[str, Any]) -> tuple[bool, int | None]:
 
 
 def record_receipt(root: Path, payload: dict[str, Any], phase: str) -> None:
+    from datetime import UTC, datetime
+
     directory = root / ".agent-state" / "evidence" / "hook-integration"
     directory.mkdir(parents=True, exist_ok=True)
     identity = (
@@ -92,6 +91,10 @@ def record_receipt(root: Path, payload: dict[str, Any], phase: str) -> None:
 
 
 def record_failure(root: Path, payload: dict[str, Any]) -> None:
+    from datetime import UTC, datetime
+
+    from .redact import redact
+
     tool_input = payload.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     command = command if command is not None else payload.get("command")
@@ -123,6 +126,9 @@ def record_failure(root: Path, payload: dict[str, Any]) -> None:
 
 
 def tasks_needing_attention(root: Path, selected: str | None = None) -> list[str]:
+    from .git_state import collect_git_state
+    from .tasks import TaskError, inspect_verifications, task_path, validate_task_record
+
     paths = (
         [task_path(root, selected)]
         if selected
@@ -158,6 +164,8 @@ def tasks_needing_attention(root: Path, selected: str | None = None) -> list[str
 
 
 def guard_response(payload: dict[str, Any]) -> dict[str, Any]:
+    from .guard import assess, explain
+
     event = payload.get("hook_event_name", payload.get("event"))
     tool_input = payload.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
@@ -185,6 +193,10 @@ def record_guard(root: Path, payload: dict[str, Any], response: dict[str, Any]) 
     )
     if decision != "deny":
         return
+    from datetime import UTC, datetime
+
+    from .redact import redact
+
     tool_input = payload.get("tool_input")
     command = tool_input.get("command") if isinstance(tool_input, dict) else None
     command = command if command is not None else payload.get("command")

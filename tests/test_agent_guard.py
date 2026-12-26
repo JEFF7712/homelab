@@ -1,5 +1,6 @@
 import json
 import subprocess
+import sys
 import unittest
 from pathlib import Path
 
@@ -185,6 +186,24 @@ class GuardResponseTest(unittest.TestCase):
         )
         self.assertEqual(cursor, {"permission": "allow"})
         self.assertEqual(self.run_hook("not json"), {})
+
+    def test_the_guard_does_not_load_what_only_other_hooks_need(self) -> None:
+        """The hook falls open after 3 s; a loaded VM spent 1.6 s on it, most
+        of that importing the task and Git modules it never calls."""
+        code = (
+            "import sys; from scripts.agent.hook_runtime import guard_response; "
+            "guard_response({'command': 'ls'}); print(*sys.modules)"
+        )
+        loaded = subprocess.run(
+            [sys.executable, "-c", code],
+            cwd=ROOT,
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.split()
+        self.assertIn("scripts.agent.guard", loaded)
+        for module in ("scripts.agent.git_state", "scripts.agent.tasks", "inspect"):
+            self.assertNotIn(module, loaded)
 
     def test_every_blocking_client_wires_the_guard(self) -> None:
         claude = json.loads((ROOT / ".claude/settings.json").read_text())

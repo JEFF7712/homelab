@@ -429,7 +429,7 @@ class AgentStopHookTest(unittest.TestCase):
             (corrupt / "task.json").write_text("not-json")
             (repository / "tracked.txt").write_text("changed\n")
             with mock.patch(
-                "scripts.agent.hook_runtime.collect_git_state", wraps=collect_git_state
+                "scripts.agent.git_state.collect_git_state", wraps=collect_git_state
             ) as collect:
                 attention = tasks_needing_attention(repository)
             self.assertEqual(collect.call_count, 1)

@@ -18,8 +18,7 @@ from __future__ import annotations
 
 import re
 import shlex
-from dataclasses import dataclass
-from typing import Literal
+from typing import Literal, NamedTuple
 
 AUTHORIZATION_MARKER = "HOMELAB_AUTHORIZED=1"
 
@@ -99,8 +98,9 @@ JUST_MUTATIONS = {
 }
 
 
-@dataclass(frozen=True)
-class Verdict:
+# A NamedTuple because the hook starts one interpreter per shell command, and
+# importing dataclasses (which pulls in inspect) took a fifth of that start.
+class Verdict(NamedTuple):
     kind: Literal["forbidden", "authorize"]
     reason: str
 
