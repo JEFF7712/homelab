@@ -23,6 +23,7 @@ import argparse
 import json
 import os
 import re
+import statistics
 import subprocess
 import sys
 import tempfile
@@ -177,6 +178,41 @@ def render(outcomes: Sequence[Outcome], listed: bool, now: float) -> str:
     return "\n".join(lines) + "\n"
 
 
+def nixos_pr_metrics(rows: list[dict[str, Any]]) -> str:
+    durations = []
+    failures = retries = recovered = 0
+    failed_heads: set[tuple[str, str]] = set()
+    for row in sorted(rows, key=lambda item: item["number"]):
+        if row["event"] != "pull_request" or row["status"] not in {
+            "success",
+            "failure",
+            "error",
+        }:
+            continue
+        start, end = row["started"], row["finished"]
+        if not 0 < start <= end:
+            continue
+        durations.append(end - start)
+        head = (row["ref"], row["commit"])
+        retries += row.get("rerun_count", 0)
+        if row["status"] != "success":
+            failures += 1
+            failed_heads.add(head)
+        elif head in failed_heads:
+            recovered += 1
+            failed_heads.remove(head)
+    values = {
+        "runs": len(durations),
+        "failures": failures,
+        "reruns": retries,
+        "same_head_recoveries": recovered,
+    }
+    if durations:
+        values["median_seconds"] = statistics.median(durations)
+        values["latest_seconds"] = durations[-1]
+    return "".join(f"homelab_nixos_pr_{key} {value}\n" for key, value in values.items())
+
+
 def write_atomic(directory: Path, body: str) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     descriptor, temporary = tempfile.mkstemp(dir=directory, prefix=".retention-")
@@ -219,6 +255,7 @@ def main(
     started = clock()
     outcomes: list[Outcome] = []
     listed = False
+    pr_metrics = ""
     try:
         token = args.token_file.read_text().strip()
         if not token:
@@ -277,6 +314,19 @@ def main(
                 + ("" if outcome.ok else f"; FAILED: {outcome.error}"),
                 flush=True,
             )
+        for repository in repositories:
+            if (
+                repository.full_name == "JEFF7712/nixos-config"
+                and clock() - started + 60 < args.deadline
+            ):
+                try:
+                    rows = (fetch or fetch_json)(
+                        f"{server}/api/repos/{repository.id}/pipelines?page=1&perPage={PAGE_SIZE}",
+                        token,
+                    )
+                    pr_metrics = nixos_pr_metrics(rows)
+                except Exception as error:  # noqa: BLE001 - metrics are independent of retention
+                    print(f"NixOS PR metrics unavailable: {error}", file=sys.stderr)
     except Exception as error:  # noqa: BLE001 - reported through the metric
         print(f"woodpecker retention failed: {error}", file=sys.stderr, flush=True)
     failed = [outcome for outcome in outcomes if not outcome.ok]
@@ -287,7 +337,7 @@ def main(
         flush=True,
     )
     try:
-        write_atomic(args.output, render(outcomes, listed, time.time()))
+        write_atomic(args.output, render(outcomes, listed, time.time()) + pr_metrics)
     except OSError as error:
         print(f"cannot write {args.output / OUTPUT_NAME}: {error}", file=sys.stderr)
     return 0
