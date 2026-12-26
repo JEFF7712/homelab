@@ -138,8 +138,12 @@ three-day cleanup keeps what the backup reads small.
 
 Renders queue on the scheduler: a Pending pod starts when a GPU node has a
 free GPU and 1 GiB of unrequested memory. homelab-04's T1000 is held by the
-inference server, so in practice renders run on homelab-05's T600 between
-song-timeline runs. homelab-05's memory is nearly all requested (pods
+inference server while it serves (it scales to zero ten minutes after its
+last request since #3215), so renders mostly run on homelab-05's T600
+between song-timeline runs. Queued render pods are excluded from
+`KubePodStuckPending`; `KubeJobNotCompleted` still reports a render
+unfinished after 12 hours. See also [GPU jobs](gpu-jobs.md) for one-off GPU
+commands. homelab-05's memory is nearly all requested (pods
 requested 11.3 of 12.9 GiB on 2026-12-25), so a render's growth past its
 1 GiB request is the first thing evicted under memory pressure, and
 song-timeline's 2 GiB worker preempts it.
