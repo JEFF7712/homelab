@@ -91,6 +91,47 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/reels/render.yaml:57"
+      ],
+      "destination_repository": "apps/reel-renderer",
+      "destination_tags": [
+        "ci-34414-5f72e6850400",
+        "retention-candidate-7ba2f167a07d094a"
+      ],
+      "digest": "sha256:7ba2f167a07d094a285bb753b6319be319fc3b68d1202e00ff823dd4f2072937",
+      "id": "first-party-apps-reel-renderer",
+      "kind": "first-party",
+      "media_type": "application/vnd.oci.image.manifest.v1+json",
+      "platforms": [
+        "linux/amd64"
+      ],
+      "producer": {
+        "location": "services/reel-renderer/Dockerfile",
+        "owner": "JEFF7712/homelab",
+        "pipeline_status": "verified-ci-build-published"
+      },
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "candidate",
+      "source": {
+        "digest": "sha256:7ba2f167a07d094a285bb753b6319be319fc3b68d1202e00ff823dd4f2072937",
+        "reference": "registry.rupan.dev/apps/reel-renderer:ci-34414-5f72e6850400@sha256:7ba2f167a07d094a285bb753b6319be319fc3b68d1202e00ff823dd4f2072937",
+        "registry": "registry.rupan.dev",
+        "repository": "apps/reel-renderer",
+        "tag": "ci-34414-5f72e6850400"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "gitops/media/song-timeline.yaml:55"
       ],
       "destination_repository": "apps/song-timeline",
@@ -9584,6 +9625,49 @@
       ],
       "destination_repository": "upstream/docker.io/qmcgaw/gluetun",
       "destination_tags": [
+        "retention-deployed-b395fc6795b153db",
+        "v3.41.4"
+      ],
+      "digest": "sha256:b395fc6795b153dbbbee49e30a44b3684dc111e924d4ccdf0b48d9c42a40a3f6",
+      "id": "upstream-qmcgaw-gluetun-3652a2172b51",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/386",
+        "linux/amd64",
+        "linux/arm/v6",
+        "linux/arm/v7",
+        "linux/arm64",
+        "linux/ppc64le",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:b395fc6795b153dbbbee49e30a44b3684dc111e924d4ccdf0b48d9c42a40a3f6",
+        "reference": "docker.io/qmcgaw/gluetun:v3.41.4@sha256:b395fc6795b153dbbbee49e30a44b3684dc111e924d4ccdf0b48d9c42a40a3f6",
+        "registry": "docker.io",
+        "repository": "qmcgaw/gluetun",
+        "tag": "v3.41.4"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:53"
+      ],
+      "destination_repository": "upstream/docker.io/qmcgaw/gluetun",
+      "destination_tags": [
         "retention-deployed-fa19cc76b2af13d5",
         "v3.41.3"
       ],
@@ -11083,47 +11167,6 @@
         "registry": "docker.io",
         "repository": "woodpeckerci/plugin-git",
         "tag": "2.12.1"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/reels/render.yaml:57"
-      ],
-      "destination_repository": "apps/reel-renderer",
-      "destination_tags": [
-        "ci-34414-5f72e6850400",
-        "retention-candidate-7ba2f167a07d094a"
-      ],
-      "digest": "sha256:7ba2f167a07d094a285bb753b6319be319fc3b68d1202e00ff823dd4f2072937",
-      "id": "first-party-apps-reel-renderer",
-      "kind": "first-party",
-      "media_type": "application/vnd.oci.image.manifest.v1+json",
-      "platforms": [
-        "linux/amd64"
-      ],
-      "producer": {
-        "location": "services/reel-renderer/Dockerfile",
-        "owner": "JEFF7712/homelab",
-        "pipeline_status": "verified-ci-build-published"
-      },
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "candidate",
-      "source": {
-        "digest": "sha256:7ba2f167a07d094a285bb753b6319be319fc3b68d1202e00ff823dd4f2072937",
-        "reference": "registry.rupan.dev/apps/reel-renderer:ci-34414-5f72e6850400@sha256:7ba2f167a07d094a285bb753b6319be319fc3b68d1202e00ff823dd4f2072937",
-        "registry": "registry.rupan.dev",
-        "repository": "apps/reel-renderer",
-        "tag": "ci-34414-5f72e6850400"
       }
     }
   ],

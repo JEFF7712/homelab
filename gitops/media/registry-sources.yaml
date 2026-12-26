@@ -50,7 +50,7 @@ items:
   - image: lscr.io/linuxserver/qbittorrent:5.3.2_v2.1.3-ls496@sha256:9bcd82a33cb07a1e22b132f3cc68bb3ac999442da8bed17728d5cf1f4b3eb5af  # yamllint disable-line rule:line-length
   # Gluetun VPN sidecar (download.yaml, slskd.yaml); the pinned build has no
   # versioned upstream tag, so Renovate follows latest
-  - image: docker.io/qmcgaw/gluetun:v3.41.3@sha256:fa19cc76b2af13d57a8d3dc3066f2ada061b1c761b8aecf989b3877c0486e027
+  - image: docker.io/qmcgaw/gluetun:v3.41.4@sha256:b395fc6795b153dbbbee49e30a44b3684dc111e924d4ccdf0b48d9c42a40a3f6
   # slskd (slskd.yaml)
   - image: docker.io/slskd/slskd:0.26.2@sha256:d0963a3e5b16facd295bf4f2156dad0182f246b1b21a032cae12f5494c694843
   # alpine helper (slskd.yaml)
