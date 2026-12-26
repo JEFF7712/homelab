@@ -1,7 +1,7 @@
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 from gitops.minecraft import join
 
@@ -11,37 +11,19 @@ class Requests(unittest.TestCase):
         queue = tempfile.TemporaryDirectory()
         self.addCleanup(queue.cleanup)
         self.enterContext(patch.object(join, "QUEUE", Path(queue.name)))
-        self.enterContext(patch.object(join, "recent", {}))
         self.enterContext(patch.object(join, "game_status", side_effect=OSError))
 
-    def test_invalid_names_never_reach_disk(self) -> None:
-        for name in ("ab", "../hello", "<script>", "x" * 17, "ab\n", "space here"):
-            self.assertEqual(join.submit(name, "a"), 400)
+    def test_public_requests_retired_without_queueing_mail(self) -> None:
+        handler = Mock(private=False, path="/request")
+        join.Handler.do_POST(handler)
+        self.assertEqual(handler.reply.call_args.args[0], 410)
         self.assertEqual(list(join.QUEUE.iterdir()), [])
-
-    def test_duplicate_keeps_original_request(self) -> None:
-        self.assertEqual(join.submit("Hello_123", "a"), 202)
-        self.assertEqual(join.submit("hello_123", "b"), 202)
-        self.assertEqual(len(list(join.QUEUE.iterdir())), 1)
-        self.assertIn("Hello_123", join.inbox())
-
-    def test_bedrock_names_are_queued_apart_from_java(self) -> None:
-        self.assertEqual(join.submit("New", "a"), 202)
-        self.assertEqual(join.submit(".New", "a"), 202)
-        self.assertEqual({name for _, name in join.pending()}, {"New", ".New"})
-        self.assertIn("<small>Bedrock", join.inbox())
-
-    def test_rate_limit_per_source(self) -> None:
-        for _ in range(5):
-            self.assertEqual(join.submit("TestUser", "a"), 202)
-        self.assertEqual(join.submit("Another", "a"), 429)
-        self.assertEqual(join.submit("Another", "b"), 202)
 
     def test_approval_needs_pending_request_and_confirmed_response(self) -> None:
         with patch.object(join, "urlopen") as fetch:
             self.assertEqual(join.decide("GoopsUser", True)[0], 409)
             fetch.assert_not_called()
-            join.submit("GoopsUser", "a")
+            (join.QUEUE / "goopsuser").write_text("GoopsUser")
             fetch.side_effect = TimeoutError()
             self.assertEqual(join.decide("GoopsUser", True)[0], 503)
             self.assertIn("GoopsUser", join.inbox())
@@ -54,7 +36,7 @@ class Requests(unittest.TestCase):
             self.assertEqual(join.pending(), [])
 
     def test_reject_clears_notification_without_touching_game(self) -> None:
-        join.submit("Test_User", "a")
+        (join.QUEUE / "test_user").write_text("Test_User")
         (join.QUEUE / ".sent-test_user").touch()
         with patch.object(join, "urlopen") as fetch:
             self.assertEqual(join.decide("Test_User", False)[0], 303)
