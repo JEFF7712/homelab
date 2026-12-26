@@ -33,6 +33,8 @@ let
     "voice-ollama-models-*"
     "voice-whisper-models-*"
     "inference-models-*"
+    # Reel render scratch (docs/runbooks/reels.md).
+    "reels-work-*"
     "immich-immich-model-cache-*"
     "media-clamav-db-*"
     "nix-nix-iso-data-*"

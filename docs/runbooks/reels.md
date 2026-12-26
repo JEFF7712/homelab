@@ -11,7 +11,7 @@ a Job from the `reel-render` template, waits for a marker file and copies
 | --- | --- |
 | Image | `registry.rupan.dev/apps/reel-renderer`, built from `services/reel-renderer/` by `reel-renderer-publish` |
 | Template | CronJob `reels/reel-render` (`gitops/reels/render.yaml`, rendered from `services/reel-renderer/deploy/render.yaml` by the first publish); suspended, used only through `kubectl create job --from` |
-| Work volume | PVC `reels/work`, NFS, 50 GiB, scratch: `/work/<id>/` |
+| Work volume | PVC `reels/work`, NFS, 50 GiB, scratch: `/work/<id>/`, excluded from the NAS backup |
 | Inbox | Deployment `reels/inbox` (busybox, CPU only), the end submitters `tar` through; deletes work dirs untouched for three days |
 | Placement | any node labelled `nvidia.com/gpu.present`, one whole GPU; priority class `reels-background` (-100, never preempts) |
 | Resources | request 500m CPU, 1 GiB memory; limit 2 CPUs, 4 GiB; `/tmp` 20 GiB; deadline 2 h |
@@ -129,10 +129,8 @@ pods and logs, exec into the namespace's pods, all in `reels` only). No credenti
 exists: minting one (a bound token in a kubeconfig on the VM) changes agent
 access, so it waits for the operator's decision.
 
-The work volume is not yet excluded from the NAS backup: an exclusion
-(`reels-work-*` in `flake/modules/nas-data.nix`) needs the operator's passkey
-and holds every fleet deploy until approved. Until then the inbox's
-three-day cleanup keeps what the backup reads small.
+The work volume is scratch and stays out of the NAS backup (`reels-work-*`
+in `flake/modules/nas-data.nix`).
 
 ## Scheduling
 
