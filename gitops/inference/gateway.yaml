@@ -1,0 +1,151 @@
+# The always-on `llm` address (gateway.py). It holds no GPU: it scales
+# llm-server (server.yaml) to one on a request and to zero when idle.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llm
+  namespace: inference
+spec:
+  replicas: 1
+  # One at a time: two gateways would not see each other's requests and
+  # could stop the server under them.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: llm
+  template:
+    metadata:
+      labels:
+        app: llm
+    spec:
+      serviceAccountName: llm-gateway
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway
+          image: registry.rupan.dev/upstream/docker.io/library/python@sha256:be8ccd085666c34273c9dc5607c9842f8b2e3116128aae45148ce164c07ce09d  # yamllint disable-line rule:line-length
+          command: ["python", "-u", "/app/gateway.py"]
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 60
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 32Mi
+            limits:
+              memory: 256Mi
+          volumeMounts:
+            - name: code
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: code
+          configMap:
+            name: llm-gateway
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llm
+  namespace: inference
+spec:
+  selector:
+    app: llm
+  ports:
+    - port: 8080
+      targetPort: http
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: llm-gateway
+  namespace: inference
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: llm-gateway
+  namespace: inference
+rules:
+  - apiGroups: ["apps"]
+    resources: ["deployments/scale"]
+    resourceNames: ["llm-server"]
+    verbs: ["get", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: llm-gateway
+  namespace: inference
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: llm-gateway
+subjects:
+  - kind: ServiceAccount
+    name: llm-gateway
+    namespace: inference
+---
+# On top of `isolate` (network-policy.yaml): the gateway may reach the model
+# server and the Kubernetes API, and the server admits the gateway.
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: llm-gateway
+  namespace: inference
+spec:
+  endpointSelector:
+    matchLabels:
+      app: llm
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            app: llm-server
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP
+    - toEntities:
+        - kube-apiserver
+      toPorts:
+        - ports:
+            - port: "6443"
+              protocol: TCP
+---
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: llm-server-from-gateway
+  namespace: inference
+spec:
+  endpointSelector:
+    matchLabels:
+      app: llm-server
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            app: llm
+      toPorts:
+        - ports:
+            - port: "8080"
+              protocol: TCP

@@ -1,0 +1,246 @@
+"""Run one command on whichever cluster GPU frees up first.
+
+Submits a Kubernetes Job that asks for a whole `nvidia.com/gpu`. The scheduler
+keeps it Pending until a GPU node has the GPU and the memory free, so
+submitting is queueing. Follows the logs and exits with the command's own
+status; interrupting stops the following, not the Job. See
+docs/runbooks/gpu-jobs.md.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import re
+import subprocess
+import sys
+import time
+from typing import Any
+
+
+def job(args: argparse.Namespace) -> dict[str, Any]:
+    volumes: list[dict[str, Any]] = [{"name": "tmp", "emptyDir": {}}]
+    mounts = [{"name": "tmp", "mountPath": "/tmp"}]
+    for index, (claim, path) in enumerate(args.pvc):
+        name = f"pvc-{index}"
+        volumes.append({"name": name, "persistentVolumeClaim": {"claimName": claim}})
+        mounts.append({"name": name, "mountPath": path})
+    env = {
+        "HOME": "/tmp",
+        "NVIDIA_VISIBLE_DEVICES": "all",
+        "NVIDIA_DRIVER_CAPABILITIES": "compute,utility",
+        **dict(args.env),
+    }
+    container: dict[str, Any] = {
+        "name": "job",
+        "image": args.image,
+        "env": [{"name": name, "value": value} for name, value in env.items()],
+        "securityContext": {
+            "allowPrivilegeEscalation": False,
+            "capabilities": {"drop": ["ALL"]},
+        },
+        "resources": {
+            "requests": {
+                "cpu": "250m",
+                "memory": args.memory,
+                "nvidia.com/gpu": "1",
+            },
+            "limits": {
+                "cpu": args.cpu,
+                "memory": args.memory,
+                "nvidia.com/gpu": "1",
+            },
+        },
+        "volumeMounts": mounts,
+    }
+    if args.command:
+        container["command"] = args.command
+    return {
+        "apiVersion": "batch/v1",
+        "kind": "Job",
+        # KubePodStuckPending ignores this prefix: waiting is normal here.
+        "metadata": {"generateName": "gpu-run-", "labels": {"app": "gpu-run"}},
+        "spec": {
+            "backoffLimit": 0,
+            "ttlSecondsAfterFinished": 86400,
+            "template": {
+                "metadata": {"labels": {"app": "gpu-run"}},
+                "spec": {
+                    "restartPolicy": "Never",
+                    # On the pod, not the Job, so time in the queue is free.
+                    "activeDeadlineSeconds": int(args.max_hours * 3600),
+                    "runtimeClassName": "nvidia",
+                    "nodeSelector": {"nvidia.com/gpu.present": "true"},
+                    # Only homelab-04 has the memory for the LLM server, so
+                    # leave its card for that while the other one is free.
+                    "affinity": {
+                        "nodeAffinity": {
+                            "preferredDuringSchedulingIgnoredDuringExecution": [
+                                {
+                                    "weight": 100,
+                                    "preference": {
+                                        "matchExpressions": [
+                                            {
+                                                "key": "kubernetes.io/hostname",
+                                                "operator": "In",
+                                                "values": ["homelab-05"],
+                                            }
+                                        ]
+                                    },
+                                }
+                            ]
+                        }
+                    },
+                    "automountServiceAccountToken": False,
+                    "enableServiceLinks": False,
+                    "securityContext": {
+                        "runAsNonRoot": True,
+                        "runAsUser": 1000,
+                        "runAsGroup": 1000,
+                        "fsGroup": 1000,
+                        "fsGroupChangePolicy": "OnRootMismatch",
+                        "seccompProfile": {"type": "RuntimeDefault"},
+                    },
+                    "containers": [container],
+                    "volumes": volumes,
+                },
+            },
+        },
+    }
+
+
+def kubectl(namespace: str, *args: str, stdin: str | None = None) -> str:
+    return subprocess.run(
+        ["kubectl", "-n", namespace, *args],
+        input=stdin,
+        check=True,
+        stdout=subprocess.PIPE,
+        text=True,
+    ).stdout
+
+
+def pod_status(namespace: str, name: str) -> dict[str, Any]:
+    selector = f"batch.kubernetes.io/job-name={name}"
+    items = json.loads(kubectl(namespace, "get", "pods", "-l", selector, "-o", "json"))[
+        "items"
+    ]
+    return items[0]["status"] if items else {}
+
+
+def container_state(status: dict[str, Any]) -> dict[str, Any]:
+    states = status.get("containerStatuses") or [{}]
+    return states[0].get("state") or {}
+
+
+def waiting_for(status: dict[str, Any]) -> str:
+    waiting = container_state(status).get("waiting")
+    if waiting:
+        return f"{waiting.get('reason', '')} {waiting.get('message', '')}".strip()
+    for condition in status.get("conditions") or []:
+        if condition["type"] == "PodScheduled" and condition["status"] == "False":
+            return f"queued: {condition.get('message', '')}"
+    return status.get("phase", "creating the pod")
+
+
+def follow(namespace: str, name: str) -> int:
+    shown = ""
+    while True:
+        status = pod_status(namespace, name)
+        state = container_state(status)
+        if "running" in state or "terminated" in state:
+            break
+        if status.get("phase") == "Failed":
+            print(f"failed: {status.get('message', '')}", file=sys.stderr)
+            return 1
+        reason = waiting_for(status)
+        if reason != shown:
+            print(reason, file=sys.stderr)
+            shown = reason
+        time.sleep(3)
+    subprocess.run(
+        ["kubectl", "-n", namespace, "logs", "-f", f"job/{name}"], check=False
+    )
+    while True:
+        status = pod_status(namespace, name)
+        ended = container_state(status).get("terminated")
+        if ended or status.get("phase") in (None, "Failed", "Succeeded"):
+            break
+        time.sleep(3)
+    code = ended["exitCode"] if ended else 1
+    if code:
+        reason = status.get("reason") or (ended or {}).get("reason", "pod is gone")
+        print(f"{name} failed: {reason}, exit {code}", file=sys.stderr)
+    return code
+
+
+def pair(separator: str, value: str) -> tuple[str, str]:
+    left, found, right = value.partition(separator)
+    if not (left and found and right):
+        raise argparse.ArgumentTypeError(f"expected A{separator}B, got {value!r}")
+    return left, right
+
+
+def quantity(value: str) -> str:
+    if not re.fullmatch(r"[1-9][0-9]*(Mi|Gi)", value):
+        raise argparse.ArgumentTypeError(f"expected e.g. 512Mi or 2Gi, got {value!r}")
+    return value
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="just gpu-run", description=__doc__)
+    parser.add_argument("--memory", type=quantity, default="2Gi")
+    parser.add_argument("--cpu", default="2", help="CPU limit")
+    parser.add_argument("--max-hours", type=float, default=6, help="once started")
+    parser.add_argument("--namespace", default="inference")
+    parser.add_argument(
+        "--env",
+        action="append",
+        default=[],
+        type=lambda value: pair("=", value),
+        metavar="NAME=VALUE",
+    )
+    parser.add_argument(
+        "--pvc",
+        action="append",
+        default=[],
+        type=lambda value: pair(":", value),
+        metavar="CLAIM:/PATH",
+        help="mount a claim from the namespace",
+    )
+    parser.add_argument("--detach", action="store_true", help="submit and return")
+    parser.add_argument("image")
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+    if args.command[:1] == ["--"]:
+        args.command = args.command[1:]
+
+    try:
+        created = kubectl(
+            args.namespace,
+            "create",
+            "-f",
+            "-",
+            "-o",
+            "json",
+            stdin=json.dumps(job(args)),
+        )
+    except subprocess.CalledProcessError as error:
+        return error.returncode
+    name = json.loads(created)["metadata"]["name"]
+    print(
+        f"submitted {name}\n"
+        f"  logs:   kubectl -n {args.namespace} logs -f job/{name}\n"
+        f"  cancel: kubectl -n {args.namespace} delete job {name}",
+        file=sys.stderr,
+    )
+    if args.detach:
+        return 0
+    try:
+        return follow(args.namespace, name)
+    except KeyboardInterrupt:
+        print(f"\n{name} is still queued or running", file=sys.stderr)
+        return 130
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -21,6 +21,15 @@ the successful operation number, both publication markers, and its signed
 operation receipt. A longer time budget does not establish offline build
 or independent restoration acceptance.
 
+## Laptop boot and shell cache
+
+For revisions with `checks/laptop-smoke.nix`, the laptop publication runs
+the isolated 2 GiB guest first. Failure stops publication and branch advancement.
+The native builder then builds the system and all five named dev shells with
+one job and two cores. The same upload includes their derivation requisites.
+The guest checks Home Manager, greetd and the Nix socket. It does not test
+physical disks, secure boot, the GPU or login with real credentials.
+
 ## Laptop deployment branch
 
 The laptop runs comin against `deploy/laptop` in `JEFF7712/nixos-config` with
@@ -31,11 +40,13 @@ closure is already in niks3. `scripts/ci/nixos_deploy.py` owns it:
   the laptop toplevel, and defers when `nix-cascade-guard` reports an uncached
   nixpkgs. It opens a single `flake-lock/weekly` PR and never replaces an open
   one. Then it does what `nixos-deploy` does.
-- `nixos-deploy` (`nightly` cron) finishes the open update PR: it waits for
-  `ci/woodpecker/application-validation`, publishes the PR head's closure,
-  and merges. A failed or unmergeable candidate is closed and the run fails;
-  the next weekly run proposes a fresh one. It then publishes the validated
-  main tip and fast-forwards `deploy/laptop` to it. It never force-pushes, and a
+- `nixos-deploy` (`nightly` cron) proposes only Claude Code, Codex,
+  Cursor, Antigravity and llm-agents (OpenCode and Pi) on the same branch
+  when no PR is open. Both runs finish the open PR by waiting for
+  `ci/woodpecker/application-validation`, publishing the PR head's closure,
+  and merging. A failed or unmergeable candidate is closed and the run fails;
+  both runs still attempt to publish the validated
+  main tip and fast-forward `deploy/laptop` to it. It never force-pushes, and a
   deploy branch that is not an ancestor of main fails the run.
 
 Both push as `homelab-publisher` with `forgejo_publish_token`, which needs

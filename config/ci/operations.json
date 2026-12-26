@@ -2072,6 +2072,47 @@
     "prerequisite": "",
     "agent": true
   },
+  "reel-renderer-publish": {
+    "commands": [
+      "export NIX_SSHOPTS=\"-i $SERVICE_RELEASE_SSH_KEY -o IdentitiesOnly=yes -o UserKnownHostsFile=$HOSTS_KNOWN -o StrictHostKeyChecking=yes -o BatchMode=yes\"",
+      "python -m scripts.ci.service_release coordinate reel-renderer"
+    ],
+    "environment": {
+      "TF_HTTP_USERNAME": "deploy",
+      "TF_HTTP_PASSWORD": {
+        "from_secret": "state_deploy_password"
+      },
+      "STATE_CA_FILE": {
+        "from_secret": "state_ca_file"
+      },
+      "HOSTS_KNOWN": {
+        "from_secret": "hosts_known"
+      },
+      "FORGEJO_SOURCE_READ_TOKEN": {
+        "from_secret": "forgejo_source_read_token"
+      },
+      "REGISTRY_READ_PASSWORD": {
+        "from_secret": "registry_read_password"
+      },
+      "SERVICE_RELEASE_SSH_KEY": {
+        "from_secret": "service_release_ssh_key"
+      }
+    },
+    "file_secrets": [
+      "HOSTS_KNOWN",
+      "SERVICE_RELEASE_SSH_KEY",
+      "STATE_CA_FILE"
+    ],
+    "group": "registry-platform",
+    "needs": [],
+    "outputs": [
+      "artifacts/service-release/reel-renderer/"
+    ],
+    "automatic": false,
+    "mutation": true,
+    "prerequisite": "",
+    "agent": true
+  },
   "deploy-ci-host": {
     "commands": [
       "export PATH=\"/run/current-system/sw/bin:$PATH\"",

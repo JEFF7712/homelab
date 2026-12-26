@@ -56,6 +56,12 @@ else
   echo "Unknown target set: $target_set" >&2
   exit 2
 fi
+if [[ "$target_set" == nixos-laptop && -f "$flake/checks/laptop-smoke.nix" ]]; then
+  nix build --no-link --max-jobs 1 --cores 2 "$flake#packages.x86_64-linux.laptop-smoke"
+  for shell in c python cbe ml homelab; do
+    build_targets+=("$flake#devShells.x86_64-linux.$shell")
+  done
+fi
 # Bound evaluation across the fleet; one native evaluator retains all host
 # configurations while VM builds also consume the container's memory budget.
 default_builder=native
@@ -126,7 +132,11 @@ case "$builder" in
       "${#build_targets[@]}" "$cache_work/paths" "$cache_work/derivations"
     ;;
   native)
-    nix build --no-link --print-out-paths "${build_targets[@]}" > "$cache_work/paths"
+    limits=()
+    if [[ "$target_set" == nixos-laptop ]]; then
+      limits=(--max-jobs 1 --cores 2)
+    fi
+    nix build --no-link "${limits[@]}" --print-out-paths "${build_targets[@]}" > "$cache_work/paths"
     ;;
   *)
     echo "Unknown cache builder: $builder (expected fast or native)" >&2

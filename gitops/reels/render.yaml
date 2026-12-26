@@ -1,0 +1,101 @@
+# reel-render: the GPU Job template for reel renders (docs/runbooks/reels.md).
+# The first reel-renderer-publish renders this template into
+# gitops/reels/render.yaml with the published digest; later publishes move
+# that digest. Edit the template and the rendered file together.
+#
+# The CronJob never runs on its own (suspended, and its schedule is
+# 31 February). Each render is `kubectl -n reels create job reel-<id>
+# --from=cronjob/reel-render`; the job id is the Job name without "reel-",
+# and the image's reel-job runs /work/<id>/job.json.
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: reel-render
+  namespace: reels
+spec:
+  suspend: true
+  schedule: "0 0 31 2 *"
+  concurrencyPolicy: Allow
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      # Preemption by song-timeline (lower priority below), eviction or a
+      # node drain is not the render's fault: run it again, leaving no
+      # FAILED marker. Anything else fails the Job at once.
+      podFailurePolicy:
+        rules:
+          - action: Ignore
+            onPodConditions:
+              - type: DisruptionTarget
+      activeDeadlineSeconds: 7200
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app: reel-render
+        spec:
+          restartPolicy: Never
+          # Below every other workload and never preempting: a render waits
+          # for a free GPU and memory, and song-timeline workers preempt it.
+          priorityClassName: reels-background
+          runtimeClassName: nvidia
+          # GPU nodes only; this also keeps the ~3 GB image off homelab-02
+          # and homelab-03, whose small disks evict pods.
+          nodeSelector:
+            nvidia.com/gpu.present: "true"
+          automountServiceAccountToken: false
+          enableServiceLinks: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: render
+              image: registry.rupan.dev/apps/reel-renderer@sha256:145d8040b5de40e28be65b1fee06a139b587f782cd444cf65335023c30a64370  # yamllint disable-line rule:line-length
+              env:
+                - name: JOB_NAME
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: metadata.labels['batch.kubernetes.io/job-name']
+                - name: NODE_NAME
+                  valueFrom:
+                    fieldRef:
+                      fieldPath: spec.nodeName
+                - name: NVIDIA_VISIBLE_DEVICES
+                  value: all
+                - name: NVIDIA_DRIVER_CAPABILITIES
+                  value: all
+              resources:
+                # homelab-05 had about 1.6 GiB of unrequested memory on
+                # 2026-12-25, so the request is what a render needs to start;
+                # the limit is what Chromium and the encoder may grow to.
+                requests:
+                  cpu: 500m
+                  memory: 1Gi
+                  nvidia.com/gpu: "1"
+                limits:
+                  cpu: "2"
+                  memory: 4Gi
+                  nvidia.com/gpu: "1"
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop:
+                    - ALL
+              volumeMounts:
+                - name: work
+                  mountPath: /work
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: work
+              persistentVolumeClaim:
+                claimName: work
+            # Remotion writes frames here before encoding.
+            - name: tmp
+              emptyDir:
+                sizeLimit: 20Gi

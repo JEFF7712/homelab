@@ -1,0 +1,17 @@
+# Render work dirs (/work/<id>/: project/, job.json, out/, render.log and the
+# DONE or FAILED marker). Scratch: the submitter keeps the source and fetches
+# out/, and the inbox removes dirs untouched for three days.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: work
+  namespace: reels
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: nfs-cluster
+  resources:
+    requests:
+      storage: 50Gi

@@ -6,7 +6,7 @@ set shell := ["bash", "-c", 'if [[ -n "${HOMELAB_DEV_SHELL:-}" || -n "${AGENT_HO
 
 # Python under the ruff lint and format gates; scripts/checks/python.sh lists
 # the same paths (tests/test_python_gate_paths.py keeps them equal).
-python_paths := "scripts opnsense_reconciler tests flake/modules services/bus-display services/led-matrix services/song-timeline gitops/observability/network-monitor gitops/media/spotify-sync gitops/offline/kiwix-update gitops/canvas/app"
+python_paths := "scripts opnsense_reconciler tests flake/modules services/bus-display services/led-matrix services/song-timeline gitops/observability/network-monitor gitops/media/spotify-sync gitops/offline/kiwix-update gitops/canvas/app gitops/inference"
 
 agent-context *args:
     python -m scripts.agent context {{args}}
@@ -41,6 +41,11 @@ canvas-token *args:
 # Vendor a tagged JEFF7712/canvas-mcp release into gitops/canvas.
 canvas-vendor tag *args:
     python -m scripts.canvas_vendor {{tag}} {{args}}
+
+# Run a command on the next free cluster GPU (docs/runbooks/gpu-jobs.md).
+[positional-arguments]
+gpu-run *args:
+    HOMELAB_AUTHORIZED=1 python -m scripts.gpu_run "$@"
 
 # Read-only one-shot diagnosis of a Flux Kustomization or namespace.
 diag name *args:
