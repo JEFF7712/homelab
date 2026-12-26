@@ -29,7 +29,7 @@ SCHEMA_VERSION = 1
 DEFAULT_REGISTRY = "registry.rupan.dev"
 # First-party repositories granted to their scoped publisher before their
 # first lock record exists (scripts/ci/service_release.py song-timeline).
-RESERVED_FIRST_PARTY = ("apps/song-timeline",)
+RESERVED_FIRST_PARTY = ("apps/song-timeline", "apps/reel-renderer")
 # projectctl-pull, the registry login of the development projects' CI, reads the
 # clone plugin plus every image their contracts run.
 PROJECTCTL_PULL_REPOSITORIES = frozenset(

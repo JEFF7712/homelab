@@ -124,6 +124,20 @@ RELEASES = {
             build_network=True,
             bootstrap="services/song-timeline/deploy/song-timeline.yaml",
         ),
+        # Generic GPU runtime for reel renders: the builder stage realises a
+        # pinned nixpkgs closure from the binary cache (see its Dockerfile).
+        Release(
+            name="reel-renderer",
+            service="services/reel-renderer",
+            repository="apps/reel-renderer",
+            identity="publisher-reel-renderer",
+            record="first-party-apps-reel-renderer",
+            consumers=("gitops/reels/render.yaml",),
+            entrypoint=("/opt/reel/env/bin/reel-job",),
+            user="1000:1000",
+            build_network=True,
+            bootstrap="services/reel-renderer/deploy/render.yaml",
+        ),
     )
 }
 IMAGE_PLACEHOLDER = "__IMAGE__"

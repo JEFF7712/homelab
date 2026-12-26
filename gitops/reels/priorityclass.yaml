@@ -1,0 +1,13 @@
+# Reel renders (gitops/reels/render.yaml) run below every other workload and
+# never preempt: a pending render waits, and anything else that needs the GPU
+# or the memory (song-timeline workers) preempts a running one.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: reels-background
+value: -100
+globalDefault: false
+preemptionPolicy: Never
+description: >-
+  Background GPU reel renders. Never preempts; preempted by every workload
+  at default priority or above.
