@@ -11095,10 +11095,10 @@
       ],
       "destination_repository": "apps/reel-renderer",
       "destination_tags": [
-        "ci-34386-fad97b143190",
-        "retention-candidate-145d8040b5de40e2"
+        "ci-34414-5f72e6850400",
+        "retention-candidate-7ba2f167a07d094a"
       ],
-      "digest": "sha256:145d8040b5de40e28be65b1fee06a139b587f782cd444cf65335023c30a64370",
+      "digest": "sha256:7ba2f167a07d094a285bb753b6319be319fc3b68d1202e00ff823dd4f2072937",
       "id": "first-party-apps-reel-renderer",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -11119,11 +11119,11 @@
       },
       "retention_class": "candidate",
       "source": {
-        "digest": "sha256:145d8040b5de40e28be65b1fee06a139b587f782cd444cf65335023c30a64370",
-        "reference": "registry.rupan.dev/apps/reel-renderer:ci-34386-fad97b143190@sha256:145d8040b5de40e28be65b1fee06a139b587f782cd444cf65335023c30a64370",
+        "digest": "sha256:7ba2f167a07d094a285bb753b6319be319fc3b68d1202e00ff823dd4f2072937",
+        "reference": "registry.rupan.dev/apps/reel-renderer:ci-34414-5f72e6850400@sha256:7ba2f167a07d094a285bb753b6319be319fc3b68d1202e00ff823dd4f2072937",
         "registry": "registry.rupan.dev",
         "repository": "apps/reel-renderer",
-        "tag": "ci-34386-fad97b143190"
+        "tag": "ci-34414-5f72e6850400"
       }
     }
   ],
