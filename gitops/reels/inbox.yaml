@@ -1,7 +1,7 @@
 # The always-on CPU-only end of the work volume for submitters: they stream
 # a job dir in and its out/ back with `kubectl exec deploy/inbox -- tar`
 # (docs/runbooks/reels.md). It also removes work dirs untouched for three
-# days.
+# days, but never shared dirs named _* (a submitter's dependency cache).
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -36,7 +36,7 @@ spec:
             - |
               while true; do
                 find /work -mindepth 1 -maxdepth 1 -type d -mtime +3 \
-                  -exec rm -rf {} +
+                  ! -name '_*' -exec rm -rf {} +
                 sleep 3600
               done
           resources:

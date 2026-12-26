@@ -12,7 +12,7 @@ a Job from the `reel-render` template, waits for a marker file and copies
 | Image | `registry.rupan.dev/apps/reel-renderer`, built from `services/reel-renderer/` by `reel-renderer-publish` |
 | Template | CronJob `reels/reel-render` (`gitops/reels/render.yaml`, rendered from `services/reel-renderer/deploy/render.yaml` by the first publish); suspended, used only through `kubectl create job --from` |
 | Work volume | PVC `reels/work`, NFS, 50 GiB, scratch: `/work/<id>/`, excluded from the NAS backup |
-| Inbox | Deployment `reels/inbox` (busybox, CPU only), the end submitters `tar` through; deletes work dirs untouched for three days |
+| Inbox | Deployment `reels/inbox` (busybox, CPU only), the end submitters `tar` through; deletes work dirs untouched for three days, except shared `/work/_*` dirs |
 | Placement | any node labelled `nvidia.com/gpu.present`, one whole GPU; priority class `reels-background` (-100, never preempts) |
 | Resources | request 500m CPU, 1 GiB memory; limit 2 CPUs, 4 GiB; `/tmp` 20 GiB; deadline 2 h |
 
