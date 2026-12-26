@@ -48,7 +48,9 @@ metadata:
   namespace: offline
 spec:
   # Monthly check; data is only replaced once it is 90 days old.
-  schedule: "0 4 1 * *"
+  # Midday, because song-timeline's worker (02:00-10:00) can take the memory
+  # on homelab-05 this waits for.
+  schedule: "0 12 1 * *"
   timeZone: America/Chicago
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600

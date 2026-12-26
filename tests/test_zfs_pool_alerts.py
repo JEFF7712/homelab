@@ -130,6 +130,16 @@ class ZfsPoolSpaceAlertTests(unittest.TestCase):
             {"tank/media": 700}, avail_gb=300, warning=False, critical=False
         )
 
+    def test_dataset_quota_does_not_look_like_a_full_pool(self) -> None:
+        # 2026-12-25 zroot: nix-cache had 18 GB left of its 80 GB quota while
+        # the pool had 109 GB free; the alert read 84% used instead of 45%.
+        self.run_promtool(
+            self.dataset_series("tank/nix-cache", 0, 63, 18)
+            + self.dataset_series("tank/persist", 0, 26, 109),
+            warning=False,
+            critical=False,
+        )
+
     def test_bind_mounted_dataset_counts_once(self) -> None:
         # 2026-11-16 zroot: persist is bind-mounted 12 times. Counted once it
         # is 77.5% used; summing every mount reported 94% and paged critical.

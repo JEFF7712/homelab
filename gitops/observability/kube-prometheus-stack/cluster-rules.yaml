@@ -244,7 +244,8 @@ spec:
             description: "ZFS pool {{ $labels.zpool }} on nas-01 state is {{ $labels.state }}."
 
         # node_exporter exports no zpool alloc/free gauges here, so derive pool
-        # usage from its datasets: avail is pool-wide and size - avail is each
+        # usage from its datasets: avail is pool-wide, except below a dataset's
+        # quota (zroot/nix-cache), so take the largest; size - avail is each
         # dataset's referenced data. Snapshot space is invisible, so this
         # understates usage. Impermanence bind-mounts one dataset at many
         # paths, so take each device once before summing.
@@ -269,7 +270,7 @@ spec:
                   "zpool", "$1", "device", "([^/]+).*"
                 )
               )
-              + min by (zpool) (
+              + max by (zpool) (
                 label_replace(
                   node_filesystem_avail_bytes{job="nas-01-node",fstype="zfs",device!~".*@.*"},
                   "zpool", "$1", "device", "([^/]+).*"
