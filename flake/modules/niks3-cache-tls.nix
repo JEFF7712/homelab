@@ -39,7 +39,7 @@ in
       enable = true;
       recommendedProxySettings = true;
       recommendedTlsSettings = true;
-      appendHttpConfig = ''
+      commonHttpConfig = ''
         map "$remote_addr:$request_method:$uri" $laptop_narinfo {
           default 0;
           ~^10[.]0[.](10|20)[.]50:GET:/[a-z0-9]+[.]narinfo$ 1;
