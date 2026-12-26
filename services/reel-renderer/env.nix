@@ -36,6 +36,8 @@ let
     name = "reel-job";
     runtimeInputs = with pkgs; [
       coreutils
+      gnutar
+      gzip
       jq
     ];
     text = builtins.readFile ./reel-job.sh;

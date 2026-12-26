@@ -1,8 +1,10 @@
 # Runs one reel job from the reels work volume (docs/runbooks/reels.md).
 #
 # /work/<id>/job.json is {"cmd": [argv...], "env": {"NAME": "value"}}. The
-# command runs inside /work/<id>/project with its output under
-# /work/<id>/out. render.log gets stdout and stderr. The job ends with DONE
+# project is /work/<id>/project.tgz, unpacked onto the pod's local /tmp
+# (NFS takes minutes to write node_modules' ~20k files), or a ready
+# /work/<id>/project directory. The command runs in the project with its
+# output under /work/<id>/out. render.log gets stdout and stderr. The job ends with DONE
 # or FAILED (JSON: exit code, seconds, node) beside job.json. A pod stopped
 # by SIGTERM (preempted for song-timeline, evicted, deleted) writes neither,
 # because the Job runs it again on another pod.
@@ -22,8 +24,8 @@ marker() {
   mv "$dir/$1.tmp" "$dir/$1"
 }
 start=$(date +%s)
-if [[ ! -f "$dir/job.json" || ! -d "$dir/project" ]]; then
-  echo "reel-job: $dir needs job.json and project/" >&2
+if [[ ! -f "$dir/job.json" || ! (-f "$dir/project.tgz" || -d "$dir/project") ]]; then
+  echo "reel-job: $dir needs job.json and project.tgz or project/" >&2
   [[ -d "$dir" ]] && marker FAILED 2
   exit 2
 fi
@@ -45,7 +47,19 @@ fi
   echo
 } >"$dir/render.log"
 
-cd "$dir/project" || exit 2
+project="$dir/project"
+if [[ -f "$dir/project.tgz" ]]; then
+  project="${REEL_LOCAL:-/tmp}/project"
+  rm -rf "$project"
+  mkdir -p "$project"
+  if ! tar -xzf "$dir/project.tgz" -C "$project" >>"$dir/render.log" 2>&1; then
+    echo "reel-job: could not unpack project.tgz" >>"$dir/render.log"
+    marker FAILED 2
+    exit 2
+  fi
+  echo "unpacked project.tgz in $(($(date +%s) - start)) s" >>"$dir/render.log"
+fi
+cd "$project" || exit 2
 env REEL_JOB_ID="$id" REEL_JOB_DIR="$dir" REEL_OUT="$dir/out" "${envs[@]}" "${argv[@]}" >>"$dir/render.log" 2>&1 &
 child=$!
 # Forward a stop to the command and leave no marker: the Job retries.

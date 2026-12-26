@@ -63,8 +63,9 @@ the scene, so Remotion `--concurrency` above 1 is worth trying.
 
 | Path | Written by | Meaning |
 | --- | --- | --- |
-| `project/` | submitter | the slop `video/` directory including `node_modules` (same x86_64 Linux) |
-| `job.json` | submitter | `{"cmd": [argv...], "env": {"NAME": "value"}}`; `cmd` runs in `project/` |
+| `project.tgz` | submitter | the slop `video/` directory including `node_modules` (same x86_64 Linux), gzipped tar; unpacked onto the pod's local `/tmp/project` |
+| `project/` | submitter | alternative to `project.tgz`: the directory itself, used in place on NFS (slow, see below) |
+| `job.json` | submitter | `{"cmd": [argv...], "env": {"NAME": "value"}}`; `cmd` runs in the project |
 | `out/` | job | created empty before `cmd` runs; `$REEL_OUT` points at it |
 | `render.log` | job | the command's stdout and stderr |
 | `DONE` / `FAILED` | job | JSON `{"exit", "seconds", "node", "pod"}`, written last |
@@ -82,10 +83,10 @@ the submitter removes it or the inbox does after three days.
 ```sh
 ID=$(date -u +%Y%m%d-%H%M%S)-ep1      # [a-z0-9-], unique per render
 
-# 1. Upload the project (about 330 MB, 17.6k files of node_modules).
+# 1. Upload the project as one file (about 150 MB gzipped; ~30 s).
 tar -C video --exclude=./out --exclude=./.cache -czf - . \
   | kubectl -n reels exec -i deploy/inbox -- \
-      sh -c "mkdir -p /work/$ID/project && tar -xzf - -C /work/$ID/project"
+      sh -c "mkdir -p /work/$ID && cat > /work/$ID/project.tgz"
 
 # 2. Describe the command.
 jq -n '{cmd: ["pnpm", "reel", "render", "ep1"], env: {}}' \
@@ -116,21 +117,28 @@ The Job's own state is a second signal: `kubectl -n reels get job reel-$ID
 failed without a marker never started the command: read
 `kubectl -n reels describe job reel-$ID` and the pod's events.
 
-To reuse an uploaded `node_modules`, copy within the volume instead of
-uploading again: `kubectl -n reels exec deploy/inbox -- cp -a
-/work/<old>/project/node_modules /work/$ID/project/`.
+Upload a tarball, not a tree. The NAS writes small files over NFS at about
+26 a second (2026-12-25, load average 14), so unpacking `node_modules`'
+~20k entries into the volume takes over ten minutes. Streamed straight into
+`tar -x` in the inbox, the upload then stalls behind those writes and
+kubectl's websocket gives up after about 100 s (`read tcp ...:6443: i/o
+timeout`), while the remote `tar` keeps writing. A 700 MB stream to a fast
+sink passes in 8 s, so there is no size or time limit on the path itself.
+`KUBECTL_REMOTE_COMMAND_WEBSOCKETS=false` (SPDY) survives the stall but
+hung after the remote side exited. The job unpacks `project.tgz` on the
+node's local disk in seconds.
 
 ## Access
 
-The agent VM's kubeconfig is cluster-admin today, so these commands work
-from it as they stand. `gitops/reels/rbac.yaml` defines the narrower
-`reel-submitter` service account (start Jobs from `reel-render`, read Jobs,
-pods and logs, exec into the namespace's pods, all in `reels` only). No credential for it
-exists: minting one (a bound token in a kubeconfig on the VM) changes agent
-access, so it waits for the operator's decision.
-
-The work volume is scratch and stays out of the NAS backup (`reels-work-*`
-in `flake/modules/nas-data.nix`).
+`gitops/reels/rbac.yaml` defines `reels/reel-submitter`: start Jobs from
+`reel-render`, get, list and delete Jobs, read pods and logs, and exec into
+the namespace's pods (only the inbox and renders run there), in `reels`
+only. Minting its credential changes agent access, so the operator does it:
+a bound token (`kubectl -n reels create token reel-submitter
+--duration=8760h`) in a kubeconfig at `~/.config/slop/reels.kubeconfig`
+(mode 600) on the agent VM, which the slop CLI reads through
+`REEL_KUBECONFIG`. Revoke every such token with `kubectl -n reels delete
+serviceaccount reel-submitter`; Flux recreates the account without them.
 
 ## Scheduling
 
