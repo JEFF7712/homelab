@@ -18,6 +18,18 @@ fi
 
 base=""
 source="${CI_PIPELINE_SOURCE:-${CI_PIPELINE_EVENT:-}}"
+
+# Outside CI, scan the commits this checkout adds to main: the 6,600 already
+# there took 7 to 16 minutes, the slowest lane of every local full gate. CI
+# scans each push, and scheduled runs still scan all history. A change to the
+# gitleaks configuration can expose old commits, so it scans everything.
+if [[ -z "$source" && -z "${CI:-}" ]] &&
+  local_base=$(git merge-base origin/main HEAD 2>/dev/null) &&
+  git diff --quiet "$local_base" -- '.gitleaks*'; then
+  gitleaks detect --source . --redact --log-opts="$local_base..HEAD"
+  exit $?
+fi
+
 case "$source" in
   merge_request_event|pull_request) base="${CI_MERGE_REQUEST_DIFF_BASE_SHA:-${CI_MERGE_BASE:-}}" ;;
   push)

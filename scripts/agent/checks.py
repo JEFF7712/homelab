@@ -54,7 +54,7 @@ FULL = (
     "bash",
     "scripts/checks/all.sh",
 )
-# Left to CI: a local secret scan reads the whole history.
+# Left to CI, which scans every push for secrets.
 CI_ONLY = {"secrets", "topology"}
 
 

@@ -124,6 +124,31 @@ class SecretScanTest(unittest.TestCase):
         )
         self.assertEqual(result.returncode, 1, result.stderr)
 
+    def local_scan(self) -> int:
+        outside_ci = {k: v for k, v in os.environ.items() if not k.startswith("CI")}
+        return subprocess.run(
+            ["bash", "scripts/checks/secrets.sh"],
+            cwd=self.repo,
+            env=outside_ci,
+            capture_output=True,
+            check=False,
+        ).returncode
+
+    def test_local_scan_covers_the_commits_main_lacks(self) -> None:
+        secret = 'password = "' + "aB9xK2mP7qR4sT8vW1yZ6nC3dF5hJ0lG" + '"'
+        self.commit(secret)
+        self.assertEqual(self.local_scan(), 1, "no origin/main: scan all history")
+        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
+        self.commit("clean")
+        self.assertEqual(self.local_scan(), 0)
+        (self.repo / ".gitleaks.toml").write_text("[extend]\nuseDefault = true\n")
+        self.git("add", ".gitleaks.toml")
+        self.assertEqual(self.local_scan(), 1, "a changed configuration rescans")
+        self.git("rm", "-qf", ".gitleaks.toml")
+        self.commit(secret)
+        self.commit("removed")
+        self.assertEqual(self.local_scan(), 1)
+
     def test_sandbox_missing_base_falls_back_to_present_history(self) -> None:
         result = self.scan_env(
             {"CI_PIPELINE_EVENT": "push", "CI_PREV_COMMIT_SHA": "b" * 40}
