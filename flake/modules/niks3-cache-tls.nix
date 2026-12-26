@@ -39,7 +39,17 @@ in
       enable = true;
       recommendedProxySettings = true;
       recommendedTlsSettings = true;
+      appendHttpConfig = ''
+        map "$remote_addr:$request_method:$uri" $laptop_narinfo {
+          default 0;
+          ~^10[.]0[.](10|20)[.]50:GET:/[a-z0-9]+[.]narinfo$ 1;
+        }
+        log_format laptop_cache 'laptop_cache status=$status duration=$request_time';
+      '';
       virtualHosts.${cfg.hostName} = {
+        extraConfig = ''
+          access_log syslog:server=unix:/dev/log,tag=niks3_lookup,nohostname laptop_cache if=$laptop_narinfo;
+        '';
         onlySSL = true;
         useACMEHost = cfg.hostName;
         locations."/" = {
