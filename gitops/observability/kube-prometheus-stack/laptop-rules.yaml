@@ -1,0 +1,31 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: laptop-backups
+  namespace: observability
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: laptop-backups.rules
+      rules:
+        - alert: LaptopResticOffhostStale
+          expr: >-
+            time() - laptop_restic_backup_last_success_timestamp_seconds > 172800
+            or absent(laptop_restic_backup_last_success_timestamp_seconds)
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Restic off-host backup missing or older than 48 hours"
+            description: "Check the NAS backup job and exporter for laptop_restic."
+        - alert: LaptopSyncthingOffhostStale
+          expr: >-
+            time() - syncthing_backup_last_success_timestamp_seconds > 172800
+            or absent(syncthing_backup_last_success_timestamp_seconds)
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Syncthing off-host backup missing or older than 48 hours"
+            description: "Check the NAS backup job and exporter for syncthing."

@@ -475,6 +475,624 @@ data:
             },
             "overrides": []
           }
+        },
+        {
+          "id": 17,
+          "title": "Cache hit rate over one hour",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 64,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "100 * (sum(count_over_time({hostname=\"nas-01\"} |= \"laptop_cache status=\" | logfmt | status=~\"200\" [1h])) or vector(0)) / sum(count_over_time({hostname=\"nas-01\"} |= \"laptop_cache status=\" | logfmt | status=~\"200|404\" [1h]))",
+              "legendFormat": "Cache hit rate over one hour"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 18,
+          "title": "Cache lookups over one hour",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 64,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "sum by (status) (count_over_time({hostname=\"nas-01\"} |= \"laptop_cache status=\" | logfmt | status=~\"200|404\" [1h]))",
+              "legendFormat": "HTTP {{status}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 19,
+          "title": "Project coverage by NAR bytes",
+          "type": "stat",
+          "gridPos": {
+            "x": 0,
+            "y": 72,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_coverage \" |= \" bytes_pct=\" | logfmt | unwrap bytes_pct | __error__=\"\" [8d]) by (hostname)",
+              "legendFormat": "Project coverage by NAR bytes",
+              "queryType": "instant"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 20,
+          "title": "Project coverage by store paths",
+          "type": "stat",
+          "gridPos": {
+            "x": 12,
+            "y": 72,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_coverage \" |= \" paths_pct=\" | logfmt | unwrap paths_pct | __error__=\"\" [8d]) by (hostname)",
+              "legendFormat": "Project coverage by store paths",
+              "queryType": "instant"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 21,
+          "title": "Suspend drain per hour",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 80,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample \" |= \" sleep_rate=\" | logfmt | unwrap sleep_rate | __error__=\"\" [15m]) by (generation)",
+              "legendFormat": "Generation {{generation}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 22,
+          "title": "CPU temperature change",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 80,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample \" |= \" cpu_c_delta=\" | logfmt | unwrap cpu_c_delta | __error__=\"\" [15m]) by (generation)",
+              "legendFormat": "Generation {{generation}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "celsius"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 23,
+          "title": "Discharge power change",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 88,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample \" |= \" watts_delta=\" | logfmt | unwrap watts_delta | __error__=\"\" [15m]) by (generation)",
+              "legendFormat": "Generation {{generation}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "watt"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 24,
+          "title": "Memory pressure change in points",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 88,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample \" |= \" psi_delta=\" | logfmt | unwrap psi_delta | __error__=\"\" [15m]) by (generation)",
+              "legendFormat": "Generation {{generation}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 25,
+          "title": "Suspend drain change in points per hour",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 96,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample \" |= \" sleep_rate_delta=\" | logfmt | unwrap sleep_rate_delta | __error__=\"\" [15m]) by (generation)",
+              "legendFormat": "Generation {{generation}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 26,
+          "title": "Local switch time change",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 96,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample \" |= \" switch_seconds_delta=\" | logfmt | unwrap switch_seconds_delta | __error__=\"\" [15m]) by (generation)",
+              "legendFormat": "Generation {{generation}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 27,
+          "title": "NVMe temperature",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 104,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample \" |= \" ssd_c=\" | logfmt | unwrap ssd_c | __error__=\"\" [15m]) by (hostname)",
+              "legendFormat": "NVMe temperature"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "celsius"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 28,
+          "title": "Disk growth over 24 hours",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 104,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample \" |= \" growth_gib=\" | logfmt | unwrap growth_gib | __error__=\"\" [15m]) by (hostname)",
+              "legendFormat": "Disk growth over 24 hours"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "gbytes"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 29,
+          "title": "Last successful laptop backup",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 112,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample \" |= \" backup_hours=\" | logfmt | unwrap backup_hours | __error__=\"\" [15m]) by (hostname)",
+              "legendFormat": "Last successful laptop backup"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "h"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 30,
+          "title": "Last successful restore drill",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 112,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample \" |= \" drill_hours=\" | logfmt | unwrap drill_hours | __error__=\"\" [15m]) by (hostname)",
+              "legendFormat": "Last successful restore drill"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "h"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 31,
+          "title": "NVMe endurance used",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 120,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_smart \" |= \" wear=\" | logfmt | unwrap wear | __error__=\"\" [7h]) by (hostname)",
+              "legendFormat": "NVMe endurance used"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 32,
+          "title": "NVMe spare capacity",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 120,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_smart \" |= \" spare=\" | logfmt | unwrap spare | __error__=\"\" [7h]) by (hostname)",
+              "legendFormat": "NVMe spare capacity"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 33,
+          "title": "NVMe media errors",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 128,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_smart \" |= \" media_errors=\" | logfmt | unwrap media_errors | __error__=\"\" [7h]) by (hostname)",
+              "legendFormat": "NVMe media errors"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 34,
+          "title": "NVMe critical warning bits",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 128,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_smart \" |= \" critical=\" | logfmt | unwrap critical | __error__=\"\" [7h]) by (hostname)",
+              "legendFormat": "NVMe critical warning bits"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 35,
+          "title": "NVMe total written",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 136,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_smart \" |= \" written_tb=\" | logfmt | unwrap written_tb | __error__=\"\" [7h]) by (hostname)",
+              "legendFormat": "NVMe total written"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "dectbytes"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 36,
+          "title": "Cache space available",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 136,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "node_filesystem_avail_bytes{job=\"nas-01-node\",mountpoint=\"/srv/nix-cache\"}",
+              "legendFormat": "Cache space available"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 37,
+          "title": "Restic off-host backup age",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 144,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "time() - laptop_restic_backup_last_success_timestamp_seconds",
+              "legendFormat": "Restic off-host backup age"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 38,
+          "title": "Syncthing off-host backup age",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 144,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "time() - syncthing_backup_last_success_timestamp_seconds",
+              "legendFormat": "Syncthing off-host backup age"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s"
+            },
+            "overrides": []
+          }
         }
       ]
     }
