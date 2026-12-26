@@ -48,7 +48,7 @@
       "operations": [
         "reel-renderer-publish"
       ],
-      "auto": false
+      "auto": true
     },
     {
       "name": "voice-asr-image",

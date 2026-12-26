@@ -156,23 +156,10 @@ kubectl -n reels get deployment,cronjob,jobs,pods -o wide
 kubectl -n reels exec deploy/inbox -- df -h /work
 ```
 
-## First publication
+## Publishing
 
-The `reel-renderer-image` route is held (`"auto": false`) until the first
-publish has succeeded, as for song-timeline:
-
-1. `just ship --resume <merge-sha> --deploy deploy-registry-platform`
-   reserves `apps/reel-renderer` for `publisher-reel-renderer`
-   (`RESERVED_FIRST_PARTY`).
-2. `just ship --resume <main-sha> --deploy registry-provision-publishers`
-   installs the builder-held credential.
-3. `just ship --resume <main-sha> --deploy deploy-ci-host`: the CI policy
-   service only knows operations from homelab-04's deployed catalog.
-4. `just ship --resume <main-sha> --deploy reel-renderer-publish`. The first
-   promotion patch renders `gitops/reels/render.yaml`, lists it in
-   `gitops/reels/kustomization.yaml` and inserts the
-   `first-party-apps-reel-renderer` lock record.
-5. Set the route to `"auto": true`.
-
-Until then, the namespace, work volume, inbox and RBAC are live, but no
-`reel-render` template exists.
+`services/reel-renderer/` changes route to `reel-renderer-publish`; its
+promotion patch moves the digest in `gitops/reels/render.yaml`. The first
+publish (2026-12-25, #3218/#3219) rendered that file from
+`deploy/render.yaml`, so edit both together. Moving nixpkgs means a new
+revision and `sha256` in `env.nix` (`nix-prefetch-url --unpack`).
