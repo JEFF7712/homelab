@@ -54,7 +54,7 @@ spinning disk; that takes a few minutes, and until the first build exists the
 pods wait in `Init`. nginx on `offline-web` sends `/api/search`,
 `/api/reverse` and `/api/route` to them.
 
-The `geo-update` CronJob (the 1st of each month, 04:00) refreshes them once
+The `geo-update` CronJob (the 1st of each month, 12:00) refreshes them once
 the served data is older than `max_age_days` in
 `gitops/offline/kiwix-update/geo.json` (90):
 
