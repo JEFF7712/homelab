@@ -1,0 +1,60 @@
+# The always-on CPU-only end of the work volume for submitters: they stream
+# a job dir in and its out/ back with `kubectl exec deploy/inbox -- tar`
+# (docs/runbooks/reels.md). It also removes work dirs untouched for three
+# days.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inbox
+  namespace: reels
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: reels-inbox
+  template:
+    metadata:
+      labels:
+        app: reels-inbox
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: inbox
+          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5  # yamllint disable-line rule:line-length
+          command:
+            - sh
+            - -c
+            - |
+              while true; do
+                find /work -mindepth 1 -maxdepth 1 -type d -mtime +3 \
+                  -exec rm -rf {} +
+                sleep 3600
+              done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 16Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: work
+              mountPath: /work
+      volumes:
+        - name: work
+          persistentVolumeClaim:
+            claimName: work

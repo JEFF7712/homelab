@@ -427,7 +427,7 @@ class FirstPublishTests(unittest.TestCase):
             self.assertNotIn("__IMAGE__", rendered)
             kustomization_path = root / Path(consumer).parent / "kustomization.yaml"
             kustomization = kustomization_path.read_text()
-            self.assertIn("  - song-timeline.yaml\n", kustomization)
+            self.assertIn(f"  - {Path(consumer).name}\n", kustomization)
             lock = json.loads((root / "registry/images.lock.json").read_text())
             self.assertEqual(validate_lock(lock), [])
             record = next(r for r in lock["images"] if r["id"] == self.RELEASE.record)
@@ -451,3 +451,7 @@ class FirstPublishTests(unittest.TestCase):
             (root / self.RELEASE.consumers[0]).write_text("stray\n")
             with self.assertRaises(ValueError):
                 promotion_patch(self.RELEASE, root, self._receipt())
+
+
+class ReelRendererFirstPublishTests(FirstPublishTests):
+    RELEASE = RELEASES["reel-renderer"]

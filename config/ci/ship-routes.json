@@ -41,6 +41,16 @@
       "auto": false
     },
     {
+      "name": "reel-renderer-image",
+      "paths": [
+        "services/reel-renderer/"
+      ],
+      "operations": [
+        "reel-renderer-publish"
+      ],
+      "auto": false
+    },
+    {
       "name": "voice-asr-image",
       "paths": [
         "services/voice-supply/"

@@ -35,6 +35,7 @@ resources:
   - romm.yaml
   - canvas.yaml
   - inference.yaml
+  - reels.yaml
 # The platform, storage, secrets and eso layers carry no dependsOn edges: they
 # exist in a running cluster, and waiting for each hop added about 100 s to
 # every merge. A bootstrap converges by retrying instead.

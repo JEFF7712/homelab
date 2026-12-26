@@ -1,0 +1,52 @@
+# What a reel submitter needs and nothing more, in this namespace only:
+# start renders from the reel-render template, watch them and their logs,
+# and move files through the inbox (exec into pods of this namespace,
+# which holds only the inbox and render pods). No credential is bound to it here; a
+# submitter gets one by operator decision (docs/runbooks/reels.md).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: reel-submitter
+  namespace: reels
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: reel-submitter
+  namespace: reels
+rules:
+  - apiGroups: ["batch"]
+    resources: ["cronjobs"]
+    resourceNames: ["reel-render"]
+    verbs: ["get"]
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: ["apps"]
+    resources: ["deployments"]
+    resourceNames: ["inbox"]
+    verbs: ["get"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create", "get"]
+  - apiGroups: [""]
+    resources: ["events"]
+    verbs: ["list"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: reel-submitter
+  namespace: reels
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: reel-submitter
+subjects:
+  - kind: ServiceAccount
+    name: reel-submitter
+    namespace: reels
