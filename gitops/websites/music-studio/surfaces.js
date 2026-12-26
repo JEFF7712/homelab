@@ -30,7 +30,7 @@ function texture(data, w, h, space) {
   map.minFilter = T.LinearMipmapLinearFilter;
   map.magFilter = T.LinearFilter;
   map.generateMipmaps = true;
-  map.anisotropy = 16;
+  map.anisotropy = 8;
   map.colorSpace = space;
   map.needsUpdate = true;
   return map;
@@ -58,6 +58,23 @@ const vertexShader = `
     normalW=normal;metres=uv;lightUV=light;
     gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
   }`;
+
+// Fills only the depth buffer, so that each pixel lights one surface and not
+// everything behind it. Pushed back a hair: the surface itself must pass.
+export const depthOnly = () =>
+  new T.ShaderMaterial({
+    glslVersion: T.GLSL3,
+    side: T.DoubleSide,
+    colorWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: 1,
+    polygonOffsetUnits: 2,
+    vertexShader: `void main(){
+      vec3 world=(modelMatrix*vec4(position,1.)).xyz;
+      gl_Position=projectionMatrix*viewMatrix*vec4(world,1.);
+    }`,
+    fragmentShader: "out vec4 color;void main(){color=vec4(0.);}",
+  });
 
 const octahedron = `
   vec2 toOct(vec3 d){
@@ -94,6 +111,7 @@ export async function installSurfaces(renderer, files, table, light) {
     floorMap: { value: null },
     floorMatrix: { value: null },
     floorLive: { value: false },
+    plain: { value: false },
   };
   const materials = {};
   const albedo = {};
@@ -154,7 +172,7 @@ export async function installSurfaces(renderer, files, table, light) {
           uniform highp sampler2DArray sunMap,seen;
           uniform vec3 tint,glow,sunTint;
           uniform float rough,metal,relief,sheen,glass,sunScale;uniform vec2 tile;
-          uniform bool fine;
+          uniform bool fine,plain;
           #ifdef GROUND
           uniform sampler2D floorMap;uniform mat4 floorMatrix;uniform bool floorLive;
           #endif
@@ -204,6 +222,8 @@ export async function installSurfaces(renderer, files, table, light) {
             base*=1.-.022*cloud-.05*scuff;
             #endif
             #ifdef GRAIN
+            // Reflections are too soft to show the weave.
+            if(!plain){
             vec3 g=texture(grain,uv/tile${f.fit ? `*vec2(${f.fit.map((t) => t.toFixed(2)).join()})` : ""}).rgb;
             base*=${f.map && files.has(f.map + ".webp") && !f.fit ? "1." : "g.b*2."};
             // Tangents from screen derivatives of the metre UVs.
@@ -215,6 +235,7 @@ export async function installSurfaces(renderer, files, table, light) {
               n=normalize(n+tu*slope.x+tv*slope.y);
               roughness=clamp(roughness+.18*(.5-g.b),.04,1.);
             }
+            }
             #endif
             // Fine or curved parts blur their highlights instead of sparkling.
             vec3 nx=dFdx(n),ny=dFdy(n);
@@ -222,8 +243,10 @@ export async function installSurfaces(renderer, files, table, light) {
             roughness=sqrt(sqrt(min(1.,a2*a2+min(.35,.6*(dot(nx,nx)+dot(ny,ny))))));
             float ne=max(1e-3,dot(n,eye));
             vec3 irradiance=texture(bounced,lightUV).rgb;
-            vec3 s=texture(sunMap,vec3(lightUV,0.)).rgb;
-            irradiance+=s*s*s*sunScale*sunTint;
+            if(sunTint.r>0.){
+              vec3 s=texture(sunMap,vec3(lightUV,0.)).rgb;
+              irradiance+=s*s*s*sunScale*sunTint;
+            }
             #ifdef GLASS
             irradiance=vec3(0.);
             #endif
@@ -297,6 +320,7 @@ export async function installSurfaces(renderer, files, table, light) {
   // Photograph the static room once from each probe. Every frame only the
   // light on those 24,576 texels is worked out again.
   const paint = painter(renderer);
+  let turn = 0;
   const shots = PROBES.map(({ at }, index) => {
     const kept = ["base", "place", "turn"].map(
       () =>
@@ -313,7 +337,7 @@ export async function installSurfaces(renderer, files, table, light) {
         place: { value: kept[1].texture },
         turn: { value: kept[2].texture },
         ...Object.fromEntries(
-          ["table", "runStart", "runAxis", "power"].map((k) => [
+          ["table", "runStart", "runAxis", "peak"].map((k) => [
             k,
             light.atlases.shell.uniforms[k],
           ]),
@@ -425,7 +449,11 @@ export async function installSurfaces(renderer, files, table, light) {
     photograph,
     shared,
     update() {
-      for (const { relight, target } of shots) paint.paint(relight, target);
+      // Reflected surroundings change slowly enough to take turns.
+      const next = shots[turn++ % shots.length];
+      for (const shot of shots)
+        if (shot === next || turn <= shots.length)
+          paint.paint(shot.relight, shot.target);
     },
   };
 }
@@ -554,32 +582,65 @@ export async function glazing(renderer, scene, scan, files, shared) {
     if (["floor", "tile", "rug", "bricks"].includes(m.userData.finish))
       flat.push(m);
   });
-  let nested = false;
+  // Each reflection redraws the room, so they take turns: the floor one
+  // frame, a window or the television the next. A waiting mirror keeps the
+  // matrix it was drawn with, so its image still sits in the right place.
+  let nested = false,
+    frame = 0,
+    jumped = true,
+    free = false;
+  const drawn = new Map(mirrors.map((plane) => [plane, -1]));
+  const seenLately = new Map(mirrors.map((plane) => [plane, -1]));
+  const waiting = (plane) =>
+    mirrors.some(
+      (other) =>
+        other !== plane &&
+        seenLately.get(other) >= frame - 1 &&
+        drawn.get(other) < drawn.get(plane),
+    );
+  function reflect(render) {
+    nested = shared.plain.value = true;
+    try {
+      render();
+    } finally {
+      nested = shared.plain.value = false;
+    }
+  }
   for (const plane of mirrors) {
     const render = plane.onBeforeRender;
     // Never nest reflection renders.
     plane.onBeforeRender = function (...args) {
       // Inside another mirror, show what this one last held.
       if (nested || !plane.material.uniforms.live.value) return;
-      nested = true;
-      try {
-        render.apply(this, args);
-      } finally {
-        nested = false;
-      }
+      const stale = jumped || seenLately.get(plane) < frame - 1;
+      seenLately.set(plane, frame);
+      if (!stale && (!free || waiting(plane))) return;
+      free = false;
+      drawn.set(plane, frame);
+      reflect(() => render.apply(this, args));
     };
     scene.add(plane);
   }
+  const eye = new T.Vector3(),
+    turned = scene.quaternion.clone();
   return (live, day, camera) => {
-    // Bound while it is drawn, the reflection may not also be sampled.
-    shared.floorLive.value = false;
-    if (live) {
+    frame++;
+    // A new preset leaves nothing worth keeping.
+    jumped =
+      camera.position.distanceTo(eye) > 0.4 ||
+      camera.quaternion.angleTo(turned) > 0.35;
+    eye.copy(camera.position);
+    turned.copy(camera.quaternion);
+    const due = live && (jumped || !shared.floorLive.value || frame % 2 === 0);
+    free = !due;
+    if (!live) shared.floorLive.value = false;
+    if (due) {
+      // Bound while it is drawn, the reflection may not also be sampled.
+      shared.floorLive.value = false;
       const seen = flat.map((m) => m.visible);
       for (const m of flat) m.visible = false;
-      nested = true;
       camera.updateMatrixWorld();
-      floor.onBeforeRender(renderer, scene, camera);
-      nested = false;
+      reflect(() => floor.onBeforeRender(renderer, scene, camera));
       flat.forEach((m, i) => (m.visible = seen[i]));
       shared.floorMatrix.value.multiplyMatrices(matrix, toLocal);
       shared.floorLive.value = true;

@@ -121,10 +121,12 @@ export function optics(renderer, scene, camera) {
       }
       vec3 c=unsquash(s);
       if(detail){
-        float o=0.;
-        for(int i=0;i<16;i++)o+=texture(crevice,v+(vec2(i&3,i>>2)-1.5)*half_).r;
+        // Four filtered reads between texels average the 4 by 4 taps' pattern.
+        vec2 m=(floor(v/half_-.5)+1.)*half_;
+        float o=texture(crevice,m-half_).r+texture(crevice,m+half_).r;
+        o+=texture(crevice,m+vec2(half_.x,-half_.y)).r+texture(crevice,m+vec2(-half_.x,half_.y)).r;
         // Lamps and highlights do not darken.
-        c*=mix(o/16.,1.,smoothstep(.02,.2,max(c.r,max(c.g,c.b))));
+        c*=mix(o/4.,1.,smoothstep(.02,.2,max(c.r,max(c.g,c.b))));
       }
       c=mix(c,texture(halo,v).rgb*.21,.10*strength);
       vec2 q=v-.5;

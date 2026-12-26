@@ -49,16 +49,17 @@ const table = `
     float u=x<0.?.2-.2*sqrt(min(1.,-x/${REACH}.)):x>len?.8+.2*sqrt(min(1.,(x-len)/${REACH}.)):.2+.6*x/len;
     return (.5+u*${COLUMNS - 1}.)/${COLUMNS}.;
   }
-  float row(float r,float k,float part,float count){
-    float v=clamp(log(r/R)/log(${REACH}./R),0.,1.);
-    return ((2.*k+part)*${ROWS}.+.5+v*${ROWS - 1}.)/(count*${2 * ROWS}.);
-  }`;
+  float row(float r,float k,float count){
+    float v=clamp(log(r/R)*${(1 / Math.log(REACH / RADIUS)).toFixed(6)},0.,1.);
+    return (k*${ROWS}.+.5+v*${ROWS - 1}.)/(count*${ROWS}.);
+  }
+  float bulk(vec3 c){return dot(c,vec3(.3333));}`;
 
 export const lightCode = (count) => `
   ${table}
   uniform sampler2D table;
   uniform vec4 runStart[${count}],runAxis[${count}];
-  uniform float power[12];
+  uniform float peak[12];
   float blocked(int strip,vec4 a,vec4 b,vec4 c){
     vec4 v=strip<4?a:strip<8?b:c;
     return v[strip&3];
@@ -71,15 +72,17 @@ export const lightCode = (count) => `
     float a=max(.004,rough*rough);
     for(int k=0;k<${count};k++){
       int strip=int(runAxis[k].w);
-      if(power[strip]<=0.)continue;
+      float open=blocked(strip,sa,sb,sc),bright=peak[strip]*2.*R*runStart[k].w;
+      if(bright<=0.)continue;
       vec3 axis=runAxis[k].xyz,d=runStart[k].xyz-p;
       float len=runStart[k].w,along=dot(d,axis);
-      vec3 across=d-along*axis;
-      float r=max(R,length(across)),u=column(-along,len);
-      float open=blocked(strip,sa,sb,sc);
-      vec3 e=dot(n,across)/r*texture(table,vec2(u,row(r,float(k),0.,${count}.))).rgb;
-      e+=dot(n,axis)*texture(table,vec2(u,row(r,float(k),1.,${count}.))).rgb;
-      diffuse+=open*max(vec3(0.),e);
+      vec3 across=d-along*axis,near=d-clamp(along,-len,0.)*axis;
+      // Most strips are blocked or too far to change a pixel's last bit.
+      if(open*bright>1e-5*dot(near,near)){
+        float r=max(R,length(across));
+        vec4 t=texture(table,vec2(column(-along,len),row(r,float(k),${count}.)));
+        diffuse+=open*t.rgb*max(0.,dot(n,across)/r+dot(n,axis)*t.a/max(1e-7,bulk(t.rgb)));
+      }
       if(!shiny)continue;
       // Nearest point of the strip to the mirror ray, a lobe around it, and
       // the share of that lobe a thin cylinder fills.
@@ -97,7 +100,7 @@ export const lightCode = (count) => `
       float lobe=exp(-(1.-nh*nh)/(nh*nh*wide))*min(1.,R/(dist*sqrt(wide)*1.7725));
       if(lobe<1e-4)continue;
       float blur=clamp(2.*a*dist,R,2.);
-      vec3 c=texture(table,vec2(column(x,len),row(blur,float(k),0.,${count}.))).rgb*blur/(3.1416*R);
+      vec3 c=texture(table,vec2(column(x,len),row(blur,float(k),${count}.))).rgb*blur/(3.1416*R);
       vec3 f=f0+(1.-f0)*pow(1.-max(0.,dot(h,eye)),5.);
       gloss+=f*c*lobe*mix(.03,1.,open)*smoothstep(0.,.08,facing);
     }
@@ -185,7 +188,7 @@ export async function installLight(renderer, files, strips) {
 
   const leds = new Float32Array(total * 4);
   const ledMap = new T.DataTexture(leds, total, 1, T.RGBAFormat, T.FloatType);
-  const tableTarget = new T.WebGLRenderTarget(COLUMNS, count * 2 * ROWS, {
+  const tableTarget = new T.WebGLRenderTarget(COLUMNS, count * ROWS, {
     type: T.HalfFloatType,
     depthBuffer: false,
   });
@@ -202,24 +205,29 @@ export async function installLight(renderer, files, strips) {
     },
     `uniform sampler2D leds;uniform vec4 run[${count}];uniform float pixels[${count}];
     ${table}
-    float f(float s,float r){return s/(2.*r*(r*r+s*s))+atan(s,r)/(2.*r*r);}
-    float g(float s,float r){return -r/(2.*(r*r+s*s));}
+    // Antiderivatives of the light arriving across and along a strip.
+    vec2 area(float s,float r){
+      float q=.5/(r*r+s*s);
+      return vec2(s*q+atan(s,r)*.5/r,-r*q);
+    }
     void main(){
-      int line=int(gl_FragCoord.y),k=line/${2 * ROWS},rest=line%${2 * ROWS};
-      bool along=rest>=${ROWS};
-      float r=R*pow(${REACH}./R,float(rest%${ROWS})/${ROWS - 1}.);
+      int line=int(gl_FragCoord.y),k=line/${ROWS};
+      float r=R*pow(${REACH}./R,float(line%${ROWS})/${ROWS - 1}.);
       float len=run[k].x,u=(gl_FragCoord.x-.5)/${COLUMNS - 1}.;
       float x=u<.2?-${REACH}.*pow(1.-u/.2,2.):u>.8?len+${REACH}.*pow((u-.8)/.2,2.):(u-.2)/.6*len;
-      vec3 sum=vec3(0.);
-      for(int i=0;i<180;i++){
-        if(float(i)>=pixels[k])break;
-        float c=float(i)*run[k].z-run[k].y;
-        float a=clamp(c-.5*run[k].z,0.,len),b=clamp(c+.5*run[k].z,0.,len);
-        if(b<=a)continue;
-        float w=along?g(b-x,r)-g(a-x,r):r*(f(b-x,r)-f(a-x,r));
-        sum+=w*texelFetch(leds,ivec2(int(run[k].w)+i,0),0).rgb;
+      vec4 sum=vec4(0.);
+      // Only the pixels on this run, each starting where the last one ended.
+      int first=max(0,int(floor(run[k].y/run[k].z-.5)));
+      int last=min(int(pixels[k])-1,int(ceil((run[k].y+len)/run[k].z+.5)));
+      vec2 before=area(clamp((float(first)-.5)*run[k].z-run[k].y,0.,len)-x,r);
+      for(int i=first;i<=last;i++){
+        vec2 after=area(clamp((float(i)+.5)*run[k].z-run[k].y,0.,len)-x,r);
+        vec3 led=texelFetch(leds,ivec2(int(run[k].w)+i,0),0).rgb;
+        // The part along a strip is slight, and shares the other's colour.
+        sum+=vec4(led*(after.x-before.x),bulk(led)*(after.y-before.y));
+        before=after;
       }
-      color=vec4(sum*2.*R,1.);
+      color=sum*2.*R;
     }`,
   );
 
@@ -229,7 +237,7 @@ export async function installLight(renderer, files, strips) {
       value: spans.map((s) => new T.Vector4(...s.start, s.length)),
     },
     runAxis: { value: spans.map((s) => new T.Vector4(...s.axis, s.strip)) },
-    power: { value: strips.map(() => 0) },
+    peak: { value: strips.map(() => 0) },
   };
   const tints = info.layers.map(() => new T.Vector3());
   const atlases = {};
@@ -290,7 +298,19 @@ export async function installLight(renderer, files, strips) {
   const linear = new Float32Array(total * 3),
     spread = new Float32Array(total * 3);
   const paint = painter(renderer);
-  let dirty = true;
+  let dirty = true,
+    turn = 0;
+  // Skip an atlas while its light holds still. Bounced light follows the
+  // strips by at most a frame, since the two atlases take turns.
+  const mixed = {};
+  const moved = (name) => {
+    const now = tints.flatMap((t) => t.toArray());
+    const old = mixed[name];
+    if (old?.every((t, i) => Math.abs(t - now[i]) <= 1e-3 * now[i] + 1e-8))
+      return false;
+    mixed[name] = now;
+    return true;
+  };
   return {
     count,
     leds: ledMap,
@@ -305,14 +325,18 @@ export async function installLight(renderer, files, strips) {
       emitted(frame, linear, spread, strips);
       strips.forEach(({ n, offset }, s) => {
         const mean = tints[s].set(0, 0, 0);
+        let peak = 0;
         for (let i = offset; i < offset + n; i++) {
-          for (let c = 0; c < 3; c++) leds[4 * i + c] = spread[3 * i + c];
+          for (let c = 0; c < 3; c++) {
+            leds[4 * i + c] = spread[3 * i + c];
+            peak = Math.max(peak, spread[3 * i + c]);
+          }
           mean.x += spread[3 * i];
           mean.y += spread[3 * i + 1];
           mean.z += spread[3 * i + 2];
         }
         mean.divideScalar(n);
-        uniforms.power.value[s] = mean.x + mean.y + mean.z;
+        uniforms.peak.value[s] = peak;
       });
       ledMap.needsUpdate = dirty = true;
     },
@@ -326,8 +350,11 @@ export async function installLight(renderer, files, strips) {
     update() {
       if (dirty) paint.paint(tablePass, tableTarget);
       dirty = false;
-      for (const { mix, target } of Object.values(atlases))
-        paint.paint(mix, target);
+      const names = Object.keys(atlases),
+        next = names[turn++ % names.length];
+      for (const name of names)
+        if ((name === next || !mixed[name]) && moved(name))
+          paint.paint(atlases[name].mix, atlases[name].target);
     },
   };
 }
