@@ -48,6 +48,11 @@ elif [[ "$target_set" == "nixos-laptop" ]]; then
   build_targets=(
     "$flake#nixosConfigurations.laptop.config.system.build.toplevel"
   )
+elif [[ "$target_set" == nixos-shells ]]; then
+  build_targets=()
+  for shell in c python cbe ml homelab; do
+    build_targets+=("$flake#devShells.x86_64-linux.$shell")
+  done
 elif [[ "$target_set" == "nixos-iso" ]]; then
   build_targets=(
     "$flake#nixosConfigurations.iso.config.system.build.isoImage"
@@ -58,9 +63,6 @@ else
 fi
 if [[ "$target_set" == nixos-laptop && -f "$flake/checks/laptop-smoke.nix" ]]; then
   nix build --no-link --max-jobs 1 --cores 2 "$flake#packages.x86_64-linux.laptop-smoke"
-  for shell in c python cbe ml homelab; do
-    build_targets+=("$flake#devShells.x86_64-linux.$shell")
-  done
 fi
 # Bound evaluation across the fleet; one native evaluator retains all host
 # configurations while VM builds also consume the container's memory budget.
@@ -136,7 +138,22 @@ case "$builder" in
     if [[ "$target_set" == nixos-laptop ]]; then
       limits=(--max-jobs 1 --cores 2)
     fi
-    nix build --no-link "${limits[@]}" --print-out-paths "${build_targets[@]}" > "$cache_work/paths"
+    if [[ "$target_set" == nixos-shells ]]; then
+      successful=()
+      for target in "${build_targets[@]}"; do
+        if nix build --no-link --max-jobs 1 --cores 2 --print-out-paths "$target" > "$cache_work/output"; then
+          cat "$cache_work/output" >> "$cache_work/paths"
+          successful+=("$target")
+        else
+          printf 'Failed to build %s\n' "$target" >&2
+          build_status=1
+        fi
+      done
+      ((${#successful[@]})) || exit 1
+      build_targets=("${successful[@]}")
+    else
+      nix build --no-link "${limits[@]}" --print-out-paths "${build_targets[@]}" > "$cache_work/paths"
+    fi
     ;;
   *)
     echo "Unknown cache builder: $builder (expected fast or native)" >&2
@@ -177,6 +194,10 @@ if [[ -s "$cache_work/niks3-errors" || "$niks3_status" -ne 0 ]]; then
   exit 1
 fi
 if [[ "$build_status" -ne 0 ]]; then
-  echo "Published the targets that built; nix-fast-build exited $build_status." >&2
+  echo "Published the targets that built; builder exited $build_status." >&2
   exit "$build_status"
+fi
+if [[ "$target_set" == nixos-laptop && -f "$flake/checks/laptop-smoke.nix" ]]; then
+  HOMELAB_CACHE_BUILDER=native timeout -k 1m 30m bash scripts/ci/cache.sh "$flake" nixos-shells ||
+    echo "WARNING: shell cache incomplete. Laptop closure published successfully." >&2
 fi
