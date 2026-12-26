@@ -49,20 +49,21 @@ branch mounts are for diagnosis.
 
 The 2 TB branch is no-create (`=NC`, `mediaNoCreateBranches`): its existing
 files stay readable and writable, but new media goes to `tank/media` and the
-3 TB disk, which keeps the healthier disk for the offline archive.
+3 TB disk, which leaves the disk mostly to the offline archive. Only the
+December 25 batch below was moved there, to bring tank under 80%.
 `media-extra-branches` sets the mode by rewriting the whole branch list, never
 by removing and re-adding the branch.
 
-### December 12 capacity recovery
+### December 25 capacity recovery
 
-The one-time `media-rebalance-dec12` service moves a fixed batch of single-link
-movies from tank to media3 as the media owner. It uses the December 12 daily
-snapshot for inventory and recovery. It checks SHA-256 before publishing each
+The one-time `media-rebalance-dec25` service moves a fixed batch of single-link
+movies (about 530 GB) from tank to media2 as the media owner. It uses the
+`autosnap_2026-12-26` daily snapshot for inventory and recovery. It checks SHA-256 before publishing each
 copy and leaves every hardlinked download in place. Check progress with
-`journalctl -u media-rebalance-dec12`. A conflict stops the service with the
+`journalctl -u media-rebalance-dec25`. A conflict stops the service with the
 source intact. Compare both branches against the snapshot before resuming.
 For rollback, copy back from the snapshot to the original branch, verify
-contents and metadata, then retire the duplicate on media3. Let Sanoid
+contents and metadata, then retire the duplicate on media2. Let Sanoid
 expire snapshots normally. Until then the source blocks remain allocated.
 
 ## Offline archive
