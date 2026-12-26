@@ -10,9 +10,7 @@
 ARG NIX_BASE=registry.rupan.dev/upstream/docker.io/nixos/nix:2.36.1@sha256:c6d705b3a31501522d4492c4c136d785618a593ea0f30a6be1cbf3e5d8e0fc90
 
 FROM ${NIX_BASE} AS builder
-ENV NIX_CONFIG="experimental-features = nix-command
-sandbox = false
-max-jobs = 4"
+RUN printf 'experimental-features = nix-command\nsandbox = false\nmax-jobs = 4\n' >> /etc/nix/nix.conf
 COPY env.nix reel-job.sh pack-layers.sh /build/
 RUN nix-build /build/env.nix -o /build/env \
   && nix-build /build/env.nix -A ldLibraries -o /build/ldlib \
