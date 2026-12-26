@@ -44,7 +44,11 @@ let lastSignal = 0,
   lastConfig = "",
   samplePower = 0,
   bpm = 120;
-const tell = (text) => ($("#status").textContent = text);
+const status = $("#status");
+let told;
+const tell = (text) => {
+  if (text !== told) status.textContent = told = text;
+};
 const clock = () => (buffer ? ctx.currentTime : performance.now() / 1000);
 const time = () => (running ? Math.max(0, clock() - origin) : position);
 const stamp = (t) =>

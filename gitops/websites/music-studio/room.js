@@ -5,13 +5,44 @@ import { stripPaths } from "./score.js";
 import { unzip, inflate, readMesh } from "/pack.js";
 import { buildShell } from "/shell.js";
 import { installLight } from "/light.js";
-import { installSurfaces, glazing, tubes } from "/surfaces.js";
+import { installSurfaces, depthOnly, glazing, tubes } from "/surfaces.js";
 import { optics } from "/optics.js";
 import { installWalk, obstacles } from "/walk.js";
 import * as T from "/three.js";
 
 // Camera exposure. Tubes sit well above the display's white, as on camera.
 const EXPOSURE = 40;
+
+// Open the page with ?perf to see what the room costs on this computer.
+function gauge(main, renderer) {
+  if (!new URLSearchParams(location.search).has("perf")) return () => {};
+  const gl = renderer.getContext(),
+    info = gl.getExtension("WEBGL_debug_renderer_info"),
+    name = gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER),
+    el = document.createElement("div");
+  el.style.cssText =
+    "position:absolute;right:12px;bottom:12px;z-index:3;padding:6px 9px;background:#000c;color:#9f9;font:12px/1.5 monospace;white-space:pre;pointer-events:none";
+  main.append(el);
+  let from = performance.now(),
+    last = from,
+    frames = 0,
+    slowest = 0,
+    script = 0;
+  return (began) => {
+    const now = performance.now();
+    frames++;
+    script += now - began;
+    slowest = Math.max(slowest, began - last);
+    last = began;
+    if (now - from < 1000) return;
+    const { width, height } = renderer.domElement;
+    el.textContent =
+      `${((frames * 1000) / (now - from)).toFixed(0)} fps, slowest ${slowest.toFixed(0)} ms\n` +
+      `script ${(script / frames).toFixed(1)} ms, ${width} x ${height}\n${name}`;
+    from = now;
+    frames = slowest = script = 0;
+  };
+}
 
 export async function createRoom({
   walking = true,
@@ -38,7 +69,10 @@ export async function createRoom({
 
   const scene = new T.Scene(),
     camera = new T.PerspectiveCamera(71, 1, 0.03, 60),
-    renderer = new T.WebGLRenderer({ antialias: false });
+    renderer = new T.WebGLRenderer({
+      antialias: false,
+      powerPreference: "high-performance",
+    });
   if (!renderer.extensions.has("EXT_color_buffer_float"))
     throw new Error("this browser cannot draw HDR images");
   renderer.setClearColor(0x000000);
@@ -76,6 +110,7 @@ export async function createRoom({
     model.finishes,
     light,
   );
+  const behind = depthOnly();
   function add(finish, atlas, { position, normal, uv, light: lightUV, index }) {
     const g = new T.BufferGeometry();
     const attribute = (name, data, size) =>
@@ -87,6 +122,12 @@ export async function createRoom({
     if (index) g.setIndex(new T.BufferAttribute(index, 1));
     const mesh = new T.Mesh(g, finishes.material(finish, atlas));
     mesh.userData = { finish, atlas };
+    if (!model.finishes[finish].glass) {
+      // A child, so that hiding the surface hides its depth as well.
+      const depth = new T.Mesh(g, behind);
+      depth.renderOrder = -1;
+      mesh.add(depth);
+    }
     scene.add(mesh);
     return mesh;
   }
@@ -218,7 +259,9 @@ export async function createRoom({
     level = exposure;
     light.illuminate(rgb);
   }
+  const measure = gauge(main, renderer);
   function draw(dt, areas, ambient) {
+    const began = performance.now();
     const day = Number($("#daylight")?.value ?? 0) / 100;
     walk?.tick(dt);
     roomLights(1 - Math.exp(-dt / 0.55), areas);
@@ -239,6 +282,7 @@ export async function createRoom({
       Number($("#bloom")?.value ?? 56) / 56,
       settings.high,
     );
+    measure(began);
   }
   // Compile every program before the first frame, so the room appears without
   // the multi-second stall of lazy compilation.

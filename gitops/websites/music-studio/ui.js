@@ -39,11 +39,11 @@ addEventListener("popstate", () =>
 setMode(location.pathname === "/score" ? "rehearse" : "live", false);
 
 // Slider fill. Simulator code assigns .value directly, which fires no event,
-// so poll the visible sliders once per frame and write only changes.
+// so poll the sliders once per frame and write only changes.
 const fills = new Map();
+const ranges = document.querySelectorAll('input[type="range"]');
 function track() {
-  for (const range of document.querySelectorAll('input[type="range"]')) {
-    if (!range.offsetParent) continue;
+  for (const range of ranges) {
     const span = range.max - range.min || 1;
     const p = (((range.value - range.min) / span) * 100).toFixed(1);
     if (fills.get(range) === p) continue;

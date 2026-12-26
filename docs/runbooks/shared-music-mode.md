@@ -1345,7 +1345,11 @@ is available. Frame rate never changes the selection or resolution.
 High adds multisample antialiasing, a higher resolution budget, fine crevice
 shading, light film grain, and live mirrors in the TV, window glass and
 floor. A mirror seen in another mirror shows its last image, which bounds the
-cost of each frame. Floor reflections stay sharp at contact and blur with
+cost of each frame. Mirrors take turns: the floor redraws on one frame and
+one other mirror in view on the next, each placed with the view it was drawn
+for. A large camera jump redraws them all. A depth pass comes first, so a
+pixel lights only the surface it shows. Open the page with `?perf` for the
+frame rate, slowest frame, script time, image size and graphics card. Floor reflections stay sharp at contact and blur with
 height, like satin laminate. High caps the image at 2.3 million pixels and Low at
 960,000 pixels, both limited by the display’s native resolution. Three
 relit probes give metal, varnish and glass their surroundings at either
