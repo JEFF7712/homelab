@@ -178,7 +178,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: beets
-              image: registry.rupan.dev/upstream/lscr.io/linuxserver/beets@sha256:76f171fd0fc6cef7f3893ce61048e2ea5dcd6e01170c4ade3f79a7298db6fcef  # yamllint disable-line rule:line-length
+              image: registry.rupan.dev/upstream/lscr.io/linuxserver/beets@sha256:5f276c6d1622ee0e07c2d232afc0ab28705ae949700b95ffa4b94ef80506da2a  # yamllint disable-line rule:line-length
               command: ["python3", "/config/nightly.py"]
               securityContext:
                 allowPrivilegeEscalation: false
