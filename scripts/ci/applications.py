@@ -351,6 +351,28 @@ def load_catalog(path: Path) -> tuple[Application, ...]:
     return tuple(applications)
 
 
+def nixos_format_only(pipeline: dict[str, Any], default_branch: str) -> bool:
+    paths = pipeline.get("changed_files")
+    if (
+        pipeline.get("event") != "pull_request"
+        or pipeline.get("branch") != default_branch
+        or not re.fullmatch(r"refs/pull/[1-9][0-9]*/head", str(pipeline.get("ref")))
+        or not isinstance(paths, list)
+        or not 0 < len(paths) < 30
+    ):
+        return False
+    return all(
+        isinstance(path, str)
+        and ".." not in path.split("/")
+        and re.fullmatch(
+            r"(?:[\w.-]+\.md|docs/[\w./-]+\.md|home/configs/[\w./-]+\.(?:qml|js|kdl|css)"
+            r"|tests/quickshell/[\w./-]+\.(?:qml|js)|checks/[\w./-]+\.bash)",
+            path,
+        )
+        for path in paths
+    )
+
+
 def configuration(
     request: dict[str, Any], applications: tuple[Application, ...]
 ) -> dict[str, Any]:
@@ -438,43 +460,60 @@ def configuration(
     }
     encoded = encoded_validators[app.validator]
     if app.validator == "nixos-config-v1" and not lifecycle:
+        ref = pipeline.get("ref")
+        branch_push = (
+            event == "push"
+            and isinstance(ref, str)
+            and ref.startswith("refs/heads/")
+            and ref != f"refs/heads/{app.default_branch}"
+        )
+        # The branch status must never satisfy the PR gate on a shared SHA.
+        name = "nixos-branch-hygiene" if branch_push else "application-validation"
+        format_only = nixos_format_only(pipeline, app.default_branch)
+        commands = [
+            build_users.setup_command(),
+            "nix fmt -- --fail-on-change --no-cache",
+        ]
+        if not format_only:
+            commands.append("nix flake check --no-write-lock-file")
         workflow = {
             "when": [{"event": event}],
             "labels": {"tier": "sandbox", "type": "docker"},
             "steps": [
                 {
-                    "name": "application-validation",
+                    "name": name,
                     "image": "registry.rupan.dev/upstream/docker.io/library/python@sha256:c6ead215bfd31f1e433d968853b7a769989117115b728874824e6c0a27cb96fc",
                     "commands": [
                         f"python -I -c \"import base64; exec(compile(base64.b64decode('{encoded}'), '<server-owned-static-validator>', 'exec'))\""
                     ],
                 },
-                {
-                    "name": "nix-flake-check",
-                    "image": app.validation_image,
-                    "environment": {
-                        "NIX_CONFIG": (
-                            "experimental-features = nix-command flakes\n"
-                            "accept-flake-config = true\n"
-                            "sandbox = false\n"
-                            f"{build_users.NIX_SETTING}\n"
-                            "max-jobs = 2\n"
-                            "cores = 2\n"
-                            "connect-timeout = 5\n"
-                            "download-attempts = 3\n"
-                            "extra-substituters = http://10.0.30.20:8090?priority=30\n"
-                            "extra-trusted-public-keys = homelab-niks3-1:LXFpoJ6mA2PYYca5dMeXCu+I2Qqt6i8WeOlh5qTUhec=\n"
-                        )
+            ]
+            + (
+                []
+                if branch_push
+                else [
+                    {
+                        "name": "nix-format" if format_only else "nix-flake-check",
+                        "image": app.validation_image,
+                        "environment": {
+                            "NIX_CONFIG": (
+                                "experimental-features = nix-command flakes\n"
+                                "accept-flake-config = true\n"
+                                "sandbox = false\n"
+                                f"{build_users.NIX_SETTING}\n"
+                                "max-jobs = 2\n"
+                                "cores = 2\n"
+                                "connect-timeout = 5\n"
+                                "download-attempts = 3\n"
+                                "extra-substituters = http://10.0.30.20:8090?priority=30\n"
+                                "extra-trusted-public-keys = homelab-niks3-1:LXFpoJ6mA2PYYca5dMeXCu+I2Qqt6i8WeOlh5qTUhec=\n"
+                            )
+                        },
+                        "commands": commands,
                     },
-                    "commands": [
-                        build_users.setup_command(),
-                        "nix fmt -- --fail-on-change --no-cache",
-                        "nix flake check --no-write-lock-file",
-                    ],
-                },
-            ],
+                ]
+            ),
         }
-        name = "application-validation"
         configs = [
             {"name": name + ".yaml", "data": yaml.safe_dump(workflow, sort_keys=False)}
         ]
