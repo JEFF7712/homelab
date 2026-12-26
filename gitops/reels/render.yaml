@@ -54,7 +54,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: render
-              image: registry.rupan.dev/apps/reel-renderer@sha256:145d8040b5de40e28be65b1fee06a139b587f782cd444cf65335023c30a64370  # yamllint disable-line rule:line-length
+              image: registry.rupan.dev/apps/reel-renderer@sha256:7ba2f167a07d094a285bb753b6319be319fc3b68d1202e00ff823dd4f2072937  # yamllint disable-line rule:line-length
               env:
                 - name: JOB_NAME
                   valueFrom:
