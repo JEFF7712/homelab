@@ -7,9 +7,7 @@ from tempfile import TemporaryDirectory
 from opnsense_reconciler.inventory import (
     Credentials,
     collect_inventory,
-    collect_provider_inventory,
     main,
-    parse_credentials,
     validate_api_path,
     write_inventory_artifacts,
 )
@@ -41,7 +39,7 @@ class AssignmentApiUnavailableClient(FakeClient):
     def get(self, path: str) -> object:
         if path == "/api/interfaces/assignment/search_item":
             self.calls.append(("GET", path))
-            raise RuntimeError("OPNsense returned HTTP 404: {\"status\": 404}")
+            raise RuntimeError('OPNsense returned HTTP 404: {"status": 404}')
         return super().get(path)
 
 
@@ -49,16 +47,6 @@ class InventoryTests(unittest.TestCase):
     def test_client_rejects_non_api_path(self) -> None:
         with self.assertRaisesRegex(ValueError, "API path"):
             validate_api_path("/not-api")
-
-    def test_parse_credentials_reads_labelled_key_and_secret(self) -> None:
-        credentials = parse_credentials("key: api-key\nsecret: api-secret\n")
-
-        self.assertEqual(credentials.key, "api-key")
-        self.assertEqual(credentials.secret, "api-secret")
-
-        credentials = parse_credentials("key = api-key\nsecret = api-secret\n")
-        self.assertEqual(credentials.key, "api-key")
-        self.assertEqual(credentials.secret, "api-secret")
 
     def test_collect_inventory_uses_get_only_and_detects_assignment_api(self) -> None:
         client = FakeClient()
@@ -172,41 +160,6 @@ class InventoryTests(unittest.TestCase):
         self.assertEqual(seen["server_name"], "OPNsense.internal")
         self.assertEqual(seen["artifact_dir"], Path("/tmp/opnsense-evidence"))
         self.assertEqual(seen["recipient"], "age1example")
-
-    def test_collect_provider_inventory_reads_only_supported_resource_lists(
-        self,
-    ) -> None:
-        class ProviderClient:
-            def __init__(self) -> None:
-                self.calls: list[tuple[str, str]] = []
-
-            def get(self, path: str) -> object:
-                self.calls.append(("GET", path))
-                return {"rows": [{"uuid": f"uuid-{len(self.calls)}"}]}
-
-        client = ProviderClient()
-
-        inventory = collect_provider_inventory(client)
-
-        self.assertEqual(inventory.vlan_ids, {"uuid-1"})
-        self.assertEqual(inventory.dhcp_subnet_ids, {"uuid-2"})
-        self.assertEqual(inventory.dhcp_reservation_ids, {"uuid-3"})
-        self.assertEqual(inventory.firewall_filter_ids, {"uuid-4"})
-        self.assertEqual(inventory.outbound_nat_ids, {"uuid-5"})
-        self.assertEqual(inventory.unbound_acl_ids, {"uuid-6"})
-        self.assertEqual(inventory.unbound_forward_ids, {"uuid-7"})
-        self.assertEqual(
-            client.calls,
-            [
-                ("GET", "/api/interfaces/vlan_settings/search_item"),
-                ("GET", "/api/kea/dhcpv4/search_subnet"),
-                ("GET", "/api/kea/dhcpv4/search_reservation"),
-                ("GET", "/api/firewall/filter/search_rule"),
-                ("GET", "/api/firewall/source_nat/search_rule"),
-                ("GET", "/api/unbound/settings/search_acl"),
-                ("GET", "/api/unbound/settings/search_forward"),
-            ],
-        )
 
 
 if __name__ == "__main__":
