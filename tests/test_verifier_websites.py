@@ -67,6 +67,10 @@ class Change:
             change(doc)
         self.write(path, dump(*docs))
 
+    def touch_site(self, name: str) -> None:
+        path = f"gitops/websites/{name}/site.yaml"
+        self.write(path, self.base[path] + "\n")
+
     def findings(self):
         return verify(
             load_tree(reader(self.base)),
@@ -204,10 +208,7 @@ class VerifierRejectsChangesOutsideAuthority(unittest.TestCase):
 
     def test_public_service_is_recorded_but_host_network_needs_authority(self) -> None:
         change = Change()
-        change.write(
-            "gitops/websites/darkbit/site.yaml",
-            change.base["gitops/websites/darkbit/site.yaml"] + "\n",
-        )
+        change.touch_site("darkbit")
         change.edit(
             "gitops/websites/darkbit/service.yaml",
             lambda d: d["spec"].update(type="LoadBalancer"),
@@ -221,10 +222,7 @@ class VerifierRejectsChangesOutsideAuthority(unittest.TestCase):
 
     def test_widened_ingress_is_allowed_and_recorded(self) -> None:
         change = Change()
-        change.write(
-            "gitops/websites/darkbit/site.yaml",
-            change.base["gitops/websites/darkbit/site.yaml"] + "\n",
-        )
+        change.touch_site("darkbit")
         change.edit(
             "gitops/websites/darkbit/network-policy.yaml",
             lambda d: d["spec"]["ingress"].append(
@@ -236,10 +234,7 @@ class VerifierRejectsChangesOutsideAuthority(unittest.TestCase):
 
     def test_unpinned_image_is_rejected(self) -> None:
         change = Change()
-        change.write(
-            "gitops/websites/darkbit/site.yaml",
-            change.base["gitops/websites/darkbit/site.yaml"] + "\n",
-        )
+        change.touch_site("darkbit")
         change.edit(
             "gitops/websites/darkbit/deployment.yaml",
             lambda d: web(d).update(image="ghcr.io/x/y:latest"),
@@ -248,10 +243,7 @@ class VerifierRejectsChangesOutsideAuthority(unittest.TestCase):
 
     def test_object_in_another_namespace_is_rejected(self) -> None:
         change = Change()
-        change.write(
-            "gitops/websites/darkbit/site.yaml",
-            change.base["gitops/websites/darkbit/site.yaml"] + "\n",
-        )
+        change.touch_site("darkbit")
         change.edit(
             "gitops/websites/darkbit/service.yaml",
             lambda d: d["metadata"].update(namespace="kube-system"),
@@ -260,10 +252,7 @@ class VerifierRejectsChangesOutsideAuthority(unittest.TestCase):
 
     def test_unvetted_kind_needs_authority(self) -> None:
         change = Change()
-        change.write(
-            "gitops/websites/darkbit/site.yaml",
-            change.base["gitops/websites/darkbit/site.yaml"] + "\n",
-        )
+        change.touch_site("darkbit")
         change.write(
             "gitops/websites/darkbit/rbac.yaml",
             dump(
@@ -351,20 +340,14 @@ class VerifierRejectsChangesOutsideAuthority(unittest.TestCase):
         )
         change.head[path] = change.base[path]
         change.edit(path, lambda d: web(d).update(image=web(d)["image"][:-1] + "0"))
-        change.write(
-            "gitops/websites/darkbit/site.yaml",
-            change.base["gitops/websites/darkbit/site.yaml"] + "\n",
-        )
+        change.touch_site("darkbit")
         self.assertEqual(change.findings(), [])
         change.edit(path, lambda d: d["spec"]["template"]["spec"].update(hostPID=True))
         self.assert_finding(change, "authority", "hostPID")
 
     def test_other_workload_kinds_get_the_same_pod_checks(self) -> None:
         change = Change()
-        change.write(
-            "gitops/websites/darkbit/site.yaml",
-            change.base["gitops/websites/darkbit/site.yaml"] + "\n",
-        )
+        change.touch_site("darkbit")
         job = {
             "apiVersion": "batch/v1",
             "kind": "CronJob",
