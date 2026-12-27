@@ -4,7 +4,7 @@
 #     --no-strip-markers --override overrides.txt -o requirements.txt
 # madmom is built from a pinned source tarball in the Dockerfile.
 --extra-index-url https://download.pytorch.org/whl/cu126
---find-links https://whl.natten.org
+--find-links https://github.com/SHI-Labs/NATTEN/releases/expanded_assets/v0.17.5
 torch==2.6.0+cu126
 natten==0.17.5+torch260cu126
 allin1==1.1.0

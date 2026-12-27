@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir --require-hashes -r /build/requirements-build.txt
 # sdists (antlr4) without build isolation, so only hashed tools build them.
 RUN pip download --no-cache-dir --require-hashes --no-deps --dest /dl \
     --extra-index-url https://download.pytorch.org/whl/cu126 \
-    --find-links https://whl.natten.org \
+    --find-links https://github.com/SHI-Labs/NATTEN/releases/expanded_assets/v0.17.5 \
     -r /build/requirements.txt \
   && mkdir /wheels \
   && mv /dl/*.whl /wheels/ \
