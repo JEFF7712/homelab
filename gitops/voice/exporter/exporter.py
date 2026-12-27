@@ -392,8 +392,6 @@ class HomeAssistantSocket:
                 self._sock.settimeout(previous_timeout)
 
     def read_event(self, timeout: float) -> dict | None:
-        if not hasattr(self, "_pending_events"):
-            self._pending_events = []
         if self._pending_events:
             return self._pending_events.pop(0)
         if self._sock is None:

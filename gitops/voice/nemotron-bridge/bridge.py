@@ -36,24 +36,11 @@ try:
 except ImportError:
     np = None  # type: ignore[assignment]
 
-try:
-    from proxy import (
-        VoiceIdClassifier,
-        format_transcript_with_speaker,
-        is_garbage_transcript,
-    )
-except ImportError:
-    VoiceIdClassifier = None  # type: ignore[assignment]
-
-    def is_garbage_transcript(text: str) -> bool:
-        return not text.strip()
-
-    def format_transcript_with_speaker(transcript: str, speaker: str | None) -> str:
-        if speaker:
-            body = transcript.strip().rstrip(".!?")
-            return f"speaker {speaker} {body}"
-        return transcript
-
+from proxy import (
+    VoiceIdClassifier,
+    format_transcript_with_speaker,
+    is_garbage_transcript,
+)
 
 LOG = logging.getLogger("nemotron-bridge")
 SPEAKER_COUNTS = {"accepted": 0, "unknown": 0, "ambiguous": 0}
@@ -148,8 +135,6 @@ class NativeConfig:
         self.right_ctx = int(os.environ.get("NEMO_RIGHT_CTX", str(DEFAULT_RIGHT_CTX)))
         phrases = os.environ.get("NEMO_BOOST_PHRASES", "")
         self.phrases = [p.strip() for p in phrases.split(",") if p.strip()]
-        arena = os.environ.get("NEMO_ARENA_SLOTS", "")
-        self.arena_slots = int(arena) if arena.strip() else None
 
     def validate(self) -> None:
         if not self.lib_path:
@@ -158,8 +143,6 @@ class NativeConfig:
             raise ValueError("NEMO_MODEL must point at the ASR GGUF")
         if not 0 < self.boost <= 5.0:
             raise ValueError("NEMO_BOOST must be in (0, 5]")
-        if self.arena_slots is not None and self.arena_slots < 1:
-            raise ValueError("NEMO_ARENA_SLOTS must be >= 1 when set")
 
 
 def encode_event(type_: str, data: dict | None = None, payload: bytes = b"") -> bytes:
@@ -245,18 +228,6 @@ class _StreamingConfig(ctypes.Structure):
         ("ctc_left_padding", ctypes.c_float),
         ("ctc_right_padding", ctypes.c_float),
         ("rnnt_right_context", ctypes.c_int32),
-    ]
-
-
-class _BatchingConfig(ctypes.Structure):
-    _fields_ = [
-        ("size", ctypes.c_size_t),
-        ("enable", ctypes.c_bool),
-        ("max_batch_size", ctypes.c_int32),
-        ("max_queue_delay_us", ctypes.c_int32),
-        ("max_queue_depth", ctypes.c_int32),
-        ("ingress_cohort_delay_us", ctypes.c_int32),
-        ("state_arena_slots", ctypes.c_int32),
     ]
 
 
@@ -350,17 +321,6 @@ class NativeRecognizer:
             ctc_right_padding=1.92,
             rnnt_right_context=config.right_ctx,
         )
-        self._batching: _BatchingConfig | None = None
-        if config.arena_slots is not None:
-            self._batching = _BatchingConfig(
-                size=ctypes.sizeof(_BatchingConfig),
-                enable=True,
-                max_batch_size=1024,
-                max_queue_delay_us=5000,
-                max_queue_depth=2048,
-                ingress_cohort_delay_us=20000,
-                state_arena_slots=config.arena_slots,
-            )
         self._recognizer_cfg = _RecognizerConfig(
             size=ctypes.sizeof(_RecognizerConfig),
             backend=ctypes.addressof(self._backend),
@@ -371,7 +331,7 @@ class NativeRecognizer:
             endpointing=None,
             postproc=None,
             diar=None,
-            batching=ctypes.addressof(self._batching) if self._batching else None,
+            batching=None,
         )
         self._recognizer: ctypes.c_void_p | None = None
         self._open_streams: set[int] = set()
@@ -487,9 +447,9 @@ class NativeRecognizer:
         )
         if status != OK:
             raise RuntimeError(f"push failed: {self._last_error()}")
-        self._drain(stream_id, finals_only=False)
+        self._drain(stream_id)
 
-    def _drain(self, stream_id: int, finals_only: bool) -> str:
+    def _drain(self, stream_id: int) -> str:
         final = ""
         for _ in range(1024):
             out = ctypes.c_void_p()
@@ -503,8 +463,6 @@ class NativeRecognizer:
                     text = self._lib.nemo_speech_asr_result_transcript(out, 0)
                     if text:
                         final = text.decode()
-                elif finals_only:
-                    break
             finally:
                 self._lib.nemo_speech_asr_result_destroy(out)
         return final
@@ -513,31 +471,13 @@ class NativeRecognizer:
         status = self._lib.nemo_speech_asr_stream_finish(ctypes.c_void_p(stream_id))
         if status != OK:
             raise RuntimeError(f"finish failed: {self._last_error()}")
-        final = ""
-        for _ in range(1024):
-            out = ctypes.c_void_p()
-            status = self._lib.nemo_speech_asr_stream_next(
-                ctypes.c_void_p(stream_id), ctypes.byref(out)
-            )
-            if status != OK or not out.value:
-                break
-            try:
-                if self._lib.nemo_speech_asr_result_is_final(out):
-                    text = self._lib.nemo_speech_asr_result_transcript(out, 0)
-                    if text:
-                        final = text.decode()
-            finally:
-                self._lib.nemo_speech_asr_result_destroy(out)
-        return final
+        return self._drain(stream_id)
 
     def close_stream(self, stream_id: int) -> None:
         try:
             self._lib.nemo_speech_asr_stream_close(ctypes.c_void_p(stream_id))
         finally:
             self._open_streams.discard(stream_id)
-
-    def open_stream_count(self) -> int:
-        return len(self._open_streams)
 
     def destroy(self) -> None:
         for stream_id in list(self._open_streams):
@@ -768,21 +708,19 @@ def main() -> None:
     config = NativeConfig()
     recognizer = NativeRecognizer(config)
     classifier = None
-    if VoiceIdClassifier is not None:
-        try:
-            classifier = VoiceIdClassifier(
-                model_path="/data/voice-id/model.onnx",
-                profiles_path=args.profiles,
-            )
-        except Exception:
-            LOG.exception("voice-ID init failed; continuing without speaker tags")
+    try:
+        classifier = VoiceIdClassifier(
+            model_path="/data/voice-id/model.onnx",
+            profiles_path=args.profiles,
+        )
+    except Exception:
+        LOG.exception("voice-ID init failed; continuing without speaker tags")
     LOG.info(
-        "native recognizer ready model=%s gpu=%d boost=%.1f phrases=%d arena=%s",
+        "native recognizer ready model=%s gpu=%d boost=%.1f phrases=%d",
         args.model_name,
         config.gpu,
         config.boost,
         len(config.phrases),
-        config.arena_slots,
     )
     asyncio.run(serve(args.port, recognizer, classifier, args.model_name))
 

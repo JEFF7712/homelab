@@ -603,7 +603,7 @@ reply/speaker/microphone feedback loop is not an active speech-output path.
 Music, wake chimes and environmental audio can still reach the microphone.
 
 The transcript sanity guard (`is_garbage_transcript` in
-`gitops/voice/voice-id/proxy.py`, covered by `tests/test_transcript_guard.py`)
+`gitops/voice/nemotron-bridge/proxy.py`)
 rejects empty text, repeated-token noise and the narrow observed hallucination
 list. It is copied into the native STT image, so guard changes require a rebuild
 through the native release workflow. Preserve meaningful lone wake-word and
@@ -821,10 +821,9 @@ Home Assistant Assist consumes Wyoming STT events (`audio-start`, `audio-chunk`,
 `audio-stop`), but discards raw audio once transcribed. To achieve speaker-aware
 routing and personalization without modifying Home Assistant core:
 
-1. The speaker-ID logic lives in `gitops/voice/voice-id/proxy.py`
-   (importable in tests as `scripts.voice_id.proxy` via symlink) and is
-   copied byte-for-byte into the `jarvis-nemotron` image as
-   `nemotron-bridge/proxy.py`, which the Nemotron bridge imports in process.
+1. The speaker-ID logic lives in `gitops/voice/nemotron-bridge/proxy.py`,
+   which is copied into the `jarvis-nemotron` image and imported in process by
+   the Nemotron bridge.
    Nemotron is the sole deployed recognizer and owns speaker identification.
 2. As the client streams audio, the bridge feeds recognition while buffering
    the 16kHz PCM audio in memory.
