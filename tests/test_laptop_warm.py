@@ -11,9 +11,9 @@ class LaptopWarmTest(unittest.TestCase):
     def run_warm(self, status, size=10, signature="cache.nixos.org-1:example"):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            (root / "scripts/ci").mkdir(parents=True)
+            (root / "flake/modules").mkdir(parents=True)
             (root / "config/ci").mkdir(parents=True)
-            shutil.copy("scripts/ci/warm_laptop.sh", root / "scripts/ci")
+            shutil.copy("flake/modules/warm_laptop.sh", root / "flake/modules")
             path = "/nix/store/" + "a" * 32 + "-tool"
             (root / "config/ci/laptop-cache-paths.txt").write_text(path + "\n")
             info = {path: {"narSize": size, "signatures": [signature]}}
@@ -27,7 +27,7 @@ class LaptopWarmTest(unittest.TestCase):
                 exe.write_text(f"#!{shutil.which('bash')}\n{body}\n")
                 exe.chmod(0o700)
             result = subprocess.run(
-                ["bash", "scripts/ci/warm_laptop.sh"],
+                ["bash", "flake/modules/warm_laptop.sh"],
                 cwd=root,
                 env=dict(
                     os.environ,

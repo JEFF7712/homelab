@@ -50,7 +50,7 @@ in
       if cmp -s "$LAPTOP_PLAN" "$STATE_DIRECTORY/previous"; then exit 0; fi
       test "$(df -B1 --output=avail /srv/nix-cache | tail -1)" -gt 8589934592 || exit 0
       export LAPTOP_TOKEN_PATH="$CREDENTIALS_DIRECTORY/token"
-      bash ${../../scripts/ci/warm_laptop.sh}
+      bash ${./warm_laptop.sh}
       cp "$LAPTOP_PLAN" "$STATE_DIRECTORY/previous"
     '';
   };
