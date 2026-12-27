@@ -2,6 +2,8 @@
 
 The shared CLI is `python -m scripts.agent`; `just` provides stable recipes. Startup and offline checks do not contact infrastructure or decrypt secrets.
 
+Run `scripts/dev COMMAND [ARGS...]` for the default shell, including from the slim CI and operations shells. Just recipes already inside a repository shell retain that shell. The launcher caches the Nix environment per checkout, evaluator path, platform and shell inputs. A miss prunes idle entries older than 14 days. Active commands hold a shared lock on their profile. Without `flock`, the launcher uses `nix develop` directly.
+
 ## Commands
 
 - `just agent-context [--json] [--task ID]`: bounded startup packet with locally observed hostname, tools and credential-presence hints; see [environment and access](runbooks/agent-environment.md). `AGENT_TASK_ID` is a session-scoped alternative. Without either, active tasks are listed and none is selected.

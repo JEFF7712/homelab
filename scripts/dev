@@ -1,38 +1,73 @@
 #!/usr/bin/env bash
-# Run a command in the pinned dev shell: scripts/dev <command> [args...]
-#
-# `nix develop ./flake` evaluates the flake again after any edit in the
-# repository, 2 to 18 s before each command. This keeps the shell's environment
-# per content of the files that define it, so only the first use after one of
-# them changes evaluates anything.
+# Run one command in the checkout's pinned shell.
 set -euo pipefail
 if [[ $# -eq 0 ]]; then
   echo "usage: scripts/dev <command> [args...]" >&2
   exit 64
 fi
-if [[ -n "${HOMELAB_DEV_SHELL:-}" ]]; then exec "$@"; fi
+if [[ ${HOMELAB_DEV_SHELL:-} == default ]]; then exec "$@"; fi
 
-root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-# What devShells.default is evaluated from: the flake, its lock and nix/.
-key=$(cd "$root" && find flake/flake.nix flake/flake.lock nix -type f -print0 |
-  sort -z | xargs -0 sha256sum | sha256sum | cut -c1-32)
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)
+if ! command -v flock >/dev/null; then exec nix develop "$root/flake" -c "$@"; fi
+
+# print-dev-env embeds the checkout's absolute outputs directory. Include the
+# evaluator, platform, launcher format and default shell's local inputs.
+key=$(
+  cd "$root"
+  {
+    printf '%s\0' "$root"
+    uname -sm
+    readlink -f "$(command -v nix)"
+    find -L scripts/dev flake/flake.nix flake/flake.lock nix -type f -print0 |
+      LC_ALL=C sort -z | xargs -0 sha256sum
+  } | sha256sum | cut -c1-32
+)
 cache="${XDG_CACHE_HOME:-$HOME/.cache}/homelab-dev-shell"
 entry="$cache/$key"
+mkdir -p "$cache"
+# Keep lock files outside the removable directories so a concurrent opener
+# always locks the same inode. The command inherits its shared lease.
+exec {lease}>"$entry.lock"
+flock -s "$lease"
+mkdir -p "$entry"
+touch "$entry"
 
-# The profile is the garbage collection root; when it dangles, the paths the
-# environment names may be gone.
-if [[ ! -s "$entry/env.sh" || ! -e "$entry/shell" ]]; then
-  mkdir -p "$entry"
-  find "$cache" -mindepth 1 -maxdepth 1 -mtime +14 ! -name "$key" -exec rm -rf {} +
-  pending=$(mktemp "$entry/env.XXXXXX")
-  trap 'rm -f "$pending"' EXIT
-  (cd "$root" && nix print-dev-env ./flake --profile "$entry/shell") >"$pending"
-  mv "$pending" "$entry/env.sh"
-  trap - EXIT
-fi
+prune() {
+  local old
+  while IFS= read -r -d '' old; do
+    [[ ${old##*/} =~ ^[0-9a-f]{32}$ ]] || continue
+    (
+      flock -xn 9 || exit 0
+      # A reader may have refreshed this entry since find listed it.
+      if [[ -d $old ]]; then
+        find "$old" -maxdepth 0 -type d -mtime +14 -exec rm -rf -- {} +
+      fi
+    ) 9>"$old.lock"
+  done < <(find "$cache" -mindepth 1 -maxdepth 1 -type d -mtime +14 -print0)
+}
 
-# The same script `nix develop` sources before it runs a command.
-set +euo pipefail
+# Serialize publication only. Readers never wait for another command to exit.
+(
+  flock -x 9
+  if [[ ! -s "$entry/env.sh" || ! -e "$entry/shell" ]]; then
+    prune
+    pending=$(mktemp "$entry/env.XXXXXX")
+    trap 'rm -f "$pending"' EXIT
+    (cd "$root" && nix print-dev-env ./flake --profile "$entry/shell") >"$pending"
+    [[ -s "$pending" && -e "$entry/shell" ]]
+    mv "$pending" "$entry/env.sh"
+    trap - EXIT
+  fi
+) 9>"$entry/writer.lock"
+
+# Nix setup hooks may refer to unset variables. A broken environment must
+# never fall through to the caller's tools.
+set +u
+unset HOMELAB_DEV_SHELL
 # shellcheck disable=SC1091
 source "$entry/env.sh"
+if [[ ${HOMELAB_DEV_SHELL:-} != default ]]; then
+  echo "Invalid dev shell environment in $entry/env.sh" >&2
+  exit 1
+fi
 exec "$@"
