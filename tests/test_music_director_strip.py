@@ -1048,11 +1048,15 @@ class TestRoomShows(unittest.IsolatedAsyncioTestCase):
 
 class TrackIdentityTests(unittest.TestCase):
     def test_different_non_ascii_titles_are_different_tracks(self) -> None:
-        self.assertFalse(metadata.same_track("夜に駆ける", "YOASOBI", "群青", "YOASOBI"))
+        self.assertFalse(
+            metadata.same_track("夜に駆ける", "YOASOBI", "群青", "YOASOBI")
+        )
         self.assertFalse(
             metadata.same_track("夜に駆ける", "YOASOBI", "Another Song", "YOASOBI")
         )
-        self.assertTrue(metadata.same_track("夜に駆ける", "YOASOBI", "夜に駆ける", "YOASOBI"))
+        self.assertTrue(
+            metadata.same_track("夜に駆ける", "YOASOBI", "夜に駆ける", "YOASOBI")
+        )
 
     def test_title_without_letters_never_matches(self) -> None:
         self.assertFalse(metadata.same_track("???", "A", "Song", "A"))

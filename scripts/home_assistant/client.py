@@ -297,27 +297,30 @@ class HomeAssistantClient:
             print(f"Waiting for Home Assistant: {reason}", file=sys.stderr, flush=True)
             time.sleep(READY_POLL_SECONDS)
 
+    def _kubectl_cat(self, path: str) -> subprocess.CompletedProcess[str]:
+        return subprocess.run(
+            [
+                "kubectl",
+                "-n",
+                "home-assistant",
+                "exec",
+                "deployment/home-assistant",
+                "-c",
+                "home-assistant",
+                "--",
+                "cat",
+                path,
+            ],
+            capture_output=True,
+            text=True,
+            check=False,
+            timeout=5,
+        )
+
     def get_core_configuration(self) -> dict[str, Any]:
         """Read live core configuration.yaml from cluster pod."""
         try:
-            res = subprocess.run(
-                [
-                    "kubectl",
-                    "-n",
-                    "home-assistant",
-                    "exec",
-                    "deployment/home-assistant",
-                    "-c",
-                    "home-assistant",
-                    "--",
-                    "cat",
-                    "/config/configuration.yaml",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=5,
-            )
+            res = self._kubectl_cat("/config/configuration.yaml")
             if res.returncode == 0 and res.stdout.strip():
                 from .canonical import parse_yaml
 
@@ -337,24 +340,7 @@ class HomeAssistantClient:
     def list_automations(self) -> list[dict[str, Any]]:
         file_err: Exception | None = None
         try:
-            res = subprocess.run(
-                [
-                    "kubectl",
-                    "-n",
-                    "home-assistant",
-                    "exec",
-                    "deployment/home-assistant",
-                    "-c",
-                    "home-assistant",
-                    "--",
-                    "cat",
-                    "/config/automations.yaml",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=5,
-            )
+            res = self._kubectl_cat("/config/automations.yaml")
             if res.returncode == 0:
                 from .canonical import parse_yaml
 
@@ -406,64 +392,6 @@ class HomeAssistantClient:
         self.http_request("DELETE", f"/api/config/automation/config/{automation_id}")
 
     # Scripts
-    def list_scripts(self) -> list[dict[str, Any]]:
-        file_err: Exception | None = None
-        try:
-            res = subprocess.run(
-                [
-                    "kubectl",
-                    "-n",
-                    "home-assistant",
-                    "exec",
-                    "deployment/home-assistant",
-                    "-c",
-                    "home-assistant",
-                    "--",
-                    "cat",
-                    "/config/scripts.yaml",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=5,
-            )
-            if res.returncode == 0:
-                from .canonical import parse_yaml
-
-                content = res.stdout.strip()
-                if not content or content == "{}":
-                    return []
-                data = parse_yaml(content)
-                if isinstance(data, dict):
-                    return [
-                        {"id": k, **v} for k, v in data.items() if isinstance(v, dict)
-                    ]
-                return []
-            else:
-                file_err = RuntimeError(
-                    f"kubectl cat /config/scripts.yaml failed (rc={res.returncode}): {res.stderr.strip()}"
-                )
-        except Exception as exc:
-            file_err = exc
-
-        # Fallback to entity registry / REST API
-        try:
-            results: list[dict[str, Any]] = []
-            entities = self.list_entities()
-            for ent in entities:
-                ent_id = ent.get("entity_id", "")
-                if ent_id.startswith("script."):
-                    s_id = ent.get("unique_id") or ent_id.removeprefix("script.")
-                    try:
-                        cfg = self.get_script(s_id)
-                        results.append({"id": s_id, **cfg})
-                    except Exception:
-                        pass
-            return results
-        except Exception as api_err:
-            raise RuntimeError(
-                f"Failed to list scripts from filesystem ({file_err}) and API ({api_err})"
-            ) from api_err
 
     def get_script(self, script_key: str) -> dict[str, Any]:
         return self.http_request("GET", f"/api/config/script/config/{script_key}")
@@ -475,62 +403,6 @@ class HomeAssistantClient:
         self.http_request("DELETE", f"/api/config/script/config/{script_key}")
 
     # Scenes
-    def list_scenes(self) -> list[dict[str, Any]]:
-        file_err: Exception | None = None
-        try:
-            res = subprocess.run(
-                [
-                    "kubectl",
-                    "-n",
-                    "home-assistant",
-                    "exec",
-                    "deployment/home-assistant",
-                    "-c",
-                    "home-assistant",
-                    "--",
-                    "cat",
-                    "/config/scenes.yaml",
-                ],
-                capture_output=True,
-                text=True,
-                check=False,
-                timeout=5,
-            )
-            if res.returncode == 0:
-                from .canonical import parse_yaml
-
-                content = res.stdout.strip()
-                if not content or content == "[]":
-                    return []
-                items = parse_yaml(content)
-                if isinstance(items, list):
-                    return [it for it in items if isinstance(it, dict)]
-                return []
-            else:
-                file_err = RuntimeError(
-                    f"kubectl cat /config/scenes.yaml failed (rc={res.returncode}): {res.stderr.strip()}"
-                )
-        except Exception as exc:
-            file_err = exc
-
-        # Fallback to entity registry / REST API
-        try:
-            results: list[dict[str, Any]] = []
-            entities = self.list_entities()
-            for ent in entities:
-                ent_id = ent.get("entity_id", "")
-                if ent_id.startswith("scene."):
-                    s_id = ent.get("unique_id") or ent_id.removeprefix("scene.")
-                    try:
-                        cfg = self.get_scene(s_id)
-                        results.append(cfg)
-                    except Exception:
-                        pass
-            return results
-        except Exception as api_err:
-            raise RuntimeError(
-                f"Failed to list scenes from filesystem ({file_err}) and API ({api_err})"
-            ) from api_err
 
     def get_scene(self, scene_id: str) -> dict[str, Any]:
         return self.http_request("GET", f"/api/config/scene/config/{scene_id}")
@@ -598,29 +470,6 @@ class HomeAssistantClient:
         res = ws.call("config/area_registry/update", area_id=area_id, **kwargs)
         return res if isinstance(res, dict) else {}
 
-    def delete_area(self, area_id: str) -> None:
-        ws = self._get_ws()
-        ws.call("config/area_registry/delete", area_id=area_id)
-
-    def list_floors(self) -> list[dict[str, Any]]:
-        ws = self._get_ws()
-        res = ws.call("config/floor_registry/list")
-        return res if isinstance(res, list) else []
-
-    def create_floor(self, name: str, **kwargs: Any) -> dict[str, Any]:
-        ws = self._get_ws()
-        res = ws.call("config/floor_registry/create", name=name, **kwargs)
-        return res if isinstance(res, dict) else {}
-
-    def update_floor(self, floor_id: str, **kwargs: Any) -> dict[str, Any]:
-        ws = self._get_ws()
-        res = ws.call("config/floor_registry/update", floor_id=floor_id, **kwargs)
-        return res if isinstance(res, dict) else {}
-
-    def delete_floor(self, floor_id: str) -> None:
-        ws = self._get_ws()
-        ws.call("config/floor_registry/delete", floor_id=floor_id)
-
     def list_labels(self) -> list[dict[str, Any]]:
         ws = self._get_ws()
         res = ws.call("config/label_registry/list")
@@ -635,10 +484,6 @@ class HomeAssistantClient:
         ws = self._get_ws()
         res = ws.call("config/label_registry/update", label_id=label_id, **kwargs)
         return res if isinstance(res, dict) else {}
-
-    def delete_label(self, label_id: str) -> None:
-        ws = self._get_ws()
-        ws.call("config/label_registry/delete", label_id=label_id)
 
     def list_devices(self) -> list[dict[str, Any]]:
         ws = self._get_ws()
@@ -1002,7 +847,6 @@ class MockHomeAssistantClient(HomeAssistantClient):
                 "aliases": [],
             }
         ]
-        self.floors: list[dict[str, Any]] = []
         self.labels: list[dict[str, Any]] = []
         self.devices: list[dict[str, Any]] = []
         self.entities: list[dict[str, Any]] = []
@@ -1020,12 +864,6 @@ class MockHomeAssistantClient(HomeAssistantClient):
 
     def list_automations(self) -> list[dict[str, Any]]:
         return list(self.automations.values())
-
-    def list_scripts(self) -> list[dict[str, Any]]:
-        return [{"id": k, **v} for k, v in self.scripts.items()]
-
-    def list_scenes(self) -> list[dict[str, Any]]:
-        return list(self.scenes.values())
 
     def get_automation(self, automation_id: str) -> dict[str, Any]:
         if automation_id not in self.automations:
@@ -1150,12 +988,6 @@ class MockHomeAssistantClient(HomeAssistantClient):
                 return a
         raise HomeAssistantNotFoundError(f"Area {area_id} not found")
 
-    def delete_area(self, area_id: str) -> None:
-        self.areas = [a for a in self.areas if a["area_id"] != area_id]
-
-    def list_floors(self) -> list[dict[str, Any]]:
-        return list(self.floors)
-
     def list_labels(self) -> list[dict[str, Any]]:
         return list(self.labels)
 
@@ -1171,9 +1003,6 @@ class MockHomeAssistantClient(HomeAssistantClient):
                 lbl.update(kwargs)
                 return lbl
         raise HomeAssistantNotFoundError(f"Label {label_id} not found")
-
-    def delete_label(self, label_id: str) -> None:
-        self.labels = [lbl for lbl in self.labels if lbl.get("label_id") != label_id]
 
     def list_devices(self) -> list[dict[str, Any]]:
         return list(self.devices)

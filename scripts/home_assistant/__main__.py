@@ -139,9 +139,6 @@ def output_result(
         print(json.dumps(data, indent=2))
 
 
-# ----------------------------------------------------------------------
-# Command: inventory
-# ----------------------------------------------------------------------
 def cmd_inventory(args: argparse.Namespace, repo_root: Path) -> int:
     client = get_client(args, repo_root)
     try:
@@ -302,9 +299,6 @@ def cmd_inventory(args: argparse.Namespace, repo_root: Path) -> int:
     return ExitCode.CLEAN.value
 
 
-# ----------------------------------------------------------------------
-# Command: capture
-# ----------------------------------------------------------------------
 def cmd_capture(args: argparse.Namespace, repo_root: Path) -> int:
     client = get_client(args, repo_root)
     try:
@@ -430,9 +424,17 @@ def export_live_docs(
     return live_docs, errors
 
 
-# ----------------------------------------------------------------------
-# Command: diff
-# ----------------------------------------------------------------------
+def load_baseline_docs(
+    baseline_rec: BaselineRecord | None,
+) -> dict[str, ResourceDocument]:
+    raw: dict[str, ResourceDocument] = {}
+    if baseline_rec:
+        for rk, rdata in baseline_rec.resources.items():
+            kind, key = rk.split("/", 1)
+            raw[rk] = ResourceDocument(kind=kind, key=key, desired=rdata.get("desired"))
+    return canonicalize_docs(raw)
+
+
 def cmd_diff(args: argparse.Namespace, repo_root: Path) -> int:
     client = get_client(args, repo_root)
     planner = Planner(repo_root, args.instance, client=client)
@@ -444,14 +446,7 @@ def cmd_diff(args: argparse.Namespace, repo_root: Path) -> int:
         )
         return ExitCode.UNAVAILABLE.value
 
-    raw_baseline: dict[str, ResourceDocument] = {}
-    if baseline_rec:
-        for rk, rdata in baseline_rec.resources.items():
-            kind, key = rk.split("/", 1)
-            raw_baseline[rk] = ResourceDocument(
-                kind=kind, key=key, desired=rdata.get("desired")
-            )
-    baseline_docs = canonicalize_docs(raw_baseline)
+    baseline_docs = load_baseline_docs(baseline_rec)
     git_docs = canonicalize_docs(load_source_tree(repo_root))
 
     live_docs, errors = export_live_docs(client)
@@ -497,9 +492,6 @@ def cmd_diff(args: argparse.Namespace, repo_root: Path) -> int:
     return ExitCode.CLEAN.value
 
 
-# ----------------------------------------------------------------------
-# Command: adopt
-# ----------------------------------------------------------------------
 def cmd_adopt(args: argparse.Namespace, repo_root: Path) -> int:
     client = get_client(args, repo_root)
     try:
@@ -529,14 +521,7 @@ def cmd_adopt(args: argparse.Namespace, repo_root: Path) -> int:
         )
         return ExitCode.UNAVAILABLE.value
 
-    raw_baseline: dict[str, ResourceDocument] = {}
-    if baseline_rec:
-        for rk, rdata in baseline_rec.resources.items():
-            kind, key = rk.split("/", 1)
-            raw_baseline[rk] = ResourceDocument(
-                kind=kind, key=key, desired=rdata.get("desired")
-            )
-    baseline_docs = canonicalize_docs(raw_baseline)
+    baseline_docs = load_baseline_docs(baseline_rec)
     git_docs = canonicalize_docs(load_source_tree(repo_root))
     live_docs, errors = export_live_docs(client)
 
@@ -747,9 +732,6 @@ def cmd_adopt(args: argparse.Namespace, repo_root: Path) -> int:
     return ExitCode.CLEAN.value
 
 
-# ----------------------------------------------------------------------
-# Command: validate
-# ----------------------------------------------------------------------
 def cmd_validate(args: argparse.Namespace, repo_root: Path) -> int:
     if getattr(args, "sync_gitops", False):
         sync_core_to_gitops(repo_root)
@@ -850,9 +832,6 @@ def secret_gate(
     return ExitCode.CONFLICT_OR_INVALID.value
 
 
-# ----------------------------------------------------------------------
-# Command: plan
-# ----------------------------------------------------------------------
 def cmd_plan(args: argparse.Namespace, repo_root: Path) -> int:
     client = get_client(args, repo_root)
     planner = Planner(repo_root, args.instance, client=client)
@@ -864,17 +843,10 @@ def cmd_plan(args: argparse.Namespace, repo_root: Path) -> int:
         )
         return ExitCode.UNAVAILABLE.value
 
-    raw_baseline: dict[str, ResourceDocument] = {}
     baseline_hash = "uninitialized"
     if baseline_rec:
         baseline_hash = baseline_rec.content_hash
-        for rk, rdata in baseline_rec.resources.items():
-            kind, key = rk.split("/", 1)
-            raw_baseline[rk] = ResourceDocument(
-                kind=kind, key=key, desired=rdata.get("desired")
-            )
-
-    baseline_docs = canonicalize_docs(raw_baseline)
+    baseline_docs = load_baseline_docs(baseline_rec)
     git_docs = canonicalize_docs(load_source_tree(repo_root))
     try:
         health = client.check_health()
@@ -948,9 +920,6 @@ def cmd_plan(args: argparse.Namespace, repo_root: Path) -> int:
     return ExitCode.CLEAN.value
 
 
-# ----------------------------------------------------------------------
-# Command: apply
-# ----------------------------------------------------------------------
 def cmd_apply(args: argparse.Namespace, repo_root: Path) -> int:
     client = get_client(args, repo_root)
     planner = Planner(repo_root, args.instance, client=client)
@@ -982,16 +951,8 @@ def cmd_apply(args: argparse.Namespace, repo_root: Path) -> int:
     else:
         # Generate plan on the fly if authorized
         baseline_rec = planner.load_baseline()
-        raw_baseline: dict[str, ResourceDocument] = {}
         baseline_hash = baseline_rec.content_hash if baseline_rec else "uninitialized"
-        if baseline_rec:
-            for rk, rdata in baseline_rec.resources.items():
-                kind, key = rk.split("/", 1)
-                raw_baseline[rk] = ResourceDocument(
-                    kind=kind, key=key, desired=rdata.get("desired")
-                )
-
-        baseline_docs = canonicalize_docs(raw_baseline)
+        baseline_docs = load_baseline_docs(baseline_rec)
         canon_git_docs = git_docs
         try:
             health = client.check_health()
@@ -1132,9 +1093,6 @@ def build_verify_summary(
     }
 
 
-# ----------------------------------------------------------------------
-# Command: verify
-# ----------------------------------------------------------------------
 def cmd_verify(args: argparse.Namespace, repo_root: Path) -> int:
     client = get_client(args, repo_root)
     try:
@@ -1220,10 +1178,7 @@ def cmd_verify(args: argparse.Namespace, repo_root: Path) -> int:
             )
             return ExitCode.CONFLICT_OR_INVALID.value
 
-    try:
-        live_docs, live_errors = export_live_docs(client)
-    except Exception as exc:
-        live_docs, live_errors = {}, {"export": sanitize_error(exc)}
+    live_docs, live_errors = export_live_docs(client)
     summary = build_verify_summary(git_docs, mismatches, live_docs)
 
     res = {
@@ -1276,9 +1231,6 @@ def cmd_verify(args: argparse.Namespace, repo_root: Path) -> int:
     return ExitCode.CLEAN.value if is_verified else ExitCode.DRIFT_OR_PENDING.value
 
 
-# ----------------------------------------------------------------------
-# Command: revert
-# ----------------------------------------------------------------------
 def cmd_revert(args: argparse.Namespace, repo_root: Path) -> int:
     selected = set(args.select) if args.select else None
     if not selected:
@@ -1367,9 +1319,6 @@ def cmd_revert(args: argparse.Namespace, repo_root: Path) -> int:
         return ExitCode.CONFLICT_OR_INVALID.value
 
 
-# ----------------------------------------------------------------------
-# CLI parser
-# ----------------------------------------------------------------------
 def build_parser() -> argparse.ArgumentParser:
     common_parser = argparse.ArgumentParser(add_help=False)
     common_parser.add_argument(

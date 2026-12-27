@@ -26,6 +26,7 @@ from scripts.home_assistant.models import (
 )
 from scripts.home_assistant.planner import Planner
 from scripts.home_assistant.source import write_resource_atomic
+from tests.test_home_assistant_cli import DummyArgs
 
 GIT_DESIRED = {
     "entity_id": "input_boolean.guest_mode",
@@ -40,21 +41,6 @@ LIVE_ENTITY = {
     "original_name": None,
     "original_icon": None,
 }
-
-
-class DummyArgs:
-    def __init__(self, **kwargs: object) -> None:
-        self.instance = "test-instance"
-        self.json = True
-        self.mock = True
-        self.url = None
-        self.token = None
-        self.token_file = None
-        self.select = None
-        self.all = False
-        self.plan_file = None
-        for k, v in kwargs.items():
-            setattr(self, k, v)
 
 
 class HelperMutationTest(unittest.TestCase):
