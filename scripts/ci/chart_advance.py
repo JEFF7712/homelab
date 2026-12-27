@@ -551,10 +551,7 @@ def settle_bumps(
             continue
         text = (root / path).read_text()
         revert = ChartBump(number, path, new_version, old_version)
-        swapped = {
-            name: old
-            for name, old in zip(digests.values(), digests.keys(), strict=True)
-        }
+        swapped = {new: old for old, new in digests.items()}
         pinned = {new: {"digest": new} for new in swapped}
         (root / path).write_text(bump_release(text, revert, pinned, swapped))
         title = f"charts: revert #{number}, {release_id(release)} {new_version} failed"
