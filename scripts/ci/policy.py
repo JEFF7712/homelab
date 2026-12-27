@@ -708,6 +708,16 @@ def configuration(
             {"name": name + ".yaml", "data": yaml.safe_dump(workflow, sort_keys=False)}
         )
 
+    def notice_workflow(name: str, commands: list[str]) -> None:
+        add(
+            name,
+            {
+                "when": [{"event": "cron"}],
+                "labels": {"tier": "sandbox", "type": "docker"},
+                "steps": [{"name": name, "image": IMAGE, "commands": commands}],
+            },
+        )
+
     def operation_workflow(
         target: str, parent_number: str, depends_on: list[str] | None = None
     ) -> None:
@@ -768,20 +778,7 @@ def configuration(
                     " active; this run skips and the next one proceeds'",
                 ]
             )
-            add(
-                "schedule-overlap",
-                {
-                    "when": [{"event": "cron"}],
-                    "labels": {"tier": "sandbox", "type": "docker"},
-                    "steps": [
-                        {
-                            "name": "schedule-overlap",
-                            "image": IMAGE,
-                            "commands": commands,
-                        }
-                    ],
-                },
-            )
+            notice_workflow("schedule-overlap", commands)
             return {"configs": configs}
         reuse_main_validation = event == "cron" and main_validation == "validated"
         # Main's own validation of this commit is still running: a second
@@ -911,20 +908,7 @@ def configuration(
                                 " gated work waits for a fix or the hourly retry",
                             )
                         )
-                        add(
-                            name,
-                            {
-                                "when": [{"event": "cron"}],
-                                "labels": {"tier": "sandbox", "type": "docker"},
-                                "steps": [
-                                    {
-                                        "name": name,
-                                        "image": IMAGE,
-                                        "commands": ["echo " + shlex.quote(message)],
-                                    }
-                                ],
-                            },
-                        )
+                        notice_workflow(name, ["echo " + shlex.quote(message)])
                     return {"configs": configs}
                 # An operation unpacks its needs' artifacts from this
                 # pipeline, so it must start after they finish, and after its
@@ -936,27 +920,17 @@ def configuration(
                     if not scheduled_target_allowed(operations[target]):
                         # Agents edit the schedules; an operator-only mutation
                         # listed there fails visibly instead of running.
-                        add(
+                        notice_workflow(
                             f"{target}-operator-only",
-                            {
-                                "when": [{"event": "cron"}],
-                                "labels": {"tier": "sandbox", "type": "docker"},
-                                "steps": [
-                                    {
-                                        "name": f"{target}-operator-only",
-                                        "image": IMAGE,
-                                        "commands": [
-                                            "echo "
-                                            + shlex.quote(
-                                                f"{target} is operator-only and cannot"
-                                                " run on a schedule"
-                                            )
-                                            + " >&2",
-                                            "exit 1",
-                                        ],
-                                    }
-                                ],
-                            },
+                            [
+                                "echo "
+                                + shlex.quote(
+                                    f"{target} is operator-only and cannot"
+                                    " run on a schedule"
+                                )
+                                + " >&2",
+                                "exit 1",
+                            ],
                         )
                         continue
                     if target in held:
@@ -967,21 +941,9 @@ def configuration(
                         reason = "awaiting operator approval: " + ", ".join(
                             held[target][:12]
                         )
-                        add(
+                        notice_workflow(
                             f"{target}-held",
-                            {
-                                "when": [{"event": "cron"}],
-                                "labels": {"tier": "sandbox", "type": "docker"},
-                                "steps": [
-                                    {
-                                        "name": f"{target}-held",
-                                        "image": IMAGE,
-                                        "commands": [
-                                            "echo " + shlex.quote(f"{target} {reason}")
-                                        ],
-                                    }
-                                ],
-                            },
+                            ["echo " + shlex.quote(f"{target} {reason}")],
                         )
                         continue
                     prerequisite = operations[target]["prerequisite"]

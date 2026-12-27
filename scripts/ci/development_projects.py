@@ -137,10 +137,6 @@ def load_development_projects(path: Path) -> tuple[DevelopmentProject, ...]:
                 f"Development project '{name}' cannot claim privileged tier '{tier}'"
             )
 
-        if kind not in SUPPORTED_KINDS:
-            # During migration, only supported kinds are active for development projects
-            pass
-
         if enrollment is not None:
             if type(enrollment) is not int or enrollment <= 1:
                 raise ValueError(
