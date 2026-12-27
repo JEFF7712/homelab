@@ -22,6 +22,7 @@ import argparse
 import concurrent.futures
 import datetime
 import json
+import logging
 import os
 import threading
 import time
@@ -70,7 +71,6 @@ class FetchError(Exception):
 @dataclass(frozen=True)
 class HttpResponse:
     status: int
-    headers: dict[str, str]
     text: str
 
 
@@ -91,14 +91,12 @@ def _request(
             body = response.read().decode("utf-8", errors="replace")
             return HttpResponse(
                 status=response.status,
-                headers={k.lower(): v for k, v in response.headers.items()},
                 text=body,
             )
     except urllib.error.HTTPError as error:
         body = error.read().decode("utf-8", errors="replace")
         return HttpResponse(
             status=error.code,
-            headers={k.lower(): v for k, v in error.headers.items()},
             text=body,
         )
     except (urllib.error.URLError, TimeoutError, OSError) as error:
@@ -112,7 +110,6 @@ class Settings:
     github_api_url: str = "https://api.github.com"
     forgejo_token: str = ""
     github_token: str = ""
-    woodpecker_token: str = ""
     # Approvals dashboard; empty skips the operator-load summary.
     approvals_url: str = ""
     poll_interval_seconds: float = 300.0
@@ -131,10 +128,8 @@ class Project:
     forgejo_repo: str
     github_repo: str
     default_branch: str
-    ci_kind: str
     woodpecker_repository_id: int | None
     project_type: str | None
-    state: str
     github_mirror: bool
     is_archived: bool
 
@@ -307,8 +302,6 @@ def load_projects(path: str) -> tuple[Project, ...]:
             raise ValueError("project entry missing name/forgejo_repo")
         if not isinstance(default_branch, str) or not default_branch:
             raise ValueError(f"project '{name}' missing default_branch")
-        ci = item.get("ci", {})
-        ci_kind = ci.get("kind", "none") if isinstance(ci, dict) else "none"
         enrollment = item.get("woodpecker_repository_id")
         if enrollment is not None and type(enrollment) is not int:
             enrollment = None
@@ -318,10 +311,8 @@ def load_projects(path: str) -> tuple[Project, ...]:
                 forgejo_repo=forgejo_repo,
                 github_repo=github_repo if isinstance(github_repo, str) else "",
                 default_branch=default_branch,
-                ci_kind=ci_kind if isinstance(ci_kind, str) else "none",
                 woodpecker_repository_id=enrollment,
                 project_type=item.get("project_type"),
-                state=str(item.get("state", "")),
                 github_mirror=bool(item.get("github_mirror")),
                 is_archived=bool(item.get("is_archived")),
             )
@@ -1395,7 +1386,7 @@ class MonitorState:
             try:
                 self.poll_once()
             except Exception:  # noqa: BLE001
-                pass
+                logging.exception("collection failed")
             time.sleep(self.settings.poll_interval_seconds)
 
 
@@ -1445,7 +1436,6 @@ def build_settings(args: argparse.Namespace) -> Settings:
         github_api_url=env.get("GITHUB_API_URL", "https://api.github.com"),
         forgejo_token=args.forgejo_token or env.get("FORGEJO_READ_TOKEN", ""),
         github_token=args.github_token or env.get("GITHUB_TOKEN", ""),
-        woodpecker_token=env.get("WOODPECKER_TOKEN", ""),
         approvals_url=env.get("APPROVALS_URL", ""),
         poll_interval_seconds=float(env.get("POLL_INTERVAL_SECONDS", "300")),
         request_timeout_seconds=float(env.get("REQUEST_TIMEOUT_SECONDS", "15")),
