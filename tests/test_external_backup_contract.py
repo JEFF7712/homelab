@@ -58,11 +58,15 @@ class ExternalBackupContractTests(unittest.TestCase):
         # SMART monitoring
         self.assertIn("services.smartd", content)
 
-    def test_nas_backup_source_contract(self) -> None:
-        content = (REPO_ROOT / "flake/modules/nas-backup-source.nix").read_text()
+    def test_backup_reader_is_read_only_sftp(self) -> None:
+        content = (REPO_ROOT / "flake/modules/backup-reader.nix").read_text()
         self.assertIn("users.users.backup-reader", content)
         self.assertIn("ForceCommand internal-sftp -R", content)
         self.assertIn("AllowTcpForwarding no", content)
+
+    def test_nas_backup_source_contract(self) -> None:
+        content = (REPO_ROOT / "flake/modules/nas-backup-source.nix").read_text()
+        self.assertIn("./backup-reader.nix", content)
         self.assertIn("systemd.services.forgejo-backup-dump", content)
         self.assertIn("backup-manifest.json", content)
         self.assertIn("systemd.services.platform-state-backup-dump", content)
@@ -71,8 +75,7 @@ class ExternalBackupContractTests(unittest.TestCase):
 
     def test_k3s_backup_source_contract(self) -> None:
         content = (REPO_ROOT / "flake/modules/k3s-backup-source.nix").read_text()
-        self.assertIn("users.users.backup-reader", content)
-        self.assertIn("ForceCommand internal-sftp -R", content)
+        self.assertIn("./backup-reader.nix", content)
         self.assertIn("systemd.services.k3s-backup-prep", content)
         self.assertIn("k3s_backup_source.py} prepare", content)
         host_content = (REPO_ROOT / "flake/hosts/homelab-01/default.nix").read_text()
@@ -80,8 +83,7 @@ class ExternalBackupContractTests(unittest.TestCase):
 
     def test_woodpecker_backup_source_contract(self) -> None:
         content = (REPO_ROOT / "flake/modules/woodpecker-backup-source.nix").read_text()
-        self.assertIn("users.users.backup-reader", content)
-        self.assertIn("ForceCommand internal-sftp -R", content)
+        self.assertIn("./backup-reader.nix", content)
         self.assertIn("systemd.services.woodpecker-backup-dump", content)
         self.assertIn("backup-manifest.json", content)
         host_content = (REPO_ROOT / "flake/hosts/homelab-04/default.nix").read_text()
