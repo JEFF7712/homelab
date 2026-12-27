@@ -36,29 +36,18 @@ class HttpError(RuntimeError):
     self.status = status
     self.body = body
 
-def request(method, url, headers=None, body=None, timeout=25, context=None):
+def request(method, url, headers=None, body=None, timeout=25, context=None, text=False):
   data = json.dumps(body).encode("utf-8") if body is not None else None
-  req_headers = {"Accept": "application/json", **(headers or {})}
+  req_headers = {"Accept": "*/*" if text else "application/json", **(headers or {})}
   if data is not None:
     req_headers.setdefault("Content-Type", "application/json")
   req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
   try:
     with urllib.request.urlopen(req, timeout=timeout, context=context) as resp:
-      raw = resp.read().decode("utf-8")
+      raw = resp.read().decode("utf-8", errors="replace")
+      if text:
+        return raw
       return json.loads(raw) if raw else {}
-  except urllib.error.HTTPError as exc:
-    raw = exc.read().decode("utf-8", errors="replace")
-    raise HttpError(exc.code, raw) from exc
-
-def request_text(method, url, headers=None, body=None, timeout=25, context=None):
-  data = json.dumps(body).encode("utf-8") if body is not None else None
-  req_headers = {"Accept": "*/*", **(headers or {})}
-  if data is not None:
-    req_headers.setdefault("Content-Type", "application/json")
-  req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
-  try:
-    with urllib.request.urlopen(req, timeout=timeout, context=context) as resp:
-      return resp.read().decode("utf-8", errors="replace")
   except urllib.error.HTTPError as exc:
     raw = exc.read().decode("utf-8", errors="replace")
     raise HttpError(exc.code, raw) from exc
@@ -89,7 +78,7 @@ def kube_post(path, body):
   return request("POST", f"{KUBE_API}{path}", kube_headers(), body, context=kube_context())
 
 def kube_text(path):
-  return request_text("GET", f"{KUBE_API}{path}", kube_headers(), context=kube_context())
+  return request("GET", f"{KUBE_API}{path}", kube_headers(), context=kube_context(), text=True)
 
 def load_repo_file(path):
   repos = []
@@ -154,23 +143,6 @@ def next_cron_time(schedule):
   if next_run <= now:
     next_run += datetime.timedelta(hours=1)
   return next_run.isoformat(timespec="seconds")
-
-def latest_state(state_data, owner, repo, number, sha=None):
-  prefix = f"{owner}-{repo}-{number}-"
-  candidates = []
-  for key, raw in state_data.items():
-    if not key.startswith(prefix):
-      continue
-    try:
-      item = json.loads(raw)
-    except Exception:
-      continue
-    if sha and item.get("sha") == sha:
-      return item
-    candidates.append(item)
-  if not candidates:
-    return {}
-  return max(candidates, key=lambda item: item.get("processed_at", 0))
 
 def latest_forgejo_state(state_data, namespace, project, number, sha=None):
   prefix = f"forgejo-{namespace}-{project}-{number}-"
@@ -240,7 +212,6 @@ def forgejo_status(state_data):
           "branch": mr.get("head", {}).get("ref"),
           "bucket": bucket,
           "checks": checks["state"],
-          "mergeable": None,
           "mergeable_state": merge_state,
           "decision": decision.get("decision", "infra-review"),
           "approval": approval.get("method") or (f"label:{APPROVAL_LABEL}" if approved else ""),
@@ -280,7 +251,6 @@ def forgejo_status(state_data):
         "branch": "",
         "bucket": "blocked",
         "checks": "failure",
-        "mergeable": None,
         "mergeable_state": "unknown",
         "decision": "scan_failed",
         "approval": "",

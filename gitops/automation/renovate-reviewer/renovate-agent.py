@@ -80,12 +80,13 @@ def ensure_state():
   }
   return request("POST", f"{KUBE_API}/api/v1/namespaces/{NAMESPACE}/configmaps", kube_headers(), body, context=kube_context())
 
-def patch_state(key, value):
-  safe_key = re.sub(r"[^A-Za-z0-9._-]", "-", key)
+def merge_patch_state(data):
   path = f"/api/v1/namespaces/{NAMESPACE}/configmaps/{STATE_CM}"
   headers = {**kube_headers(), "Content-Type": "application/merge-patch+json"}
-  body = {"data": {safe_key: value}}
-  request("PATCH", f"{KUBE_API}{path}", headers, body, context=kube_context())
+  request("PATCH", f"{KUBE_API}{path}", headers, {"data": data}, context=kube_context())
+
+def patch_state(key, value):
+  merge_patch_state({re.sub(r"[^A-Za-z0-9._-]", "-", key): value})
 
 def cleanup_state(state):
   if STATE_RETENTION_DAYS <= 0:
@@ -104,9 +105,7 @@ def cleanup_state(state):
       removals[key] = None
   if not removals:
     return
-  path = f"/api/v1/namespaces/{NAMESPACE}/configmaps/{STATE_CM}"
-  headers = {**kube_headers(), "Content-Type": "application/merge-patch+json"}
-  request("PATCH", f"{KUBE_API}{path}", headers, {"data": removals}, context=kube_context())
+  merge_patch_state(removals)
   for key in removals:
     state.setdefault("data", {}).pop(key, None)
   print(f"cleaned {len(removals)} renovate state entries older than {STATE_RETENTION_DAYS} days")
