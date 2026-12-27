@@ -797,6 +797,9 @@
   entity_id: sensor.sm_s948u1_tonal_palette
   labels: []
 - disabled_by: integration
+  entity_id: sensor.sm_s948u1_total_active_calories_burned
+  labels: []
+- disabled_by: integration
   entity_id: sensor.sm_s948u1_total_calories_burned
   labels: []
 - disabled_by: integration
