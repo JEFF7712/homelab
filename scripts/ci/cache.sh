@@ -67,7 +67,7 @@ else
   exit 2
 fi
 if [[ "$target_set" == nixos-laptop && -f "$flake/checks/laptop-smoke.nix" ]]; then
-  nix build --no-link --max-jobs 1 --cores 2 "$flake#packages.x86_64-linux.laptop-smoke"
+  nix build --no-link --max-jobs 1 --cores 2 "$flake#laptop-smoke"
 fi
 # Bound evaluation across the fleet; one native evaluator retains all host
 # configurations while VM builds also consume the container's memory budget.

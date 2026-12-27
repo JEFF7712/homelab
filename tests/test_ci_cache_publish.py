@@ -101,7 +101,7 @@ class CachePublishTests(unittest.TestCase):
         result, receipts = self.publish("test-token", target="nixos-laptop")
         self.assertEqual(result.returncode, 0, result.stderr)
         commands = (receipts["nix"] or "").splitlines()
-        self.assertIn("laptop-smoke", commands[0])
+        self.assertTrue(commands[0].endswith("#laptop-smoke"), commands[0])
         self.assertIn("--max-jobs 1 --cores 2", commands[1])
         for name in ("c", "python", "cbe", "ml", "homelab"):
             self.assertTrue(
