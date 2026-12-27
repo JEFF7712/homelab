@@ -351,6 +351,20 @@ def load_catalog(path: Path) -> tuple[Application, ...]:
     return tuple(applications)
 
 
+NIXOS_FORMAT = "nix fmt -- --fail-on-change --no-cache"
+NIXOS_FULL = f"""(
+{NIXOS_FORMAT} &
+fmt_pid=$!
+result=0
+nix flake check --no-write-lock-file || result=$?
+wait "$fmt_pid" || result=$?
+exit "$result"
+)"""
+
+# Local CI images are built on this exact base by ci-job-image.nix.
+NIXOS_WARM_BASE = "registry.rupan.dev/upstream/docker.io/nixos/nix@sha256:746280551ddc1c72177d1a597c05eacac86dfaa18d5d649bf86411278bcd5470"
+
+
 def nixos_format_only(pipeline: dict[str, Any], default_branch: str) -> bool:
     paths = pipeline.get("changed_files")
     if (
@@ -366,6 +380,7 @@ def nixos_format_only(pipeline: dict[str, Any], default_branch: str) -> bool:
         and ".." not in path.split("/")
         and re.fullmatch(
             r"(?:[\w.-]+\.md|docs/[\w./-]+\.md|home/configs/[\w./-]+\.(?:qml|js|kdl|css)"
+            r"|home/scripts/(?:monitor-brightness|bar-popup)"
             r"|tests/quickshell/[\w./-]+\.(?:qml|js)|checks/[\w./-]+\.bash)",
             path,
         )
@@ -470,12 +485,15 @@ def configuration(
         # The branch status must never satisfy the PR gate on a shared SHA.
         name = "nixos-branch-hygiene" if branch_push else "application-validation"
         format_only = nixos_format_only(pipeline, app.default_branch)
-        commands = [
-            build_users.setup_command(),
-            "nix fmt -- --fail-on-change --no-cache",
-        ]
-        if not format_only:
-            commands.append("nix flake check --no-write-lock-file")
+        commands = [build_users.setup_command()]
+        if format_only:
+            for path in pipeline["changed_files"]:
+                if path.startswith("home/scripts/"):
+                    commands.append(f"bash -n -- {shlex.quote(path)}")
+        commands.append(NIXOS_FORMAT if format_only else NIXOS_FULL)
+        image = app.validation_image
+        if image == NIXOS_WARM_BASE:
+            image = "localhost/homelab-ci-job:shells"
         workflow = {
             "when": [{"event": event}],
             "labels": {"tier": "sandbox", "type": "docker"},
@@ -494,7 +512,7 @@ def configuration(
                 else [
                     {
                         "name": "nix-format" if format_only else "nix-flake-check",
-                        "image": app.validation_image,
+                        "image": image,
                         "environment": {
                             "NIX_CONFIG": (
                                 "experimental-features = nix-command flakes\n"

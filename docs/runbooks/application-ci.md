@@ -45,8 +45,11 @@ For NixOS, feature pushes run the source and lock validator under
 `nixos-branch-hygiene`. Only the PR runs the required `application-validation`
 for that branch. Main pushes and manual runs always include the full flake
 check. PRs targeting main with 1 to 29 reported paths limited to Markdown docs,
-desktop QML/JS/KDL/CSS, Quickshell QML/JS tests or Bash checks run the source
-validator and formatting. Missing, larger, mixed or unknown path sets get full
+desktop QML/JS/KDL/CSS, Quickshell QML/JS tests, Bash checks or the desktop
+scripts `bar-popup` and `monitor-brightness` run the source validator and
+formatting. Those two scripts also get Bash syntax checks. Full runs overlap
+formatting with flake evaluation and require both to succeed. When the catalog
+base matches the CI shell image, both sandbox hosts reuse its Nix store. Missing, larger, mixed or unknown path sets get full
 validation. Use a manual run to force full evaluation.
 
 The daily retention job exports `homelab_nixos_pr_*` gauges from completed
