@@ -14,7 +14,9 @@ def documents() -> list[tuple[pathlib.Path, dict]]:
     for path in sorted((ROOT / "gitops").rglob("*.yaml")):
         if "flux-system" in path.parts:
             continue
-        for doc in yaml.safe_load_all(path.read_text()):
+        for doc in yaml.load_all(
+            path.read_text(), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+        ):
             if isinstance(doc, dict) and "kind" in doc and "metadata" in doc:
                 found.append((path, doc))
     return found

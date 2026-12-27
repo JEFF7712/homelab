@@ -27,7 +27,7 @@ MATRIX_INPUTS = (
 
 
 def matrix_inputs_changed(scope: Scope) -> bool:
-    """Whether a full gate must run the matrix checks, about 25 s before all else.
+    """Whether a full gate must run the matrix checks.
 
     A scope without paths (a schedule, a tag, an unknown range) always does.
     """
@@ -143,15 +143,18 @@ def run_lanes(selected: list[Lane]) -> int:
 
 
 def full_gate(scope: Scope) -> int:
+    # Only repository checks need the OpenTofu providers. The matrix has its
+    # own uv environment and can start while those providers are installed.
+    checks = [
+        Lane(
+            "repository",
+            "just provision-check-deps && just check",
+            {"CI_UNIT_TESTS_EXTERNAL": "1"},
+        )
+    ]
     if Path("services/led-matrix").is_dir() and matrix_inputs_changed(scope):
-        code = subprocess.call(["bash", "-euo", "pipefail", "-c", MATRIX])
-        if code:
-            return code
-    code = subprocess.call(["just", "provision-check-deps"])
-    if code:
-        return code
-    env = dict(os.environ, CI_UNIT_TESTS_EXTERNAL="1")
-    return subprocess.call(["just", "check"], env=env)
+        checks.append(Lane("matrix", MATRIX))
+    return run_lanes(checks)
 
 
 def main(argv: list[str] | None = None) -> int:

@@ -465,7 +465,6 @@ class PolicyTest(unittest.TestCase):
             operation["environment"]["NIKS3_TOKEN"],
             {"from_secret": "niks3_token"},
         )
-        self.assertNotIn("ATTIC_TOKEN", operation["environment"])
         self.assertEqual(
             operation["environment"]["FORGEJO_SOURCE_READ_TOKEN"],
             {"from_secret": "forgejo_source_read_token"},

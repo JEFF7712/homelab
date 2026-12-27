@@ -113,7 +113,9 @@ class ClusterSecretIsolation(unittest.TestCase):
                 or path.name == "gotk-components.yaml"
             ):
                 continue
-            for doc in yaml.safe_load_all(path.read_text()):
+            for doc in yaml.load_all(
+                path.read_text(), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+            ):
                 if not isinstance(doc, dict) or doc.get("kind") != "ExternalSecret":
                     continue
                 ref = doc.get("spec", {}).get("secretStoreRef", {})
