@@ -21,19 +21,8 @@ homeassistant:
 frontend:
   themes: !include_dir_merge_named themes
 rest_command:
-  # Shared-spaces LedFx (homelab-05) is driven by music_director.
-  # Bedroom LedFx (nas-01) is a separate instance with its own audio tap. Kept
-  # deliberately separate so nothing in shared spaces can reach bedroom state.
-  ledfx_bedroom_set_matrix_effect:
-    url: "http://10.0.30.20:8888/api/virtuals/bedroom-matrix-2d/effects"
-    method: post
-    content_type: "application/json"
-    payload: '{"type": "{{ effect_type }}", "config": {{ effect_config | default("{}") }}}'
   bose_speaker_connect:
     url: "http://10.0.30.20:8889/connect"
-    method: post
-  bose_speaker_disconnect:
-    url: "http://10.0.30.20:8889/disconnect"
     method: post
 shell_command:
   set_music_assistant_spotify_connect: |-
@@ -134,7 +123,7 @@ intent_script:
   JarvisDefaultLightsOn:
     action:
       - service: adaptive_lighting.set_manual_control
-        data:
+        data: &manual_control_off
           entity_id: switch.adaptive_lighting_all_dimmable_lights
           lights:
             - light.kitchen_ceiling_light_1
@@ -153,14 +142,7 @@ intent_script:
         target:
           entity_id: light.downstairs_lights
       - service: adaptive_lighting.set_manual_control
-        data:
-          entity_id: switch.adaptive_lighting_all_dimmable_lights
-          lights:
-            - light.kitchen_ceiling_light_1
-            - light.kitchen_ceiling_light_2
-            - light.living_room_floor_lamp
-            - light.living_room_tulip_lamp
-          manual_control: false
+        data: *manual_control_off
     speech:
       text: "Done."
   JarvisDefaultLightsColor:
@@ -537,7 +519,7 @@ input_select:
   music_mode_effect:
     name: "Music Mode: Effect"
     icon: mdi:auto-fix
-    options:
+    options: &music_effect_options
       - Auto
       - Track Auto
       - Energy
@@ -553,19 +535,7 @@ input_select:
   bedroom_music_mode_effect:
     name: "Bedroom Music Mode: Effect"
     icon: mdi:auto-fix
-    options:
-      - Auto
-      - Track Auto
-      - Energy
-      - Power
-      - Melt
-      - Lava Lamp
-      - Scroll
-      - Bands
-      - Wavelength
-      - Strobe
-      - Blade Power Plus
-      - Gradient
+    options: *music_effect_options
   # Matrix effects are LedFx 2D effects (rules.MATRIX_EFFECTS); Auto plays
   # the counterpart of the strip's effect. Spotify Vinyl pauses LedFx on the
   # matrix and shows its own vinyl (automation bedroom_music_mode).
@@ -587,51 +557,15 @@ input_select:
   music_mode_living_room_8_bar_effect:
     name: "Music Mode: Living Room 8-Bar Effect"
     icon: mdi:auto-fix
-    options:
-      - Auto
-      - Track Auto
-      - Energy
-      - Power
-      - Melt
-      - Lava Lamp
-      - Scroll
-      - Bands
-      - Wavelength
-      - Strobe
-      - Blade Power Plus
-      - Gradient
+    options: *music_effect_options
   music_mode_dining_room_effect:
     name: "Music Mode: Dining Room Effect"
     icon: mdi:auto-fix
-    options:
-      - Auto
-      - Track Auto
-      - Energy
-      - Power
-      - Melt
-      - Lava Lamp
-      - Scroll
-      - Bands
-      - Wavelength
-      - Strobe
-      - Blade Power Plus
-      - Gradient
+    options: *music_effect_options
   music_mode_kitchen_counter_effect:
     name: "Music Mode: Kitchen Counter Effect"
     icon: mdi:auto-fix
-    options:
-      - Auto
-      - Track Auto
-      - Energy
-      - Power
-      - Melt
-      - Lava Lamp
-      - Scroll
-      - Bands
-      - Wavelength
-      - Strobe
-      - Blade Power Plus
-      - Gradient
+    options: *music_effect_options
   bedroom_matrix_mode:
     name: Bedroom Matrix Mode
     icon: mdi:view-dashboard-outline

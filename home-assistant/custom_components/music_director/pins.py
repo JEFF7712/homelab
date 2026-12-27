@@ -94,17 +94,6 @@ class Pins:
     def find(self, title: str, artist: str, album: str) -> SongOverride | None:
         return find_override(tuple(self.pins), title, artist, album)
 
-    def pin(self, title: str, artist: str, album: str, color: str) -> SongOverride:
-        """Pin colour for the track's album (or the track, without an album),
-        keeping any pinned effect."""
-        return self.update(title, artist, album, color=color)
-
-    def unpin(self, title: str, artist: str, album: str) -> bool:
-        """Clear the colour pin for the track, keeping any pinned effect."""
-        before = self.find(title, artist, album)
-        self.update(title, artist, album, color=None)
-        return before is not None and bool(before.color)
-
     def update(
         self,
         title: str,

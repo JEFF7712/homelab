@@ -28,19 +28,8 @@ data:
     frontend:
       themes: !include_dir_merge_named themes
     rest_command:
-      # Shared-spaces LedFx (homelab-05) is driven by music_director.
-      # Bedroom LedFx (nas-01) is a separate instance with its own audio tap. Kept
-      # deliberately separate so nothing in shared spaces can reach bedroom state.
-      ledfx_bedroom_set_matrix_effect:
-        url: "http://10.0.30.20:8888/api/virtuals/bedroom-matrix-2d/effects"
-        method: post
-        content_type: "application/json"
-        payload: '{"type": "{{ effect_type }}", "config": {{ effect_config | default("{}") }}}'
       bose_speaker_connect:
         url: "http://10.0.30.20:8889/connect"
-        method: post
-      bose_speaker_disconnect:
-        url: "http://10.0.30.20:8889/disconnect"
         method: post
     shell_command:
       set_music_assistant_spotify_connect: |-
@@ -141,7 +130,7 @@ data:
       JarvisDefaultLightsOn:
         action:
           - service: adaptive_lighting.set_manual_control
-            data:
+            data: &manual_control_off
               entity_id: switch.adaptive_lighting_all_dimmable_lights
               lights:
                 - light.kitchen_ceiling_light_1
@@ -160,14 +149,7 @@ data:
             target:
               entity_id: light.downstairs_lights
           - service: adaptive_lighting.set_manual_control
-            data:
-              entity_id: switch.adaptive_lighting_all_dimmable_lights
-              lights:
-                - light.kitchen_ceiling_light_1
-                - light.kitchen_ceiling_light_2
-                - light.living_room_floor_lamp
-                - light.living_room_tulip_lamp
-              manual_control: false
+            data: *manual_control_off
         speech:
           text: "Done."
       JarvisDefaultLightsColor:
@@ -544,7 +526,7 @@ data:
       music_mode_effect:
         name: "Music Mode: Effect"
         icon: mdi:auto-fix
-        options:
+        options: &music_effect_options
           - Auto
           - Track Auto
           - Energy
@@ -560,19 +542,7 @@ data:
       bedroom_music_mode_effect:
         name: "Bedroom Music Mode: Effect"
         icon: mdi:auto-fix
-        options:
-          - Auto
-          - Track Auto
-          - Energy
-          - Power
-          - Melt
-          - Lava Lamp
-          - Scroll
-          - Bands
-          - Wavelength
-          - Strobe
-          - Blade Power Plus
-          - Gradient
+        options: *music_effect_options
       # Matrix effects are LedFx 2D effects (rules.MATRIX_EFFECTS); Auto plays
       # the counterpart of the strip's effect. Spotify Vinyl pauses LedFx on the
       # matrix and shows its own vinyl (automation bedroom_music_mode).
@@ -594,51 +564,15 @@ data:
       music_mode_living_room_8_bar_effect:
         name: "Music Mode: Living Room 8-Bar Effect"
         icon: mdi:auto-fix
-        options:
-          - Auto
-          - Track Auto
-          - Energy
-          - Power
-          - Melt
-          - Lava Lamp
-          - Scroll
-          - Bands
-          - Wavelength
-          - Strobe
-          - Blade Power Plus
-          - Gradient
+        options: *music_effect_options
       music_mode_dining_room_effect:
         name: "Music Mode: Dining Room Effect"
         icon: mdi:auto-fix
-        options:
-          - Auto
-          - Track Auto
-          - Energy
-          - Power
-          - Melt
-          - Lava Lamp
-          - Scroll
-          - Bands
-          - Wavelength
-          - Strobe
-          - Blade Power Plus
-          - Gradient
+        options: *music_effect_options
       music_mode_kitchen_counter_effect:
         name: "Music Mode: Kitchen Counter Effect"
         icon: mdi:auto-fix
-        options:
-          - Auto
-          - Track Auto
-          - Energy
-          - Power
-          - Melt
-          - Lava Lamp
-          - Scroll
-          - Bands
-          - Wavelength
-          - Strobe
-          - Blade Power Plus
-          - Gradient
+        options: *music_effect_options
       bedroom_matrix_mode:
         name: Bedroom Matrix Mode
         icon: mdi:view-dashboard-outline
@@ -1587,37 +1521,14 @@ data:
 
     LIGHT_THRESHOLD = 0.95
     CLIMATE_THRESHOLD = 0.98
-    CLARIFY_THRESHOLD = 0.75
 
     # Comfort default applied when set_temperature names no number and no
     # warmer/cooler direction (e.g. a bare "set the thermostat").
     DEFAULT_TEMPERATURE_F = 72.0
 
-    # Risk tiers for execution. Every action the router can emit must appear in
-    # exactly one set (enforced by test). STANDARD actions execute when they
-    # pass the structural and confidence gates. RESTRICTED actions always route
-    # to clarify: locks, garage doors, alarms, HVAC extremes, and anything
-    # destructive require explicit confirmation, never silent execution.
-    # The schema has no restricted actions today; adding one (e.g. a lock
-    # domain) must add it here first or the tier test fails.
-    STANDARD_ACTIONS = frozenset(
-        {
-            "turn_on",
-            "turn_off",
-            "toggle",
-            "set_brightness",
-            "adjust_brightness_up",
-            "adjust_brightness_down",
-            "set_color",
-            "set_temperature",
-            "adjust_temperature_up",
-            "adjust_temperature_down",
-            "activate_scene",
-            "pause_media",
-            "play_music",
-            "none_or_unsupported",
-        }
-    )
+    # RESTRICTED actions always route to clarify: locks, garage doors, alarms,
+    # HVAC extremes, and anything destructive require explicit confirmation, never
+    # silent execution. The schema has no restricted actions today.
     RESTRICTED_ACTIONS = frozenset()
   component.jarvis_jev.fallback.py: |
     """General-conversation fallback delegation guard for the Jev agent.
@@ -2003,14 +1914,11 @@ data:
             else:
                 phrase, state = match.group(1), match.group(2)
             return _command(phrase, f"turn_{state}")
-        if kind == "onoff_area":
-            state, area = match.group(1), match.group(2)
-            target = _AREA_KEY.get(area)
-            if target is None or f"turn_{state}" not in TARGETS[target].actions:
-                return None
-            return Command(target, f"turn_{state}", 1.0)
-        if kind == "onoff_area_trail":
-            area, state = match.group(1), match.group(2)
+        if kind in {"onoff_area", "onoff_area_trail"}:
+            if kind == "onoff_area":
+                state, area = match.group(1), match.group(2)
+            else:
+                area, state = match.group(1), match.group(2)
             target = _AREA_KEY.get(area)
             if target is None or f"turn_{state}" not in TARGETS[target].actions:
                 return None
@@ -2104,7 +2012,6 @@ data:
     from typing import Any
 
     from .const import (
-        CLARIFY_THRESHOLD,
         CLIMATE_THRESHOLD,
         DEFAULT_TEMPERATURE_F,
         LIGHT_THRESHOLD,
@@ -2535,8 +2442,6 @@ data:
         if target_name != "satellite_media_player":
             return Decision("clarify", speech="Sorry, I didn't catch that.")
         if confidence < LIGHT_THRESHOLD:
-            if confidence >= CLARIFY_THRESHOLD:
-                return Decision("clarify", speech="Sorry, I didn't catch that.")
             return Decision("clarify", speech="Sorry, I didn't catch that.")
         if extract_music_request(text) is None:
             return Decision("clarify", speech="Please say what to play.")
@@ -2625,8 +2530,6 @@ data:
             else LIGHT_THRESHOLD
         )
         if confidence < threshold:
-            if confidence >= CLARIFY_THRESHOLD:
-                return Decision("clarify", speech="Sorry, I didn't catch that.")
             return Decision("clarify", speech="Sorry, I didn't catch that.")
 
         if not defaulted and not _has_command_evidence(
@@ -2720,9 +2623,6 @@ data:
               "fallback_agent": "Cloud fallback agent"
             }
           }
-        },
-        "error": {
-          "missing_api_key": "TYPESAFE_API_KEY is not configured in the Home Assistant container"
         },
         "abort": {
           "already_configured": "Jarvis Jev Router is already configured",
@@ -3218,12 +3118,6 @@ data:
             if cue.kind in kinds:
                 found = cue
         return found
-
-
-    def section_at(cues: Sequence[Cue], time: float) -> str:
-        """The section in force at a song time (for joining mid-song)."""
-        cue = _last(cues, time, SECTION_KINDS)
-        return cue.section if cue else NORMAL
 
 
     def joined_at(cues: Sequence[Cue], time: float) -> list[Cue]:
@@ -4735,7 +4629,7 @@ data:
                     self._gather_info(
                         queued.title, queued.artist, queued.duration, queued.spotify_id
                     ),
-                    self._queued_cover(queued),
+                    self._art_palette(queued.art_url),
                 )
                 if self._track_key != key:
                     return
@@ -4991,9 +4885,6 @@ data:
                     },
                 )
             )
-
-        async def _queued_cover(self, queued: QueuedTrack) -> tuple[Palette | None, bool]:
-            return await self._art_palette(queued.art_url)
 
         async def _art_palette(self, url: str | None) -> tuple[Palette | None, bool]:
             """The cover palette at url, and whether the art was decoded (so a
@@ -5849,16 +5740,19 @@ data:
 
     def normalize(value: str) -> str:
         decomposed = unicodedata.normalize("NFKD", value)
-        ascii_only = decomposed.encode("ascii", "ignore").decode("ascii")
-        return re.sub(r"[^a-z0-9]", "", ascii_only.lower())
+        return "".join(
+            char
+            for char in decomposed.casefold()
+            if char.isalnum() and not unicodedata.combining(char)
+        )
 
 
     def same_track(title: str, artist: str, other_title: str, other_artist: str) -> bool:
         """True when two players report the same song; Spotify Connect titles can
         differ from the account entity only in punctuation and featuring."""
-        if not title or not other_title:
-            return False
         first, second = normalize(title), normalize(other_title)
+        if not first or not second:
+            return False
         if first != second and not (first.startswith(second) or second.startswith(first)):
             return False
         a, b = normalize(artist), normalize(other_artist)
@@ -7526,17 +7420,6 @@ data:
 
         def find(self, title: str, artist: str, album: str) -> SongOverride | None:
             return find_override(tuple(self.pins), title, artist, album)
-
-        def pin(self, title: str, artist: str, album: str, color: str) -> SongOverride:
-            """Pin colour for the track's album (or the track, without an album),
-            keeping any pinned effect."""
-            return self.update(title, artist, album, color=color)
-
-        def unpin(self, title: str, artist: str, album: str) -> bool:
-            """Clear the colour pin for the track, keeping any pinned effect."""
-            before = self.find(title, artist, album)
-            self.update(title, artist, album, color=None)
-            return before is not None and bool(before.color)
 
         def update(
             self,
@@ -10040,7 +9923,6 @@ data:
     :root {
       --primary-color: #00f0ff;
       --primary-glow: rgba(0, 240, 255, 0.45);
-      --primary-ambient: rgba(0, 240, 255, 0.1);
       --eye-bg: #00f0ff;
     }
 
@@ -10170,7 +10052,6 @@ data:
     #app.state-idle {
       --primary-color: #00f0ff;
       --primary-glow: rgba(0, 240, 255, 0.45);
-      --primary-ambient: rgba(0, 240, 255, 0.1);
       --eye-bg: #00f0ff;
     }
 
@@ -10178,7 +10059,6 @@ data:
     #app.state-listening {
       --primary-color: #00f0ff;
       --primary-glow: rgba(0, 240, 255, 0.65);
-      --primary-ambient: rgba(0, 240, 255, 0.18);
       --eye-bg: #38bdf8;
     }
 
@@ -10186,7 +10066,6 @@ data:
     #app.state-processing {
       --primary-color: #00f0ff;
       --primary-glow: rgba(0, 240, 255, 0.45);
-      --primary-ambient: rgba(0, 240, 255, 0.1);
       --eye-bg: #00f0ff;
     }
 
@@ -10194,7 +10073,6 @@ data:
     #app.state-responding {
       --primary-color: #00f0ff;
       --primary-glow: rgba(0, 240, 255, 0.5);
-      --primary-ambient: rgba(0, 240, 255, 0.12);
       --eye-bg: #00f0ff;
     }
 
@@ -10202,7 +10080,6 @@ data:
     #app.state-music {
       --primary-color: #00f0ff;
       --primary-glow: rgba(0, 240, 255, 0.45);
-      --primary-ambient: rgba(0, 240, 255, 0.1);
       --eye-bg: #00f0ff;
     }
 
@@ -10210,7 +10087,6 @@ data:
     #app.state-muted {
       --primary-color: #64748b;
       --primary-glow: rgba(100, 116, 139, 0.35);
-      --primary-ambient: rgba(100, 116, 139, 0.05);
       --eye-bg: #475569;
     }
 

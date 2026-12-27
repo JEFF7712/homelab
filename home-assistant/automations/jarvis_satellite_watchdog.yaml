@@ -7,17 +7,11 @@ triggers:
       # Jarvis is disabled; re-add
       # assist_satellite.homelab_05_satellite_assist_satellite to bring it back.
       - media_player.homelab_05_speaker
-    to: "unavailable"
+    to:
+      - "unavailable"
+      - "unknown"
     for: "00:10:00"
     id: "satellite"
-  - trigger: state
-    entity_id:
-      # Jarvis is disabled; re-add
-      # assist_satellite.homelab_05_satellite_assist_satellite to bring it back.
-      - media_player.homelab_05_speaker
-    to: "unknown"
-    for: "00:10:00"
-    id: "satellite_unknown"
 conditions: []
 actions:
   - action: notify.send_message

@@ -212,12 +212,6 @@ def _last(cues: Sequence[Cue], time: float, kinds: Sequence[str]) -> Cue | None:
     return found
 
 
-def section_at(cues: Sequence[Cue], time: float) -> str:
-    """The section in force at a song time (for joining mid-song)."""
-    cue = _last(cues, time, SECTION_KINDS)
-    return cue.section if cue else NORMAL
-
-
 def joined_at(cues: Sequence[Cue], time: float) -> list[Cue]:
     """The state in force at a song time, as cues: the section with its
     label, and the vocals when known."""
