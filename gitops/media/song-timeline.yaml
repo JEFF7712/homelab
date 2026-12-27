@@ -62,7 +62,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: song-timeline
-          image: registry.rupan.dev/apps/song-timeline@sha256:bc881b4d7875d0c7cbcbf52b6283e8db5bde49e460c6381fc19f70914d551f34  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/apps/song-timeline@sha256:4eecee11f2636745a5a064e33b6927a06713b50aff60035c94d1beb7e645e6fe  # yamllint disable-line rule:line-length
           env:
             - name: SONG_TIMELINE_ROLE
               value: server
