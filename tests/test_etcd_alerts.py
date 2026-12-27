@@ -2,12 +2,12 @@ from __future__ import annotations
 
 import re
 import shutil
-import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
 import yaml
+
+from tests.promtool_helpers import assert_promtool_passes
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "gitops/observability/kube-prometheus-stack/etcd-rules.yaml"
@@ -211,33 +211,7 @@ class EtcdPromtoolTests(unittest.TestCase):
             tests.append(
                 {"eval_time": "60m", "alertname": alertname, "exp_alerts": exp}
             )
-        tmp = Path(tempfile.mkdtemp(prefix="etcd-promtool-"))
-        self.addCleanup(shutil.rmtree, tmp, True)
-        (tmp / "rules.yaml").write_text(yaml.safe_dump({"groups": self.groups}))
-        (tmp / "test.yaml").write_text(
-            yaml.safe_dump(
-                {
-                    "rule_files": ["rules.yaml"],
-                    "evaluation_interval": "1m",
-                    "tests": [
-                        {
-                            "interval": "1m",
-                            "input_series": series,
-                            "alert_rule_test": tests,
-                        }
-                    ],
-                }
-            )
-        )
-        proc = subprocess.run(
-            ["promtool", "test", "rules", str(tmp / "test.yaml")],
-            capture_output=True,
-            text=True,
-            cwd=tmp,
-            timeout=120,
-            check=False,
-        )
-        self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)
+        assert_promtool_passes(self, self.groups, series, tests)
 
     def test_live_healthy_shape_fires_nothing(self) -> None:
         self.expect(self.scenario(), {})

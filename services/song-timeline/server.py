@@ -349,12 +349,13 @@ def worker_job(template: dict[str, Any], image: str, token: str) -> dict[str, An
 def launch_loop(store: jobs.Store, wake: threading.Event, token: str) -> None:
     namespace = (SERVICE_ACCOUNT / "namespace").read_text().strip()
     jobs_path = f"/apis/batch/v1/namespaces/{namespace}/jobs"
-    pod = _kubernetes(
-        "GET", f"/api/v1/namespaces/{namespace}/pods/{os.environ['POD_NAME']}"
-    )
-    image = pod["spec"]["containers"][0]["image"]
+    pod_path = f"/api/v1/namespaces/{namespace}/pods/{os.environ['POD_NAME']}"
+    image = None
     while True:
         try:
+            if image is None:
+                pod = _kubernetes("GET", pod_path)
+                image = pod["spec"]["containers"][0]["image"]
             if store.pending(jobs.in_window(datetime.now().hour, BATCH_WINDOW)):
                 listed = _kubernetes(
                     "GET", jobs_path + "?labelSelector=app%3Dsong-timeline-worker"

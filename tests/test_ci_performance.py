@@ -39,20 +39,13 @@ class SecretScanTest(unittest.TestCase):
     def scan(
         self, source: str, base: str, tag: str = ""
     ) -> subprocess.CompletedProcess[str]:
-        env = {k: v for k, v in os.environ.items() if not k.startswith("CI_")}
-        env.update(
-            CI_PIPELINE_SOURCE=source,
-            CI_COMMIT_BEFORE_SHA=base,
-            CI_MERGE_REQUEST_DIFF_BASE_SHA=base,
-            CI_COMMIT_TAG=tag,
-        )
-        return subprocess.run(
-            ["bash", "scripts/checks/secrets.sh"],
-            cwd=self.repo,
-            env=env,
-            text=True,
-            capture_output=True,
-            check=False,
+        return self.scan_env(
+            {
+                "CI_PIPELINE_SOURCE": source,
+                "CI_COMMIT_BEFORE_SHA": base,
+                "CI_MERGE_REQUEST_DIFF_BASE_SHA": base,
+                "CI_COMMIT_TAG": tag,
+            }
         )
 
     def test_incremental_scan_detects_added_then_deleted_secret(self) -> None:

@@ -144,8 +144,6 @@ class AgentSessionTest(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(result.returncode, 0, result.stderr)
-            import json
-
             self.assertEqual(
                 json.loads(result.stdout),
                 {

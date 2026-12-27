@@ -15,6 +15,27 @@ from scripts.ci.tests import SLOW_MODULES, ReportResult, start_order, write_repo
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def run_test_runner(
+    start: str, output: Path, *flags: str
+) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [
+            sys.executable,
+            "-m",
+            "scripts.ci.tests",
+            "--start",
+            start,
+            "--output",
+            str(output),
+            *flags,
+        ],
+        cwd=ROOT,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+
 class ReportsTest(unittest.TestCase):
     def test_cgroup_counters_are_optional_and_ignore_malformed_values(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
@@ -179,22 +200,7 @@ class ReportsTest(unittest.TestCase):
                 (["--pattern", "test_integration.py"], "0", "1"),
             ):
                 output = directory / "report.xml"
-                result = subprocess.run(
-                    [
-                        sys.executable,
-                        "-m",
-                        "scripts.ci.tests",
-                        "--start",
-                        temporary,
-                        "--output",
-                        str(output),
-                        *flags,
-                    ],
-                    cwd=ROOT,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
+                result = run_test_runner(temporary, output, *flags)
                 self.assertEqual(result.returncode, 1)
                 report = ET.parse(output).getroot()
                 self.assertEqual(report.get("tests"), "1")
@@ -288,23 +294,7 @@ class ReportsTest(unittest.TestCase):
             reports = {}
             for jobs in ("1", "3"):
                 output = directory / f"report-{jobs}.xml"
-                result = subprocess.run(
-                    [
-                        sys.executable,
-                        "-m",
-                        "scripts.ci.tests",
-                        "--start",
-                        temporary,
-                        "--output",
-                        str(output),
-                        "--jobs",
-                        jobs,
-                    ],
-                    cwd=ROOT,
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
+                result = run_test_runner(temporary, output, "--jobs", jobs)
                 self.assertEqual(result.returncode, 1, result.stderr)
                 # Tracebacks follow every per-test line, as a log tail shows.
                 self.assertIn(
@@ -348,23 +338,7 @@ class ReportsTest(unittest.TestCase):
                     "    def test_ok(self):\n        pass\n"
                 )
             output = Path(temporary) / "report.xml"
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "scripts.ci.tests",
-                    "--start",
-                    temporary,
-                    "--output",
-                    str(output),
-                    "--jobs",
-                    "2",
-                ],
-                cwd=ROOT,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            result = run_test_runner(temporary, output, "--jobs", "2")
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertEqual(ET.parse(output).getroot().get("tests"), "2")
 
@@ -385,22 +359,7 @@ class ReportsTest(unittest.TestCase):
             )
             (directory / "test_broken.py").write_text("import missing_module\n")
             output = directory / "report.xml"
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "scripts.ci.tests",
-                    "--start",
-                    temporary,
-                    "--output",
-                    str(output),
-                    "--nix-integration",
-                ],
-                cwd=ROOT,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            result = run_test_runner(temporary, output, "--nix-integration")
             # The import failure stays selected, so the lane fails on it.
             self.assertEqual(result.returncode, 1, result.stderr)
             names = {
@@ -416,21 +375,7 @@ class ReportsTest(unittest.TestCase):
                 "    def test_fail(self):\n        self.fail('detail')\n"
             )
             output = directory / "report.xml"
-            result = subprocess.run(
-                [
-                    sys.executable,
-                    "-m",
-                    "scripts.ci.tests",
-                    "--start",
-                    temporary,
-                    "--output",
-                    str(output),
-                ],
-                cwd=ROOT,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
+            result = run_test_runner(temporary, output)
             self.assertEqual(result.returncode, 1)
             self.assertEqual(ET.parse(output).getroot().attrib["failures"], "1")
 

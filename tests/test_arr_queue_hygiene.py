@@ -335,10 +335,6 @@ class TestManifests(unittest.TestCase):
         self.assertEqual(mounts["/lidarr-config"], "lidarr-config")
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 def album(aid, files=0, monitored=True, kind="Album"):
     return {
         "id": aid,
@@ -393,3 +389,7 @@ class TestRedundantAlbums(unittest.TestCase):
             track(3, "r1"),
         ]
         self.assertEqual(MOD["redundant_albums"](albums, tracks), [])
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -62,8 +62,6 @@ class HomeAssistantSource:
         fireworks_delay_entity: str | None = None,
         printer_prefix: str | None = None,
         stale_after: float = 120,
-        on_update: Callable[[PlaybackState], None] | None = None,
-        on_hub_update: Callable[[HAState], None] | None = None,
     ) -> None:
         parsed = urlsplit(base_url)
         if (
@@ -124,8 +122,8 @@ class HomeAssistantSource:
         )
         self._printer_last_status = ""
         self.stale_after = stale_after
-        self.on_update = on_update
-        self.on_hub_update = on_hub_update
+        self.on_update: Callable[[PlaybackState], None] | None = None
+        self.on_hub_update: Callable[[HAState], None] | None = None
         self._state = PlaybackState()
         self._states_by_entity: dict[str, PlaybackState] = {}
         self._hub_state = HAState(power=not power_entity)
@@ -388,25 +386,39 @@ class HomeAssistantSource:
             )
         return replace(printer, **{field: number})
 
+    def _hub_entity_ids(self) -> list[str]:
+        return [
+            e
+            for e in [
+                self.power_entity,
+                self.mode_entity,
+                self.brightness_entity,
+                self.weather_entity,
+                self.music_mode_entity,
+                self.cycle_entity,
+                self.fireworks_audio_entity,
+                self.fireworks_volume_entity,
+                self.fireworks_delay_entity,
+                *self.printer_entities,
+            ]
+            if e
+        ]
+
+    def _apply_compact_media(self, ent: str, compact: dict[str, Any]) -> None:
+        timestamp = compact.get("lu", compact.get("lc", 0))
+        self.apply_state(
+            {
+                "entity_id": ent,
+                "state": compact.get("s"),
+                "attributes": dict(compact.get("a", {})),
+                "last_updated": datetime.fromtimestamp(timestamp, UTC).isoformat(),
+            }
+        )
+
     def handle_event(self, message: dict[str, Any]) -> None:
         if message.get("type") == "event" and message.get("id") == 1:
             event = message.get("event", {})
-            hub_entities = {
-                e
-                for e in [
-                    self.power_entity,
-                    self.mode_entity,
-                    self.brightness_entity,
-                    self.weather_entity,
-                    self.music_mode_entity,
-                    self.cycle_entity,
-                    self.fireworks_audio_entity,
-                    self.fireworks_volume_entity,
-                    self.fireworks_delay_entity,
-                    *self.printer_entities,
-                ]
-                if e
-            }
+            hub_entities = set(self._hub_entity_ids())
             media_entities = set(self.entities)
 
             removed = set(event.get("r", []))
@@ -435,17 +447,7 @@ class HomeAssistantSource:
                 if ent in media_entities:
                     if ent == self.entity:
                         self._compact = val
-                    timestamp = val.get("lu", val.get("lc", 0))
-                    self.apply_state(
-                        {
-                            "entity_id": ent,
-                            "state": val.get("s"),
-                            "attributes": dict(val.get("a", {})),
-                            "last_updated": datetime.fromtimestamp(
-                                timestamp, UTC
-                            ).isoformat(),
-                        }
-                    )
+                    self._apply_compact_media(ent, val)
                 elif ent in hub_entities:
                     self._apply_hub_entity(ent, val)
 
@@ -466,17 +468,7 @@ class HomeAssistantSource:
                 if ent in media_entities:
                     if ent == self.entity:
                         self._compact = compact
-                    timestamp = compact.get("lu", compact.get("lc", 0))
-                    self.apply_state(
-                        {
-                            "entity_id": ent,
-                            "state": compact.get("s"),
-                            "attributes": dict(compact.get("a", {})),
-                            "last_updated": datetime.fromtimestamp(
-                                timestamp, UTC
-                            ).isoformat(),
-                        }
-                    )
+                    self._apply_compact_media(ent, compact)
                 elif ent in hub_entities:
                     self._apply_hub_entity(ent, compact)
 
@@ -486,23 +478,7 @@ class HomeAssistantSource:
         socket.send(json.dumps({"type": "auth", "access_token": self.token}))
         if json.loads(socket.recv(timeout=10)).get("type") != "auth_ok":
             raise PermissionError("HA authentication failed")
-        entity_ids = [
-            e
-            for e in [
-                *self.entities,
-                self.power_entity,
-                self.mode_entity,
-                self.brightness_entity,
-                self.weather_entity,
-                self.music_mode_entity,
-                self.cycle_entity,
-                self.fireworks_audio_entity,
-                self.fireworks_volume_entity,
-                self.fireworks_delay_entity,
-                *self.printer_entities,
-            ]
-            if e
-        ]
+        entity_ids = [*self.entities, *self._hub_entity_ids()]
         socket.send(
             json.dumps(
                 {
@@ -658,7 +634,12 @@ class ArtworkCache:
                 self._images.move_to_end(url)
                 while len(self._images) > self.MAX_IMAGES:
                     self._images.popitem(last=False)
-            except (OSError, ValueError, requests.RequestException) as error:
+            except (
+                OSError,
+                ValueError,
+                requests.RequestException,
+                Image.DecompressionBombError,
+            ) as error:
                 self._retry_at[url] = time.monotonic() + 60
                 while len(self._retry_at) > self.MAX_IMAGES:
                     self._retry_at.pop(next(iter(self._retry_at)))
@@ -998,11 +979,7 @@ class HybridPlaybackSource:
     def _vinyl_selected(self) -> bool:
         """True while the matrix is on and explicitly set to Spotify mode."""
         hub = self.hub_state()
-        return (
-            hub is not None
-            and getattr(hub, "power", True)
-            and getattr(hub, "mode", "Auto") == "Spotify"
-        )
+        return hub.power and hub.mode == "Spotify"
 
     def _should_poll_spotify(self) -> bool:
         """Poll Spotify only for a music mode. In Auto, poll only while Home
@@ -1013,33 +990,23 @@ class HybridPlaybackSource:
         starts, but its Spotify integration only polls every 30 s, so an
         explicitly selected Spotify mode keeps polling to start promptly."""
         hub = self.hub_state()
-        if (
-            hub is None
-            or not getattr(hub, "power", True)
-            or getattr(hub, "mode", "Auto") == "Off"
-        ):
+        if not hub.power or hub.mode == "Off":
             return False
-        if getattr(hub, "mode", "Auto") not in ("Spotify", "Auto"):
+        if hub.mode not in ("Spotify", "Auto"):
             return False
         if self._pushed_playing():
             return False  # the laptop reports this playback; save the quota
         if self._vinyl_selected():
             return True
         ha_snap = self.ha_source.snapshot()
-        if ha_snap and getattr(ha_snap, "playing", False):
+        if ha_snap.playing:
             return True
         return time.monotonic() - self._last_active_at < self.active_window
 
     def _ha_signature(self) -> tuple[str, str, bool]:
         """What an early poll reacts to: the track and play state in HA."""
         snap = self.ha_source.snapshot()
-        if snap is None:
-            return ("", "", False)
-        return (
-            str(getattr(snap, "title", "") or ""),
-            str(getattr(snap, "artist", "") or ""),
-            bool(getattr(snap, "playing", False)),
-        )
+        return (snap.title or "", snap.artist or "", snap.playing)
 
     def _poll_once(self) -> float:
         """Poll Spotify once and return the delay until the next poll."""

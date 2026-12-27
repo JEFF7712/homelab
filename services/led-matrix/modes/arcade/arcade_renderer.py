@@ -80,13 +80,9 @@ class RetroArcadeRenderer(ModeRenderer):
         self.current_game.reset()
         self.game_timer = 0.0
 
-    def render(self, ctx: RenderContext | None = None, size: int = 64) -> Image.Image:
-        dt = ctx.dt if ctx is not None else 1.0 / 30.0
-        should_cycle = (
-            ctx.ha_state.cycle
-            if ctx is not None and hasattr(ctx, "ha_state") and ctx.ha_state is not None
-            else True
-        )
+    def render(self, ctx: RenderContext, size: int = 64) -> Image.Image:
+        dt = ctx.dt
+        should_cycle = ctx.ha_state.cycle
         if should_cycle:
             self.game_timer += dt
             # Switch games when cycle interval expires

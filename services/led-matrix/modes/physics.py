@@ -44,9 +44,6 @@ class FixedStep:
         self.max_steps = max_steps
         self.pending = 0.0
 
-    def reset(self) -> None:
-        self.pending = 0.0
-
     def steps(self, dt: float) -> int:
         self.pending += dt
         count = int(self.pending / self.interval)

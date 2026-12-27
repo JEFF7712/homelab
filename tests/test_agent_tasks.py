@@ -48,6 +48,30 @@ def run_agent(
     )
 
 
+def new_state_task(repository: Path) -> subprocess.CompletedProcess[str]:
+    return run_agent(repository, "task-new", "state", document=creation_payload())
+
+
+def record_passing_verification(repository: Path, record: dict[str, object]) -> None:
+    record["verification_records"] = [
+        {
+            "command": "python -m unittest",
+            "exit_code": 0,
+            "time": record["timestamp"],
+            "source_fingerprint": record["dirty_fingerprint"],
+            "evidence_path": "evidence.txt",
+            "stale": False,
+        }
+    ]
+    result = run_agent(
+        repository,
+        "task-checkpoint",
+        "state",
+        document={**record, "expected_revision": 1},
+    )
+    assert result.returncode == 0, result.stderr
+
+
 class TaskRecordTest(unittest.TestCase):
     def test_later_verification_supersedes_old_failure_and_retains_explicit_staleness(
         self,
@@ -221,12 +245,7 @@ class TaskRecordTest(unittest.TestCase):
             repository = make_repository(Path(directory))
             (repository / "tracked.txt").write_text("initial\n", encoding="utf-8")
             commit(repository, "initial")
-            self.assertEqual(
-                run_agent(
-                    repository, "task-new", "state", document=creation_payload()
-                ).returncode,
-                0,
-            )
+            self.assertEqual(new_state_task(repository).returncode, 0)
             path = repository / ".agent-state/tasks/state/task.json"
             record = json.loads(path.read_text())
             update = {**record, "expected_revision": 1, "next_action": "run tests"}
@@ -245,12 +264,7 @@ class TaskRecordTest(unittest.TestCase):
             repository = make_repository(Path(directory))
             (repository / "tracked.txt").write_text("initial\n", encoding="utf-8")
             commit(repository, "initial")
-            self.assertEqual(
-                run_agent(
-                    repository, "task-new", "state", document=creation_payload()
-                ).returncode,
-                0,
-            )
+            self.assertEqual(new_state_task(repository).returncode, 0)
             path = repository / ".agent-state/tasks/state/task.json"
             record = json.loads(path.read_text())
             result = run_agent(
@@ -274,12 +288,7 @@ class TaskRecordTest(unittest.TestCase):
             repository = make_repository(Path(directory))
             (repository / "tracked.txt").write_text("initial\n", encoding="utf-8")
             commit(repository, "initial")
-            self.assertEqual(
-                run_agent(
-                    repository, "task-new", "state", document=creation_payload()
-                ).returncode,
-                0,
-            )
+            self.assertEqual(new_state_task(repository).returncode, 0)
             path = repository / ".agent-state/tasks/state/task.json"
             stored = json.loads(path.read_text())
             path.write_text(
@@ -295,12 +304,7 @@ class TaskRecordTest(unittest.TestCase):
             repository = make_repository(Path(directory))
             (repository / "tracked.txt").write_text("initial\n", encoding="utf-8")
             commit(repository, "initial")
-            self.assertEqual(
-                run_agent(
-                    repository, "task-new", "state", document=creation_payload()
-                ).returncode,
-                0,
-            )
+            self.assertEqual(new_state_task(repository).returncode, 0)
             source = repository / ".agent-state/tasks/state/task.json"
             target = repository / ".agent-state/tasks/moved/task.json"
             target.parent.mkdir()
@@ -315,12 +319,7 @@ class TaskRecordTest(unittest.TestCase):
             repository = make_repository(Path(directory))
             (repository / "tracked.txt").write_text("initial\n", encoding="utf-8")
             commit(repository, "initial")
-            self.assertEqual(
-                run_agent(
-                    repository, "task-new", "state", document=creation_payload()
-                ).returncode,
-                0,
-            )
+            self.assertEqual(new_state_task(repository).returncode, 0)
             path = repository / ".agent-state/tasks/state/task.json"
             before = path.read_text()
             record = json.loads(before)
@@ -351,12 +350,7 @@ class TaskRecordTest(unittest.TestCase):
             repository = make_repository(Path(directory))
             (repository / "tracked.txt").write_text("initial\n", encoding="utf-8")
             commit(repository, "initial")
-            self.assertEqual(
-                run_agent(
-                    repository, "task-new", "state", document=creation_payload()
-                ).returncode,
-                0,
-            )
+            self.assertEqual(new_state_task(repository).returncode, 0)
             path = repository / ".agent-state/tasks/state/task.json"
             before = path.read_text()
             record = json.loads(before)
@@ -431,33 +425,10 @@ class TaskRecordTest(unittest.TestCase):
             repository = make_repository(Path(directory))
             (repository / "tracked.txt").write_text("initial\n", encoding="utf-8")
             commit(repository, "initial")
-            self.assertEqual(
-                run_agent(
-                    repository, "task-new", "state", document=creation_payload()
-                ).returncode,
-                0,
-            )
+            self.assertEqual(new_state_task(repository).returncode, 0)
             path = repository / ".agent-state/tasks/state/task.json"
             record = json.loads(path.read_text())
-            record["verification_records"] = [
-                {
-                    "command": "python -m unittest",
-                    "exit_code": 0,
-                    "time": record["timestamp"],
-                    "source_fingerprint": record["dirty_fingerprint"],
-                    "evidence_path": "evidence.txt",
-                    "stale": False,
-                }
-            ]
-            self.assertEqual(
-                run_agent(
-                    repository,
-                    "task-checkpoint",
-                    "state",
-                    document={**record, "expected_revision": 1},
-                ).returncode,
-                0,
-            )
+            record_passing_verification(repository, record)
             result = run_agent(repository, "task-resume", "state", "--json")
 
         payload = json.loads(result.stdout)
@@ -473,12 +444,7 @@ class TaskRecordTest(unittest.TestCase):
             repository = make_repository(Path(directory))
             (repository / "tracked.txt").write_text("initial\n", encoding="utf-8")
             commit(repository, "initial")
-            self.assertEqual(
-                run_agent(
-                    repository, "task-new", "state", document=creation_payload()
-                ).returncode,
-                0,
-            )
+            self.assertEqual(new_state_task(repository).returncode, 0)
             path = repository / ".agent-state/tasks/state/task.json"
             path.write_bytes(b"\xff")
             with self.assertRaises(TaskValidationError):
@@ -504,12 +470,7 @@ class TaskRecordTest(unittest.TestCase):
             )
             invalid = run_agent(repository, "task-resume", "bad/id", "--json")
             missing = run_agent(repository, "task-resume", "missing", "--json")
-            self.assertEqual(
-                run_agent(
-                    repository, "task-new", "state", document=creation_payload()
-                ).returncode,
-                0,
-            )
+            self.assertEqual(new_state_task(repository).returncode, 0)
             record = json.loads(
                 (repository / ".agent-state/tasks/state/task.json").read_text()
             )
@@ -553,12 +514,7 @@ class TaskRecordTest(unittest.TestCase):
             repository = make_repository(Path(directory))
             (repository / "tracked.txt").write_text("initial\n", encoding="utf-8")
             commit(repository, "initial")
-            self.assertEqual(
-                run_agent(
-                    repository, "task-new", "state", document=creation_payload()
-                ).returncode,
-                0,
-            )
+            self.assertEqual(new_state_task(repository).returncode, 0)
             path = repository / ".agent-state/tasks/state/task.json"
             record = json.loads(path.read_text())
             with mock.patch(
@@ -607,25 +563,7 @@ class TaskRecordTest(unittest.TestCase):
             )
             path = repository / ".agent-state/tasks/state/task.json"
             record = json.loads(path.read_text())
-            record["verification_records"] = [
-                {
-                    "command": "python -m unittest",
-                    "exit_code": 0,
-                    "time": record["timestamp"],
-                    "source_fingerprint": record["dirty_fingerprint"],
-                    "evidence_path": "evidence.txt",
-                    "stale": False,
-                }
-            ]
-            self.assertEqual(
-                run_agent(
-                    repository,
-                    "task-checkpoint",
-                    "state",
-                    document={**record, "expected_revision": 1},
-                ).returncode,
-                0,
-            )
+            record_passing_verification(repository, record)
             tracked.write_text("changed\n", encoding="utf-8")
             dirty = run_agent(repository, "task-resume", "state", "--json")
             commit(repository, "second")

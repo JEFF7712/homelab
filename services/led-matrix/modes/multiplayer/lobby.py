@@ -8,6 +8,7 @@ from PIL import ImageDraw, ImageFont
 from modes.text_utils import draw_boxed_message, draw_fitted_text
 from web_controller.server import MultiplayerHub
 
+from .base import step_particles
 from .carousel import CarouselRenderer
 
 # Fixed 25x25 QR Code matrix for "https://arcade.rupan.dev"
@@ -57,12 +58,7 @@ class LobbyRenderer:
         self.carousel.update(dt)
 
         # Update sparkles
-        new_p = []
-        for px, py, pvx, pvy, col, life in self.particles:
-            life -= dt
-            if life > 0:
-                new_p.append((px + pvx * dt, py + pvy * dt, pvx, pvy, col, life))
-        self.particles = new_p
+        self.particles = step_particles(self.particles, dt)
 
     def render_lobby(self, draw: ImageDraw.ImageDraw) -> None:
         """Render either the Carousel menu or the scannable QR code."""

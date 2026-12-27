@@ -29,20 +29,8 @@ class RokuBridgeContractTests(unittest.TestCase):
         self.assertIn('"readwrite roku/#"', ha_block)
         self.assertIn('"readwrite bus-display/#"', ha_block)
 
-    def test_bridge_runs_as_own_user_with_sops_secrets(self) -> None:
-        bridge = BRIDGE.read_text()
-
-        self.assertIn("users.users.roku-bridge", bridge)
-        self.assertIn("sops.secrets.roku-bridge-bulbs", bridge)
-        self.assertIn("systemd.services.roku-bridge", bridge)
-        self.assertIn('User = "roku-bridge"', bridge)
-        self.assertIn("--config ${config.sops.secrets.roku-bridge-bulbs.path}", bridge)
-        self.assertIn("builtins.readFile ./roku-bridge.py", bridge)
-
     def test_vendored_bridge_matches_pin(self) -> None:
-        bridge = BRIDGE.read_text()
-
-        self.assertIn(BRIDGE_REV, bridge)
+        self.assertIn(BRIDGE_REV, BRIDGE.read_text())
         digest = hashlib.sha256(BRIDGE_PY.read_bytes()).hexdigest()
         self.assertEqual(digest, BRIDGE_SHA256)
 

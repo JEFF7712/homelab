@@ -64,6 +64,18 @@ class NasStorageTest(unittest.TestCase):
         )
         cls.configuration = json.loads(result.stdout)
 
+    def parsed_exports(self) -> dict[str, dict[str, set[str]]]:
+        return {
+            fields[0]: {
+                client.split("(", 1)[0]: set(
+                    client.split("(", 1)[1].rstrip(")").split(",")
+                )
+                for client in fields[1:]
+            }
+            for line in self.configuration["exports"].splitlines()
+            if (fields := line.split())
+        }
+
     def test_tank_mounts_are_optional_and_core_storage_is_required(self) -> None:
         filesystems = self.configuration["filesystems"]
         for name in (
@@ -167,16 +179,7 @@ class NasStorageTest(unittest.TestCase):
                 self.assertEqual(fsids, set())
 
     def test_nfs_writes_are_limited_to_explicit_storage_consumers(self) -> None:
-        exports = {
-            fields[0]: {
-                client.split("(", 1)[0]: set(
-                    client.split("(", 1)[1].rstrip(")").split(",")
-                )
-                for client in fields[1:]
-            }
-            for line in self.configuration["exports"].splitlines()
-            if (fields := line.split())
-        }
+        exports = self.parsed_exports()
         nodes = {f"10.0.30.{number}" for number in range(11, 16)}
         for path in ("/tank/media", "/tank/cluster"):
             clients = exports[path]
@@ -235,16 +238,7 @@ class NasStorageTest(unittest.TestCase):
             "RequiresMountsFor"
         ]
         self.assertNotIn("/tank/offline", backups)
-        exports = {
-            fields[0]: {
-                client.split("(", 1)[0]: set(
-                    client.split("(", 1)[1].rstrip(")").split(",")
-                )
-                for client in fields[1:]
-            }
-            for line in self.configuration["exports"].splitlines()
-            if (fields := line.split())
-        }
+        exports = self.parsed_exports()
         nodes = {f"10.0.30.{number}" for number in range(11, 16)}
         offline = exports["/tank/offline"]
         self.assertEqual(

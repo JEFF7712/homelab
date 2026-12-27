@@ -46,6 +46,17 @@ def auth(user: str = IDENTITY) -> dict:
     }
 
 
+def apply_patch(root: Path, patch_text: str) -> None:
+    subprocess.run(
+        ["git", "apply", "-"],
+        input=patch_text,
+        text=True,
+        cwd=root,
+        check=True,
+        capture_output=True,
+    )
+
+
 class MatrixReleaseTests(unittest.TestCase):
     def test_existing_tags_and_auth_failures_are_not_overwritten(self) -> None:
         with patch("scripts.ci.service_release.urllib.request.urlopen"):
@@ -243,14 +254,7 @@ class MatrixReleaseTests(unittest.TestCase):
                 check=True,
                 capture_output=True,
             )
-            subprocess.run(
-                ["git", "apply", "-"],
-                input=proposal,
-                text=True,
-                cwd=root,
-                check=True,
-                capture_output=True,
-            )
+            apply_patch(root, proposal)
             self.assertIn(receipt["digest"], (root / names[0]).read_text())
             for name in names[1:]:
                 original = json.loads(originals[name])
@@ -348,14 +352,7 @@ class MatrixReleaseTests(unittest.TestCase):
                 ):
                     (root / name).parent.mkdir(parents=True, exist_ok=True)
                     (root / name).write_bytes((ROOT / name).read_bytes())
-                subprocess.run(
-                    ["git", "apply", "-"],
-                    input=promotion_patch(release, root, receipt_for(release)),
-                    text=True,
-                    cwd=root,
-                    check=True,
-                    capture_output=True,
-                )
+                apply_patch(root, promotion_patch(release, root, receipt_for(release)))
                 self.assertEqual(
                     validate_lock(
                         json.loads((root / "registry/images.lock.json").read_text())
@@ -368,7 +365,7 @@ class FirstPublishTests(unittest.TestCase):
     """A release with a bootstrap template gets its consumer, kustomization
     entry and lock record from its first publish."""
 
-    RELEASE = RELEASES["song-timeline"]
+    RELEASE = RELEASES["reel-renderer"]
 
     def _root(self, directory: str) -> Path:
         """The repository as it was before the first publish: no record,
@@ -405,21 +402,11 @@ class FirstPublishTests(unittest.TestCase):
             "retention_tag": "retention-candidate-" + digest[:16],
         }
 
-    def _apply(self, root: Path, patch_text: str) -> None:
-        subprocess.run(
-            ["git", "apply", "-"],
-            input=patch_text,
-            text=True,
-            cwd=root,
-            check=True,
-            capture_output=True,
-        )
-
     def test_first_publish_renders_lists_and_records_the_consumer(self) -> None:
         with tempfile.TemporaryDirectory() as directory:
             root = self._root(directory)
             receipt = self._receipt()
-            self._apply(root, promotion_patch(self.RELEASE, root, receipt))
+            apply_patch(root, promotion_patch(self.RELEASE, root, receipt))
             consumer = self.RELEASE.consumers[0]
             rendered = (root / consumer).read_text()
             image = f"{REGISTRY}/{self.RELEASE.repository}@{receipt['digest']}"
@@ -437,7 +424,7 @@ class FirstPublishTests(unittest.TestCase):
 
             # The next publish only moves the digest.
             second = self._receipt("e" * 64)
-            self._apply(root, promotion_patch(self.RELEASE, root, second))
+            apply_patch(root, promotion_patch(self.RELEASE, root, second))
             moved = (root / consumer).read_text()
             self.assertIn(second["digest"], moved)
             self.assertNotIn(receipt["digest"], moved)
@@ -451,7 +438,3 @@ class FirstPublishTests(unittest.TestCase):
             (root / self.RELEASE.consumers[0]).write_text("stray\n")
             with self.assertRaises(ValueError):
                 promotion_patch(self.RELEASE, root, self._receipt())
-
-
-class ReelRendererFirstPublishTests(FirstPublishTests):
-    RELEASE = RELEASES["reel-renderer"]

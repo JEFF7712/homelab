@@ -350,6 +350,8 @@ class WebControllerServer:
                     data = json.loads(raw_msg)
                 except Exception:
                     continue
+                if not isinstance(data, dict):
+                    continue
 
                 msg_type = data.get("type")
                 if msg_type == "input" and role in (1, 2):

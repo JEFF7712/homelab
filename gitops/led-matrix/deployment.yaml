@@ -52,8 +52,6 @@ spec:
             - input_select.bedroom_matrix_mode
             - --weather-entity
             - weather.forecast_home
-            - --music-mode-entity
-            - input_boolean.bedroom_music_mode
             - --pico-ip
             - 10.0.20.136
             - --fps

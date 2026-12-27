@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import shutil
-import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
 import yaml
+
+from tests.promtool_helpers import assert_promtool_passes
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "gitops/observability/kube-prometheus-stack/cluster-rules.yaml"
@@ -83,35 +83,9 @@ class ZfsPoolSpaceAlertTests(unittest.TestCase):
                 ("ZfsPoolSpaceCritical", "critical", critical),
             )
         ]
-        with tempfile.TemporaryDirectory(prefix="zpool-promtool-") as directory:
-            tmp = Path(directory)
-            (tmp / "rules.yaml").write_text(
-                yaml.safe_dump({"groups": [{"name": "zfs", "rules": self.rules}]})
-            )
-            (tmp / "test.yaml").write_text(
-                yaml.safe_dump(
-                    {
-                        "rule_files": ["rules.yaml"],
-                        "evaluation_interval": "1m",
-                        "tests": [
-                            {
-                                "interval": "1m",
-                                "input_series": series,
-                                "alert_rule_test": cases,
-                            }
-                        ],
-                    }
-                )
-            )
-            result = subprocess.run(
-                ["promtool", "test", "rules", str(tmp / "test.yaml")],
-                cwd=tmp,
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        assert_promtool_passes(
+            self, [{"name": "zfs", "rules": self.rules}], series, cases
+        )
 
     def test_nearly_full_pool_is_critical(self) -> None:
         # 2026-11-15: 8.27 TB of datasets, 124 GB free.

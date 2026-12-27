@@ -19,6 +19,26 @@ library = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(library)
 
 
+def local_track_catalog(path: str):
+    from unittest.mock import AsyncMock
+
+    mapping = SimpleNamespace(
+        provider_instance="disk",
+        provider_domain="filesystem_local",
+        item_id=path,
+        available=True,
+    )
+    track = SimpleNamespace(provider_mappings=[mapping])
+    mass = SimpleNamespace(
+        music=SimpleNamespace(
+            tracks=SimpleNamespace(get_library_item=AsyncMock(return_value=track))
+        ),
+        get_provider=lambda name: SimpleNamespace(domain="filesystem_local"),
+    )
+    catalog = library.Catalog(mass)
+    return mapping, catalog, catalog.remember("track", "library", "27", 180)
+
+
 class StudioLibraryTests(unittest.IsolatedAsyncioTestCase):
     def test_request_signature_binds_body_and_age(self) -> None:
         now = str(int(time.time()))
@@ -78,21 +98,7 @@ class StudioLibraryTests(unittest.IsolatedAsyncioTestCase):
         from unittest.mock import AsyncMock, MagicMock
 
         path = "Artist/private & local.flac"
-        mapping = SimpleNamespace(
-            provider_instance="disk",
-            provider_domain="filesystem_local",
-            item_id=path,
-            available=True,
-        )
-        track = SimpleNamespace(provider_mappings=[mapping])
-        mass = SimpleNamespace(
-            music=SimpleNamespace(
-                tracks=SimpleNamespace(get_library_item=AsyncMock(return_value=track))
-            ),
-            get_provider=lambda name: SimpleNamespace(domain="filesystem_local"),
-        )
-        catalog = library.Catalog(mass)
-        key = catalog.remember("track", "library", "27", 180)
+        mapping, catalog, key = local_track_catalog(path)
         client = MagicMock()
         session = client.return_value.__aenter__.return_value
         session.get = MagicMock()
@@ -135,21 +141,7 @@ class StudioLibraryTests(unittest.IsolatedAsyncioTestCase):
         from unittest.mock import AsyncMock, MagicMock
 
         path = "Artist/song.flac"
-        mapping = SimpleNamespace(
-            provider_instance="disk",
-            provider_domain="filesystem_local",
-            item_id=path,
-            available=True,
-        )
-        track = SimpleNamespace(provider_mappings=[mapping])
-        mass = SimpleNamespace(
-            music=SimpleNamespace(
-                tracks=SimpleNamespace(get_library_item=AsyncMock(return_value=track))
-            ),
-            get_provider=lambda name: SimpleNamespace(domain="filesystem_local"),
-        )
-        catalog = library.Catalog(mass)
-        key = catalog.remember("track", "library", "27", 180)
+        _, catalog, key = local_track_catalog(path)
         timeline = {
             "version": 2,
             "path": path,

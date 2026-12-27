@@ -9,6 +9,14 @@ from scripts.agent.git_state import GitBaseError, collect_git_state
 from scripts.agent.models import ChangeKind, ChangeSource
 from tests.agent_helpers import commit, git, make_repository
 
+UNUSUAL_NAMES = (
+    "space name.txt",
+    "tab\tname.txt",
+    "line\nbreak.txt",
+    "unicode-λ.txt",
+    "-leading-dash.txt",
+)
+
 
 class GitStateTest(unittest.TestCase):
     def test_clean_checkout_has_stable_empty_state(self) -> None:
@@ -44,13 +52,7 @@ class GitStateTest(unittest.TestCase):
             (repository / "unstaged.txt").write_bytes(b"worktree version\n")
             (repository / "deleted.txt").unlink()
             git(repository, "mv", "old name.txt", "renamed name.txt")
-            for name in (
-                "space name.txt",
-                "tab\tname.txt",
-                "line\nbreak.txt",
-                "unicode-λ.txt",
-                "-leading-dash.txt",
-            ):
+            for name in UNUSUAL_NAMES:
                 (repository / name).write_bytes(name.encode("utf-8"))
             (repository / "ignored").mkdir()
             (repository / "ignored" / "skip.txt").write_bytes(b"ignored")
@@ -84,13 +86,7 @@ class GitStateTest(unittest.TestCase):
             ),
             records,
         )
-        for name in (
-            "space name.txt",
-            "tab\tname.txt",
-            "line\nbreak.txt",
-            "unicode-λ.txt",
-            "-leading-dash.txt",
-        ):
+        for name in UNUSUAL_NAMES:
             self.assertIn(
                 (name, ChangeKind.UNTRACKED, ChangeSource.UNTRACKED, None), records
             )
