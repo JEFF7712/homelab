@@ -221,8 +221,7 @@ class ZotRegistryModuleTests(unittest.TestCase):
 
         module = MODULE.read_text()
         self.assertIn("homelab_zot_tls_certificate_expiry_timestamp_seconds", module)
-        self.assertIn("homelab_zot_%s_last_success_timestamp_seconds", module)
-        self.assertIn("for status in backup import", module)
+        self.assertIn("homelab_zot_backup_last_success_timestamp_seconds", module)
 
     def test_registry_name_resolves_locally_on_registry_host(self) -> None:
         self.assertEqual(self.evaluated["hosts"]["10.0.30.20"], ["registry.rupan.dev"])
