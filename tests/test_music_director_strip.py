@@ -1046,5 +1046,24 @@ class TestRoomShows(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(music.room_show_status, "off")
 
 
+class TrackIdentityTests(unittest.TestCase):
+    def test_different_non_ascii_titles_are_different_tracks(self) -> None:
+        self.assertFalse(metadata.same_track("夜に駆ける", "YOASOBI", "群青", "YOASOBI"))
+        self.assertFalse(
+            metadata.same_track("夜に駆ける", "YOASOBI", "Another Song", "YOASOBI")
+        )
+        self.assertTrue(metadata.same_track("夜に駆ける", "YOASOBI", "夜に駆ける", "YOASOBI"))
+
+    def test_title_without_letters_never_matches(self) -> None:
+        self.assertFalse(metadata.same_track("???", "A", "Song", "A"))
+        self.assertFalse(metadata.same_track("???", "A", "!!!", "A"))
+
+    def test_override_matches_non_ascii_fields(self) -> None:
+        override = metadata.SongOverride(title="夜に駆ける", artist="Beyoncé")
+        self.assertTrue(override.matches("夜に駆ける", "Beyoncé Knowles", ""))
+        self.assertFalse(override.matches("群青", "Beyoncé", ""))
+        self.assertFalse(metadata.SongOverride(title="???").matches("!!!", "", ""))
+
+
 if __name__ == "__main__":
     unittest.main()
