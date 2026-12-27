@@ -14,9 +14,6 @@ from .registry import GAME_REGISTRY
 if TYPE_CHECKING:
     from web_controller.server import MultiplayerHub
 
-# Fallback module-level alias for backward compatibility
-GAME_ITEMS = GAME_REGISTRY.get_carousel_items()
-
 CARD_SPACING = 38.0
 
 

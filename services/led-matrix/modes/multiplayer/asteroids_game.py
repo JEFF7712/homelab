@@ -251,6 +251,8 @@ class AsteroidsGame(MultiplayerGame):
         for a in self.asteroids:
             hit = False
             for b in self.bullets:
+                if b.life <= 0:
+                    continue
                 # Distance with toroidal wrapping check
                 dx = abs(b.x - a.x)
                 if dx > 32.0:

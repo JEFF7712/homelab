@@ -110,8 +110,9 @@ def spans(timeline: dict[str, Any], g: Grid) -> list[Span]:
         )
         if found and first <= found[-1][1]:
             if first == found[-1][0]:
-                continue
-            found[-1][1] = first - 1
+                found.pop()
+            else:
+                found[-1][1] = first - 1
         found.append([first, last])
     return [
         Span(first, last, g.bars[first - 1].start, g.bars[last - 1].end)

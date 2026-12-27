@@ -13,6 +13,16 @@ from .base import MultiplayerGame
 from .registry import register_game
 
 
+def direction_vector(inputs: set[str]) -> tuple[float, float]:
+    """Keyboard directions as a vector, diagonals normalised to unit length."""
+    dx = float("right" in inputs) - float("left" in inputs)
+    dy = float("down" in inputs) - float("up" in inputs)
+    if dx != 0 and dy != 0:
+        norm = 1.0 / math.sqrt(2.0)
+        return dx * norm, dy * norm
+    return dx, dy
+
+
 @register_game(
     game_id="air_hockey",
     name="AIR HOCKEY",
@@ -133,21 +143,7 @@ class AirHockeyGame(MultiplayerGame):
             return
 
         # --- 1. P1 Mallet Movement ---
-        p1_dx = 0.0
-        p1_dy = 0.0
-        if "up" in p1_inputs:
-            p1_dy -= 1.0
-        if "down" in p1_inputs:
-            p1_dy += 1.0
-        if "left" in p1_inputs:
-            p1_dx -= 1.0
-        if "right" in p1_inputs:
-            p1_dx += 1.0
-
-        if p1_dx != 0 and p1_dy != 0:
-            norm = 1.0 / math.sqrt(2.0)
-            p1_dx *= norm
-            p1_dy *= norm
+        p1_dx, p1_dy = direction_vector(p1_inputs)
 
         prev_p1_x = self.p1_x
         prev_p1_y = self.p1_y
@@ -191,18 +187,7 @@ class AirHockeyGame(MultiplayerGame):
                 p2_dy = diff_y / dist
             speed = self.CPU_SPEED
         else:
-            if "up" in p2_inputs:
-                p2_dy -= 1.0
-            if "down" in p2_inputs:
-                p2_dy += 1.0
-            if "left" in p2_inputs:
-                p2_dx -= 1.0
-            if "right" in p2_inputs:
-                p2_dx += 1.0
-            if p2_dx != 0 and p2_dy != 0:
-                norm = 1.0 / math.sqrt(2.0)
-                p2_dx *= norm
-                p2_dy *= norm
+            p2_dx, p2_dy = direction_vector(p2_inputs)
             speed = self.P2_SPEED
 
         prev_p2_x = self.p2_x

@@ -4,7 +4,7 @@ import random
 
 from PIL import ImageDraw
 
-from .base import MultiplayerGame
+from .base import MultiplayerGame, step_particles
 from .registry import register_game
 
 # Compact 3x5 bitmap numbers for score rendering
@@ -96,14 +96,7 @@ class Pong2P(MultiplayerGame):
         p2_events: list[str] | None = None,
     ) -> None:
         # Update sparks
-        new_particles = []
-        for px, py, pvx, pvy, color, life in self.particles:
-            life -= dt
-            if life > 0:
-                new_particles.append(
-                    (px + pvx * dt, py + pvy * dt, pvx, pvy, color, life)
-                )
-        self.particles = new_particles
+        self.particles = step_particles(self.particles, dt)
 
         if self.is_game_over():
             return

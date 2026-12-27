@@ -122,7 +122,6 @@ RELEASES = {
                 "test_groove.py",
             ),
             build_network=True,
-            bootstrap="services/song-timeline/deploy/song-timeline.yaml",
         ),
         # Generic GPU runtime for reel renders: the builder stage realises a
         # pinned nixpkgs closure from the binary cache (see its Dockerfile).

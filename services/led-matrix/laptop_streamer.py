@@ -32,6 +32,16 @@ CHUNK_BYTES = CHUNK_SAMPLES * 2  # 16-bit PCM = 2 bytes/sample
 SAMPLE_RATE = 22050
 
 
+def pactl_sources() -> list[str]:
+    proc = subprocess.run(
+        ["pactl", "list", "sources", "short"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    return proc.stdout.strip().splitlines()
+
+
 def find_default_monitor_sink() -> str:
     """Detect the active audio monitor source (headphones, Bluetooth speaker, or internal speaker)."""
     # 1. Prefer current default playback sink monitor
@@ -45,26 +55,14 @@ def find_default_monitor_sink() -> str:
         def_sink = proc.stdout.strip()
         if def_sink:
             mon = f"{def_sink}.monitor"
-            sources_out = subprocess.run(
-                ["pactl", "list", "sources", "short"],
-                capture_output=True,
-                text=True,
-                check=True,
-            ).stdout
-            if mon in sources_out:
+            if mon in "\n".join(pactl_sources()):
                 return mon
     except Exception:
         pass
 
     # 2. Fall back to any active Bluetooth output monitor
     try:
-        proc = subprocess.run(
-            ["pactl", "list", "sources", "short"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        lines = proc.stdout.strip().splitlines()
+        lines = pactl_sources()
         first_monitor = None
         for line in lines:
             parts = line.split()
@@ -84,13 +82,7 @@ def find_default_monitor_sink() -> str:
 def find_default_mic_source() -> str:
     """Detect the best microphone input source (preferring laptop internal Digital Mic1)."""
     try:
-        proc = subprocess.run(
-            ["pactl", "list", "sources", "short"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        lines = proc.stdout.strip().splitlines()
+        lines = pactl_sources()
         # First priority: Digital Microphone (Mic1)
         for line in lines:
             parts = line.split()
@@ -115,13 +107,7 @@ def find_default_mic_source() -> str:
 def find_speaker_monitor_sink() -> str:
     """Detect internal laptop speaker monitor source."""
     try:
-        proc = subprocess.run(
-            ["pactl", "list", "sources", "short"],
-            capture_output=True,
-            text=True,
-            check=True,
-        )
-        lines = proc.stdout.strip().splitlines()
+        lines = pactl_sources()
         for line in lines:
             parts = line.split()
             if len(parts) >= 2:

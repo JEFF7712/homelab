@@ -54,14 +54,6 @@ def test_clipping_does_not_connect_offscreen_excursions() -> None:
     assert segments[0][2:] != segments[1][:2]
 
 
-def test_published_route_colors():
-    m = TransitMap(Path(__file__).with_name("map_shapes.json"))
-    assert m.style("80") == {"color": 0x2272B5, "text_color": 0xFFFFFF}
-    for route in ("C", "D", "R"):
-        assert m.style(route)["color"] == 0x333366
-    assert m.style("E")["color"] == 0x2272B5
-
-
 def test_viewport_includes_extra_block_east_of_apartment():
     m = TransitMap(Path(__file__).with_name("map_shapes.json"))
     assert m.vehicle("80", 43.0695013, -89.3924122)

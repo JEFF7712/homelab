@@ -3,9 +3,9 @@ name = "bus-display-calendar"
 version = "0.1.0"
 requires-python = ">=3.12"
 dependencies = [
-    "icalendar==7.3.3",
+    "icalendar==7.3.0",
     "protobuf>=5.28.0",
-    "recurring-ical-events==3.10.3",
+    "recurring-ical-events==3.8.2",
     "requests>=2.32.0",
 ]
 

@@ -3,6 +3,17 @@ from collections.abc import Callable
 
 from PIL import ImageDraw
 
+Particle = tuple[float, float, float, float, tuple[int, int, int], float]
+
+
+def step_particles(particles: list[Particle], dt: float) -> list[Particle]:
+    """Move particles by dt and keep those with life left."""
+    return [
+        (px + vx * dt, py + vy * dt, vx, vy, color, life - dt)
+        for px, py, vx, vy, color, life in particles
+        if life - dt > 0
+    ]
+
 
 class MultiplayerGame(ABC):
     """Abstract interface for a multiplayer game engine."""

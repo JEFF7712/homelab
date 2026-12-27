@@ -365,7 +365,7 @@ class FirstPublishTests(unittest.TestCase):
     """A release with a bootstrap template gets its consumer, kustomization
     entry and lock record from its first publish."""
 
-    RELEASE = RELEASES["song-timeline"]
+    RELEASE = RELEASES["reel-renderer"]
 
     def _root(self, directory: str) -> Path:
         """The repository as it was before the first publish: no record,
@@ -438,7 +438,3 @@ class FirstPublishTests(unittest.TestCase):
             (root / self.RELEASE.consumers[0]).write_text("stray\n")
             with self.assertRaises(ValueError):
                 promotion_patch(self.RELEASE, root, self._receipt())
-
-
-class ReelRendererFirstPublishTests(FirstPublishTests):
-    RELEASE = RELEASES["reel-renderer"]

@@ -155,28 +155,6 @@ class LifeRenderer(ModeRenderer):
 
     reset_rotation = reset_palettes
 
-    def set_palette(self, index_or_name: int | str) -> None:
-        """Manually select a palette by index or name and reset the timer."""
-        if not self.palettes:
-            return
-        if isinstance(index_or_name, int):
-            self.palette_idx = index_or_name % len(self.palettes)
-            self.palette_timer = 0.0
-            if self.randomize and self.palette_idx in self.palette_playlist:
-                self.playlist_pos = self.palette_playlist.index(self.palette_idx)
-        else:
-            name_lower = index_or_name.lower()
-            for idx, pal in enumerate(self.palettes):
-                if pal.name.lower() == name_lower:
-                    self.palette_idx = idx
-                    self.palette_timer = 0.0
-                    if self.randomize and self.palette_idx in self.palette_playlist:
-                        self.playlist_pos = self.palette_playlist.index(
-                            self.palette_idx
-                        )
-                    return
-            raise ValueError(f"Unknown palette name: {index_or_name}")
-
     def reset(self) -> None:
         self.grid = np.zeros((self.size, self.size), dtype=bool)
         self.trail = np.zeros((self.size, self.size), dtype=np.float32)
@@ -264,11 +242,7 @@ class LifeRenderer(ModeRenderer):
             self.stagnant_history.clear()
 
     def render(self, ctx: RenderContext, size: int = 64) -> Image.Image:
-        should_cycle = (
-            ctx.ha_state.cycle
-            if ctx is not None and hasattr(ctx, "ha_state") and ctx.ha_state is not None
-            else True
-        )
+        should_cycle = ctx.ha_state.cycle
         self.update(ctx.dt, should_cycle=should_cycle)
 
         palette = self.current_palette

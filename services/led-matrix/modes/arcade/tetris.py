@@ -6,48 +6,22 @@ import random
 
 from PIL import Image, ImageDraw, ImageFont
 
+from modes.tetris_shapes import (
+    BOARD_H,
+    BOARD_W,
+    CELL,
+    COLORS,
+    COLS,
+    ORIGIN_X,
+    ORIGIN_Y,
+    ROWS,
+    SHAPES,
+    matrix_cells,
+    rotate_matrix,
+)
 from modes.text_utils import draw_scoreboard
 
 from .base import ArcadeGame
-
-COLS = 10
-ROWS = 17
-CELL = 3
-BOARD_W = COLS * CELL
-BOARD_H = ROWS * CELL
-ORIGIN_X = (64 - BOARD_W) // 2
-ORIGIN_Y = 11
-
-SHAPES: dict[str, list[list[int]]] = {
-    "I": [[0, 0, 0, 0], [1, 1, 1, 1], [0, 0, 0, 0], [0, 0, 0, 0]],
-    "O": [[1, 1], [1, 1]],
-    "T": [[0, 1, 0], [1, 1, 1], [0, 0, 0]],
-    "S": [[0, 1, 1], [1, 1, 0], [0, 0, 0]],
-    "Z": [[1, 1, 0], [0, 1, 1], [0, 0, 0]],
-    "J": [[1, 0, 0], [1, 1, 1], [0, 0, 0]],
-    "L": [[0, 0, 1], [1, 1, 1], [0, 0, 0]],
-}
-
-COLORS: dict[str, tuple[int, int, int]] = {
-    "I": (60, 220, 230),
-    "O": (240, 210, 60),
-    "T": (180, 90, 230),
-    "S": (90, 220, 110),
-    "Z": (240, 80, 90),
-    "J": (70, 120, 240),
-    "L": (240, 150, 60),
-}
-
-
-def _rotate(matrix: list[list[int]]) -> list[list[int]]:
-    n = len(matrix)
-    return [[matrix[n - 1 - j][i] for j in range(n)] for i in range(n)]
-
-
-def _cells(matrix: list[list[int]]) -> list[tuple[int, int]]:
-    return [
-        (x, y) for y, row in enumerate(matrix) for x, value in enumerate(row) if value
-    ]
 
 
 def _variants(name: str) -> list[list[tuple[int, int]]]:
@@ -55,14 +29,14 @@ def _variants(name: str) -> list[list[tuple[int, int]]]:
     seen: set[tuple[tuple[int, int], ...]] = set()
     out: list[list[tuple[int, int]]] = []
     for _ in range(4):
-        cells = _cells(matrix)
+        cells = matrix_cells(matrix)
         min_x = min(c[0] for c in cells)
         min_y = min(c[1] for c in cells)
         norm = tuple(sorted((x - min_x, y - min_y) for x, y in cells))
         if norm not in seen:
             seen.add(norm)
             out.append(list(norm))
-        matrix = _rotate(matrix)
+        matrix = rotate_matrix(matrix)
     return out
 
 
@@ -91,10 +65,6 @@ class TetrisGame(ArcadeGame):
     def _spawn(self) -> None:
         self.piece = self.next_piece
         self.next_piece = random.choice(list(SHAPES))
-        base = VARIANTS[self.piece][0]
-        self.piece_cells = list(base)
-        self.piece_w = max(c[0] for c in base) + 1
-        self.piece_x = (COLS - self.piece_w) // 2
         self.piece_y = 0
         variant, x = self._best_placement(self.piece)
         self.piece_cells = variant

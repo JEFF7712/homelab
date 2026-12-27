@@ -6,49 +6,23 @@ import random
 
 from PIL import ImageDraw, ImageFont
 
+from modes.tetris_shapes import (
+    BOARD_H,
+    BOARD_W,
+    CELL,
+    COLORS,
+    COLS,
+    ORIGIN_X,
+    ORIGIN_Y,
+    ROWS,
+    SHAPES,
+    matrix_cells,
+    rotate_matrix,
+)
 from modes.text_utils import draw_fitted_text
 
 from .base import MultiplayerGame
 from .registry import register_game
-
-COLS = 10
-ROWS = 17
-CELL = 3
-BOARD_W = COLS * CELL
-BOARD_H = ROWS * CELL
-ORIGIN_X = (64 - BOARD_W) // 2
-ORIGIN_Y = 11
-
-SHAPES: dict[str, list[list[int]]] = {
-    "I": [[0, 0, 0, 0], [1, 1, 1, 1], [0, 0, 0, 0], [0, 0, 0, 0]],
-    "O": [[1, 1], [1, 1]],
-    "T": [[0, 1, 0], [1, 1, 1], [0, 0, 0]],
-    "S": [[0, 1, 1], [1, 1, 0], [0, 0, 0]],
-    "Z": [[1, 1, 0], [0, 1, 1], [0, 0, 0]],
-    "J": [[1, 0, 0], [1, 1, 1], [0, 0, 0]],
-    "L": [[0, 0, 1], [1, 1, 1], [0, 0, 0]],
-}
-
-COLORS: dict[str, tuple[int, int, int]] = {
-    "I": (60, 220, 230),
-    "O": (240, 210, 60),
-    "T": (180, 90, 230),
-    "S": (90, 220, 110),
-    "Z": (240, 80, 90),
-    "J": (70, 120, 240),
-    "L": (240, 150, 60),
-}
-
-
-def _rotate(matrix: list[list[int]]) -> list[list[int]]:
-    n = len(matrix)
-    return [[matrix[n - 1 - j][i] for j in range(n)] for i in range(n)]
-
-
-def _cells(matrix: list[list[int]]) -> list[tuple[int, int]]:
-    return [
-        (x, y) for y, row in enumerate(matrix) for x, value in enumerate(row) if value
-    ]
 
 
 @register_game(
@@ -104,7 +78,7 @@ class InteractiveTetris(MultiplayerGame):
         self.next_piece_name = random.choice(list(SHAPES))
         self._spawn()
 
-    def _spawn(self) -> bool:
+    def _spawn(self) -> None:
         self.piece_name = self.next_piece_name
         self.next_piece_name = random.choice(list(SHAPES))
         self.piece_matrix = [row[:] for row in SHAPES[self.piece_name]]
@@ -116,14 +90,12 @@ class InteractiveTetris(MultiplayerGame):
         if self._collide(self.piece_matrix, self.piece_x, self.piece_y):
             self.winner = 1
             self.play_sfx("game_over")
-            return False
-        return True
 
     def get_final_score(self) -> int:
         return self.score
 
     def _collide(self, matrix: list[list[int]], px: int, py: int) -> bool:
-        for cx, cy in _cells(matrix):
+        for cx, cy in matrix_cells(matrix):
             x = px + cx
             y = py + cy
             if x < 0 or x >= COLS or y >= ROWS:
@@ -133,7 +105,7 @@ class InteractiveTetris(MultiplayerGame):
         return False
 
     def _lock_piece(self) -> None:
-        for cx, cy in _cells(self.piece_matrix):
+        for cx, cy in matrix_cells(self.piece_matrix):
             x = self.piece_x + cx
             y = self.piece_y + cy
             if 0 <= y < ROWS and 0 <= x < COLS:
@@ -201,7 +173,7 @@ class InteractiveTetris(MultiplayerGame):
                         self.piece_x += 1
                         self.play_sfx("move")
                 elif ev in ("up", "rotate", "action_a"):
-                    rotated = _rotate(self.piece_matrix)
+                    rotated = rotate_matrix(self.piece_matrix)
                     if not self._collide(rotated, self.piece_x, self.piece_y):
                         self.piece_matrix = rotated
                         self.play_sfx("rotate")
@@ -269,7 +241,7 @@ class InteractiveTetris(MultiplayerGame):
         # Draw active piece
         if not self.clearing_rows:
             color = COLORS[self.piece_name]
-            for cx, cy in _cells(self.piece_matrix):
+            for cx, cy in matrix_cells(self.piece_matrix):
                 x = self.piece_x + cx
                 y = self.piece_y + cy
                 if 0 <= y < ROWS:
@@ -285,7 +257,7 @@ class InteractiveTetris(MultiplayerGame):
         # Next piece preview in top right
         next_color = COLORS[self.next_piece_name]
         next_mat = SHAPES[self.next_piece_name]
-        for cx, cy in _cells(next_mat):
+        for cx, cy in matrix_cells(next_mat):
             px = 52 + cx * 2
             py = 14 + cy * 2
             draw.rectangle([px, py, px + 1, py + 1], fill=next_color)
