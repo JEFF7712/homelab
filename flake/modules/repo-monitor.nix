@@ -25,12 +25,6 @@ in
       description = "HTTP port exposing the Prometheus metrics endpoint.";
     };
 
-    address = lib.mkOption {
-      type = lib.types.str;
-      default = "0.0.0.0";
-      description = "Address readers use to reach the monitor; used for scrape configuration only.";
-    };
-
     projectsPath = lib.mkOption {
       type = lib.types.path;
       default = ../../config/ci/projects.json;
