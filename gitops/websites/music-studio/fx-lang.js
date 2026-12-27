@@ -706,12 +706,6 @@ class Compiler {
     return { type: NUM, js, constant };
   }
 
-  literal(node, args, i, what) {
-    const arg = args[i];
-    if (!arg) this.error(node, `${what} is required`);
-    return arg;
-  }
-
   stringArg(node, scope, args, i, what) {
     const arg = args[i];
     if (!arg) this.error(node, `${what} is required`);
