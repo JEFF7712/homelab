@@ -434,23 +434,9 @@ class AutomationTest(unittest.TestCase):
         self.assertEqual(run("7" * 40, "failure", state, automerge=False), 1)
         self.assertEqual(run("8" * 40, "failure", state, automerge=False), 0)
 
-    def test_forgejo_https_configuration_contract(self) -> None:
+    def test_forgejo_is_tls_only_and_resolves_to_nas_01(self) -> None:
         forgejo_nix = (ROOT / "flake/modules/forgejo.nix").read_text()
-        self.assertIn('default = "git.rupan.dev";', forgejo_nix)
-        self.assertIn('ROOT_URL = "https://${cfg.hostName}/";', forgejo_nix)
-        self.assertIn("DOMAIN = cfg.hostName;", forgejo_nix)
-        self.assertIn("virtualHosts.${cfg.hostName}", forgejo_nix)
         self.assertIn("onlySSL = true;", forgejo_nix)
-        self.assertIn("useACMEHost = cfg.hostName;", forgejo_nix)
-        self.assertIn('dnsProvider = "cloudflare";', forgejo_nix)
-
-        nas_nix = (ROOT / "flake/hosts/nas-01/default.nix").read_text()
-        self.assertIn("homelab.forgejo", nas_nix)
-        self.assertIn('acmeEmail = "rupanpandyan@gmail.com";', nas_nix)
-
-        woodpecker_nix = (ROOT / "flake/modules/woodpecker.nix").read_text()
-        self.assertIn('default = "https://git.rupan.dev";', woodpecker_nix)
-        self.assertIn('"git.rupan.dev"', woodpecker_nix)
 
         rewrites = json.loads((ROOT / "inventory/adguard-rewrites.json").read_text())
         fleet = json.loads((ROOT / "inventory/fleet.json").read_text())

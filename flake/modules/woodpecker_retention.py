@@ -26,7 +26,6 @@ import re
 import statistics
 import subprocess
 import sys
-import tempfile
 import time
 import urllib.request
 from collections.abc import Callable, Sequence
@@ -213,19 +212,6 @@ def nixos_pr_metrics(rows: list[dict[str, Any]]) -> str:
     return "".join(f"homelab_nixos_pr_{key} {value}\n" for key, value in values.items())
 
 
-def write_atomic(directory: Path, body: str) -> None:
-    directory.mkdir(parents=True, exist_ok=True)
-    descriptor, temporary = tempfile.mkstemp(dir=directory, prefix=".retention-")
-    try:
-        with os.fdopen(descriptor, "w") as handle:
-            handle.write(body)
-        os.chmod(temporary, 0o644)
-        os.replace(temporary, directory / OUTPUT_NAME)
-    except BaseException:
-        Path(temporary).unlink(missing_ok=True)
-        raise
-
-
 def parse_args(argv: Sequence[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=(__doc__ or "").splitlines()[0])
     parser.add_argument("--server", required=True)
@@ -337,7 +323,10 @@ def main(
         flush=True,
     )
     try:
-        write_atomic(args.output, render(outcomes, listed, time.time()) + pr_metrics)
+        args.output.mkdir(parents=True, exist_ok=True)
+        (args.output / OUTPUT_NAME).write_text(
+            render(outcomes, listed, time.time()) + pr_metrics
+        )
     except OSError as error:
         print(f"cannot write {args.output / OUTPUT_NAME}: {error}", file=sys.stderr)
     return 0
