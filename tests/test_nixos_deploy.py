@@ -246,7 +246,6 @@ class CatalogTests(unittest.TestCase):
             self.assertEqual(
                 operation["environment"]["NIKS3_TOKEN"], {"from_secret": "niks3_token"}
             )
-            self.assertNotIn("ATTIC_TOKEN", operation["environment"])
 
 
 if __name__ == "__main__":

@@ -27,7 +27,9 @@ def namespaces() -> dict[str, dict]:
     for path in sorted((ROOT / "gitops").rglob("*.yaml")):
         if "flux-system" in path.parts:
             continue
-        for doc in yaml.safe_load_all(path.read_text()):
+        for doc in yaml.load_all(
+            path.read_text(), Loader=getattr(yaml, "CSafeLoader", yaml.SafeLoader)
+        ):
             if isinstance(doc, dict) and doc.get("kind") == "Namespace":
                 found[doc["metadata"]["name"]] = doc["metadata"].get("labels") or {}
     return found

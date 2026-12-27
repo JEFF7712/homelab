@@ -562,14 +562,16 @@ class ValidationLaneTest(unittest.TestCase):
             tempfile.TemporaryDirectory() as temporary,
             contextlib.chdir(temporary),
             patch("scripts.ci.validate.determine", return_value=Scope("full", "test")),
-            patch("scripts.ci.validate.subprocess.call", return_value=0) as call,
+            patch("scripts.ci.validate.run_lanes", return_value=1) as run,
         ):
-            self.assertEqual(main(["repository"]), 0)
-        self.assertEqual(
-            [item.args[0] for item in call.call_args_list],
-            [["just", "provision-check-deps"], ["just", "check"]],
-        )
-        self.assertEqual(call.call_args.kwargs["env"]["CI_UNIT_TESTS_EXTERNAL"], "1")
+            Path("services/led-matrix").mkdir(parents=True)
+            self.assertEqual(main(["repository"]), 1)
+            repository, matrix = run.call_args.args[0]
+            self.assertEqual(matrix.name, "matrix")
+            self.assertEqual(
+                repository.command, "just provision-check-deps && just check"
+            )
+            self.assertEqual(repository.env["CI_UNIT_TESTS_EXTERNAL"], "1")
 
     def test_full_gate_skips_the_matrix_only_when_its_inputs_are_unchanged(
         self,
