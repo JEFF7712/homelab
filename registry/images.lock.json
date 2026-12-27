@@ -8583,201 +8583,6 @@
       ],
       "destination_repository": "upstream/ghcr.io/music-assistant/server",
       "destination_tags": [
-        "2.10.13",
-        "retention-deployed-7510aaa7ee5fc85b"
-      ],
-      "digest": "sha256:7510aaa7ee5fc85b34fd0de17992bd14473895b23ce3eb9b310092743f4dbb84",
-      "id": "upstream-music-assistant-server-123421d31c17",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:7510aaa7ee5fc85b34fd0de17992bd14473895b23ce3eb9b310092743f4dbb84",
-        "reference": "ghcr.io/music-assistant/server:2.10.13@sha256:7510aaa7ee5fc85b34fd0de17992bd14473895b23ce3eb9b310092743f4dbb84",
-        "registry": "ghcr.io",
-        "repository": "music-assistant/server",
-        "tag": "2.10.13"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/music-assistant/registry-sources.yaml:20"
-      ],
-      "destination_repository": "upstream/ghcr.io/music-assistant/server",
-      "destination_tags": [
-        "2.10.15",
-        "retention-deployed-cb79972cb4b0ee5b"
-      ],
-      "digest": "sha256:cb79972cb4b0ee5bc34430fdfc068d0b28cf839922a5999cb8e22166c9a56cb8",
-      "id": "upstream-music-assistant-server-2776a30c6372",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:cb79972cb4b0ee5bc34430fdfc068d0b28cf839922a5999cb8e22166c9a56cb8",
-        "reference": "ghcr.io/music-assistant/server:2.10.15@sha256:cb79972cb4b0ee5bc34430fdfc068d0b28cf839922a5999cb8e22166c9a56cb8",
-        "registry": "ghcr.io",
-        "repository": "music-assistant/server",
-        "tag": "2.10.15"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/music-assistant/registry-sources.yaml:20"
-      ],
-      "destination_repository": "upstream/ghcr.io/music-assistant/server",
-      "destination_tags": [
-        "2.10.14",
-        "retention-deployed-7a2c25e78ed47ee2"
-      ],
-      "digest": "sha256:7a2c25e78ed47ee2752c6b6e0667e561f9c40195dd1f017d0adf20dedb7ad8e0",
-      "id": "upstream-music-assistant-server-2bca01996860",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:7a2c25e78ed47ee2752c6b6e0667e561f9c40195dd1f017d0adf20dedb7ad8e0",
-        "reference": "ghcr.io/music-assistant/server:2.10.14@sha256:7a2c25e78ed47ee2752c6b6e0667e561f9c40195dd1f017d0adf20dedb7ad8e0",
-        "registry": "ghcr.io",
-        "repository": "music-assistant/server",
-        "tag": "2.10.14"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/music-assistant/registry-sources.yaml:20"
-      ],
-      "destination_repository": "upstream/ghcr.io/music-assistant/server",
-      "destination_tags": [
-        "2.11.1",
-        "retention-deployed-bc5fc89e943cd482"
-      ],
-      "digest": "sha256:bc5fc89e943cd4821ee8af1c810a426c95121d9021cc4d8c7fd1105463bf84cc",
-      "id": "upstream-music-assistant-server-3ec1082243fa",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:bc5fc89e943cd4821ee8af1c810a426c95121d9021cc4d8c7fd1105463bf84cc",
-        "reference": "ghcr.io/music-assistant/server:2.11.1@sha256:bc5fc89e943cd4821ee8af1c810a426c95121d9021cc4d8c7fd1105463bf84cc",
-        "registry": "ghcr.io",
-        "repository": "music-assistant/server",
-        "tag": "2.11.1"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/music-assistant/registry-sources.yaml:20"
-      ],
-      "destination_repository": "upstream/ghcr.io/music-assistant/server",
-      "destination_tags": [
-        "2.11.0",
-        "retention-deployed-2cb55dec1724650d"
-      ],
-      "digest": "sha256:2cb55dec1724650df3c265bae5a5d9af259a32122b749ec39adbd2a6fb2d43fb",
-      "id": "upstream-music-assistant-server-911efdacfa92",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:2cb55dec1724650df3c265bae5a5d9af259a32122b749ec39adbd2a6fb2d43fb",
-        "reference": "ghcr.io/music-assistant/server:2.11.0@sha256:2cb55dec1724650df3c265bae5a5d9af259a32122b749ec39adbd2a6fb2d43fb",
-        "registry": "ghcr.io",
-        "repository": "music-assistant/server",
-        "tag": "2.11.0"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/music-assistant/registry-sources.yaml:20"
-      ],
-      "destination_repository": "upstream/ghcr.io/music-assistant/server",
-      "destination_tags": [
         "2.11.2",
         "retention-deployed-07fb767987d2589d"
       ],
@@ -8805,6 +8610,45 @@
         "registry": "ghcr.io",
         "repository": "music-assistant/server",
         "tag": "2.11.2"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/music-assistant/registry-sources.yaml:20"
+      ],
+      "destination_repository": "upstream/ghcr.io/music-assistant/server",
+      "destination_tags": [
+        "2.11.3",
+        "retention-deployed-76c2bbd2aad8557a"
+      ],
+      "digest": "sha256:76c2bbd2aad8557a600a68861ab917f5cbe181daf041500a77a3e6481628744c",
+      "id": "upstream-music-assistant-server-b50b5d91a552",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:76c2bbd2aad8557a600a68861ab917f5cbe181daf041500a77a3e6481628744c",
+        "reference": "ghcr.io/music-assistant/server:2.11.3@sha256:76c2bbd2aad8557a600a68861ab917f5cbe181daf041500a77a3e6481628744c",
+        "registry": "ghcr.io",
+        "repository": "music-assistant/server",
+        "tag": "2.11.3"
       }
     },
     {
