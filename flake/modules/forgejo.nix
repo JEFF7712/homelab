@@ -220,10 +220,14 @@ in
         Type = "simple";
         PrivateMounts = true;
         PrivateNetwork = true;
-        RuntimeDirectory = "forgejo-seed";
+        RuntimeDirectory = [
+          "forgejo-seed"
+          "forgejo-seed-snapshot"
+        ];
         Nice = 15;
         IOSchedulingClass = "idle";
-        ExecStart = "${pkgs.bash}/bin/bash ${../../scripts/nas/forgejo-seed.sh} ${../../scripts/nas/forgejo-benchmark.py}";
+        # Staging is optional: "-" keeps its failure from failing a host switch.
+        ExecStart = "-${pkgs.bash}/bin/bash ${../../scripts/nas/forgejo-seed.sh} ${../../scripts/nas/forgejo-benchmark.py}";
       };
     };
 
