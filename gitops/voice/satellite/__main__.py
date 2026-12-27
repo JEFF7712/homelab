@@ -939,49 +939,35 @@ def process_audio(state: ServerState, mic, block_size: int):
                                 "Updating WebUI entities with new threshold values"
                             )
 
-                            # Wake Word 1
-                            if (
-                                state.satellite.state.sensitivity_1_number_entity
-                                is not None
-                            ):
-                                _LOGGER.debug(
-                                    "  → Syncing Wake Word 1 entity to value %.3f",
+                            for label, entity, value in (
+                                (
+                                    "Wake Word 1",
+                                    state.satellite.state.sensitivity_1_number_entity,
                                     state.wake_word_1_threshold,
-                                )
-                                state.satellite.state.sensitivity_1_number_entity.sync_with_state()
-                                _LOGGER.debug(
-                                    "  ✅ Wake Word 1 entity now has value %.3f",
-                                    state.satellite.state.sensitivity_1_number_entity.value,
-                                )
-
-                            # Wake Word 2
-                            if (
-                                state.satellite.state.sensitivity_2_number_entity
-                                is not None
-                            ):
-                                _LOGGER.debug(
-                                    "  → Syncing Wake Word 2 entity to value %.3f",
+                                ),
+                                (
+                                    "Wake Word 2",
+                                    state.satellite.state.sensitivity_2_number_entity,
                                     state.wake_word_2_threshold,
-                                )
-                                state.satellite.state.sensitivity_2_number_entity.sync_with_state()
-                                _LOGGER.debug(
-                                    "  ✅ Wake Word 2 entity now has value %.3f",
-                                    state.satellite.state.sensitivity_2_number_entity.value,
-                                )
-
-                            # Stop Word
-                            if (
-                                state.satellite.state.stop_sensitivity_number_entity
-                                is not None
-                            ):
-                                _LOGGER.debug(
-                                    "  → Syncing Stop Word entity to value %.3f",
+                                ),
+                                (
+                                    "Stop Word",
+                                    state.satellite.state.stop_sensitivity_number_entity,
                                     state.stop_word_threshold,
-                                )
-                                state.satellite.state.stop_sensitivity_number_entity.sync_with_state()
+                                ),
+                            ):
+                                if entity is None:
+                                    continue
                                 _LOGGER.debug(
-                                    "  ✅ Stop Word entity now has value %.3f",
-                                    state.satellite.state.stop_sensitivity_number_entity.value,
+                                    "  → Syncing %s entity to value %.3f",
+                                    label,
+                                    value,
+                                )
+                                entity.sync_with_state()
+                                _LOGGER.debug(
+                                    "  ✅ %s entity now has value %.3f",
+                                    label,
+                                    entity.value,
                                 )
 
                             _LOGGER.debug("All sensitivity entities synced successfully")
@@ -1044,13 +1030,10 @@ def process_audio(state: ServerState, mic, block_size: int):
                             # Set dynamic threshold depending on wake word index
                             if wake_word_index == 0:
                                 threshold = state.wake_word_1_threshold
-                                # _LOGGER.debug("Set wake word %d probability cutoff to %.3f", wake_word_index+1, state.wake_word_1_threshold)
                             elif wake_word_index == 1:
                                 threshold = state.wake_word_2_threshold
-                                # _LOGGER.debug("Set wake word %d probability cutoff to %.3f", wake_word_index+1, state.wake_word_2_threshold)
                             else:
                                 threshold = 0.7
-                                # _LOGGER.debug("Set wake word %d probability cutoff to fallback value 0.7", wake_word_index+1)
 
                             best_prob = 0.0
                             if isinstance(wake_word, MicroWakeWord):
