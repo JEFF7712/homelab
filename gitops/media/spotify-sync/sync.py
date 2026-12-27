@@ -31,7 +31,11 @@ class SpotifyRateLimitError(RuntimeError):
 
 def normalize(value: str) -> str:
     decomposed = unicodedata.normalize("NFKD", value)
-    return re.sub(r"[^a-zA-Z0-9]", "", decomposed).lower()
+    return "".join(
+        char
+        for char in decomposed.casefold()
+        if char.isalnum() and not unicodedata.combining(char)
+    )
 
 
 def safe_filename(name: str) -> str:
@@ -201,10 +205,7 @@ class LocalLibrary:
                 ".wav",
             }:
                 continue
-            try:
-                relative_path = path.relative_to(self.root)
-            except ValueError:
-                continue
+            relative_path = path.relative_to(self.root)
             if len(relative_path.parts) < 2:
                 continue
             artist_key = normalize(relative_path.parts[0])
@@ -242,10 +243,14 @@ class LocalLibrary:
         candidates: list[Match] = []
         for artist in artists:
             candidates.extend(self.candidates(artist))
-        return next(
-            (match for match in candidates if title_key in normalize(match.path.stem)),
-            None,
-        )
+        stems = [(match, normalize(match.path.stem)) for match in candidates]
+        for matches in (
+            [match for match, stem in stems if stem == title_key],
+            [match for match, stem in stems if title_key in stem],
+        ):
+            if matches:
+                return matches[0]
+        return None
 
 
 class LidarrClient:
@@ -470,17 +475,9 @@ class SyncEngine:
                             },
                         }
                     )
-                    # A dry run indexes the payload it would send so later
-                    # names for the same artist are not "added" twice, but
-                    # leaves record unset: nothing exists in Lidarr to monitor.
-                    added_record = payload
-                    if self.args.dry_run:
-                        logger.info("Would add %s to Lidarr", artist)
-                    else:
-                        created = self.lidarr.post("/api/v1/artist", payload)
-                        if isinstance(created, dict):
-                            added_record = created
-                        record = added_record
+                    created = self.lidarr.post("/api/v1/artist", payload)
+                    added_record = created if isinstance(created, dict) else payload
+                    record = added_record
                     existing[key] = added_record
                     if added_record.get("cleanName"):
                         existing[added_record["cleanName"]] = added_record
@@ -491,18 +488,14 @@ class SyncEngine:
             if record is not None and not record.get("monitored", True):
                 payload = dict(record)
                 payload["monitored"] = True
-                if self.args.dry_run:
-                    logger.info("Would monitor %s in Lidarr", artist)
-                else:
-                    self.lidarr.put(f"/api/v1/artist/{record['id']}", payload)
-                    # Search only this artist: a library-wide MissingAlbumSearch
-                    # walks ~12k wanted albums and gets indexers rate-limited.
-                    self.lidarr.command("ArtistSearch", artistId=record["id"])
+                self.lidarr.put(f"/api/v1/artist/{record['id']}", payload)
+                # Search only this artist: a library-wide MissingAlbumSearch
+                # walks ~12k wanted albums and gets indexers rate-limited.
+                self.lidarr.command("ArtistSearch", artistId=record["id"])
                 record["monitored"] = True
                 monitored += 1
                 logger.info("Enabled Lidarr monitoring for %s", artist)
-            if not self.args.dry_run:
-                time.sleep(self.args.artist_delay)
+            time.sleep(self.args.artist_delay)
         return added, monitored
 
     def sync(self) -> None:
@@ -512,8 +505,6 @@ class SyncEngine:
         started = time.monotonic()
         self.library.index()
         playlists = self.spotify.playlists()
-        if self.args.max_playlists is not None:
-            playlists = playlists[: self.args.max_playlists]
         playlist_tracks: dict[str, list[dict[str, Any]]] = {}
         accessible_playlists: list[dict[str, Any]] = []
         reused = 0
@@ -544,6 +535,7 @@ class SyncEngine:
             reused,
         )
         filenames = self.playlist_filenames(playlists)
+        current_filenames = set(filenames.values())
         artist_names = sorted(
             {
                 artist_name
@@ -577,7 +569,7 @@ class SyncEngine:
             filename = filenames[playlist_id]
             old = self.state["playlists"].get(playlist_id, {})
             self.write_playlist(filename, tracks, matches)
-            if old.get("filename") and old["filename"] != filename:
+            if old.get("filename") and old["filename"] not in current_filenames:
                 old_path = self.playlist_dir / old["filename"]
                 if old_path.is_file() and old_path.parent == self.playlist_dir:
                     old_path.unlink()
@@ -624,18 +616,12 @@ def required_env(name: str) -> str:
 
 def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--music-dir", default=os.getenv("MUSIC_DIR", "/music"))
-    parser.add_argument(
-        "--playlist-dir", default=os.getenv("PLAYLIST_DIR", "/playlists")
-    )
-    parser.add_argument(
-        "--lidarr-url", default=os.getenv("LIDARR_URL", "http://lidarr")
-    )
-    parser.add_argument("--max-playlists", type=int)
+    parser.add_argument("--music-dir", default="/music")
+    parser.add_argument("--playlist-dir", default="/playlists")
+    parser.add_argument("--lidarr-url", default="http://lidarr")
     parser.add_argument("--artist-delay", type=float, default=0.35)
     parser.add_argument("--http-timeout", type=float, default=30)
     parser.add_argument("--retries", type=int, default=4)
-    parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--verbose", action="store_true")
     return parser.parse_args()
 
