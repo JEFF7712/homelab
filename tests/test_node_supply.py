@@ -11,7 +11,7 @@ from pathlib import Path
 from unittest import mock
 
 from scripts.agent.ship import extract_patch, load_routes, plan_operations
-from scripts.ci import node_supply
+from scripts.ci import node_release, node_supply
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = "a" * 40
@@ -169,7 +169,7 @@ class RetainTests(unittest.TestCase):
             result = node_supply.retain(self.target(), Path(work))
         pack.assert_not_called()
         upload.assert_not_called()
-        self.assertEqual(result, node_supply.digest_bytes(b"retained"))
+        self.assertEqual(result, node_release.digest(b"retained"))
 
     def test_flake_node_must_share_only_the_retained_major(self) -> None:
         def build(argv, **kwargs):
@@ -227,9 +227,7 @@ class RetainTests(unittest.TestCase):
             return True
 
         target = self.target()
-        toolchain = dict(
-            target.toolchain, sha256=node_supply.digest_bytes(b"toolchain")
-        )
+        toolchain = dict(target.toolchain, sha256=node_release.digest(b"toolchain"))
         target = node_supply.Target(**{**vars(target), "toolchain": toolchain})
         with (
             tempfile.TemporaryDirectory() as work,
@@ -286,11 +284,11 @@ class SeedTests(unittest.TestCase):
     def test_verified_seed_reaches_packer(self) -> None:
         entries = catalog(node_seeds=[["plugins.tar.gz", "quartz/.quartz"]])
         toolchain = entries["applications"][0]["release_supply"][0]
-        toolchain["sha256"] = node_supply.digest_bytes(b"toolchain")
+        toolchain["sha256"] = node_release.digest(b"toolchain")
         seed = {
             **toolchain,
             "filename": "plugins.tar.gz",
-            "sha256": node_supply.digest_bytes(b"seed"),
+            "sha256": node_release.digest(b"seed"),
         }
         entries["applications"][0]["release_supply"].append(seed)
         target = node_supply.plan(node_supply.Request(**REQUEST), entries)
@@ -334,7 +332,7 @@ class SeedTests(unittest.TestCase):
             dest.write_bytes(b"tampered")
             return True
 
-        target.toolchain["sha256"] = node_supply.digest_bytes(b"tampered")
+        target.toolchain["sha256"] = node_release.digest(b"tampered")
         with (
             tempfile.TemporaryDirectory() as work,
             mock.patch.object(node_supply, "download", side_effect=download),

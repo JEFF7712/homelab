@@ -8,10 +8,10 @@
     "skills": [],
     "commands": [],
     "hooks": [
-      {"id": "context", "event": "SessionStart", "command": ["bash", "hooks/context.sh"], "timeoutMs": 10000},
-      {"id": "result", "event": "PostToolUse", "command": ["bash", "hooks/result.sh"], "timeoutMs": 10000},
-      {"id": "failure", "event": "PostToolUseFailure", "command": ["bash", "hooks/failure.sh"], "timeoutMs": 10000},
-      {"id": "stop", "event": "Stop", "command": ["bash", "hooks/stop.sh"], "timeoutMs": 10000}
+      {"id": "context", "event": "SessionStart", "command": ["bash", "hooks/forward.sh", "session-start"], "timeoutMs": 10000},
+      {"id": "result", "event": "PostToolUse", "command": ["bash", "hooks/forward.sh", "validation-result"], "timeoutMs": 10000},
+      {"id": "failure", "event": "PostToolUseFailure", "command": ["bash", "hooks/forward.sh", "validation-result"], "timeoutMs": 10000},
+      {"id": "stop", "event": "Stop", "command": ["bash", "hooks/forward.sh", "stop"], "timeoutMs": 10000}
     ],
     "mcpServers": [],
     "reminders": []

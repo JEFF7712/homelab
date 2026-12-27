@@ -32,9 +32,6 @@ from scripts.musicir import document, layers, sources
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services/song-timeline"))
 import eventstreams
 
-NAME = eventstreams.NAME
-merge = eventstreams.merge
-
 
 def research(
     sections: list[layers.Section], lyrics: dict[str, Any] | None

@@ -8,32 +8,6 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "services/song-timeline"))
-from groove import (  # noqa: E402
-    DRUM_PARTS,
-    FILL_HITS,
-    GROOVE_PARTS,
-    MISSING_PARTS,
-    PATTERN_SHARE,
-    deviations,
-    nearest,
-    pattern,
-    slot_shares,
-    slot_times,
-    snap,
-    streams,
-)
+from groove import deviations, pattern, streams  # noqa: E402
 
-__all__ = [
-    "DRUM_PARTS",
-    "FILL_HITS",
-    "GROOVE_PARTS",
-    "MISSING_PARTS",
-    "PATTERN_SHARE",
-    "deviations",
-    "nearest",
-    "pattern",
-    "slot_shares",
-    "slot_times",
-    "snap",
-    "streams",
-]
+__all__ = ["deviations", "pattern", "streams"]

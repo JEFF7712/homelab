@@ -326,11 +326,6 @@ if [[ "$ZFS_RESTORED_HASH" != "$ORIGINAL_HASH" ]]; then
 fi
 log "Native ZFS snapshot recovery verified successfully!"
 
-# 13. Revert receive-only folder on NAS to ensure clean sync state
-log "Reverting receive-only folder $TEST_FOLDER_ID on nas-01 to ensure pristine state..."
-ssh "$SSH_USER@$NAS_IP" "curl -s -X POST -H 'X-API-Key: $API_KEY' 'http://127.0.0.1:8384/rest/db/revert?folder=$TEST_FOLDER_ID'" >/dev/null || log "Warning: failed to revert folder"
-log "Receive-only folder reverted."
-
 log "=========================================================="
 log "ALL 6 ACCEPTANCE PHASES AND RECOVERY PROOFS PASSED!"
 log "=========================================================="

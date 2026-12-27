@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import subprocess
 import tempfile
 import unittest
@@ -115,6 +116,39 @@ class MergeLeaseTest(unittest.TestCase):
             stale.renew()
         stale.release()
         self.assertEqual(self.remote_lease(), fresh.sha, "release is compare-and-swap")
+
+    def test_an_unreadable_lease_waits_for_its_ttl_after_its_commit(self) -> None:
+        env = {
+            **os.environ,
+            "GIT_AUTHOR_NAME": "t",
+            "GIT_AUTHOR_EMAIL": "t@t",
+            "GIT_COMMITTER_NAME": "t",
+            "GIT_COMMITTER_EMAIL": "t@t",
+        }
+        clone = self.clones[0]
+        tree = git(clone, "hash-object", "-t", "tree", "-w", "--stdin")
+        commit = subprocess.run(
+            ["git", "-C", str(clone), "commit-tree", tree, "-m", "format v2"],
+            check=True,
+            capture_output=True,
+            text=True,
+            env=env,
+        ).stdout.strip()
+        git(clone, "push", "-q", str(self.remote), f"{commit}:{LEASE_REF}")
+
+        waiter, agent = self.lease(1, "next")
+        with (
+            patch.object(ship.time, "sleep", side_effect=Waiting),
+            self.assertRaises(Waiting),
+        ):
+            waiter.acquire()
+        self.assertEqual(self.remote_lease(), commit, "never taken over blind")
+
+        later = ship.time.time() + ship.LEASE_TTL_SECONDS + 60
+        with patch.object(ship.time, "time", return_value=later):
+            waiter.acquire()
+        self.assertIn("taking over an expired merge lease", agent.said)
+        self.assertEqual(self.remote_lease(), waiter.sha)
 
     def test_renewal_moves_the_lease_to_a_new_expiry(self) -> None:
         lease, _ = self.lease(0, "holder")

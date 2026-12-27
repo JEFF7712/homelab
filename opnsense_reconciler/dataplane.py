@@ -87,10 +87,8 @@ def probe_targets(
 
 def main(
     argv: list[str] | None = None,
-    environ: Mapping[str, str] | None = None,
     probe: Probe = probe_target,
 ) -> None:
-    del environ
     parser = argparse.ArgumentParser(
         description="Probe LoadBalancer VIPs through OPNsense to prove the data plane"
     )
