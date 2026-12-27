@@ -251,3 +251,23 @@ data:
             annotations:
               summary: "NVMe reported media errors"
               description: "Check the NVMe error log and verify the last backup."
+          - alert: LaptopCanaryFailed
+            expr: |
+              sum by (generation, probe) (count_over_time(
+                {hostname="laptop-nixos"} |= "laptop_canary_failed " | logfmt | __error__="" [35m]
+              )) > 0
+            labels:
+              severity: warning
+            annotations:
+              summary: "Generation {{ $labels.generation }} failed {{ $labels.probe }}"
+              description: "Inspect laptop-ops canary and the journal before considering rollback."
+          - alert: LaptopWorkerFailed
+            expr: |
+              sum by (task) (count_over_time(
+                {hostname="laptop-nixos"} |= "laptop_ops_error " | logfmt | __error__="" [1h]
+              )) > 0
+            labels:
+              severity: warning
+            annotations:
+              summary: "Laptop task failed ({{ $labels.task }})"
+              description: "Check the laptop user journal for the most recent run."

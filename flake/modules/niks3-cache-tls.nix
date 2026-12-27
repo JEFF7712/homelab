@@ -45,7 +45,11 @@ in
           ~^10[.]0[.](10|20)[.]50:GET:/[a-z0-9]+[.]narinfo: 1;
           ~^10[.]0[.]30[.]10:GET:/[a-z0-9]+[.]narinfo:.*Nix/[^[:space:]]+[[:space:]]mobile$ 1;
         }
-        log_format laptop_cache 'laptop_cache status=$status duration=$request_time';
+        map $uri $lookup_prefix {
+          default none;
+          "~^/([a-z0-9]{12})" $1;
+        }
+        log_format laptop_cache 'laptop_cache status=$status duration=$request_time lookup=$lookup_prefix';
       '';
       virtualHosts.${cfg.hostName} = {
         extraConfig = ''

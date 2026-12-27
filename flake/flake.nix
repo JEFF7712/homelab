@@ -73,6 +73,7 @@
               system = "x86_64-linux";
               specialArgs = {
                 inherit fleetInventory;
+                laptopNiks3 = niks3.packages.x86_64-linux.niks3;
                 releaseMirrorPackage = forgejo-release-mirror.packages.x86_64-linux.default;
                 ciShellRoots = self.ciShellRoots.x86_64-linux;
               };

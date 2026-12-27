@@ -22,6 +22,7 @@
     ../../modules/forgejo.nix
     ../../modules/nas-s3.nix
     ../../modules/niks3-cache.nix
+    ../../modules/laptop-warm.nix
     ../../modules/niks3-cache-tls.nix
     ../../modules/nas-restic.nix
     ../../modules/tofu-state.nix
