@@ -90,3 +90,16 @@ The failure diagnosed on 2026-11-12 combined an omitted MusicBrainz plugin
 (zero matching candidates) with a state file defaulting to read-only
 `/config/state.pickle`. Jobs exited successfully after hours of skips while
 the database remained empty.
+
+## Navidrome database
+
+`navidrome.db` is SQLite on the NFS claim `navidrome-data`. Navidrome serves
+normally with one damaged table, but the next schema migration that rewrites
+that table fails with `database disk image is malformed` and the pod
+crash-loops. That blocked 0.66.0 on 2026-12-22: `item_artwork` had held a page
+of an album-name index since November. Before a release with migrations, check
+a copy taken from an hourly `tank/cluster` snapshot (database and `-wal`
+together) with `PRAGMA integrity_check`, and start the new image against it.
+
+0.66.0 converts every timestamp, and 0.65.0 cannot read the result. Going back
+means restoring a copy from before the upgrade, not only reverting the image.
