@@ -332,6 +332,15 @@ def main() -> None:
     )
 
     frame_interval = 1.0 / args.fps
+
+    def pace(next_frame_at: float) -> float:
+        next_frame_at += frame_interval
+        after = time.monotonic()
+        if next_frame_at < after:
+            return after
+        stop.wait(next_frame_at - after)
+        return next_frame_at
+
     started = last_tick = next_frame_at = time.monotonic()
     last_ack = last_health = 0.0
     max_frame_ms = 0.0
@@ -341,6 +350,45 @@ def main() -> None:
     last_mode: str | None = None
     last_power: bool | None = None
     last_published_mode: tuple[str, str] | None = None
+
+    def write_health(
+        tick: float,
+        active_mode: str,
+        ha_state: HAState,
+        spotify_state: PlaybackState,
+        *,
+        ready: bool,
+        brightness: float,
+        artwork_ready: bool,
+    ) -> None:
+        write_private_file(
+            args.health_file,
+            json.dumps(
+                {
+                    "updated_at": time.time(),
+                    "ready": ready,
+                    "mode": active_mode,
+                    "fireworks_audio": {
+                        "active": fireworks_audio.active,
+                        "sent": fireworks_audio.sent,
+                        "errors": fireworks_audio.errors,
+                    },
+                    "power": ha_state.power,
+                    "brightness": brightness,
+                    "metadata_available": spotify_state.available,
+                    "artwork_ready": artwork_ready,
+                    "frames": streamer.frames,
+                    "skipped_frames": streamer.skipped_frames,
+                    "dropped_frames": streamer.dropped_frames,
+                    "receiver": streamer.receiver_stats,
+                    "protocol": streamer.protocol,
+                    "failures": streamer.failures,
+                    "max_frame_ms": round(recent_frame_ms.value(tick), 2),
+                    "provider": getattr(source, "active_provider", "home_assistant"),
+                }
+            ),
+        )
+
     print(
         f"Target Pico: {args.pico_ip}:{args.port}; {args.fps:g} FPS",
         flush=True,
@@ -407,43 +455,18 @@ def main() -> None:
                     )
                     streamer.close()
                 if args.health_file and tick - last_health >= 2:
-                    write_private_file(
-                        args.health_file,
-                        json.dumps(
-                            {
-                                "updated_at": time.time(),
-                                "ready": source.connected,
-                                "mode": active_mode,
-                                "fireworks_audio": {
-                                    "active": fireworks_audio.active,
-                                    "sent": fireworks_audio.sent,
-                                    "errors": fireworks_audio.errors,
-                                },
-                                "power": ha_state.power,
-                                "brightness": 0.0,
-                                "metadata_available": spotify_state.available,
-                                "artwork_ready": False,
-                                "frames": streamer.frames,
-                                "skipped_frames": streamer.skipped_frames,
-                                "dropped_frames": streamer.dropped_frames,
-                                "receiver": streamer.receiver_stats,
-                                "protocol": streamer.protocol,
-                                "failures": streamer.failures,
-                                "max_frame_ms": round(recent_frame_ms.value(tick), 2),
-                                "provider": getattr(
-                                    source, "active_provider", "home_assistant"
-                                ),
-                            }
-                        ),
+                    write_health(
+                        tick,
+                        active_mode,
+                        ha_state,
+                        spotify_state,
+                        ready=source.connected,
+                        brightness=0.0,
+                        artwork_ready=False,
                     )
                     last_health = tick
                 last_tick = tick
-                next_frame_at += frame_interval
-                after = time.monotonic()
-                if next_frame_at < after:
-                    next_frame_at = after
-                else:
-                    stop.wait(next_frame_at - after)
+                next_frame_at = pace(next_frame_at)
                 continue
 
             if active_mode == "Spotify":
@@ -492,44 +515,18 @@ def main() -> None:
             recent_frame_ms.add(tick, frame_ms)
 
             if args.health_file and tick - last_health >= 2:
-                write_private_file(
-                    args.health_file,
-                    json.dumps(
-                        {
-                            "updated_at": time.time(),
-                            "ready": source.connected
-                            and (last_ack > tick - 10 or active_mode == "Laptop"),
-                            "mode": active_mode,
-                            "fireworks_audio": {
-                                "active": fireworks_audio.active,
-                                "sent": fireworks_audio.sent,
-                                "errors": fireworks_audio.errors,
-                            },
-                            "power": ha_state.power,
-                            "brightness": brightness,
-                            "metadata_available": spotify_state.available,
-                            "artwork_ready": art is not None,
-                            "frames": streamer.frames,
-                            "skipped_frames": streamer.skipped_frames,
-                            "dropped_frames": streamer.dropped_frames,
-                            "receiver": streamer.receiver_stats,
-                            "protocol": streamer.protocol,
-                            "failures": streamer.failures,
-                            "max_frame_ms": round(recent_frame_ms.value(tick), 2),
-                            "provider": getattr(
-                                source, "active_provider", "home_assistant"
-                            ),
-                        }
-                    ),
+                write_health(
+                    tick,
+                    active_mode,
+                    ha_state,
+                    spotify_state,
+                    ready=source.connected and last_ack > tick - 10,
+                    brightness=brightness,
+                    artwork_ready=art is not None,
                 )
                 last_health = tick
             last_tick = tick
-            next_frame_at += frame_interval
-            after = time.monotonic()
-            if next_frame_at < after:
-                next_frame_at = after
-            else:
-                stop.wait(next_frame_at - after)
+            next_frame_at = pace(next_frame_at)
     finally:
         elapsed = time.monotonic() - started
         spotify_state = source.snapshot()

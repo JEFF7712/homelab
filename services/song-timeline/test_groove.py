@@ -34,6 +34,17 @@ class TestGroove(unittest.TestCase):
             [(1, 8), (9, 16)],
         )
 
+    def test_a_later_section_in_the_same_bar_wins(self) -> None:
+        timeline = {
+            **TIMELINE,
+            "sections": [
+                {"start": 0.0, "end": 1.0, "label": "intro"},
+                {"start": 0.5, "end": 16.0, "label": "verse"},
+            ],
+        }
+        spans = groove.spans(timeline, groove.grid(timeline))
+        self.assertEqual([(s.first_bar, s.last_bar) for s in spans], [(1, 8)])
+
     def test_a_skipped_kick_is_found_and_the_rest_snap(self) -> None:
         made = groove.add({"version": 3, "events": {"kick": kicks(skip=9.0)}}, TIMELINE)
         self.assertEqual(made["groove"], groove.GROOVE_VERSION)

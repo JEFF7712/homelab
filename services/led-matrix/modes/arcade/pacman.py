@@ -49,7 +49,6 @@ class PacmanGame(ArcadeGame):
     def __init__(self) -> None:
         self.font = ImageFont.load_default(size=9)
         self.score = 0
-        self.high_score = 1200
         self.lives = 3
         self.reset()
 
@@ -274,7 +273,6 @@ class PacmanGame(ArcadeGame):
         if (gx, gy) in self.dots:
             self.dots.remove((gx, gy))
             self.score += 10
-            self.high_score = max(self.high_score, self.score)
 
         if (gx, gy) in self.energizers:
             self.energizers.remove((gx, gy))
@@ -284,7 +282,6 @@ class PacmanGame(ArcadeGame):
             for g in self.ghosts:
                 if g["state"] == "normal":
                     g["state"] = "frightened"
-            self.high_score = max(self.high_score, self.score)
 
         if not self.dots and not self.energizers:
             self.flash_timer = 0.5
@@ -363,7 +360,6 @@ class PacmanGame(ArcadeGame):
                     pts = 200 * (2**self.ghosts_eaten)
                     self.ghosts_eaten += 1
                     self.score += pts
-                    self.high_score = max(self.high_score, self.score)
                     px = ORIGIN_X + int(g["x"] * CELL)
                     py = ORIGIN_Y + int(g["y"] * CELL)
                     self.score_popups.append(

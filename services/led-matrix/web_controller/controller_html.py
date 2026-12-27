@@ -423,6 +423,9 @@ CONTROLLER_HTML = """<!DOCTYPE html>
         setTimeout(() => tone({ type: 'square', freq: 880, dur: 0.14, vol: 0.15 }), 80);
       },
       pip: () => tone({ type: 'square', freq: 440, dur: 0.06, vol: 0.12 }),
+      point: () => tone({ type: 'square', freq: 784, endFreq: 1046, dur: 0.07, vol: 0.13 }),
+      laser: () => tone({ type: 'square', freq: 900, endFreq: 240, dur: 0.07, vol: 0.1 }),
+      jump: () => tone({ type: 'square', freq: 300, endFreq: 600, dur: 0.07, vol: 0.12 }),
       start: () => {
         tone({ type: 'square', freq: 440, dur: 0.07, vol: 0.14 });
         setTimeout(() => tone({ type: 'square', freq: 554, dur: 0.07, vol: 0.14 }), 70);
@@ -830,26 +833,11 @@ CONTROLLER_HTML = """<!DOCTYPE html>
 
   dpadContainer.addEventListener('pointerup', releaseDpad);
   dpadContainer.addEventListener('pointercancel', releaseDpad);
-  ['contextmenu', 'selectstart'].forEach((evt) => {
-    dpadContainer.addEventListener(evt, (e) => {
-      e.preventDefault();
-      e.stopPropagation();
-      return false;
-    });
-  });
 
   // 2. ACTION BUTTONS (A & B) with independent pointer tracking
   const activeActionPointers = new Map();
 
   function bindActionButton(btn, action) {
-    ['contextmenu', 'selectstart'].forEach((evt) => {
-      btn.addEventListener(evt, (e) => {
-        e.preventDefault();
-        e.stopPropagation();
-        return false;
-      });
-    });
-
     btn.addEventListener('pointerdown', (e) => {
       e.preventDefault();
       SoundChip.init();

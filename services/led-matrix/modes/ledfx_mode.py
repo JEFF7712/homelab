@@ -106,18 +106,15 @@ class LedFxReceiver:
         now = time.monotonic()
         # 0. Audio FFT Spectrum Packet (Magic: b"FFT1", rms: float32, beat: float32, 16 bands: float32)
         if len(data) >= 76 and data.startswith(b"FFT1"):
-            try:
-                rms, beat = struct.unpack_from("!ff", data, 4)
-                bands = list(struct.unpack_from("!16f", data, 12))
-                with self._lock:
-                    self._latest_audio = AudioFrame(
-                        rms=float(rms),
-                        beat=float(beat),
-                        bands=bands,
-                        timestamp=now,
-                    )
-            except struct.error:
-                pass
+            rms, beat = struct.unpack_from("!ff", data, 4)
+            bands = list(struct.unpack_from("!16f", data, 12))
+            with self._lock:
+                self._latest_audio = AudioFrame(
+                    rms=float(rms),
+                    beat=float(beat),
+                    bands=bands,
+                    timestamp=now,
+                )
             return
 
         # 1. DDP protocol header (10 bytes: flags, seq, type, id, offset, len)

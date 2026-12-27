@@ -2,9 +2,11 @@ import json
 import threading
 import time
 import unittest
+from collections.abc import Callable
 from dataclasses import replace
 from datetime import UTC, datetime
 from io import BytesIO
+from typing import Any
 from unittest.mock import Mock, patch
 
 import requests
@@ -1760,21 +1762,6 @@ class HubModeAndRendererTests(unittest.TestCase):
         self.assertEqual(life.palette_idx, 0)
         self.assertEqual(life.current_palette, DEFAULT_PALETTES[0])
 
-    def test_life_palette_manual_selection(self) -> None:
-        from modes import LifeRenderer
-
-        life = LifeRenderer()
-        life.set_palette("Matrix Terminal")
-        self.assertEqual(life.current_palette.name, "Matrix Terminal")
-        self.assertEqual(life.palette_idx, 2)
-
-        # Select by index
-        life.set_palette(3)
-        self.assertEqual(life.current_palette.name, "Synthwave")
-
-        with self.assertRaises(ValueError):
-            life.set_palette("nonexistent_palette")
-
     def test_life_palette_render_colors(self) -> None:
         from modes import HAState, LifeRenderer, PlaybackState, RenderContext
 
@@ -1794,7 +1781,7 @@ class HubModeAndRendererTests(unittest.TestCase):
         self.assertEqual(frame1.getpixel((0, 0)), (0, 0, 0))
 
         # Rotate to Amber CRT palette
-        life.set_palette("Amber CRT")
+        life.palette_idx = 1
         frame2 = life.render(ctx, size=64)
         # Background color remains true black (0, 0, 0) across palettes
         self.assertEqual(frame2.getpixel((0, 0)), (0, 0, 0))
@@ -1946,42 +1933,6 @@ class HubModeAndRendererTests(unittest.TestCase):
         self.assertEqual(fb_frame.size, (64, 64))
         self.assertEqual(fb_frame.mode, "RGB")
 
-    def test_music_mode_auto_selection(self) -> None:
-        from modes import HAState, PlaybackState
-
-        # 1. When mode is Auto and music_mode is False, Spotify idle -> Clock & Weather
-        state_idle = HAState(mode="Auto", music_mode=False)
-        spot_idle = PlaybackState(available=True, playing=False)
-        active_mode = (
-            "LedFx"
-            if state_idle.music_mode
-            else ("Spotify" if spot_idle.playing else "Clock & Weather")
-        )
-        self.assertEqual(active_mode, "Clock & Weather")
-
-        # 2. When mode is Auto and music_mode is True -> auto switches to LedFx
-        state_music = HAState(mode="Auto", music_mode=True)
-        active_mode = (
-            "LedFx"
-            if state_music.music_mode
-            else ("Spotify" if spot_idle.playing else "Clock & Weather")
-        )
-        self.assertEqual(active_mode, "LedFx")
-
-        # 3. When mode is explicitly Visualizer -> respects Visualizer regardless of music_mode
-        state_vis = HAState(mode="Visualizer", music_mode=True)
-        active_mode = state_vis.mode if state_vis.mode != "Auto" else "LedFx"
-        self.assertEqual(active_mode, "Visualizer")
-
-        # 4. When mode is explicitly Laptop -> respects Laptop regardless of music_mode or power
-        state_laptop = HAState(power=True, mode="Laptop", music_mode=True)
-        active_mode = (
-            state_laptop.mode
-            if (state_laptop.power and state_laptop.mode != "Auto")
-            else "Off"
-        )
-        self.assertEqual(active_mode, "Laptop")
-
     def test_ledfx_receiver_audio_packet(self) -> None:
         import struct
 
@@ -2038,141 +1989,87 @@ class HubModeAndRendererTests(unittest.TestCase):
         img_fb = vis_none.render(ctx, size=64)
         self.assertEqual(img_fb.size, (64, 64))
 
-    def test_retro_arcade_random_cycle_and_reset(self) -> None:
+    def _check_random_cycle_and_reset(
+        self,
+        make: Callable[[], Any],
+        playlist: str,
+        count: int,
+        current: Callable[[Any], object],
+        advance: Callable[[Any], None],
+        reset: Callable[[Any], None],
+    ) -> None:
+        """A randomized playlist is a permutation, re-shuffles on reset, and
+        never plays the same entry twice in a row across loops."""
         import random
 
+        random.seed(12345)
+        renderer = make()
+        initial = list(getattr(renderer, playlist))
+        self.assertEqual(len(initial), count)
+        self.assertEqual(set(initial), set(range(count)))
+
+        random.seed(67890)
+        reset(renderer)
+        self.assertNotEqual(initial, list(getattr(renderer, playlist)))
+
+        visited = []
+        for _ in range(count * 2):
+            visited.append(current(renderer))
+            advance(renderer)
+        for i in range(len(visited) - 1):
+            self.assertNotEqual(
+                visited[i], visited[i + 1], f"Consecutive repeat at {i}: {visited[i]}"
+            )
+
+    def test_retro_arcade_random_cycle_and_reset(self) -> None:
         from modes.arcade import RetroArcadeRenderer
 
-        # Fix seed for reproducible assertions
-        random.seed(12345)
-        arcade = RetroArcadeRenderer(cycle_interval=1.0, randomize=True)
-        self.assertEqual(len(arcade.playlist), len(arcade.games))
-        self.assertEqual(set(arcade.playlist), set(range(len(arcade.games))))
-
-        initial_playlist = list(arcade.playlist)
-
-        # Reset should re-shuffle
-        random.seed(67890)
-        arcade.reset()
-        reset_playlist = list(arcade.playlist)
-        self.assertNotEqual(initial_playlist, reset_playlist)
-
-        # Cycling through the full playlist covers all games without repeating consecutively
-        visited = []
-        for _ in range(len(arcade.games) * 2):
-            visited.append(arcade.current_game.name)
-            arcade._next_game()
-
-        # Check no two consecutive games are the same
-        for i in range(len(visited) - 1):
-            self.assertNotEqual(
-                visited[i],
-                visited[i + 1],
-                f"Duplicate consecutive game at {i}: {visited[i]}",
-            )
+        self._check_random_cycle_and_reset(
+            lambda: RetroArcadeRenderer(cycle_interval=1.0, randomize=True),
+            "playlist",
+            len(RetroArcadeRenderer().games),
+            lambda r: r.current_game.name,
+            lambda r: r._next_game(),
+            lambda r: r.reset(),
+        )
 
     def test_physics_renderer_random_cycle_and_reset(self) -> None:
-        import random
-
         from modes.physics import PhysicsRenderer
 
-        random.seed(12345)
-        physics = PhysicsRenderer(randomize=True)
-        self.assertEqual(len(physics.playlist), physics.NUM_SCENES)
-        self.assertEqual(set(physics.playlist), set(range(physics.NUM_SCENES)))
-
-        initial_playlist = list(physics.playlist)
-
-        # Reset should re-shuffle
-        random.seed(67890)
-        physics.reset()
-        reset_playlist = list(physics.playlist)
-        self.assertNotEqual(initial_playlist, reset_playlist)
-
-        # Cycling through the full playlist covers all scenes without repeating consecutively
-        visited = []
-        for _ in range(physics.NUM_SCENES * 2):
-            visited.append(physics.current_scene)
-            physics._next_scene()
-
-        # Check no two consecutive scenes are the same
-        for i in range(len(visited) - 1):
-            self.assertNotEqual(
-                visited[i],
-                visited[i + 1],
-                f"Duplicate consecutive scene at {i}: {visited[i]}",
-            )
+        self._check_random_cycle_and_reset(
+            lambda: PhysicsRenderer(randomize=True),
+            "playlist",
+            PhysicsRenderer.NUM_SCENES,
+            lambda r: r.current_scene,
+            lambda r: r._next_scene(),
+            lambda r: r.reset(),
+        )
 
     def test_visualizer_random_cycle_and_reset(self) -> None:
-        import random
-
         from modes.visualizer import VisualizerRenderer
 
-        random.seed(12345)
-        vis = VisualizerRenderer(cycle_interval=1.0, randomize=True)
-        self.assertEqual(len(vis.playlist), len(vis.effects))
-        self.assertEqual(set(vis.playlist), set(range(len(vis.effects))))
-
-        initial_playlist = list(vis.playlist)
-
-        # Reset should re-shuffle
-        random.seed(67890)
-        vis.reset()
-        reset_playlist = list(vis.playlist)
-        self.assertNotEqual(initial_playlist, reset_playlist)
-
-        # Cycling through the full playlist covers all effects without repeating consecutively
-        visited = []
-        for _ in range(len(vis.effects) * 2):
-            visited.append(vis.current_idx)
-            vis._next_effect()
-
-        # Check no two consecutive effects are the same
-        for i in range(len(visited) - 1):
-            self.assertNotEqual(
-                visited[i],
-                visited[i + 1],
-                f"Duplicate consecutive effect at {i}: {visited[i]}",
-            )
+        self._check_random_cycle_and_reset(
+            lambda: VisualizerRenderer(cycle_interval=1.0, randomize=True),
+            "playlist",
+            len(VisualizerRenderer().effects),
+            lambda r: r.current_idx,
+            lambda r: r._next_effect(),
+            lambda r: r.reset(),
+        )
 
     def test_life_palette_random_cycle_and_reset(self) -> None:
-        import random
-
         from modes.life import LifeRenderer
 
-        random.seed(12345)
-        life = LifeRenderer(palette_interval=1.0, randomize=True)
-        self.assertEqual(len(life.palette_playlist), len(life.palettes))
-        self.assertEqual(set(life.palette_playlist), set(range(len(life.palettes))))
-
-        initial_playlist = list(life.palette_playlist)
-
-        # reset_palettes should re-shuffle
-        random.seed(67890)
-        life.reset_palettes()
-        reset_playlist = list(life.palette_playlist)
-        self.assertNotEqual(initial_playlist, reset_playlist)
-
-        # Cycling through the full playlist covers all palettes without repeating consecutively
-        visited = []
-        for _ in range(len(life.palettes) * 2):
-            visited.append(life.palette_idx)
-            life._next_palette()
-
-        # Check no two consecutive palettes are the same
-        for i in range(len(visited) - 1):
-            self.assertNotEqual(
-                visited[i],
-                visited[i + 1],
-                f"Duplicate consecutive palette at {i}: {visited[i]}",
-            )
+        self._check_random_cycle_and_reset(
+            lambda: LifeRenderer(palette_interval=1.0, randomize=True),
+            "palette_playlist",
+            len(LifeRenderer().palettes),
+            lambda r: r.palette_idx,
+            lambda r: r._next_palette(),
+            lambda r: r.reset_palettes(),
+        )
 
     def test_multiplayer_arcade_thread_safety_and_game_change_stability(self) -> None:
-        import threading
-        import time
-
-        from PIL import Image
-
         from modes.base import HAState, PlaybackState, RenderContext
         from modes.multiplayer import MultiplayerArcadeRenderer
         from web_controller.server import MultiplayerHub
@@ -2479,6 +2376,23 @@ class HubModeAndRendererTests(unittest.TestCase):
         self.assertEqual(g2048.grid[1], [8, 0, 0, 0])
         self.assertEqual(g2048.grid[3], [16, 16, 0, 0])
         self.assertEqual(earned, 4 + 8 + 32)
+
+    def test_asteroids_bullet_destroys_only_one_rock(self) -> None:
+        from modes.multiplayer.asteroids_game import (
+            Asteroid,
+            AsteroidsGame,
+            Bullet,
+        )
+
+        game = AsteroidsGame()
+        game.asteroids = [
+            Asteroid(x=10.0, y=10.0, vx=0.0, vy=0.0, tier=1, radius=4.0, offsets=[]),
+            Asteroid(x=11.0, y=10.0, vx=0.0, vy=0.0, tier=1, radius=4.0, offsets=[]),
+        ]
+        game.bullets = [Bullet(x=10.0, y=10.0, vx=0.0, vy=0.0)]
+        game.update(0.001, set(), set())
+        self.assertEqual(len(game.asteroids), 1)
+        self.assertEqual(game.score, 100)
 
 
 if __name__ == "__main__":

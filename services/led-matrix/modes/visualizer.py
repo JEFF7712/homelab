@@ -59,7 +59,6 @@ class Fibonacci128Effect(VisualizerEffect):
         self.rotation = 0.0
         self.beat_energy = 0.0
         self.bass = 0.0
-        self.treble = 0.0
         # Precompute normalized base radius and phyllotaxis angles
         self.angles = [i * self.GOLDEN_ANGLE for i in range(self.NUM_POINTS)]
         self.base_radii = [
@@ -73,20 +72,17 @@ class Fibonacci128Effect(VisualizerEffect):
         self.rotation = 0.0
         self.beat_energy = 0.0
         self.bass = 0.0
-        self.treble = 0.0
 
     def update(self, dt: float, beat: float, bands: list[float] | None = None) -> None:
         if bands and len(bands) > 0:
             self.bass = bands[0]
             mid_idx = min(len(bands) - 1, 4)
             treble_idx = min(len(bands) - 1, 10)
-            self.treble = bands[treble_idx]
             energy = (
                 (bands[0] * 0.5) + (bands[mid_idx] * 0.3) + (bands[treble_idx] * 0.2)
             )
         else:
             self.bass = beat
-            self.treble = beat * 0.5
             energy = beat
 
         speed = 0.8 + 2.2 * energy
@@ -568,10 +564,6 @@ class VisualizerRenderer(ModeRenderer):
     def current_effect(self) -> VisualizerEffect:
         return self.effects[self.current_idx]
 
-    @property
-    def current_effect_name(self) -> str:
-        return self.current_effect.name
-
     def reset(self) -> None:
         """Reset rotation order (called when switching into Visualizer mode)."""
         self.timer = 0.0
@@ -584,24 +576,12 @@ class VisualizerRenderer(ModeRenderer):
             self.current_idx = 0
         self.current_effect.reset()
 
-    def set_effect(self, index_or_name: int | str) -> None:
-        if isinstance(index_or_name, int):
-            self.current_idx = index_or_name % len(self.effects)
-            self.timer = 0.0
-            if self.randomize and self.current_idx in self.playlist:
-                self.playlist_pos = self.playlist.index(self.current_idx)
-            self.current_effect.reset()
-        else:
-            name_lower = index_or_name.lower()
-            for idx, eff in enumerate(self.effects):
-                if eff.name.lower() == name_lower:
-                    self.current_idx = idx
-                    self.timer = 0.0
-                    if self.randomize and self.current_idx in self.playlist:
-                        self.playlist_pos = self.playlist.index(self.current_idx)
-                    eff.reset()
-                    return
-            raise ValueError(f"Unknown visualizer effect: {index_or_name}")
+    def set_effect(self, index: int) -> None:
+        self.current_idx = index % len(self.effects)
+        self.timer = 0.0
+        if self.randomize and self.current_idx in self.playlist:
+            self.playlist_pos = self.playlist.index(self.current_idx)
+        self.current_effect.reset()
 
     def _next_effect(self) -> None:
         if self.randomize:
@@ -661,11 +641,7 @@ class VisualizerRenderer(ModeRenderer):
             beat = max(0.0, raw_sin) ** 3.5
             bands = None
 
-        should_cycle = (
-            ctx.ha_state.cycle
-            if ctx is not None and hasattr(ctx, "ha_state") and ctx.ha_state is not None
-            else True
-        )
+        should_cycle = ctx.ha_state.cycle
         self.update(ctx.dt, beat, bands=bands, should_cycle=should_cycle)
 
         frame = Image.new("RGB", (size, size), (0, 0, 0))
