@@ -18,10 +18,6 @@ move_ready() {
     mv "$file" "$ingest/$name" && echo "handed off $name"
   done
 }
-if [ "${1:-}" = --once ]; then
-  move_ready
-  exit 0
-fi
 while :; do
   move_ready
   sleep "$interval"

@@ -310,6 +310,13 @@ class FinishTest(GeoTestCase):
         restarted = [call.args[0] for call in self.cluster.restart.call_args_list]
         self.assertEqual(restarted, ["maps-search"])
 
+    def test_unbuilt_part_leaves_every_part_on_its_previous_data(self) -> None:
+        pending = {"search": "photon-20261117", "routing": "us-270101"}
+        self.assertEqual(self.finish(pending, []), 1)
+        self.assertEqual(self.current("search"), "photon-20260501")
+        self.assertEqual(self.current("routing"), "us-260501")
+        self.cluster.restart.assert_not_called()
+
     def test_nothing_new_only_checks_the_servers(self) -> None:
         self.assertEqual(self.finish({}, []), 0)
         self.cluster.restart.assert_not_called()

@@ -20,6 +20,7 @@ PAGE_SIZE = 200
 
 LIDARR_HOST = os.environ.get("LIDARR_HOST", "lidarr.media")
 IMPORT_PREFIX = "/config/extended/import/"
+IMPORT_ROOT = "/lidarr-config/extended/import"
 QUARANTINE_ROOT = "/lidarr-config/extended/import-quarantine"
 
 
@@ -82,14 +83,11 @@ def is_import_failed(record: dict) -> bool:
     )
 
 
-def record_time(
-    record: dict,
-    import_root: str = "/lidarr-config/extended/import",
-) -> datetime.datetime | None:
+def record_time(record: dict) -> datetime.datetime | None:
     output = record.get("outputPath")
     if isinstance(output, str) and output.startswith(IMPORT_PREFIX):
         name = os.path.basename(output)
-        path = os.path.join(import_root, name)
+        path = os.path.join(IMPORT_ROOT, name)
         if os.path.exists(path):
             try:
                 mtime = os.path.getmtime(path)
@@ -109,29 +107,18 @@ def record_time(
     return parse_time(record.get("estimatedCompletionTime"))
 
 
-def is_stale(
-    record: dict,
-    now: datetime.datetime,
-    retention_days: int,
-    import_root: str = "/lidarr-config/extended/import",
-) -> bool:
-    completed = record_time(record, import_root=import_root)
+def is_stale(record: dict, now: datetime.datetime, retention_days: int) -> bool:
+    completed = record_time(record)
     if completed is None:
         return False
     return (now - completed) >= datetime.timedelta(days=retention_days)
 
 
-def select_stale(
-    records: list,
-    now: datetime.datetime,
-    retention_days: int,
-    import_root: str = "/lidarr-config/extended/import",
-) -> list:
+def select_stale(records: list, now: datetime.datetime, retention_days: int) -> list:
     return [
         r
         for r in records
-        if is_import_failed(r)
-        and is_stale(r, now, retention_days, import_root=import_root)
+        if is_import_failed(r) and is_stale(r, now, retention_days)
     ]
 
 

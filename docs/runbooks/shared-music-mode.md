@@ -116,9 +116,8 @@ trigger through only when `area_colors`, `brightness_pct` or
   `home-assistant/scripts/shared_music_area.yaml`: area join, leave and
   paint from `sensor.music_director` attribute `area_colors`.
 - `navidrome-lookup` sidecar (`gitops/media/music.yaml`, source
-  `scripts/navidrome_lookup.py`, copied byte for byte to
-  `gitops/media/navidrome-lookup/lookup.py` for the ConfigMap generator;
-  `tests/test_navidrome_lookup.py` keeps them equal): read-only lookup into the Navidrome
+  `gitops/media/navidrome-lookup/lookup.py`, tested by
+  `tests/test_navidrome_lookup.py`): read-only lookup into the Navidrome
   database at `http://navidrome-lookup.media.svc.cluster.local:4534/lookup`.
   It answers from an in-memory index of the database, read at startup and
   again at most every 30 minutes when the file changed; `/healthz` reports
@@ -396,7 +395,7 @@ demucs stems and labels (`choreo.py`, including `section_variant`):
 
 Section starts within 0.25 s of a downbeat move onto it, so bulbs change on
 the first beat of a bar. The lookup returns each song's library `path`
-(`scripts/navidrome_lookup.py`), the director asks the service for its
+(`gitops/media/navidrome-lookup/lookup.py`), the director asks the service for its
 timeline when the song becomes audible (a 202 means it was queued first in
 line; it asks again every 30 s), and the next-song lookahead asks for the
 next one. The nightly `prepare_playlists` posts every prepared library song

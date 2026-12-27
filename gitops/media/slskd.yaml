@@ -2,17 +2,10 @@
 # sidecar). Kill-switch applies to this pod. Split out of the old shared
 # download pod so its share-scan startup never gates qBittorrent's Service.
 #
-# Second tunnel identity: this deployment needs its own AirVPN WireGuard
-# config, separate from the qBittorrent tunnel in download.yaml. Provision
-# these properties in the secrets store, then extend the media-vpn
-# ExternalSecret (gitops/media/secrets.yaml) with matching remoteRefs:
-#   MEDIA_VPN2_WIREGUARD_PRIVATE_KEY -> WIREGUARD_PRIVATE_KEY_2
-#   MEDIA_VPN2_WIREGUARD_PRESHARED_KEY -> WIREGUARD_PRESHARED_KEY_2
-#   MEDIA_VPN2_WIREGUARD_ADDRESSES -> WIREGUARD_ADDRESSES_2
-#   MEDIA_VPN2_PORT_FORWARDING -> VPN_PORT_FORWARDING_2
-# (AirVPN panel: generate a second WireGuard config plus a forwarded port.
-# Do not reuse the qBittorrent tunnel's keys: two tunnels on one WireGuard
-# identity flap as the server moves the peer endpoint between sessions.)
+# Second tunnel identity: its AirVPN WireGuard config and forwarded port come
+# from the *_2 keys of the media-vpn ExternalSecret (secrets.yaml). Do not
+# reuse the qBittorrent tunnel's keys: two tunnels on one WireGuard identity
+# flap as the server moves the peer endpoint between sessions.
 apiVersion: apps/v1
 kind: Deployment
 metadata:

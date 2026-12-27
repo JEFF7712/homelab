@@ -72,8 +72,6 @@ const slash = (way) => bell((u - 0.5 - way * (slot() - 3.5) * 0.13) / (0.045 + 0
 const tilt = () => (mod(count("clap"), 2) < 0.5 ? 1 : 0 - 1);
 const clap = (level) => FLASH * (couch() * slash(tilt()) * exp(-6 * since("clap")) + rails() * 0.4 * exp(-15 * since("clap"))) * level;
 const slashes = (level) => FLASH * (couch() * max(slash(1), slash(0 - 1)) * exp(-6 * since("clap")) + rails() * 0.5 * exp(-15 * since("clap"))) * level;
-// Ghost snares: a knock at the bars' tips.
-const ghost = (level) => FLASH * couch() * smoothstep(0.86, 0.92, u) * exp(-18 * since("ghost")) * strength("ghost") * level;
 
 // STRINGS. Ten hits a bar strike ten positions, out and back.
 const key = () => {

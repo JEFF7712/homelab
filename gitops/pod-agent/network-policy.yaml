@@ -36,7 +36,13 @@ metadata:
   name: external-api-egress
   namespace: pod-agent
 spec:
-  endpointSelector: {}
+  # The keyring pod is isolated by antigravity-keyring-isolation; Cilium
+  # allow rules are additive, so it must stay out of this selector.
+  endpointSelector:
+    matchExpressions:
+      - key: app
+        operator: NotIn
+        values: [pod-agent-antigravity-keyring]
   egress:
     - toEndpoints:
         - matchLabels:

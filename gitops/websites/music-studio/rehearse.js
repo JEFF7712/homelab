@@ -23,7 +23,6 @@ const seek = $("#r-seek"),
   status = $("#r-status");
 let track,
   show,
-  score,
   audio,
   playing = false,
   position = 0,
@@ -269,7 +268,6 @@ async function install(data, plan, compare = false) {
     position = 0;
   }
   track = data;
-  score = plan;
   show = candidate;
   last = -1;
   seek.max = show.duration;

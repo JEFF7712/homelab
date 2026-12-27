@@ -406,7 +406,6 @@ def visible(p):
     return -185 < bearing < 90 or p.length < 60
 
 
-taken = []
 for j in range(-7, 9):
     for side in (-1, 1):
         for i in range(-48, 49):
@@ -424,7 +423,6 @@ for j in range(-7, 9):
                 grid + (pi if side > 0 else 0),
                 float(rng.uniform(0.92, 1.1)),
             )
-            taken.append(p)
             # A yard tree or two behind and in front of each house.
             for depth, chance in ((13, 1.0), (-10.5, 0.9), (18.5, 0.85), (15, 0.6)):
                 if rng.random() < chance:

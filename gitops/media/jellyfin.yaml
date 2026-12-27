@@ -129,9 +129,6 @@ spec:
         - name: run
           emptyDir:
             sizeLimit: 128Mi
-        - name: dri
-          hostPath:
-            path: /dev/dri
 ---
 apiVersion: v1
 kind: Service

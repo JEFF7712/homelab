@@ -116,15 +116,9 @@ def verify_md5(path: Path, remote: Remote) -> None:
         raise update.UpdateError(
             f"{path.name}: size {path.stat().st_size} != {remote.size}"
         )
-    digest = hashlib.md5(usedforsecurity=False)
-    read = 0
     with path.open("rb") as handle:
-        while chunk := handle.read(update.CHUNK):
-            digest.update(chunk)
-            read += len(chunk)
-            if read % update.FLUSH_EVERY < len(chunk):
-                update.drop_cache(handle)
-    if digest.hexdigest() != remote.md5:
+        digest = update.md5_stream(handle)
+    if digest != remote.md5:
         raise update.UpdateError(f"{path.name}: MD5 mismatch")
 
 
@@ -312,11 +306,12 @@ def fetch_geo(args: argparse.Namespace) -> int:
 
 def switch(root: Path, pending: dict[str, str]) -> dict[str, str | None]:
     """Point each part's current at its new directory; the previous targets."""
+    for part, target in pending.items():
+        if not (root / part / target).is_dir():
+            raise update.UpdateError(f"{part}: {target} was not built")
     previous: dict[str, str | None] = {}
     for part, target in pending.items():
         directory = root / part
-        if not (directory / target).is_dir():
-            raise update.UpdateError(f"{part}: {target} was not built")
         link = directory / "current"
         previous[part] = os.readlink(link) if link.is_symlink() else None
         point(directory, target)
