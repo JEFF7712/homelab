@@ -149,6 +149,8 @@ def main(argv: list[str] | None = None) -> int:
             "--memory=8g",
             "--cpus=4",
             "-e",
+            "CI=true",
+            "-e",
             "NIX_REMOTE=local",
             "-e",
             "NIX_CONFIG=" + configuration,

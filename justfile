@@ -64,8 +64,8 @@ fmt:
 
 fmt-check:
     ruff format --check {{python_paths}}
-    yamllint gitops home-assistant
-    nixfmt --check $(git ls-files -co --exclude-standard '*.nix')
+    bash scripts/checks/lint-changed.sh yaml gitops home-assistant
+    bash scripts/checks/lint-changed.sh nix
     for stack in tofu/*/; do tofu -chdir="$stack" fmt -check; done
 
 check-python:

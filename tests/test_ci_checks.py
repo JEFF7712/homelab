@@ -157,7 +157,8 @@ class GitopsCheckTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             repo = Path(temporary)
             (repo / "scripts/checks").mkdir(parents=True)
-            shutil.copy(ROOT / "scripts/checks/gitops.sh", repo / "scripts/checks")
+            for name in ("gitops.sh", "lint-changed.sh"):
+                shutil.copy(ROOT / "scripts/checks" / name, repo / "scripts/checks")
             (repo / "schemas/kubernetes").mkdir(parents=True)
             (repo / "schemas/kubernetes-core/v1.35.7-standalone-strict").mkdir(
                 parents=True
