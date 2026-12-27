@@ -5,7 +5,7 @@ import random
 import numpy as np
 from PIL import ImageDraw
 
-from .base import MultiplayerGame
+from .base import MultiplayerGame, step_particles
 from .registry import register_game
 
 DIR_VECTORS = {
@@ -114,14 +114,7 @@ class Tron2P(MultiplayerGame):
         p2_events: list[str] | None = None,
     ) -> None:
         # Update particles
-        new_particles = []
-        for px, py, pvx, pvy, color, life in self.particles:
-            life -= dt
-            if life > 0:
-                new_particles.append(
-                    (px + pvx * dt, py + pvy * dt, pvx, pvy, color, life)
-                )
-        self.particles = new_particles
+        self.particles = step_particles(self.particles, dt)
 
         if self.is_game_over():
             return
@@ -303,11 +296,9 @@ class Tron2P(MultiplayerGame):
 
         # 3. Draw cycle heads (bright glowing)
         if not self.p1_crashed:
-            draw.point(self.p1_pos, fill=(255, 255, 255))
             draw.point((self.p1_pos[0], self.p1_pos[1]), fill=(0, 255, 255))
 
         if not self.p2_crashed:
-            draw.point(self.p2_pos, fill=(255, 255, 255))
             draw.point((self.p2_pos[0], self.p2_pos[1]), fill=(255, 170, 0))
 
         # 4. Particles

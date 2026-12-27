@@ -3,34 +3,14 @@
 from __future__ import annotations
 
 import random
-from dataclasses import dataclass
 
 from PIL import ImageDraw, ImageFont
 
+from modes.breakout_bricks import Brick, Spark, brick_layout
 from modes.text_utils import draw_fitted_text
 
 from .base import MultiplayerGame
 from .registry import register_game
-
-
-@dataclass
-class Brick:
-    x: int
-    y: int
-    w: int
-    h: int
-    color: tuple[int, int, int]
-    alive: bool = True
-
-
-@dataclass
-class Spark:
-    x: float
-    y: float
-    vx: float
-    vy: float
-    color: tuple[int, int, int]
-    life: float = 0.4
 
 
 @register_game(
@@ -96,21 +76,7 @@ class InteractiveBreakout(MultiplayerGame):
         self.ball_vy = -36.0
 
     def _init_bricks(self) -> None:
-        self.bricks.clear()
-        row_colors = [
-            (255, 40, 50),  # Red
-            (255, 130, 20),  # Orange
-            (255, 215, 30),  # Yellow
-            (40, 220, 90),  # Green
-            (30, 190, 255),  # Cyan
-            (220, 50, 200),  # Magenta
-        ]
-        bw, bh = 7, 2
-        for r_idx, color in enumerate(row_colors):
-            y = 13 + r_idx * 3
-            for c_idx in range(8):
-                x = 2 + c_idx * (bw + 1)
-                self.bricks.append(Brick(x=x, y=y, w=bw, h=bh, color=color))
+        self.bricks = brick_layout()
 
     def update(
         self,

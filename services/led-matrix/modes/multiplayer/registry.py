@@ -94,10 +94,6 @@ class GameRegistry:
         self._games[spec.id] = spec
         logger.debug("Registered arcade game: %s (%s)", spec.id, spec.name)
 
-    def get(self, game_id: str) -> GameSpec | None:
-        self._ensure_discovered()
-        return self._games.get(game_id)
-
     def list_games(self) -> list[GameSpec]:
         self._ensure_discovered()
         return sorted(self._games.values(), key=lambda g: (g.order, g.id))

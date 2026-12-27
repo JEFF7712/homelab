@@ -25,15 +25,13 @@ from typing import Any
 import numpy as np
 import requests
 import serial
-from PIL import Image, ImageDraw, ImageEnhance, ImageOps
+from dotenv import load_dotenv
+from PIL import Image, ImageDraw
 from serial.tools import list_ports
 
-try:
-    from dotenv import load_dotenv
+from modes.spotify_vinyl import SpotifyVinylRenderer
 
-    load_dotenv()
-except ImportError:
-    pass
+load_dotenv()
 
 AUTH_URL = "https://accounts.spotify.com/authorize"
 TOKEN_URL = "https://accounts.spotify.com/api/token"
@@ -75,7 +73,6 @@ _G6_FROM_Q4 = np.array([((q << 2) | (q >> 2)) << 5 for q in range(16)], dtype=np
 _B5_FROM_Q4 = np.array([(q << 1) | (q >> 3) for q in range(16)], dtype=np.uint16)
 
 _DITHER_LUT_CACHE: dict[float, np.ndarray] = {}
-_LINEAR_565_CACHE: dict[float, tuple[np.ndarray, np.ndarray, np.ndarray]] = {}
 _RGB888_LUT_CACHE: dict[float, np.ndarray] = {}
 
 
@@ -101,21 +98,6 @@ def _dither_lut_4bit(brightness: float) -> np.ndarray:
     return lut
 
 
-def _linear_565_luts(brightness: float) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
-    b_key = max(0.0, min(1.0, round(float(brightness), 4)))
-    cached = _LINEAR_565_CACHE.get(b_key)
-    if cached is not None:
-        return cached
-    vals = np.clip(np.arange(256, dtype=np.float32) * b_key, 0, 255).astype(np.uint16)
-    luts = (
-        ((vals >> 3) & 0x1F) << 11,
-        ((vals >> 2) & 0x3F) << 5,
-        (vals >> 3) & 0x1F,
-    )
-    _LINEAR_565_CACHE[b_key] = luts
-    return luts
-
-
 def _rgb888_lut(brightness: float) -> np.ndarray:
     b_key = max(0.0, min(1.0, round(float(brightness), 4)))
     cached = _RGB888_LUT_CACHE.get(b_key)
@@ -128,25 +110,19 @@ def _rgb888_lut(brightness: float) -> np.ndarray:
     return lut
 
 
-def frame_to_rgb565(
-    image: Image.Image, brightness: float = 1.0, *, dither: bool = True
-) -> bytes:
+def frame_to_rgb565(image: Image.Image, brightness: float = 1.0) -> bytes:
     if image.size != (64, 64):
         raise ValueError("Matrix frames must be 64x64")
     if brightness <= 0.0:
         return bytes(8192)
     rgb = image if image.mode == "RGB" else image.convert("RGB")
     arr = np.asarray(rgb, dtype=np.uint8)
-    if dither:
-        lut = _dither_lut_4bit(brightness)
-        fp = lut[arr]
-        q_r = (fp[..., 0] + _BAYER_64X64) >> 4
-        q_g = (fp[..., 1] + _BAYER_64X64) >> 4
-        q_b = (fp[..., 2] + _BAYER_64X64) >> 4
-        packed = _R5_FROM_Q4[q_r] | _G6_FROM_Q4[q_g] | _B5_FROM_Q4[q_b]
-    else:
-        r_lut, g_lut, b_lut = _linear_565_luts(brightness)
-        packed = r_lut[arr[..., 0]] | g_lut[arr[..., 1]] | b_lut[arr[..., 2]]
+    lut = _dither_lut_4bit(brightness)
+    fp = lut[arr]
+    q_r = (fp[..., 0] + _BAYER_64X64) >> 4
+    q_g = (fp[..., 1] + _BAYER_64X64) >> 4
+    q_b = (fp[..., 2] + _BAYER_64X64) >> 4
+    packed = _R5_FROM_Q4[q_r] | _G6_FROM_Q4[q_g] | _B5_FROM_Q4[q_b]
     return packed.astype("<u2", copy=False).tobytes()
 
 
@@ -315,13 +291,9 @@ class USBMatrixStreamer:
         self,
         port: str | None = None,
         *,
-        pixel_format: str = "rgb565",
         keepalive_interval: float | None = None,
     ) -> None:
-        if pixel_format not in ("rgb565", "rgb888", "r889"):
-            raise ValueError("pixel_format must be 'rgb565', 'rgb888', or 'r889'")
         self.port = port
-        self.pixel_format = pixel_format
         self.keepalive_interval = keepalive_interval
         self.serial: serial.Serial | None = None
         self.frames = 0
@@ -329,8 +301,6 @@ class USBMatrixStreamer:
         self.failures = 0
         self.last_error = 0.0
         self._last_payload: bytes | None = None
-        self._last_r889_rgb: bytes | None = None
-        self._last_r889_bright = -1
         self._last_send_time = 0.0
 
     def send_frame(self, image: Image.Image, brightness: float = 1.0) -> bool:
@@ -356,38 +326,8 @@ class USBMatrixStreamer:
                 )
                 self.serial.reset_input_buffer()
                 self._last_payload = None
-                self._last_r889_rgb = None
-                self._last_r889_bright = -1
             now = time.monotonic()
-            if self.pixel_format == "r889":
-                r889_body, rgb_bytes, hw_bright = encode_r889_frame(
-                    image, brightness, prev_rgb=self._last_r889_rgb
-                )
-                if (
-                    self.keepalive_interval is not None
-                    and self._last_r889_rgb == rgb_bytes
-                    and self._last_r889_bright == hw_bright
-                    and (now - self._last_send_time) < self.keepalive_interval
-                ):
-                    self.skipped_frames += 1
-                    return True
-                packet = b"S889" + r889_body
-                if self.serial.write(packet) != len(packet):
-                    raise OSError("Incomplete USB frame write")
-                if self.serial.read(1) != b"A":
-                    raise OSError("Pico did not acknowledge the USB frame")
-                self._last_r889_rgb = rgb_bytes
-                self._last_r889_bright = hw_bright
-                self._last_send_time = time.monotonic()
-                self.frames += 1
-                return True
-
-            if self.pixel_format == "rgb888":
-                header = b"S888"
-                raw_bytes = frame_to_rgb888(image, brightness)
-            else:
-                header = b"S565"
-                raw_bytes = frame_to_rgb565(image, brightness)
+            raw_bytes = frame_to_rgb565(image, brightness)
             if (
                 self.keepalive_interval is not None
                 and self._last_payload == raw_bytes
@@ -395,7 +335,7 @@ class USBMatrixStreamer:
             ):
                 self.skipped_frames += 1
                 return True
-            packet = header + raw_bytes
+            packet = b"S565" + raw_bytes
             if self.serial.write(packet) != len(packet):
                 raise OSError("Incomplete USB frame write")
             if self.serial.read(1) != b"A":
@@ -422,8 +362,6 @@ class USBMatrixStreamer:
             self.serial.close()
             self.serial = None
         self._last_payload = None
-        self._last_r889_rgb = None
-        self._last_r889_bright = -1
 
 
 ACK_TIMEOUT_S = 3.0
@@ -701,90 +639,12 @@ class TCPMatrixStreamer:
 
 
 # --- Album Art Rendering (Spinning Record) ---
-# Keep in sync with modes/spotify_vinyl.py: the panel's four-bit color depth
-# mutes album art, so both vinyl paths apply the same fixed lift.
-VINYL_SATURATION = 1.25
-VINYL_CONTRAST = 1.12
-
-_VINYL_GEOMETRY_CACHE: dict[int, tuple[int, int, Image.Image, Image.Image]] = {}
-_VINYL_ART_CACHE: list[tuple[Image.Image, int, Image.Image]] = []
 _IDLE_FRAME_CACHE: dict[int, Image.Image] = {}
+_RECORD_RENDERER = SpotifyVinylRenderer()
 
 
-def _vinyl_geometry(size: int) -> tuple[int, int, Image.Image, Image.Image]:
-    cached = _VINYL_GEOMETRY_CACHE.get(size)
-    if cached is not None:
-        return cached
-
-    margin = max(2, size // 32)
-    disc_size = size - margin * 2
-
-    disc_mask = Image.new("L", (disc_size, disc_size), 0)
-    mask_draw = ImageDraw.Draw(disc_mask)
-    mask_draw.ellipse((0, 0, disc_size - 1, disc_size - 1), fill=255)
-
-    overlay = Image.new("RGBA", (size, size), (0, 0, 0, 0))
-    draw = ImageDraw.Draw(overlay, "RGBA")
-    outer = (margin, margin, size - margin - 1, size - margin - 1)
-    draw.ellipse(outer, outline=(6, 6, 6, 255), width=max(1, size // 32))
-
-    center = size // 2
-    label_radius = max(5, size // 11)
-    hole_radius = max(2, size // 25)
-    draw.ellipse(
-        (
-            center - label_radius,
-            center - label_radius,
-            center + label_radius,
-            center + label_radius,
-        ),
-        fill=(16, 16, 16, 210),
-        outline=(220, 220, 220, 90),
-    )
-    draw.ellipse(
-        (
-            center - hole_radius,
-            center - hole_radius,
-            center + hole_radius,
-            center + hole_radius,
-        ),
-        fill=(0, 0, 0, 255),
-    )
-
-    result = (margin, disc_size, disc_mask, overlay)
-    _VINYL_GEOMETRY_CACHE[size] = result
-    return result
-
-
-def _prepare_vinyl_art(art: Image.Image, disc_size: int) -> Image.Image:
-    for cached_art, cached_size, prepared in _VINYL_ART_CACHE:
-        if cached_art is art and cached_size == disc_size:
-            return prepared
-    art_square = ImageOps.fit(
-        art, (disc_size, disc_size), method=Image.Resampling.LANCZOS
-    )
-    if VINYL_SATURATION != 1.0:
-        art_square = ImageEnhance.Color(art_square).enhance(VINYL_SATURATION)
-    if VINYL_CONTRAST != 1.0:
-        art_square = ImageEnhance.Contrast(art_square).enhance(VINYL_CONTRAST)
-    prepared = art_square.convert("RGBA")
-    _VINYL_ART_CACHE.append((art, disc_size, prepared))
-    if len(_VINYL_ART_CACHE) > 4:
-        _VINYL_ART_CACHE.pop(0)
-    return prepared
-
-
-def render_record(art: Image.Image | None, angle: float, size: int = 64) -> Image.Image:
-    if art is None:
-        return Image.new("RGB", (size, size), (0, 0, 0))
-
-    margin, disc_size, disc_mask, overlay = _vinyl_geometry(size)
-    art_square = _prepare_vinyl_art(art, disc_size)
-    rotated = art_square.rotate(angle, resample=Image.Resampling.BICUBIC)
-
-    frame = Image.new("RGBA", (size, size), (0, 0, 0, 255))
-    frame.paste(rotated, (margin, margin), disc_mask)
-    return Image.alpha_composite(frame, overlay).convert("RGB")
+def render_record(art: Image.Image, angle: float, size: int = 64) -> Image.Image:
+    return _RECORD_RENDERER._render_record(art, angle, size)
 
 
 def render_idle(size: int = 64) -> Image.Image:
@@ -1147,7 +1007,7 @@ def run_streamer(args: argparse.Namespace) -> None:
         while True:
             next_poll = poll_interval
             try:
-                data = client.get_currently_playing()
+                data = client.get_currently_playing(raise_on_error=True)
                 if data and "item" in data and data["item"]:
                     is_playing = bool(data.get("is_playing", False))
                     images = data["item"].get("album", {}).get("images", [])

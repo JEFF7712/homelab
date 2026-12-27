@@ -10,7 +10,7 @@ from PIL import ImageDraw, ImageFont
 
 from modes.text_utils import draw_right_aligned_text
 
-from .base import MultiplayerGame
+from .base import MultiplayerGame, step_particles
 from .registry import register_game
 
 GRID_SIZE = 30  # 30x30 grid, 2x2 px cells with 2px margins = 64x64
@@ -71,7 +71,6 @@ class InteractiveSnake(MultiplayerGame):
         self.current_dir = "right"
         self.next_dir = "right"
         self.score = 0
-        self.high_score = 0
         self.step_interval = 0.085
         self.step_timer = 0.0
         self.particles: list[
@@ -109,12 +108,7 @@ class InteractiveSnake(MultiplayerGame):
         p2_events: list[str] | None = None,
     ) -> None:
         # Update particles
-        new_p = []
-        for px, py, vx, vy, col, life in self.particles:
-            life -= dt
-            if life > 0:
-                new_p.append((px + vx * dt, py + vy * dt, vx, vy, col, life))
-        self.particles = new_p
+        self.particles = step_particles(self.particles, dt)
 
         if self.is_game_over():
             return
@@ -162,7 +156,6 @@ class InteractiveSnake(MultiplayerGame):
         ):
             # Game Over!
             self.winner = 1
-            self.high_score = max(self.high_score, self.score)
             self.play_sfx("crash")
             # Spawn explosion particles
             hx = 2 + head[0] * 2
