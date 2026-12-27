@@ -38,7 +38,7 @@ spec:
       containers:
         - name: renderer
           image: >-
-            registry.rupan.dev/apps/spotify-matrix@sha256:3f1d5b1ddea3cad8bd81efaf1f452bf31b85cb239e7414c21c78042d0ff538cf
+            registry.rupan.dev/apps/spotify-matrix@sha256:6919dd89e30a547f83fc53bd758754adcbb39c734be2fb9be5256f4c8490b855
           args:
             - --ha-url
             - http://10.0.40.13:8123
