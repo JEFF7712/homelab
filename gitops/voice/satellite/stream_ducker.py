@@ -98,6 +98,12 @@ class StreamDucker:
                     percent,
                     type(exc).__name__,
                 )
+            except Exception:  # the worker must outlive any one bad listing
+                _LOGGER.exception(
+                    "Unexpected error setting %s stream volume to %d%%",
+                    self._match,
+                    percent,
+                )
 
     def apply(self, percent: int) -> list[int]:
         """Synchronously set every matching stream to percent; return their indices."""
