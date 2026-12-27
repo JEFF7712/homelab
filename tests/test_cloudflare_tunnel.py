@@ -51,16 +51,22 @@ def runbook_ingress() -> list:
     return entries
 
 
+def host_origin(hostname: str):
+    routes = [r for r in config_ingress() if r.get("hostname") == hostname]
+
+    def origin(path: str) -> str:
+        return next(
+            r["service"]
+            for r in routes
+            if "path" not in r or re.search(r["path"], path)
+        )
+
+    return origin
+
+
 class TestTunnelIngressParity(unittest.TestCase):
     def test_distrojeff_product_route_precedes_storefront(self) -> None:
-        routes = [r for r in config_ingress() if r.get("hostname") == "distrojeff.com"]
-
-        def origin(path: str) -> str:
-            return next(
-                r["service"]
-                for r in routes
-                if "path" not in r or re.search(r["path"], path)
-            )
+        origin = host_origin("distrojeff.com")
 
         self.assertEqual(
             origin("/products/etsy-63304540-4413315628-28095070299"),
@@ -74,14 +80,7 @@ class TestTunnelIngressParity(unittest.TestCase):
             self.assertEqual(origin(path), "http://distrojeff-site-svc.distrojeff:80")
 
     def test_vaultwarden_admin_never_reaches_origin(self) -> None:
-        routes = [r for r in config_ingress() if r.get("hostname") == "vault.rupan.dev"]
-
-        def origin(path: str) -> str:
-            return next(
-                r["service"]
-                for r in routes
-                if "path" not in r or re.search(r["path"], path)
-            )
+        origin = host_origin("vault.rupan.dev")
 
         for path in ["/admin", "/admin/", "/admin/invite", "/admin/users/overview"]:
             self.assertEqual(origin(path), "http_status:404")

@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import shutil
-import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
 import yaml
+
+from tests.promtool_helpers import assert_promtool_passes
 
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "gitops/observability/kube-prometheus-stack/cluster-rules.yaml"
@@ -33,9 +33,6 @@ class RestoreDrillAlertTests(unittest.TestCase):
         eval_time: str,
         expected: dict[str, list[str]],
     ) -> None:
-        tmp = Path(tempfile.mkdtemp(prefix="restore-drill-promtool-"))
-        self.addCleanup(shutil.rmtree, tmp, True)
-        (tmp / "rules.yaml").write_text(yaml.safe_dump({"groups": [self.group]}))
         tests = [
             {
                 "eval_time": eval_time,
@@ -47,30 +44,7 @@ class RestoreDrillAlertTests(unittest.TestCase):
             }
             for alertname, datasets in expected.items()
         ]
-        (tmp / "test.yaml").write_text(
-            yaml.safe_dump(
-                {
-                    "rule_files": ["rules.yaml"],
-                    "evaluation_interval": "1m",
-                    "tests": [
-                        {
-                            "interval": "1m",
-                            "input_series": series,
-                            "alert_rule_test": tests,
-                        }
-                    ],
-                }
-            )
-        )
-        result = subprocess.run(
-            ["promtool", "test", "rules", str(tmp / "test.yaml")],
-            capture_output=True,
-            text=True,
-            cwd=tmp,
-            timeout=120,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        assert_promtool_passes(self, [self.group], series, tests)
 
     def drill(self, dataset: str, passed: int, result: int) -> list[dict]:
         return [

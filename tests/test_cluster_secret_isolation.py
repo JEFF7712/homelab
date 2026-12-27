@@ -24,6 +24,31 @@ def render(directory: str) -> list[dict]:
     ]
 
 
+def secret_references(spec: dict):
+    """Yield (secret name, keys or None for every key) for each Secret a pod reads."""
+    for container in spec["containers"] + spec.get("initContainers", []):
+        for source in container.get("envFrom", []):
+            if "secretRef" in source:
+                yield source["secretRef"]["name"], None
+        for variable in container.get("env", []):
+            reference = variable.get("valueFrom", {}).get("secretKeyRef")
+            if reference:
+                yield reference["name"], {reference["key"]}
+    for volume in spec.get("volumes", []):
+        mounted = [volume["secret"]] if "secret" in volume else []
+        mounted += [
+            source["secret"]
+            for source in volume.get("projected", {}).get("sources", [])
+            if "secret" in source
+        ]
+        for secret in mounted:
+            items = secret.get("items")
+            yield (
+                secret.get("secretName") or secret["name"],
+                {item["key"] for item in items} if items else None,
+            )
+
+
 class ClusterSecretIsolation(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -151,14 +176,10 @@ class ClusterSecretIsolation(unittest.TestCase):
                 else doc["spec"]["template"]["spec"]
             )
             self.assertFalse(spec["automountServiceAccountToken"], name)
-            for container in spec["containers"] + spec.get("initContainers", []):
-                for source in container.get("envFrom", []):
-                    if "secretRef" not in source:
-                        continue
-                    secret = source["secretRef"]["name"]
-                    self.assertNotEqual(secret, "pod-agent-env")
-                    for key in secrets[secret]:
-                        exposure.setdefault(key, set()).add(name)
+            for secret, keys in secret_references(spec):
+                self.assertNotEqual(secret, "pod-agent-env")
+                for key in secrets[secret] if keys is None else keys:
+                    exposure.setdefault(key, set()).add(name)
         self.assertEqual(exposure["MERCURY_API_TOKEN"], {"observe", "cycle"})
         self.assertEqual(
             exposure["DISTROJEFF_ZOHO_IMAP_PASSWORD"], {"email-watch", "cycle"}
@@ -168,6 +189,8 @@ class ClusterSecretIsolation(unittest.TestCase):
         self.assertNotIn("TELEGRAM_BOT_TOKEN", exposure)
         self.assertNotIn("DARKBIT_PRINTIFY_API_TOKEN", exposure)
         self.assertEqual(exposure["DISCORD_OWNER_USER_IDS"], {"discord-bot"})
+        self.assertEqual(exposure["password"], {"antigravity-keyring"})
+        self.assertEqual(exposure["backup-age.key"], {"backup"})
 
     def test_public_product_feed_has_no_credentials_or_database_mount(self) -> None:
         deployment = next(

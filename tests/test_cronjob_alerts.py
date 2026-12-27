@@ -1,12 +1,12 @@
 from __future__ import annotations
 
 import shutil
-import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 
 import yaml
+
+from tests.promtool_helpers import assert_promtool_passes
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -50,48 +50,19 @@ class CronJobAlertTests(unittest.TestCase):
             {"series": f"{metric}{{{label_text}}}", "values": f"{value}+0x120"}
             for metric, value in values.items()
         ]
-        with tempfile.TemporaryDirectory(prefix="cronjob-promtool-") as directory:
-            tmp = Path(directory)
-            (tmp / "rules.yaml").write_text(
-                yaml.safe_dump(
-                    {
-                        "groups": [{"name": "jobs", "rules": [self.rule]}],
-                    }
-                )
-            )
-            expected = (
-                [{"exp_labels": {**labels, "severity": "warning"}}] if alert else []
-            )
-            (tmp / "test.yaml").write_text(
-                yaml.safe_dump(
-                    {
-                        "rule_files": ["rules.yaml"],
-                        "evaluation_interval": "1m",
-                        "tests": [
-                            {
-                                "interval": "1m",
-                                "input_series": series,
-                                "alert_rule_test": [
-                                    {
-                                        "eval_time": eval_time,
-                                        "alertname": "CronJobLastRunFailed",
-                                        "exp_alerts": expected,
-                                    }
-                                ],
-                            }
-                        ],
-                    }
-                )
-            )
-            result = subprocess.run(
-                ["promtool", "test", "rules", str(tmp / "test.yaml")],
-                cwd=tmp,
-                capture_output=True,
-                text=True,
-                timeout=30,
-                check=False,
-            )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        expected = [{"exp_labels": {**labels, "severity": "warning"}}] if alert else []
+        assert_promtool_passes(
+            self,
+            [{"name": "jobs", "rules": [self.rule]}],
+            series,
+            [
+                {
+                    "eval_time": eval_time,
+                    "alertname": "CronJobLastRunFailed",
+                    "exp_alerts": expected,
+                }
+            ],
+        )
 
     def test_never_successful_job_alerts(self) -> None:
         self.check_case()
