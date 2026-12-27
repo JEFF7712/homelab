@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 import tempfile
 import unittest
 from datetime import UTC, datetime
@@ -12,6 +13,7 @@ from scripts.home_assistant.__main__ import (
     cmd_apply,
     cmd_capture,
     cmd_diff,
+    cmd_inventory,
     cmd_plan,
     cmd_verify,
 )
@@ -33,7 +35,7 @@ from scripts.home_assistant.canonical import (
     strip_volatile,
     to_json_compatible,
 )
-from scripts.home_assistant.client import MockHomeAssistantClient
+from scripts.home_assistant.client import HomeAssistantClient, MockHomeAssistantClient
 from scripts.home_assistant.compare import compare_three_way
 from scripts.home_assistant.models import (
     ActionType,
@@ -73,6 +75,8 @@ class TestHomeAssistantReviewFindings(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
+        (self.root / ".gitignore").write_text("*\n", encoding="utf-8")
         (self.root / "home-assistant" / "core").mkdir(parents=True)
         (self.root / "home-assistant" / "automations").mkdir(parents=True)
         (self.root / "home-assistant" / "scripts").mkdir(parents=True)
@@ -745,6 +749,8 @@ class TestHomeAssistantReviewFindings(unittest.TestCase):
         checkout2_dir = tempfile.TemporaryDirectory()
         self.addCleanup(checkout2_dir.cleanup)
         checkout2 = Path(checkout2_dir.name)
+        subprocess.run(["git", "init", "-q"], cwd=checkout2, check=True)
+        (checkout2 / ".gitignore").write_text("*\n", encoding="utf-8")
         (checkout2 / "home-assistant" / "automations").mkdir(parents=True)
 
         doc_base = ResourceDocument(
@@ -1039,6 +1045,104 @@ class TestHomeAssistantReviewFindings(unittest.TestCase):
             )
             code = cmd_verify(DummyArgs(checkpoint=True), self.root)
             self.assertEqual(code, ExitCode.CONFLICT_OR_INVALID.value)
+
+    # ------------------------------------------------------------------
+    # Guards fail closed instead of passing when their check cannot run
+    # ------------------------------------------------------------------
+    def test_git_status_failure_blocks_adopt_and_checkpoint(self) -> None:
+        doc = ResourceDocument(
+            kind="automation",
+            key="a",
+            desired={"id": "a", "alias": "A", "triggers": [], "actions": []},
+        )
+        write_resource_atomic(self.root, doc)
+        self.mock_client.automations["a"] = doc.desired
+        self.mock_client.automations["b"] = {
+            "id": "b",
+            "alias": "B",
+            "triggers": [],
+            "actions": [],
+        }
+        broken = MagicMock(returncode=128, stdout="", stderr="fatal: not a repo")
+        with (
+            patch(
+                "scripts.home_assistant.__main__.get_client",
+                return_value=self.mock_client,
+            ),
+            patch("subprocess.run", return_value=broken),
+        ):
+            self.assertEqual(
+                cmd_adopt(DummyArgs(select=["automation/b"]), self.root),
+                ExitCode.CONFLICT_OR_INVALID.value,
+            )
+            self.assertEqual(
+                cmd_verify(DummyArgs(checkpoint=True), self.root),
+                ExitCode.CONFLICT_OR_INVALID.value,
+            )
+        self.assertFalse(
+            (self.root / "home-assistant" / "automations" / "b.yaml").exists()
+        )
+
+    def test_apply_rejects_select_with_plan_file(self) -> None:
+        plan_file = self.root / "plan.json"
+        plan_file.write_text("{}", encoding="utf-8")
+        code = cmd_apply(
+            DummyArgs(select=["automation/a"], plan_file=str(plan_file)), self.root
+        )
+        self.assertEqual(code, ExitCode.CONFLICT_OR_INVALID.value)
+
+    def test_apply_without_plan_file_runs_the_secret_gate(self) -> None:
+        doc = ResourceDocument(
+            kind="automation",
+            key="leaky",
+            desired={
+                "id": "leaky",
+                "alias": "Leaky",
+                "triggers": [],
+                "actions": [
+                    {
+                        "action": "notify.telegram",
+                        "data": {"password": "super_secret_plaintext_password_123"},
+                    }
+                ],
+            },
+        )
+        write_resource_atomic(self.root, doc)
+        with patch(
+            "scripts.home_assistant.__main__.get_client",
+            return_value=self.mock_client,
+        ):
+            code = cmd_apply(DummyArgs(), self.root)
+        self.assertEqual(code, ExitCode.CONFLICT_OR_INVALID.value)
+        self.assertNotIn("leaky", self.mock_client.automations)
+
+    def test_failed_inventory_probe_keeps_tracked_inventory(self) -> None:
+        inventory = self.root / "home-assistant" / "inventory.yaml"
+        inventory.write_text("tracked: true\n", encoding="utf-8")
+        with (
+            patch(
+                "scripts.home_assistant.__main__.get_client",
+                return_value=self.mock_client,
+            ),
+            patch.object(
+                self.mock_client, "list_areas", side_effect=RuntimeError("boom")
+            ),
+        ):
+            code = cmd_inventory(DummyArgs(), self.root)
+        self.assertEqual(code, ExitCode.UNAVAILABLE.value)
+        self.assertEqual(inventory.read_text(encoding="utf-8"), "tracked: true\n")
+
+    def test_failed_cluster_lock_renewal_is_logged(self) -> None:
+        client = HomeAssistantClient(base_url="http://ha.invalid", token="t")
+        failed = MagicMock(returncode=1, stderr="forbidden")
+        with (
+            patch("subprocess.run", return_value=failed),
+            patch("sys.stderr") as stderr,
+        ):
+            client.renew_cluster_lock("test-instance", "owner", "plan")
+        written = "".join(c.args[0] for c in stderr.write.call_args_list)
+        self.assertIn("Cluster lock renewal failed", written)
+        self.assertIn("forbidden", written)
 
 
 if __name__ == "__main__":

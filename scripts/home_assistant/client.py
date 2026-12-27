@@ -903,7 +903,7 @@ class HomeAssistantClient:
             "data": {"lock.json": payload},
         }
         try:
-            subprocess.run(
+            res = subprocess.run(
                 ["kubectl", "apply", "-f", "-"],
                 input=json.dumps(cm),
                 text=True,
@@ -911,8 +911,17 @@ class HomeAssistantClient:
                 check=False,
                 timeout=10,
             )
-        except Exception:
-            pass
+            failure = ""
+            if res.returncode != 0:
+                failure = res.stderr.strip() or f"kubectl returned {res.returncode}"
+        except Exception as exc:
+            failure = str(exc)
+        if failure:
+            print(
+                f"Cluster lock renewal failed for {cm_name}: {failure}",
+                file=sys.stderr,
+                flush=True,
+            )
 
     def release_cluster_lock(self, instance: str, owner: str, plan_id: str) -> None:
         cm_name = f"home-assistant-lock-{instance}"
