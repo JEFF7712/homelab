@@ -12,13 +12,13 @@
       ],
       "destination_repository": "apps/bus-display",
       "destination_tags": [
-        "0.0.5",
-        "retention-candidate-6da28826b8304ada"
+        "ci-34886-eacbbfcb3bc7",
+        "retention-candidate-adc8dfa0686e7fa6"
       ],
-      "digest": "sha256:6da28826b8304ada63e75d866a233f6aff901cbce21c6c1ab58055865f55948d",
+      "digest": "sha256:adc8dfa0686e7fa640fadf532898c6f01f334fdf9151b5e15356b54641bc84cb",
       "id": "first-party-apps-bus-display-244cb03cb790",
       "kind": "first-party",
-      "media_type": "application/vnd.oci.image.index.v1+json",
+      "media_type": "application/vnd.oci.image.manifest.v1+json",
       "platforms": [
         "linux/amd64",
         "unknown/unknown"
@@ -37,11 +37,11 @@
       },
       "retention_class": "candidate",
       "source": {
-        "digest": "sha256:6da28826b8304ada63e75d866a233f6aff901cbce21c6c1ab58055865f55948d",
-        "reference": "registry.rupan.dev/apps/bus-display:0.0.5@sha256:6da28826b8304ada63e75d866a233f6aff901cbce21c6c1ab58055865f55948d",
+        "digest": "sha256:adc8dfa0686e7fa640fadf532898c6f01f334fdf9151b5e15356b54641bc84cb",
+        "reference": "registry.rupan.dev/apps/bus-display:ci-34886-eacbbfcb3bc7@sha256:adc8dfa0686e7fa640fadf532898c6f01f334fdf9151b5e15356b54641bc84cb",
         "registry": "registry.rupan.dev",
         "repository": "apps/bus-display",
-        "tag": "0.0.5"
+        "tag": "ci-34886-eacbbfcb3bc7"
       }
     },
     {
