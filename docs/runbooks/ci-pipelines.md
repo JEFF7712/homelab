@@ -646,7 +646,8 @@ config no other pipeline uses.
   `LoadCredential` under `DynamicUser`, and the CLI gets it through its
   environment, never through argv. The unit can reach only loopback.
 - **Failures:** the unit never fails (a failed unit blocks NixOS deploys).
-  Watch `homelab_woodpecker_retention_success`,
+  `WoodpeckerRetentionFailed` alerts instead. See
+  `homelab_woodpecker_retention_success`,
   `homelab_woodpecker_retention_last_run_timestamp_seconds` and the
   per-repository `homelab_woodpecker_retention_deleted_pipelines` and
   `homelab_woodpecker_retention_refused_pipelines` on `homelab-04-node`, and

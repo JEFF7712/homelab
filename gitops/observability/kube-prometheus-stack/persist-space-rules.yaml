@@ -56,3 +56,19 @@ spec:
             description: >-
               CI, the agent workspaces, k3s images and the Nix store share it;
               pods are evicted below 15 GiB free.
+
+        - alert: WoodpeckerRetentionFailed
+          expr: |
+            homelab_woodpecker_retention_success{job="homelab-04-node"} == 0
+            or
+            time()
+              - homelab_woodpecker_retention_last_run_timestamp_seconds{job="homelab-04-node"}
+              > 3 * 86400
+          for: 1h
+          labels:
+            severity: warning
+          annotations:
+            summary: Woodpecker pipeline retention on homelab-04 is failing
+            description: >-
+              Old pipelines are not being purged, so the CI database keeps
+              growing on /persist. Read journalctl -u woodpecker-retention.
