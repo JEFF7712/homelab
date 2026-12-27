@@ -211,8 +211,6 @@ class AdoptStepTest(unittest.TestCase):
 class ScheduledRunTest(unittest.TestCase):
     """A CronJob is checked by its next scheduled run, never run off schedule."""
 
-    OLD = "sha256:" + "1" * 64
-    NEW = "sha256:" + "2" * 64
     IMAGE = "registry.rupan.dev/upstream/ghcr.io/example/tool"
     SINCE = 1794300000.0
 
@@ -241,7 +239,7 @@ class ScheduledRunTest(unittest.TestCase):
             "apiVersion: batch/v1\nkind: CronJob\nmetadata:\n  name: sweep\n"
             "  namespace: media\nspec:\n  schedule: '0 * * * *'\n  jobTemplate:\n"
             "    spec:\n      template:\n        spec:\n          containers:\n"
-            f"            - name: sweep\n              image: {self.IMAGE}@{self.NEW}\n"
+            f"            - name: sweep\n              image: {self.IMAGE}@{NEW}\n"
         )
         with tempfile.TemporaryDirectory() as directory:
             root = pathlib.Path(directory)
@@ -257,11 +255,11 @@ class ScheduledRunTest(unittest.TestCase):
         for jobs in (
             [],
             # A run still on the old image (before Flux applied the change).
-            [self.job("a", self.OLD, after, "Complete")],
+            [self.job("a", OLD, after, "Complete")],
             # A run on the new image from before this adopt merged.
-            [self.job("b", self.NEW, self.SINCE - 60, "Complete")],
+            [self.job("b", NEW, self.SINCE - 60, "Complete")],
             # Another CronJob's run.
-            [self.job("c", self.NEW, after, "Complete", owner="other")],
+            [self.job("c", NEW, after, "Complete", owner="other")],
         ):
             with self.subTest(jobs=[job["metadata"]["name"] for job in jobs]):
                 failures, waiting = self.check(jobs)
@@ -276,7 +274,7 @@ class ScheduledRunTest(unittest.TestCase):
             (app / "kustomization.yaml").write_text("namespace: automation\n")
             (app / "cron.yaml").write_text(
                 "kind: CronJob\nmetadata:\n  name: sweep\nspec:\n"
-                f"  image: {self.IMAGE}@{self.NEW}\n"
+                f"  image: {self.IMAGE}@{NEW}\n"
             )
             listing = subprocess.CompletedProcess([], 0, stdout='{"items": []}')
             with patch.object(advance.subprocess, "run", return_value=listing) as run:
@@ -287,24 +285,24 @@ class ScheduledRunTest(unittest.TestCase):
         self.assertIn("automation/cronjob/sweep", waiting[0])
 
     def test_a_running_job_waits(self) -> None:
-        failures, waiting = self.check([self.job("a", self.NEW, self.SINCE + 60)])
+        failures, waiting = self.check([self.job("a", NEW, self.SINCE + 60)])
         self.assertEqual(failures, [])
         self.assertIn("still running", waiting[0])
 
     def test_a_completed_run_verifies_and_a_failed_one_fails(self) -> None:
         after = self.SINCE + 60
         self.assertEqual(
-            self.check([self.job("a", self.NEW, after, "Complete")]), ([], [])
+            self.check([self.job("a", NEW, after, "Complete")]), ([], [])
         )
-        failures, waiting = self.check([self.job("a", self.NEW, after, "Failed")])
+        failures, waiting = self.check([self.job("a", NEW, after, "Failed")])
         self.assertIn("media/cronjob/sweep", failures[0])
         self.assertEqual(waiting, [])
         # A later run that completed outweighs an earlier failure.
         self.assertEqual(
             self.check(
                 [
-                    self.job("a", self.NEW, after, "Failed"),
-                    self.job("b", self.NEW, after + 3600, "Complete"),
+                    self.job("a", NEW, after, "Failed"),
+                    self.job("b", NEW, after + 3600, "Complete"),
                 ]
             ),
             ([], []),

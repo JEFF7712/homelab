@@ -387,6 +387,14 @@ class ManifestUrlTests(unittest.TestCase):
                 core._manifest_url(bad)
 
 
+def _opener_raising(test: unittest.TestCase, error: Exception) -> None:
+    opener = mock.MagicMock()
+    opener.open.side_effect = error
+    patcher = patch.object(core.urllib.request, "build_opener", return_value=opener)
+    patcher.start()
+    test.addCleanup(patcher.stop)
+
+
 class TransientInterstitialTests(unittest.TestCase):
     """A registry Cloudflare is intercepting must not read as drift."""
 
@@ -394,13 +402,8 @@ class TransientInterstitialTests(unittest.TestCase):
         return OciClient(retries=0)
 
     def _http_client(self, error: Exception) -> OciClient:
-        client = OciClient(retries=0)
-        opener = mock.MagicMock()
-        opener.open.side_effect = error
-        patcher = patch.object(core.urllib.request, "build_opener", return_value=opener)
-        patcher.start()
-        self.addCleanup(patcher.stop)
-        return client
+        _opener_raising(self, error)
+        return OciClient(retries=0)
 
     @staticmethod
     def _http_error(
@@ -485,12 +488,7 @@ class TransientInterstitialTests(unittest.TestCase):
         raw = b'{"schemaVersion":2}'
         client = OciClient(retries=0)
         opener = mock.MagicMock()
-        response = mock.MagicMock()
-        response.status = 200
-        response.headers = email.message.Message()
-        response.read.return_value = raw
-        response.__enter__.return_value = response
-        opener.open.return_value = response
+        opener.open.return_value = BearerAndPaginationTests._ok(raw)
         with patch.object(core.urllib.request, "build_opener", return_value=opener):
             self.assertEqual(
                 client.raw_manifest(
@@ -534,11 +532,7 @@ class TransientInterstitialTests(unittest.TestCase):
 
     def _with_response(self, error: urllib.error.HTTPError) -> None:
         """Make the probe see `error` instead of touching the network."""
-        opener = mock.MagicMock()
-        opener.open.side_effect = error
-        patcher = patch.object(core.urllib.request, "build_opener", return_value=opener)
-        patcher.start()
-        self.addCleanup(patcher.stop)
+        _opener_raising(self, error)
 
     def test_auth_challenge_is_not_an_interstitial(self) -> None:
         # The token is built at runtime rather than written as a literal, so the
@@ -1042,14 +1036,6 @@ class TransientInterstitialTests(unittest.TestCase):
 
         reason = notify.reason_for({"errors": ["x" * 5000]})
         self.assertLessEqual(len(reason), notify.MAX_REASON)
-
-
-def _ci_bash_block(script: str) -> str:
-    """The body of a `nix develop ./flake -c bash -e -c '...'` CI step."""
-    match = re.search(r"bash -e -c '(.*)'\s*$", script, re.DOTALL)
-    if match is None:
-        raise AssertionError("no bash -e -c block found in the CI script")
-    return match.group(1)
 
 
 class RegistryCatalogContractTests(unittest.TestCase):
@@ -3731,10 +3717,6 @@ class RegistryReviewRegressionTests(unittest.TestCase):
         self.assertIsNone(fail2["images"][0]["last_successful"])
 
 
-if __name__ == "__main__":
-    unittest.main()
-
-
 class ObservedSnapshotAgeTest(unittest.TestCase):
     def test_age_is_measured_from_the_committed_capture_time(self) -> None:
         from scripts.registry.core import observed_snapshot_age
@@ -3988,3 +3970,7 @@ class PromoteSmokeTests(unittest.TestCase):
             summary = promote_first_party_lock(client, lock)
         self.assertEqual(len(summary["promoted"]), 1)
         self.assertEqual(summary["unverified"][0]["reason"], "too large")
+
+
+if __name__ == "__main__":
+    unittest.main()
