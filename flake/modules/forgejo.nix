@@ -149,7 +149,7 @@ in
         path = "/persist/forgejo/data/forgejo.db";
       };
       stateDir = "/persist/forgejo";
-      repositoryRoot = "/tank/forgejo/repositories";
+      repositoryRoot = "/tank/forgejo-nvme/seed/repositories";
       settings = {
         DEFAULT = {
           APP_NAME = "Homelab Git";
@@ -205,13 +205,26 @@ in
       after = [ "tank-forgejo.mount" ];
       requires = [ "tank-forgejo.mount" ];
       serviceConfig = {
-        ExecStartPre = [
+        TimeoutStartSec = "15min";
+        ReadWritePaths = [
+          "/tank/forgejo"
+          "/tank/forgejo-nvme/seed"
+        ];
+        ExecStartPre = lib.mkBefore [
+          "${
+            pkgs.writeShellApplication {
+              name = "forgejo-cutover";
+              runtimeInputs = [
+                pkgs.coreutils
+                pkgs.rsync
+                pkgs.util-linux
+              ];
+              text = builtins.readFile ../../scripts/nas/forgejo-cutover.sh;
+            }
+          }/bin/forgejo-cutover"
           "+${pkgs.writeShellScript "ensure-forgejo-storage-permissions" ''
             set -eu
             ${pkgs.coreutils}/bin/install -d -m 0750 -o forgejo -g forgejo /tank/forgejo
-            if [ ! -L /tank/forgejo/repositories ]; then
-              ${pkgs.coreutils}/bin/install -d -m 0750 -o forgejo -g forgejo /tank/forgejo/repositories
-            fi
             ${pkgs.coreutils}/bin/install -d -m 0700 -o forgejo -g forgejo /persist/forgejo
             ${pkgs.coreutils}/bin/install -d -m 0700 -o forgejo -g forgejo /persist/forgejo/data
           ''}"

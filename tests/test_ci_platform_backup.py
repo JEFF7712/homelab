@@ -551,6 +551,13 @@ class PlatformRestoreDrillTests(unittest.TestCase):
             self.assertEqual(metrics.stat().st_mode & 0o777, 0o644)
             return error, json.loads(state_file.read_text()), metrics.read_text()
 
+    def test_frozen_hdd_copy_cannot_stand_in_for_mirror(self) -> None:
+        recent = self.snapshot("2026-11-08T09:05:03Z")
+        recent[0]["paths"] = ["/tank/forgejo-nvme/.zfs/snapshot/platform-backup-test"]
+        error, state, _ = self.drill({"nas-01": recent, "homelab-04": recent})
+        self.assertIn("platform-nas-01", str(error))
+        self.assertIn("active homelab.git", state["platform-nas-01"]["result"])
+
     def test_fresh_restorable_snapshots_pass_on_both_hosts(self) -> None:
         recent = self.snapshot("2026-11-08T09:05:03.123456789-06:00")
         error, state, metrics = self.drill({"nas-01": recent, "homelab-04": recent})
