@@ -56,8 +56,10 @@ by removing and re-adding the branch.
 
 ### December 25 capacity recovery
 
-The one-time `media-rebalance-dec25` service moves a fixed batch of single-link
-movies (about 530 GB) from tank to media2 as the media owner. It uses the
+The `media-rebalance-dec25` service finished moving 15 single-link movies
+(532 GB) from tank to media2 on December 25. Keep it manual. Each restart
+rehashes both copies, competing with Forgejo on tank for hours. Use it only
+for recovery while the pinned snapshot exists. It uses the
 `autosnap_2026-12-26` daily snapshot for inventory and recovery. It checks SHA-256 before publishing each
 copy and leaves every hardlinked download in place. Check progress with
 `journalctl -u media-rebalance-dec25`. A conflict stops the service with the

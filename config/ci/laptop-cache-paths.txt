@@ -1,0 +1,11 @@
+/nix/store/adr7l6vazpqqjy2wab0v27pzp17c4sq6-clang-21.1.8-lib
+/nix/store/dlygvz5282knr7zf59s3bwg57ds54fgi-chromium-unwrapped-149.0.7827.114
+/nix/store/v3n6jl0sxn64g97c5kxzriwj4fv6qnjh-openjdk-21.0.12+2
+/nix/store/xpaz3fi6ibqxb9sla4gjlp0c82v566y8-gcc-16.2.0
+/nix/store/5q6bdxkp7lc70gn9mnf4yiybrx8ry5xq-gcc-16.2.0
+/nix/store/qxaq7jz61a6zkr2mq49i0zvqip2m2jj8-gcc-15.2.0
+/nix/store/sca0pf46jmxva40qahkcwys5c1lvk6n2-gcc-15.2.0
+/nix/store/x1c4b2pw7l39fg197fb2svqys8yrdjf7-pyright-internal-1.1.410
+/nix/store/ig5ylfz7qcgpmvzip4pxfkp2pfi76s2j-glibc-locales-2.44-25
+/nix/store/fkz7zn1a0yiryf9kri2yh1s12k1sv557-go-1.26.10
+/nix/store/0h88sx6awx7mbb7aaq8sh42nq31r52sf-compiler-rt-libc-21.1.8

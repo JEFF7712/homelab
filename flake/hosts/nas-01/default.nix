@@ -41,10 +41,9 @@
     group = "media-relocate";
   };
 
-  # One fixed batch. Its recovery snapshot expires under normal Sanoid retention.
+  # Manual recovery only. Each activation otherwise rehashes both 532 GB copies.
   systemd.services.media-rebalance-dec25 = {
     description = "Verify and relocate cold single-link movies to media2";
-    wantedBy = [ "multi-user.target" ];
     requires = [ "media-extra-branches.service" ];
     after = [ "media-extra-branches.service" ];
     unitConfig.ConditionPathIsDirectory = "/mnt/media-tank/.zfs/snapshot/autosnap_2026-12-26_00:00:12_daily/movies";

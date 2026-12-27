@@ -52,15 +52,16 @@ data:
             expr: |
               count_over_time(
                 {component="system-journal", hostname="laptop-nixos", unit="init.scope"}
-                |~ "(restic-backups-homelab|laptop-restore-drill|comin)\\.service: Failed with result"
+                |= "Failed with result"
+                |~ "(restic-backups-homelab|laptop-(restore-drill|smart|health)|comin)\\.service:"
                 [10m]
               ) > 0
             for: 0m
             labels:
               severity: warning
             annotations:
-              summary: "Laptop backup or deploy unit failed"
-              description: "Laptop backup, restore drill or comin failed on {{ $labels.hostname }}; check its journal."
+              summary: "Laptop maintenance unit failed"
+              description: "Check failed backup, telemetry and comin units on {{ $labels.hostname }}."
 
           # Runs on battery or away from the homelab are skipped without a
           # failure, so a condition that never clears would otherwise stay
@@ -175,3 +176,78 @@ data:
             annotations:
               summary: "Interactive root shell spawned via sudo"
               description: "An interactive root shell was spawned via sudo on {{ $labels.hostname }}."
+      - name: laptop-trends
+        rules:
+          - alert: LaptopGenerationRegression
+            expr: |
+              sum by (metric, generation, baseline) (count_over_time(
+                {hostname="laptop-nixos"} |= "laptop_regression "
+                | logfmt | __error__="" [15m])) > 0
+            labels:
+              severity: warning
+            annotations:
+              summary: "Laptop {{ $labels.metric }} regressed on generation {{ $labels.generation }}"
+              description: "Compare with {{ $labels.baseline }} in Laptop health and check workload before rollback."
+          - alert: LaptopBatteryWear
+            expr: |
+              last_over_time({hostname="laptop-nixos"} |= "laptop_sample " |= " health="
+                | logfmt | unwrap health | __error__="" [30m]) by (hostname) < 75
+            labels:
+              severity: warning
+            annotations:
+              summary: "Battery capacity below 75% of design"
+              description: "Check charge_full and charge_full_design before replacing the battery."
+          - alert: LaptopDiskGrowth
+            expr: |
+              last_over_time({hostname="laptop-nixos"} |= "laptop_sample " |= " growth_gib="
+                | logfmt | unwrap growth_gib | __error__="" [30m]) by (hostname) > 40
+            labels:
+              severity: warning
+            annotations:
+              summary: "Laptop disk usage grew over 40 GiB in a day"
+              description: "Check store paths and snapshots in the last day."
+          - alert: LaptopDiskSpace
+            expr: |
+              last_over_time({hostname="laptop-nixos"} |= "laptop_sample " |= " free_gib="
+                | logfmt | unwrap free_gib | __error__="" [30m]) by (hostname) < 20
+            labels:
+              severity: warning
+            annotations:
+              summary: "Laptop has less than 20 GiB available"
+              description: "Inspect large files before the next rebuild."
+          - alert: LaptopRestoreOverdue
+            expr: |
+              last_over_time({hostname="laptop-nixos"} |= "laptop_sample " |= " drill_hours="
+                | logfmt | unwrap drill_hours | __error__="" [30m]) by (hostname) > 336
+            labels:
+              severity: warning
+            annotations:
+              summary: "Last successful restore drill was over two weeks ago"
+              description: "Inspect laptop-restore-drill.service on AC power."
+          - alert: LaptopNvmeWear
+            expr: |
+              last_over_time({hostname="laptop-nixos"} |= "laptop_smart " |= " wear="
+                | logfmt | unwrap wear | __error__="" [30m]) by (hostname) >= 80
+            labels:
+              severity: warning
+            annotations:
+              summary: "NVMe endurance usage reached 80%"
+              description: "Review SMART data and plan replacement."
+          - alert: LaptopNvmeWarning
+            expr: |
+              last_over_time({hostname="laptop-nixos"} |= "laptop_smart " |= " critical="
+                | logfmt | unwrap critical | __error__="" [30m]) by (hostname) > 0
+            labels:
+              severity: warning
+            annotations:
+              summary: "NVMe critical warning"
+              description: "Check drive health and verify an off-host backup immediately."
+          - alert: LaptopNvmeErrors
+            expr: |
+              last_over_time({hostname="laptop-nixos"} |= "laptop_smart " |= " media_errors="
+                | logfmt | unwrap media_errors | __error__="" [30m]) by (hostname) > 0
+            labels:
+              severity: warning
+            annotations:
+              summary: "NVMe reported media errors"
+              description: "Check the NVMe error log and verify the last backup."
