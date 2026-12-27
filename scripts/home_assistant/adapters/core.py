@@ -34,18 +34,22 @@ def iter_custom_sentences(repo_root: Path) -> list[tuple[str, str]]:
     return collected
 
 
-def iter_custom_components(repo_root: Path) -> list[tuple[str, str]]:
-    base = repo_root / CUSTOM_COMPONENTS_DIR
+def _iter_bundle(base: Path, prefix: str) -> list[tuple[str, str]]:
+    """Collect <base>/<dir>/<file> as <prefix>.<dir>.<file>."""
     if not base.is_dir():
         return []
     collected: list[tuple[str, str]] = []
-    for domain_dir in sorted(path for path in base.iterdir() if path.is_dir()):
-        for component_file in sorted(
-            path for path in domain_dir.iterdir() if path.is_file()
+    for bundle_dir in sorted(path for path in base.iterdir() if path.is_dir()):
+        for bundle_file in sorted(
+            path for path in bundle_dir.iterdir() if path.is_file()
         ):
-            key = f"component.{domain_dir.name}.{component_file.name}"
-            collected.append((key, component_file.read_text(encoding="utf-8")))
+            key = f"{prefix}.{bundle_dir.name}.{bundle_file.name}"
+            collected.append((key, bundle_file.read_text(encoding="utf-8")))
     return collected
+
+
+def iter_custom_components(repo_root: Path) -> list[tuple[str, str]]:
+    return _iter_bundle(repo_root / CUSTOM_COMPONENTS_DIR, "component")
 
 
 def iter_www(repo_root: Path) -> list[tuple[str, str]]:
@@ -54,15 +58,7 @@ def iter_www(repo_root: Path) -> list[tuple[str, str]]:
     The init container copies them onto the PVC before HA starts, so every
     file of a bundle (for example the Jarvis face) lands together.
     """
-    base = repo_root / WWW_DIR
-    if not base.is_dir():
-        return []
-    collected: list[tuple[str, str]] = []
-    for www_dir in sorted(path for path in base.iterdir() if path.is_dir()):
-        for www_file in sorted(path for path in www_dir.iterdir() if path.is_file()):
-            key = f"www.{www_dir.name}.{www_file.name}"
-            collected.append((key, www_file.read_text(encoding="utf-8")))
-    return collected
+    return _iter_bundle(repo_root / WWW_DIR, "www")
 
 
 def render_config_configmap(repo_root: Path) -> tuple[str, str]:

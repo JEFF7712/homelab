@@ -83,6 +83,7 @@ class ZotRegistryModuleTests(unittest.TestCase):
                 ;
             }};
             firewall = cfg.networking.firewall.extraInputRules;
+            allowedTCPPorts = cfg.networking.firewall.allowedTCPPorts;
             hosts = cfg.networking.hosts;
             persistence = map (
               directory: directory.directory
@@ -189,7 +190,7 @@ class ZotRegistryModuleTests(unittest.TestCase):
             "100.64.0.0/10",
         ):
             self.assertIn(f"ip saddr {network} tcp dport 443 accept", firewall)
-        self.assertNotIn("networking.firewall.allowedTCPPorts", firewall)
+        self.assertEqual(self.evaluated["allowedTCPPorts"], [])
         self.assertIn("/var/lib/acme", self.evaluated["persistence"])
 
     def test_existing_node_exporter_stack_covers_service_filesystem_and_status(

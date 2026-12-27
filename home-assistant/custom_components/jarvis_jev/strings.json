@@ -9,9 +9,6 @@
         }
       }
     },
-    "error": {
-      "missing_api_key": "TYPESAFE_API_KEY is not configured in the Home Assistant container"
-    },
     "abort": {
       "already_configured": "Jarvis Jev Router is already configured",
       "missing_api_key": "TYPESAFE_API_KEY is not configured in the Home Assistant container"

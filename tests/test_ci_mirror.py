@@ -45,6 +45,15 @@ class MirrorTest(unittest.TestCase):
             ["git", *args], cwd=self.repo, check=True, text=True, capture_output=True
         )
 
+    def assert_mirror_empty(self) -> None:
+        refs = subprocess.run(
+            ["git", "--git-dir", str(self.mirror), "show-ref"],
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        self.assertEqual(refs.returncode, 1)
+
     def run_mirror(self, **overrides: str) -> subprocess.CompletedProcess[str]:
         env = dict(
             os.environ,
@@ -126,13 +135,7 @@ class MirrorTest(unittest.TestCase):
         self.assertIn("superseded", result.stdout)
         self.assertEqual((self.repo / "README.md").read_text(), "Source README\n")
         self.assertEqual(self.git("rev-parse", "HEAD").stdout.strip(), self.sha)
-        refs = subprocess.run(
-            ["git", "--git-dir", str(self.mirror), "show-ref"],
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(refs.returncode, 1)
+        self.assert_mirror_empty()
 
     def test_existing_public_history_is_preserved_by_normal_push(self) -> None:
         first = self.run_mirror()
@@ -238,13 +241,7 @@ class MirrorTest(unittest.TestCase):
         result = self.run_mirror()
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("superseded", result.stdout)
-        refs = subprocess.run(
-            ["git", "--git-dir", str(self.mirror), "show-ref"],
-            text=True,
-            capture_output=True,
-            check=False,
-        )
-        self.assertEqual(refs.returncode, 1)
+        self.assert_mirror_empty()
 
 
 class CacheBuildTest(unittest.TestCase):

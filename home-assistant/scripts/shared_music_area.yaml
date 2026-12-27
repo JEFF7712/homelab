@@ -105,6 +105,17 @@ sequence:
                   entity_id: "{{ config.adaptive }}"
                   lights: "{{ config.lights }}"
                   manual_control: true
+  # Adaptive Lighting drops manual control when a lamp goes off, so a lamp
+  # switched back on mid-session is marked again before it is painted.
+  - if:
+      - condition: template
+        value_template: "{{ step == 'relight' and config.adaptive != '' }}"
+    then:
+      - action: adaptive_lighting.set_manual_control
+        data:
+          entity_id: "{{ config.adaptive }}"
+          lights: "{{ config.lights }}"
+          manual_control: true
   - if:
       - condition: template
         value_template: "{{ step in ['standby', 'off'] }}"

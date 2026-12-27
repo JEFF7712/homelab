@@ -8,6 +8,7 @@ import subprocess
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from contextlib import contextmanager
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -84,6 +85,23 @@ class ProvisionRunner(FakeRunner):
         return super().__call__(command, **kwargs)
 
 
+@contextmanager
+def provisioning_host():
+    identity = SimpleNamespace(pw_uid=os.getuid())
+    group = SimpleNamespace(gr_gid=os.getgid())
+    with (
+        patch("scripts.agent_workspaces.lifecycle.pwd.getpwnam", return_value=identity),
+        patch("scripts.agent_workspaces.lifecycle.grp.getgrnam", return_value=group),
+        patch("scripts.agent_workspaces.lifecycle.validate_provisioning_paths"),
+        patch("scripts.agent_workspaces.lifecycle.os.geteuid", return_value=0),
+        patch(
+            "scripts.agent_workspaces.lifecycle.socket.gethostname",
+            return_value="homelab-01",
+        ),
+    ):
+        yield
+
+
 class WorkspaceLifecycleTests(unittest.TestCase):
     def workspace(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -157,34 +175,7 @@ class WorkspaceLifecycleTests(unittest.TestCase):
     def test_status_rejects_live_domain_configuration_drift(self) -> None:
         workspace = self.workspace()
         with tempfile.TemporaryDirectory() as directory:
-            workspace_dir = pathlib.Path(directory) / "workspace"
-            disk_directory = workspace_dir / "disks"
-            control_directory = workspace_dir / "control"
-            disk_directory.mkdir(parents=True)
-            control_directory.mkdir()
-            workspace.raw["storage"]["system_disk"] = str(
-                disk_directory / "system.qcow2"
-            )
-            workspace.raw["storage"]["data_disk"] = str(disk_directory / "data.qcow2")
-            for path in (
-                workspace.raw["storage"]["system_disk"],
-                workspace.raw["storage"]["data_disk"],
-            ):
-                pathlib.Path(path).touch()
-            expected_xml = render_domain(workspace)
-            domain_path = control_directory / "domain.xml"
-            domain_path.write_text(expected_xml, encoding="utf-8")
-            (control_directory / "provisioning.json").write_text(
-                json.dumps(
-                    {
-                        "domain_uuid": deterministic_uuid(workspace.id),
-                        "manifest_sha256": _manifest_hash(workspace),
-                        "domain_xml_sha256": hashlib.sha256(
-                            expected_xml.encode()
-                        ).hexdigest(),
-                    }
-                )
-            )
+            expected_xml, _ = self.prepare_status_assets(workspace, directory)
             drifted = ET.fromstring(expected_xml)
             source = drifted.find("./devices/interface/source")
             assert source is not None
@@ -259,27 +250,12 @@ class WorkspaceLifecycleTests(unittest.TestCase):
             workspace.raw["storage"]["data_disk"] = str(disk_directory / "seed.iso")
             expected_uuid = deterministic_uuid(workspace.id)
             runner = ProvisionRunner(expected_uuid)
-            identity = SimpleNamespace(pw_uid=os.getuid())
-            group = SimpleNamespace(gr_gid=os.getgid())
 
             def fake_download(_url, _digest, destination):
                 destination.write_bytes(b"verified-image")
 
             with (
-                patch(
-                    "scripts.agent_workspaces.lifecycle.pwd.getpwnam",
-                    return_value=identity,
-                ),
-                patch(
-                    "scripts.agent_workspaces.lifecycle.grp.getgrnam",
-                    return_value=group,
-                ),
-                patch("scripts.agent_workspaces.lifecycle.validate_provisioning_paths"),
-                patch("scripts.agent_workspaces.lifecycle.os.geteuid", return_value=0),
-                patch(
-                    "scripts.agent_workspaces.lifecycle.socket.gethostname",
-                    return_value="homelab-01",
-                ),
+                provisioning_host(),
                 patch(
                     "scripts.agent_workspaces.lifecycle._download_verified",
                     side_effect=fake_download,
@@ -319,23 +295,8 @@ class WorkspaceLifecycleTests(unittest.TestCase):
             system_disk.touch(mode=0o600)
             workspace.raw["storage"]["system_disk"] = str(system_disk)
             workspace.raw["storage"]["data_disk"] = str(disks / "data.qcow2")
-            identity = SimpleNamespace(pw_uid=os.getuid())
-            group = SimpleNamespace(gr_gid=os.getgid())
             with (
-                patch(
-                    "scripts.agent_workspaces.lifecycle.pwd.getpwnam",
-                    return_value=identity,
-                ),
-                patch(
-                    "scripts.agent_workspaces.lifecycle.grp.getgrnam",
-                    return_value=group,
-                ),
-                patch("scripts.agent_workspaces.lifecycle.validate_provisioning_paths"),
-                patch("scripts.agent_workspaces.lifecycle.os.geteuid", return_value=0),
-                patch(
-                    "scripts.agent_workspaces.lifecycle.socket.gethostname",
-                    return_value="homelab-01",
-                ),
+                provisioning_host(),
                 self.assertRaisesRegex(WorkspaceError, "refusing to adopt or replace"),
             ):
                 provision_workspace(
@@ -366,32 +327,11 @@ class WorkspaceLifecycleTests(unittest.TestCase):
     def test_deprovision_preserves_disks_and_receipt(self) -> None:
         workspace = self.workspace()
         with tempfile.TemporaryDirectory() as directory:
-            workspace_dir = pathlib.Path(directory) / "workspace"
-            disk_directory = workspace_dir / "disks"
-            control_directory = workspace_dir / "control"
-            disk_directory.mkdir(parents=True)
-            control_directory.mkdir()
-            for name in ("system.qcow2", "data.qcow2"):
-                (disk_directory / name).touch()
-            workspace.raw["storage"]["system_disk"] = str(
-                disk_directory / "system.qcow2"
+            domain_xml, control_directory = self.prepare_status_assets(
+                workspace, directory
             )
-            workspace.raw["storage"]["data_disk"] = str(disk_directory / "data.qcow2")
+            disk_directory = pathlib.Path(directory) / "workspace" / "disks"
             expected_uuid = deterministic_uuid(workspace.id)
-            domain_xml = render_domain(workspace)
-            domain_path = control_directory / "domain.xml"
-            domain_path.write_text(domain_xml)
-            (control_directory / "provisioning.json").write_text(
-                json.dumps(
-                    {
-                        "domain_uuid": expected_uuid,
-                        "manifest_sha256": _manifest_hash(workspace),
-                        "domain_xml_sha256": hashlib.sha256(
-                            domain_xml.encode()
-                        ).hexdigest(),
-                    }
-                )
-            )
             runner = FakeRunner(expected_uuid, domain_xml)
             result = deprovision_workspace(workspace, authorized=True, runner=runner)
             self.assertEqual(result["status"], "deprovisioned")

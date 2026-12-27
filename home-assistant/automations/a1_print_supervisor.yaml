@@ -147,47 +147,7 @@ actions:
             continue_on_error: true
       - conditions:
           - condition: trigger
-            id: "p25"
-          - condition: state
-            entity_id: sensor.a1_03900d642327265_print_status
-            state: running
-          - condition: template
-            value_template: >-
-              {{ trigger.from_state is not none and trigger.from_state.state
-              not in ('unknown', 'unavailable', 'none', '') }}
-        sequence:
-          - action: notify.send_message
-            target:
-              entity_id: notify.rupan_phone
-            data:
-              title: "A1 Print Progress"
-              message: >-
-                {{ task_name | default('Print', true) }} is
-                at {{ states('sensor.a1_03900d642327265_print_progress') }}%
-                {%- if eta_str %}, ETA {{ eta_str }}{% endif %}.
-      - conditions:
-          - condition: trigger
-            id: "p50"
-          - condition: state
-            entity_id: sensor.a1_03900d642327265_print_status
-            state: running
-          - condition: template
-            value_template: >-
-              {{ trigger.from_state is not none and trigger.from_state.state
-              not in ('unknown', 'unavailable', 'none', '') }}
-        sequence:
-          - action: notify.send_message
-            target:
-              entity_id: notify.rupan_phone
-            data:
-              title: "A1 Print Progress"
-              message: >-
-                {{ task_name | default('Print', true) }} is
-                at {{ states('sensor.a1_03900d642327265_print_progress') }}%
-                {%- if eta_str %}, ETA {{ eta_str }}{% endif %}.
-      - conditions:
-          - condition: trigger
-            id: "p75"
+            id: ["p25", "p50", "p75"]
           - condition: state
             entity_id: sensor.a1_03900d642327265_print_status
             state: running

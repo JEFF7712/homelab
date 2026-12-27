@@ -90,8 +90,6 @@ sequence:
       use_radio_mode: >-
         {% if autoplay is defined %}
           {{ autoplay | bool }}
-        {% elif radio_mode is defined %}
-          {{ radio_mode | bool }}
         {% else %}
           {{ media_content_type in ['music', 'track'] }}
         {% endif %}

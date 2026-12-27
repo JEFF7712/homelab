@@ -75,13 +75,16 @@ class BuildImageTests(unittest.TestCase):
 
 
 class ConfigTests(unittest.TestCase):
-    def test_matches_production_on_what_decides_collection(self) -> None:
-        config = build_config(
+    def setUp(self) -> None:
+        self.config = build_config(
             pathlib.Path("/tmp/storage"),
             pathlib.Path("/tmp/htpasswd"),
             5000,
             "fixture",
         )
+
+    def test_matches_production_on_what_decides_collection(self) -> None:
+        config = self.config
         self.assertEqual(config["distSpecVersion"], "1.1.1")
         self.assertTrue(config["storage"]["gc"])
         self.assertTrue(config["storage"]["dedupe"])
@@ -90,24 +93,14 @@ class ConfigTests(unittest.TestCase):
         self.assertEqual(config["storage"]["retention"], UPSTREAM_RETENTION)
 
     def test_collection_interval_is_shortened_for_the_test(self) -> None:
-        config = build_config(
-            pathlib.Path("/tmp/storage"),
-            pathlib.Path("/tmp/htpasswd"),
-            5000,
-            "fixture",
-        )
+        config = self.config
         # Production runs 24h; the fixture cannot wait that long.
         self.assertNotEqual(config["storage"]["gcInterval"], "24h")
 
     def test_the_fixture_user_can_delete_tags(self) -> None:
         # Without the delete action the tag removal 403s and nothing is ever
         # collectable, which silently turns every check into a pass.
-        config = build_config(
-            pathlib.Path("/tmp/storage"),
-            pathlib.Path("/tmp/htpasswd"),
-            5000,
-            "fixture",
-        )
+        config = self.config
         policy = config["http"]["accessControl"]["repositories"]["**"]["policies"][0]
         self.assertIn("delete", policy["actions"])
         self.assertEqual(policy["users"], ["fixture"])

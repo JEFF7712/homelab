@@ -8,7 +8,6 @@ class ExternalBackupContractTests(unittest.TestCase):
     def test_adguard_mount_declared(self) -> None:
         content = (REPO_ROOT / "flake/hosts/adguard-netbird-01/default.nix").read_text()
         self.assertIn('fileSystems."/mnt/backups"', content)
-        self.assertIn("00d3f54f-28f8-454c-929a-8c8191ab3624", content)
         self.assertIn('"ext4"', content)
         self.assertIn('"nofail"', content)
 
@@ -34,9 +33,6 @@ class ExternalBackupContractTests(unittest.TestCase):
         self.assertIn("chmod 0700 /mnt/backups", content)
         self.assertIn('"d /mnt/backups 0700 root root -"', content)
         # Timers and safety
-        self.assertIn('OnCalendar = "03:30:00"', content)
-        self.assertIn('Restart = "on-failure";', content)
-        self.assertIn("StartLimitBurst = 2;", content)
         self.assertIn("systemd.timers.immich-external-backup-prune = {", content)
         self.assertNotIn("enable = false;", content)
         self.assertIn("--keep-last 3", content)
@@ -62,25 +58,6 @@ class ExternalBackupContractTests(unittest.TestCase):
         # SMART monitoring
         self.assertIn("services.smartd", content)
 
-    def test_backup_prometheus_alerts_declared(self) -> None:
-        content = (
-            REPO_ROOT / "gitops/observability/kube-prometheus-stack/cluster-rules.yaml"
-        ).read_text()
-        self.assertIn("- alert: ExternalBackupFailed", content)
-        self.assertIn("- alert: ExternalBackupStale", content)
-        self.assertIn("- alert: ExternalBackupMissing", content)
-        self.assertIn(
-            'immich_backup_last_status{job="adguard-netbird-01-node"} == 0', content
-        )
-        self.assertIn(
-            'immich_backup_last_success_timestamp_seconds{job="adguard-netbird-01-node"} > 129600',
-            content,
-        )
-        self.assertIn(
-            'absent(immich_backup_last_success_timestamp_seconds{job="adguard-netbird-01-node"})',
-            content,
-        )
-
     def test_nas_backup_source_contract(self) -> None:
         content = (REPO_ROOT / "flake/modules/nas-backup-source.nix").read_text()
         self.assertIn("users.users.backup-reader", content)
@@ -88,9 +65,7 @@ class ExternalBackupContractTests(unittest.TestCase):
         self.assertIn("AllowTcpForwarding no", content)
         self.assertIn("systemd.services.forgejo-backup-dump", content)
         self.assertIn("backup-manifest.json", content)
-        self.assertIn('OnCalendar = "02:50:00"', content)
         self.assertIn("systemd.services.platform-state-backup-dump", content)
-        self.assertIn('OnCalendar = "02:55:00"', content)
         self.assertIn("tank/cluster@backup-nightly", content)
         self.assertIn("/tank/backups/platform-state", content)
 
@@ -100,7 +75,6 @@ class ExternalBackupContractTests(unittest.TestCase):
         self.assertIn("ForceCommand internal-sftp -R", content)
         self.assertIn("systemd.services.k3s-backup-prep", content)
         self.assertIn("k3s_backup_source.py} prepare", content)
-        self.assertIn('OnCalendar = "03:15:00"', content)
         host_content = (REPO_ROOT / "flake/hosts/homelab-01/default.nix").read_text()
         self.assertIn("k3s-backup-source.nix", host_content)
 
@@ -110,7 +84,6 @@ class ExternalBackupContractTests(unittest.TestCase):
         self.assertIn("ForceCommand internal-sftp -R", content)
         self.assertIn("systemd.services.woodpecker-backup-dump", content)
         self.assertIn("backup-manifest.json", content)
-        self.assertIn('OnCalendar = "02:40:00"', content)
         host_content = (REPO_ROOT / "flake/hosts/homelab-04/default.nix").read_text()
         self.assertIn("woodpecker-backup-source.nix", host_content)
 

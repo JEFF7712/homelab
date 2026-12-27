@@ -1,7 +1,6 @@
 :root {
   --primary-color: #00f0ff;
   --primary-glow: rgba(0, 240, 255, 0.45);
-  --primary-ambient: rgba(0, 240, 255, 0.1);
   --eye-bg: #00f0ff;
 }
 
@@ -131,7 +130,6 @@ html, body {
 #app.state-idle {
   --primary-color: #00f0ff;
   --primary-glow: rgba(0, 240, 255, 0.45);
-  --primary-ambient: rgba(0, 240, 255, 0.1);
   --eye-bg: #00f0ff;
 }
 
@@ -139,7 +137,6 @@ html, body {
 #app.state-listening {
   --primary-color: #00f0ff;
   --primary-glow: rgba(0, 240, 255, 0.65);
-  --primary-ambient: rgba(0, 240, 255, 0.18);
   --eye-bg: #38bdf8;
 }
 
@@ -147,7 +144,6 @@ html, body {
 #app.state-processing {
   --primary-color: #00f0ff;
   --primary-glow: rgba(0, 240, 255, 0.45);
-  --primary-ambient: rgba(0, 240, 255, 0.1);
   --eye-bg: #00f0ff;
 }
 
@@ -155,7 +151,6 @@ html, body {
 #app.state-responding {
   --primary-color: #00f0ff;
   --primary-glow: rgba(0, 240, 255, 0.5);
-  --primary-ambient: rgba(0, 240, 255, 0.12);
   --eye-bg: #00f0ff;
 }
 
@@ -163,7 +158,6 @@ html, body {
 #app.state-music {
   --primary-color: #00f0ff;
   --primary-glow: rgba(0, 240, 255, 0.45);
-  --primary-ambient: rgba(0, 240, 255, 0.1);
   --eye-bg: #00f0ff;
 }
 
@@ -171,7 +165,6 @@ html, body {
 #app.state-muted {
   --primary-color: #64748b;
   --primary-glow: rgba(100, 116, 139, 0.35);
-  --primary-ambient: rgba(100, 116, 139, 0.05);
   --eye-bg: #475569;
 }
 

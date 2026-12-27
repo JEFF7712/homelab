@@ -206,19 +206,17 @@ class PatchedNetwork(unittest.TestCase):
 
 
 class MirrorTests(PatchedNetwork):
+    def check_mirror(self, settings=None, repo="JEFF7712/alpha", mode="push"):
+        settings = settings or self.settings
+        return rm.check_mirror(
+            rm.Client(settings), settings, repo, repo, "main", mode, self.now
+        )
+
     def test_identical_heads_is_healthy(self):
         self.now = time.time()
         self.net.add(*forgejo_branch("JEFF7712/alpha", "aaa", self.now - 60))
         self.net.add(*github_branch("JEFF7712/alpha", "aaa"))
-        result = rm.check_mirror(
-            rm.Client(self.settings),
-            self.settings,
-            "JEFF7712/alpha",
-            "JEFF7712/alpha",
-            "main",
-            "push",
-            self.now,
-        )
+        result = self.check_mirror()
         self.assertEqual(result.state, rm.MIRROR_HEALTHY)
         self.assertTrue(result.healthy)
         self.assertAlmostEqual(result.lag_seconds, 60, delta=2)
@@ -228,15 +226,7 @@ class MirrorTests(PatchedNetwork):
         self.net.add(*forgejo_branch("JEFF7712/alpha", "aaa", self.now - 300))
         self.net.add(*github_branch("JEFF7712/alpha", "bbb"))
         self.net.add(*github_compare("JEFF7712/alpha", "ahead"))
-        result = rm.check_mirror(
-            rm.Client(self.settings),
-            self.settings,
-            "JEFF7712/alpha",
-            "JEFF7712/alpha",
-            "main",
-            "push",
-            self.now,
-        )
+        result = self.check_mirror()
         self.assertEqual(result.state, rm.MIRROR_HEALTHY)
         self.assertAlmostEqual(result.lag_seconds, 300, delta=2)
 
@@ -245,15 +235,7 @@ class MirrorTests(PatchedNetwork):
         self.net.add(*forgejo_branch("JEFF7712/alpha", "aaa", self.now - 7200))
         self.net.add(*github_branch("JEFF7712/alpha", "bbb"))
         self.net.add(*github_compare("JEFF7712/alpha", "ahead"))
-        result = rm.check_mirror(
-            rm.Client(settings),
-            settings,
-            "JEFF7712/alpha",
-            "JEFF7712/alpha",
-            "main",
-            "push",
-            self.now,
-        )
+        result = self.check_mirror(settings=settings)
         self.assertEqual(result.state, rm.MIRROR_LAGGING)
         self.assertFalse(result.healthy)
 
@@ -261,15 +243,7 @@ class MirrorTests(PatchedNetwork):
         self.net.add(*forgejo_branch("JEFF7712/alpha", "aaa", self.now - 10))
         self.net.add(*github_branch("JEFF7712/alpha", "bbb"))
         self.net.add(*github_compare("JEFF7712/alpha", "diverged"))
-        result = rm.check_mirror(
-            rm.Client(self.settings),
-            self.settings,
-            "JEFF7712/alpha",
-            "JEFF7712/alpha",
-            "main",
-            "push",
-            self.now,
-        )
+        result = self.check_mirror()
         self.assertEqual(result.state, rm.MIRROR_DIVERGENT)
         self.assertTrue(result.divergent)
         self.assertFalse(result.healthy)
@@ -278,15 +252,7 @@ class MirrorTests(PatchedNetwork):
         self.net.add(*forgejo_branch("JEFF7712/alpha", "aaa", self.now - 10))
         self.net.add(*github_branch("JEFF7712/alpha", "bbb"))
         self.net.add(*github_compare("JEFF7712/alpha", "behind"))
-        result = rm.check_mirror(
-            rm.Client(self.settings),
-            self.settings,
-            "JEFF7712/alpha",
-            "JEFF7712/alpha",
-            "main",
-            "push",
-            self.now,
-        )
+        result = self.check_mirror()
         self.assertEqual(result.state, rm.MIRROR_DIVERGENT)
 
     def test_mismatched_tag_is_reported(self):
@@ -294,15 +260,7 @@ class MirrorTests(PatchedNetwork):
         self.net.add(*github_branch("JEFF7712/alpha", "aaa"))
         self.net.add(*forgejo_tags("JEFF7712/alpha", {"v1.0.0": "tag1"}))
         self.net.add(*github_tags("JEFF7712/alpha", {"v1.0.0": "tag2"}))
-        result = rm.check_mirror(
-            rm.Client(self.settings),
-            self.settings,
-            "JEFF7712/alpha",
-            "JEFF7712/alpha",
-            "main",
-            "push",
-            self.now,
-        )
+        result = self.check_mirror()
         self.assertEqual(result.state, rm.MIRROR_MISMATCH)
         self.assertEqual(result.mismatched_refs, 1)
 
@@ -312,15 +270,7 @@ class MirrorTests(PatchedNetwork):
             lambda u: is_github(u) and "/repos/JEFF7712/alpha/branches/" in u,
             text(404, "{}"),
         )
-        result = rm.check_mirror(
-            rm.Client(self.settings),
-            self.settings,
-            "JEFF7712/alpha",
-            "JEFF7712/alpha",
-            "main",
-            "push",
-            self.now,
-        )
+        result = self.check_mirror()
         self.assertEqual(result.state, rm.MIRROR_MISMATCH)
         self.assertEqual(result.mismatched_refs, 1)
 
@@ -334,15 +284,7 @@ class MirrorTests(PatchedNetwork):
                 error="remote rejected",
             )
         )
-        result = rm.check_mirror(
-            rm.Client(self.settings),
-            self.settings,
-            "JEFF7712/alpha",
-            "JEFF7712/alpha",
-            "main",
-            "push",
-            self.now,
-        )
+        result = self.check_mirror()
         self.assertEqual(result.state, rm.MIRROR_FAULT)
         self.assertEqual(result.push_error, "remote rejected")
         self.assertFalse(result.divergent)
@@ -353,15 +295,7 @@ class MirrorTests(PatchedNetwork):
         self.net.add(
             lambda u: is_forgejo(u) and "/push_mirrors" in u, text(403, "forbidden")
         )
-        result = rm.check_mirror(
-            rm.Client(self.settings),
-            self.settings,
-            "JEFF7712/alpha",
-            "JEFF7712/alpha",
-            "main",
-            "push",
-            self.now,
-        )
+        result = self.check_mirror()
         self.assertEqual(result.state, rm.MIRROR_ERROR)
         self.assertEqual(result.error_kind, "auth")
         self.assertEqual(result.last_verified, 0.0)
@@ -370,15 +304,7 @@ class MirrorTests(PatchedNetwork):
         self.net.add(*forgejo_branch("JEFF7712/alpha", "aaa", self.now - 10))
         self.net.add(*github_branch("JEFF7712/alpha", "aaa"))
         self.net.add(lambda u: is_forgejo(u) and "/push_mirrors" in u, text(404, "{}"))
-        result = rm.check_mirror(
-            rm.Client(self.settings),
-            self.settings,
-            "JEFF7712/alpha",
-            "JEFF7712/alpha",
-            "main",
-            "push",
-            self.now,
-        )
+        result = self.check_mirror()
         self.assertEqual(result.state, rm.MIRROR_HEALTHY)
 
     def test_missing_github_commit_is_lag_not_error(self):
@@ -389,15 +315,7 @@ class MirrorTests(PatchedNetwork):
             lambda u: is_github(u) and "/repos/JEFF7712/alpha/compare/" in u,
             text(404, "{}"),
         )
-        result = rm.check_mirror(
-            rm.Client(settings),
-            settings,
-            "JEFF7712/alpha",
-            "JEFF7712/alpha",
-            "main",
-            "push",
-            self.now,
-        )
+        result = self.check_mirror(settings=settings)
         self.assertEqual(result.state, rm.MIRROR_LAGGING)
         self.assertTrue(result.last_verified > 0)
 
@@ -408,15 +326,7 @@ class MirrorTests(PatchedNetwork):
             lambda u: is_github(u) and "/repos/JEFF7712/alpha/compare/" in u,
             text(404, "{}"),
         )
-        result = rm.check_mirror(
-            rm.Client(self.settings),
-            self.settings,
-            "JEFF7712/alpha",
-            "JEFF7712/alpha",
-            "main",
-            "push",
-            self.now,
-        )
+        result = self.check_mirror()
         self.assertEqual(result.state, rm.MIRROR_HEALTHY)
 
     def test_append_mode_github_descendant_is_healthy(self):
@@ -425,15 +335,7 @@ class MirrorTests(PatchedNetwork):
         self.net.add(*forgejo_branch("JEFF7712/homelab", "aaa", self.now - 30))
         self.net.add(*github_branch("JEFF7712/homelab", "bbb"))
         self.net.add(*github_compare("JEFF7712/homelab", "behind"))
-        result = rm.check_mirror(
-            rm.Client(self.settings),
-            self.settings,
-            "JEFF7712/homelab",
-            "JEFF7712/homelab",
-            "main",
-            "append",
-            self.now,
-        )
+        result = self.check_mirror(repo="JEFF7712/homelab", mode="append")
         self.assertEqual(result.state, rm.MIRROR_HEALTHY)
 
     def test_append_mode_github_behind_is_lagging(self):
@@ -441,14 +343,8 @@ class MirrorTests(PatchedNetwork):
         self.net.add(*forgejo_branch("JEFF7712/homelab", "aaa", self.now - 7200))
         self.net.add(*github_branch("JEFF7712/homelab", "bbb"))
         self.net.add(*github_compare("JEFF7712/homelab", "ahead"))
-        result = rm.check_mirror(
-            rm.Client(settings),
-            settings,
-            "JEFF7712/homelab",
-            "JEFF7712/homelab",
-            "main",
-            "append",
-            self.now,
+        result = self.check_mirror(
+            settings=settings, repo="JEFF7712/homelab", mode="append"
         )
         self.assertEqual(result.state, rm.MIRROR_LAGGING)
         self.assertNotEqual(result.state, rm.MIRROR_DIVERGENT)
@@ -456,30 +352,14 @@ class MirrorTests(PatchedNetwork):
     def test_append_mode_identical_is_healthy(self):
         self.net.add(*forgejo_branch("JEFF7712/homelab", "aaa", self.now - 30))
         self.net.add(*github_branch("JEFF7712/homelab", "aaa"))
-        result = rm.check_mirror(
-            rm.Client(self.settings),
-            self.settings,
-            "JEFF7712/homelab",
-            "JEFF7712/homelab",
-            "main",
-            "append",
-            self.now,
-        )
+        result = self.check_mirror(repo="JEFF7712/homelab", mode="append")
         self.assertEqual(result.state, rm.MIRROR_HEALTHY)
 
     def test_append_mode_diverged_is_reported(self):
         self.net.add(*forgejo_branch("JEFF7712/homelab", "aaa", self.now - 30))
         self.net.add(*github_branch("JEFF7712/homelab", "bbb"))
         self.net.add(*github_compare("JEFF7712/homelab", "diverged"))
-        result = rm.check_mirror(
-            rm.Client(self.settings),
-            self.settings,
-            "JEFF7712/homelab",
-            "JEFF7712/homelab",
-            "main",
-            "append",
-            self.now,
-        )
+        result = self.check_mirror(repo="JEFF7712/homelab", mode="append")
         self.assertEqual(result.state, rm.MIRROR_DIVERGENT)
 
     def test_unreachable_forgejo_marks_error_not_unhealthy_mirror(self):
@@ -487,15 +367,7 @@ class MirrorTests(PatchedNetwork):
             lambda u: is_forgejo(u) and "/branches/" in u,
             FetchError("network", "connection refused"),
         )
-        result = rm.check_mirror(
-            rm.Client(self.settings),
-            self.settings,
-            "JEFF7712/alpha",
-            "JEFF7712/alpha",
-            "main",
-            "push",
-            self.now,
-        )
+        result = self.check_mirror()
         self.assertEqual(result.state, rm.MIRROR_ERROR)
         self.assertEqual(result.last_verified, 0.0)
 

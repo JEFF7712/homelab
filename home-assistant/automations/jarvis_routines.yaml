@@ -45,7 +45,7 @@ actions:
   - choose:
       - conditions:
           - condition: template
-            value_template: "{{ trigger.id == 'goodnight' }}"
+            value_template: "{{ trigger.id in ['goodnight', 'leaving'] }}"
         sequence:
           - action: light.turn_off
             target:
@@ -54,19 +54,7 @@ actions:
             target:
               entity_id: media_player.homelab_05_speaker
             continue_on_error: true
-          - set_conversation_response: "Goodnight."
-      - conditions:
-          - condition: template
-            value_template: "{{ trigger.id == 'leaving' }}"
-        sequence:
-          - action: light.turn_off
-            target:
-              entity_id: light.downstairs_lights
-          - action: media_player.media_pause
-            target:
-              entity_id: media_player.homelab_05_speaker
-            continue_on_error: true
-          - set_conversation_response: "Goodbye."
+          - set_conversation_response: "{{ 'Goodnight.' if trigger.id == 'goodnight' else 'Goodbye.' }}"
       - conditions:
           - condition: template
             value_template: "{{ trigger.id == 'morning' }}"

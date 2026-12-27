@@ -26,8 +26,6 @@ from scripts.ci.scope import determine
 
 ROOT = Path(__file__).resolve().parents[1]
 HEAD = "b" * 40
-TREE = "c" * 40
-PARENT = "d" * 40
 MERGE = "e" * 40
 CATALOG = json.loads((ROOT / "config/ci/operations.json").read_text())
 
@@ -72,14 +70,9 @@ def workflows(result: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
 
 class ConfigurationTest(unittest.TestCase):
-    def setUp(self) -> None:
-        self.catalog = json.loads((ROOT / "config/ci/operations.json").read_text())
-
     def test_main_push_without_a_match_validates(self) -> None:
         step = workflows(
-            configuration(
-                request("refs/heads/main", MERGE), self.catalog, current=MERGE
-            )
+            configuration(request("refs/heads/main", MERGE), CATALOG, current=MERGE)
         )[VALIDATION]["steps"][0]
         self.assertIn(VALIDATION_COMMAND, step["commands"])
 
@@ -203,14 +196,11 @@ class BackstopScopeTest(unittest.TestCase):
 
 
 class IndependentMergeTest(unittest.TestCase):
-    def setUp(self) -> None:
-        self.catalog = json.loads((ROOT / "config/ci/operations.json").read_text())
-
     def test_independent_merge_reuses_the_head_and_backstops_the_tree(self) -> None:
         result = workflows(
             configuration(
                 request("refs/heads/main", MERGE),
-                self.catalog,
+                CATALOG,
                 current=MERGE,
                 changed_files=("docs/a.md",),
                 independent_validation=pipeline(),
@@ -233,7 +223,7 @@ class IndependentMergeTest(unittest.TestCase):
             event="deployment", deploy_to="opnsense-plan", author="rupan"
         )
         return configuration(
-            deployment, self.catalog, parent=parent, current=MERGE, now=10_000
+            deployment, CATALOG, parent=parent, current=MERGE, now=10_000
         )
 
     def parent(self, **overrides: Any) -> dict[str, Any]:

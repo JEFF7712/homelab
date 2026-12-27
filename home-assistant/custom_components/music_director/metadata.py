@@ -32,16 +32,19 @@ GENRE_NOISE = re.compile(r"^(christmas music|holiday|children's music)$")
 
 def normalize(value: str) -> str:
     decomposed = unicodedata.normalize("NFKD", value)
-    ascii_only = decomposed.encode("ascii", "ignore").decode("ascii")
-    return re.sub(r"[^a-z0-9]", "", ascii_only.lower())
+    return "".join(
+        char
+        for char in decomposed.casefold()
+        if char.isalnum() and not unicodedata.combining(char)
+    )
 
 
 def same_track(title: str, artist: str, other_title: str, other_artist: str) -> bool:
     """True when two players report the same song; Spotify Connect titles can
     differ from the account entity only in punctuation and featuring."""
-    if not title or not other_title:
-        return False
     first, second = normalize(title), normalize(other_title)
+    if not first or not second:
+        return False
     if first != second and not (first.startswith(second) or second.startswith(first)):
         return False
     a, b = normalize(artist), normalize(other_artist)

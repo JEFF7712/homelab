@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from collections.abc import Callable
 from typing import Any
 
 from ..canonical import canonical_hash
@@ -8,7 +9,6 @@ from ..models import ActionType, OwnerMode, PlanAction, ResourceDocument
 from .base import BaseAdapter
 
 ALLOWLISTED_AREA_FIELDS = ("area_id", "name", "icon", "floor_id", "aliases")
-ALLOWLISTED_FLOOR_FIELDS = ("floor_id", "name", "level", "icon", "aliases")
 ALLOWLISTED_LABEL_FIELDS = ("label_id", "name", "icon", "color", "description")
 ALLOWLISTED_DEVICE_FIELDS = ("id", "name_by_user", "area_id", "disabled_by")
 ALLOWLISTED_ENTITY_FIELDS = (
@@ -41,9 +41,61 @@ def _writable_update_fields(data: dict[str, Any], id_field: str) -> dict[str, An
     return kwargs
 
 
-class AreaRegistryAdapter(BaseAdapter):
-    kind = "area"
+def _upsert_named(
+    desired: Any,
+    existing: list[dict[str, Any]],
+    id_field: str,
+    update: Callable[..., Any],
+    create: Callable[..., Any],
+) -> None:
+    """Update the desired entries that exist live by id and create the rest."""
+    existing_ids = {item[id_field] for item in existing if id_field in item}
+    for item in desired if isinstance(desired, list) else []:
+        if not isinstance(item, dict):
+            continue
+        item_id = item.get(id_field)
+        if not item_id:
+            continue
+        name = item.get("name", item_id.capitalize())
+        kwargs = {k: v for k, v in item.items() if k not in (id_field, "name")}
+        if item_id in existing_ids:
+            update(item_id, name=name, **kwargs)
+        else:
+            create(name=name, **kwargs)
+
+
+class _CollectionAdapter(BaseAdapter):
+    """A registry exported as one allowlisted, id-sorted collection document."""
+
     owner_mode = OwnerMode.UI_EDITABLE.value
+    allowlist: tuple[str, ...]
+    id_field: str
+
+    def canonicalize(self, doc: ResourceDocument) -> ResourceDocument:
+        desired = doc.desired if isinstance(doc.desired, list) else []
+        clean = [_filter_dict(item, self.allowlist) for item in desired]
+        clean.sort(key=lambda x: str(x.get(self.id_field, "")))
+        return ResourceDocument(
+            schema_version=doc.schema_version,
+            kind=self.kind,
+            key=doc.key,
+            owner_mode=self.owner_mode,
+            desired=clean,
+        )
+
+    def verify(self, client: HomeAssistantClient, doc: ResourceDocument) -> bool:
+        live = self.export_from_live(client)
+        if not live:
+            return False
+        return canonical_hash(live[0].desired) == canonical_hash(
+            self.canonicalize(doc).desired
+        )
+
+
+class AreaRegistryAdapter(_CollectionAdapter):
+    kind = "area"
+    allowlist = ALLOWLISTED_AREA_FIELDS
+    id_field = "area_id"
 
     def export_from_live(self, client: HomeAssistantClient) -> list[ResourceDocument]:
         areas = client.list_areas()
@@ -59,18 +111,6 @@ class AreaRegistryAdapter(BaseAdapter):
                 desired=clean_areas,
             )
         ]
-
-    def canonicalize(self, doc: ResourceDocument) -> ResourceDocument:
-        desired = doc.desired if isinstance(doc.desired, list) else []
-        clean = [_filter_dict(a, ALLOWLISTED_AREA_FIELDS) for a in desired]
-        clean.sort(key=lambda x: str(x.get("area_id", "")))
-        return ResourceDocument(
-            schema_version=doc.schema_version,
-            kind=self.kind,
-            key=doc.key,
-            owner_mode=self.owner_mode,
-            desired=clean,
-        )
 
     def validate(self, doc: ResourceDocument) -> list[str]:
         errors: list[str] = []
@@ -92,39 +132,22 @@ class AreaRegistryAdapter(BaseAdapter):
 
     def apply(self, client: HomeAssistantClient, action: PlanAction) -> None:
         if action.action in (ActionType.CREATE, ActionType.UPDATE):
-            desired_areas = action.after if isinstance(action.after, list) else []
-            existing_areas = {
-                a["area_id"]: a for a in client.list_areas() if "area_id" in a
-            }
-
-            for area in desired_areas:
-                if not isinstance(area, dict):
-                    continue
-                aid = area.get("area_id")
-                if not aid:
-                    continue
-                name = area.get("name", aid.capitalize())
-                kwargs = {k: v for k, v in area.items() if k not in ("area_id", "name")}
-                if aid in existing_areas:
-                    client.update_area(aid, name=name, **kwargs)
-                else:
-                    client.create_area(name=name, **kwargs)
-
-    def verify(self, client: HomeAssistantClient, doc: ResourceDocument) -> bool:
-        live = self.export_from_live(client)
-        if not live:
-            return False
-        return canonical_hash(live[0].desired) == canonical_hash(
-            self.canonicalize(doc).desired
-        )
+            _upsert_named(
+                action.after,
+                client.list_areas(),
+                "area_id",
+                client.update_area,
+                client.create_area,
+            )
 
     def delete(self, client: HomeAssistantClient, key: str) -> None:
         pass
 
 
-class LabelRegistryAdapter(BaseAdapter):
+class LabelRegistryAdapter(_CollectionAdapter):
     kind = "label"
-    owner_mode = OwnerMode.UI_EDITABLE.value
+    allowlist = ALLOWLISTED_LABEL_FIELDS
+    id_field = "label_id"
 
     def export_from_live(self, client: HomeAssistantClient) -> list[ResourceDocument]:
         labels = client.list_labels()
@@ -140,18 +163,6 @@ class LabelRegistryAdapter(BaseAdapter):
                 desired=clean_labels,
             )
         ]
-
-    def canonicalize(self, doc: ResourceDocument) -> ResourceDocument:
-        desired = doc.desired if isinstance(doc.desired, list) else []
-        clean = [_filter_dict(lbl, ALLOWLISTED_LABEL_FIELDS) for lbl in desired]
-        clean.sort(key=lambda x: str(x.get("label_id", "")))
-        return ResourceDocument(
-            schema_version=doc.schema_version,
-            kind=self.kind,
-            key=doc.key,
-            owner_mode=self.owner_mode,
-            desired=clean,
-        )
 
     def validate(self, doc: ResourceDocument) -> list[str]:
         errors: list[str] = []
@@ -173,43 +184,22 @@ class LabelRegistryAdapter(BaseAdapter):
 
     def apply(self, client: HomeAssistantClient, action: PlanAction) -> None:
         if action.action in (ActionType.CREATE, ActionType.UPDATE):
-            desired_labels = action.after if isinstance(action.after, list) else []
-            existing_labels = {
-                lbl["label_id"]: lbl
-                for lbl in client.list_labels()
-                if "label_id" in lbl
-            }
-
-            for label in desired_labels:
-                if not isinstance(label, dict):
-                    continue
-                lid = label.get("label_id")
-                if not lid:
-                    continue
-                name = label.get("name", lid.capitalize())
-                kwargs = {
-                    k: v for k, v in label.items() if k not in ("label_id", "name")
-                }
-                if lid in existing_labels:
-                    client.update_label(lid, name=name, **kwargs)
-                else:
-                    client.create_label(name=name, **kwargs)
-
-    def verify(self, client: HomeAssistantClient, doc: ResourceDocument) -> bool:
-        live = self.export_from_live(client)
-        if not live:
-            return False
-        return canonical_hash(live[0].desired) == canonical_hash(
-            self.canonicalize(doc).desired
-        )
+            _upsert_named(
+                action.after,
+                client.list_labels(),
+                "label_id",
+                client.update_label,
+                client.create_label,
+            )
 
     def delete(self, client: HomeAssistantClient, key: str) -> None:
         pass
 
 
-class DeviceRegistryAdapter(BaseAdapter):
+class DeviceRegistryAdapter(_CollectionAdapter):
     kind = "device"
-    owner_mode = OwnerMode.UI_EDITABLE.value
+    allowlist = ALLOWLISTED_DEVICE_FIELDS
+    id_field = "id"
 
     def export_from_live(self, client: HomeAssistantClient) -> list[ResourceDocument]:
         devices = client.list_devices()
@@ -228,18 +218,6 @@ class DeviceRegistryAdapter(BaseAdapter):
             )
         ]
 
-    def canonicalize(self, doc: ResourceDocument) -> ResourceDocument:
-        desired = doc.desired if isinstance(doc.desired, list) else []
-        clean = [_filter_dict(d, ALLOWLISTED_DEVICE_FIELDS) for d in desired]
-        clean.sort(key=lambda x: str(x.get("id", "")))
-        return ResourceDocument(
-            schema_version=doc.schema_version,
-            kind=self.kind,
-            key=doc.key,
-            owner_mode=self.owner_mode,
-            desired=clean,
-        )
-
     def validate(self, doc: ResourceDocument) -> list[str]:
         if not isinstance(doc.desired, list):
             return ["Device collection must be a list"]
@@ -254,21 +232,14 @@ class DeviceRegistryAdapter(BaseAdapter):
                         dev["id"], **_writable_update_fields(dev, "id")
                     )
 
-    def verify(self, client: HomeAssistantClient, doc: ResourceDocument) -> bool:
-        live = self.export_from_live(client)
-        if not live:
-            return False
-        return canonical_hash(live[0].desired) == canonical_hash(
-            self.canonicalize(doc).desired
-        )
-
     def delete(self, client: HomeAssistantClient, key: str) -> None:
         pass
 
 
-class EntityRegistryAdapter(BaseAdapter):
+class EntityRegistryAdapter(_CollectionAdapter):
     kind = "entity"
-    owner_mode = OwnerMode.UI_EDITABLE.value
+    allowlist = ALLOWLISTED_ENTITY_FIELDS
+    id_field = "entity_id"
 
     def export_from_live(self, client: HomeAssistantClient) -> list[ResourceDocument]:
         entities = client.list_entities()
@@ -294,18 +265,6 @@ class EntityRegistryAdapter(BaseAdapter):
             )
         ]
 
-    def canonicalize(self, doc: ResourceDocument) -> ResourceDocument:
-        desired = doc.desired if isinstance(doc.desired, list) else []
-        clean = [_filter_dict(e, ALLOWLISTED_ENTITY_FIELDS) for e in desired]
-        clean.sort(key=lambda x: str(x.get("entity_id", "")))
-        return ResourceDocument(
-            schema_version=doc.schema_version,
-            kind=self.kind,
-            key=doc.key,
-            owner_mode=self.owner_mode,
-            desired=clean,
-        )
-
     def validate(self, doc: ResourceDocument) -> list[str]:
         if not isinstance(doc.desired, list):
             return ["Entity collection must be a list"]
@@ -320,14 +279,6 @@ class EntityRegistryAdapter(BaseAdapter):
                         ent["entity_id"],
                         **_writable_update_fields(ent, "entity_id"),
                     )
-
-    def verify(self, client: HomeAssistantClient, doc: ResourceDocument) -> bool:
-        live = self.export_from_live(client)
-        if not live:
-            return False
-        return canonical_hash(live[0].desired) == canonical_hash(
-            self.canonicalize(doc).desired
-        )
 
     def delete(self, client: HomeAssistantClient, key: str) -> None:
         pass
