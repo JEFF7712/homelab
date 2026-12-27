@@ -104,10 +104,10 @@ class Archive:
         self.responses[f"{url}.meta4"] = metalink(filename, body, digest, piece)
         self.bodies[url] = body
         self.served[url] = body if served is None else served
-        return f"{url}.meta4"
+        return url
 
-    def catalog(self, *meta4: str) -> None:
-        self.responses["catalog"] = feed(*meta4)
+    def catalog(self, *hrefs: str) -> None:
+        self.responses["catalog"] = feed(*hrefs)
 
     def fetch(self, url: str) -> bytes:
         self.fetched.append(url)
@@ -145,9 +145,9 @@ class ReleaseSelectionTest(unittest.TestCase):
             book,
             feed(
                 f"{CATALOG_URL}/wikipedia/wikipedia_en_all_maxi_2026-02.zim.meta4",
-                f"{CATALOG_URL}/wikipedia/wikipedia_en_all_maxi_2026-08.zim.meta4",
-                f"{CATALOG_URL}/wikipedia/wikipedia_en_all_nopic_2026-10.zim.meta4",
-                f"{CATALOG_URL}/wikipedia/wikipedia_en_all_maxi_extra_2026-11.zim.meta4",
+                f"{CATALOG_URL}/wikipedia/wikipedia_en_all_maxi_2026-08.zim",
+                f"{CATALOG_URL}/wikipedia/wikipedia_en_all_nopic_2026-10.zim",
+                f"{CATALOG_URL}/wikipedia/wikipedia_en_all_maxi_extra_2026-11.zim",
             ),
         )
         self.assertEqual(release.filename, "wikipedia_en_all_maxi_2026-08.zim")

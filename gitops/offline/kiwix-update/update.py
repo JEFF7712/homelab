@@ -47,7 +47,8 @@ CATALOG = "https://opds.library.kiwix.org/catalog/v2/entries"
 ATOM = "{http://www.w3.org/2005/Atom}"
 METALINK = "{urn:ietf:params:xml:ns:metalink}"
 ZIM_MAGIC = 0x044D495A
-RELEASE = re.compile(r"/(?P<stem>[^/]+)_(?P<date>\d{4}-\d{2})\.zim\.meta4$")
+# The catalog has linked both the archive and its metalink; accept either.
+RELEASE = re.compile(r"/(?P<stem>[^/]+)_(?P<date>\d{4}-\d{2})\.zim(?:\.meta4)?$")
 CHUNK = 1 << 20
 FLUSH_EVERY = 64 << 20
 RETRY_DELAY = 60
@@ -80,15 +81,15 @@ class Book:
 class Release:
     stem: str
     date: str
-    meta4: str
+    url: str
 
     @property
     def filename(self) -> str:
         return f"{self.stem}_{self.date}.zim"
 
     @property
-    def url(self) -> str:
-        return self.meta4.removesuffix(".meta4")
+    def meta4(self) -> str:
+        return f"{self.url}.meta4"
 
 
 @dataclass(frozen=True)
@@ -153,7 +154,11 @@ def latest_release(book: Book, feed: bytes) -> Release:
             continue
         match = RELEASE.search(link.get("href", ""))
         if match and match["stem"] == book.stem:
-            releases.append(Release(book.stem, match["date"], link.attrib["href"]))
+            releases.append(
+                Release(
+                    book.stem, match["date"], link.attrib["href"].removesuffix(".meta4")
+                )
+            )
     if not releases:
         raise UpdateError(f"{book.stem}: not in the Kiwix catalog")
     return max(releases, key=lambda release: release.date)
