@@ -1,6 +1,11 @@
-# RFC-001: Persistent Personal Agent with Pi Worker Fleet
+# RFC-001: Persistent Personal Agent with Pi Worker Fleet (retired)
 
-- **Status:** Draft for repository audit, not authorization to deploy
+> **Retired on 2026-12-27 by operator decision. Do not implement.** Kept as a
+> historical record; it was never deployed. `projectctl`, which this design
+> relies on for provisioning and authorization, was deleted in #3165. Present
+> tense and instructions below describe the October proposal, not current work.
+
+- **Status:** Retired 2026-12-27 (was: draft for repository audit)
 - **Date:** 2026-10-22
 - **Priority:** Audit-first proof of concept
 - **Intended environment:** Existing self-hosted NixOS/Kubernetes homelab with Forgejo, Woodpecker CI, PostgreSQL where available, and the in-progress `projectctl` authorization/execution work.
