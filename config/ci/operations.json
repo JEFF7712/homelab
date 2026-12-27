@@ -1302,11 +1302,6 @@
       "ssh $SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes rupan@10.0.30.11 'sudo cat /etc/rancher/k3s/k3s.yaml' | sed 's/127.0.0.1/10.0.30.11/' > ~/.kube/config",
       "chmod 600 ~/.kube/config",
       "export KUBECONFIG=\"$HOME/.kube/config\"",
-      "export PATH=\"/run/current-system/sw/bin:$PATH\"",
-      "export SSH_OPTS=\"-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes\"",
-      "export KH_OPTS=\"-o UserKnownHostsFile=$HOME/.ssh/known_hosts\"",
-      "export NIX_SSHOPTS=\"$SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes\"",
-      "export KUBECONFIG=\"$HOME/.kube/config\"",
       "just deploy-fleet"
     ],
     "environment": {
@@ -1353,11 +1348,6 @@
       "export NIX_SSHOPTS=\"$SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes\"",
       "ssh $SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes rupan@10.0.30.11 'sudo cat /etc/rancher/k3s/k3s.yaml' | sed 's/127.0.0.1/10.0.30.11/' > ~/.kube/config",
       "chmod 600 ~/.kube/config",
-      "export KUBECONFIG=\"$HOME/.kube/config\"",
-      "export PATH=\"/run/current-system/sw/bin:$PATH\"",
-      "export SSH_OPTS=\"-i $HOME/.ssh/id_ed25519 -o IdentitiesOnly=yes\"",
-      "export KH_OPTS=\"-o UserKnownHostsFile=$HOME/.ssh/known_hosts\"",
-      "export NIX_SSHOPTS=\"$SSH_OPTS $KH_OPTS -o StrictHostKeyChecking=yes\"",
       "export KUBECONFIG=\"$HOME/.kube/config\"",
       "just deploy-fleet --target homelab-01 --target homelab-02 --target homelab-03"
     ],
