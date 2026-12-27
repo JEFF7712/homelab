@@ -169,7 +169,8 @@ pinned:
 
 - `requirements.txt` is `uv pip compile --generate-hashes` output (command
   in `requirements.in`): torch 2.6.0+cu126 from PyTorch's index and NATTEN
-  0.17.5 from `whl.natten.org`, the oldest wheel that index serves. allin1
+  0.17.5 from its GitHub release (`whl.natten.org` stopped belonging to the
+  project by 2026-12-27; never use it again). allin1
   1.1.0 imports `natten1dqkrpb`/`natten1dav` (and the 2D pair), which NATTEN
   renamed to `na1d_qk`/`na1d_av`; `natten_compat.py` restores the old names
   as the same wrappers NATTEN 0.15-0.16 shipped, and `analyzer.py` imports it
