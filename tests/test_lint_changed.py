@@ -28,9 +28,11 @@ class LintChangedTest(unittest.TestCase):
             (self.root / "gitops" / name).write_text("a: 1\n")
         (self.root / ".yamllint.yml").write_text("extends: default\n")
         (self.root / "old.nix").write_text("{ }\n")
+        (self.root / "flake").mkdir()
+        (self.root / "flake/flake.nix").write_text("{ }\n")
         for tool in ("yamllint", "nixfmt"):
             stub = self.root / "bin" / tool
-            stub.write_text(f'#!{shutil.which("bash")}\necho "$@"\n')
+            stub.write_text(f'#!{shutil.which("bash")}\nprintf "%s\\0" "$@"\n')
             stub.chmod(0o755)
         commit(self.root, "main")
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
@@ -41,14 +43,15 @@ class LintChangedTest(unittest.TestCase):
     def lint(self, *arguments: str, **extra: str) -> list[str]:
         env = {k: v for k, v in os.environ.items() if not k.startswith("CI")}
         env.update(extra, PATH=f"{self.root / 'bin'}:{os.environ['PATH']}")
-        return subprocess.run(
+        output = subprocess.run(
             ["bash", "scripts/checks/lint-changed.sh", *arguments],
             cwd=self.root,
             env=env,
             capture_output=True,
             text=True,
             check=True,
-        ).stdout.split()
+        ).stdout
+        return output.split("\0")[:-1]
 
     def change(self) -> None:
         (self.root / "gitops/committed.yaml").write_text("b: 1\n")
@@ -79,6 +82,27 @@ class LintChangedTest(unittest.TestCase):
                 self.assertIn("old.nix", self.lint("nix", **extra))
         self.git("update-ref", "-d", "refs/remotes/origin/main")
         self.assertEqual(self.lint("yaml", "gitops"), ["gitops"])
+
+    def test_paths_are_literal_and_renames_use_the_destination(self) -> None:
+        path = 'gitops/app/new "name"\\with\na tab\t.yaml'
+        self.git("mv", "gitops/old.yaml", path)
+        (self.root / "-flag.nix").write_text("{ }\n")
+        self.assertEqual(self.lint("yaml", "gitops"), [path])
+        self.assertEqual(self.lint("nix"), ["--check", "./-flag.nix"])
+
+    def test_failed_git_listing_cannot_pass_without_linting(self) -> None:
+        git = self.root / "bin/git"
+        git.write_text(f"#!{shutil.which('bash')}\nexit 5\n")
+        git.chmod(0o755)
+        for env in ({}, {"CI": "woodpecker"}):
+            with self.assertRaises(subprocess.CalledProcessError) as error:
+                self.lint("nix", **env)
+            self.assertEqual(error.exception.returncode, 5)
+
+    def test_tool_definition_changes_check_all_files(self) -> None:
+        (self.root / "flake/flake.nix").write_text("{ x = 1; }\n")
+        self.assertEqual(self.lint("yaml", "gitops"), ["gitops"])
+        self.assertIn("old.nix", self.lint("nix"))
 
     def test_a_changed_configuration_checks_everything(self) -> None:
         (self.root / ".yamllint.yml").write_text("extends: relaxed\n")

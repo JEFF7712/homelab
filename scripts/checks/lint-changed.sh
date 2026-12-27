@@ -14,28 +14,31 @@ changed_files() {
   local base
   [[ -z "${CI:-}${CI_PIPELINE_EVENT:-}${CI_PIPELINE_SOURCE:-}" ]] || return 1
   base=$(git merge-base origin/main HEAD 2>/dev/null) || return 1
-  git diff --quiet "$base" -- .yamllint.yml flake/flake.lock scripts/checks/lint-changed.sh || return 1
-  git -c core.quotePath=false diff --name-only --diff-filter=d "$base" -- "$@" &&
-    git -c core.quotePath=false ls-files --others --exclude-standard -- "$@"
+  git diff --quiet "$base" -- .yamllint.yml flake/flake.nix flake/flake.lock scripts/checks/lint-changed.sh || return 1
+  git diff -z --name-only --diff-filter=d "$base" -- "$@" &&
+    git ls-files -z --others --exclude-standard -- "$@"
 }
 
+# A pipe or process substitution would hide Git's exit status. A regular
+# file also preserves NUL delimiters that shell variables cannot hold.
+listed=$(mktemp)
+trap 'rm -f "$listed"' EXIT
 kind=$1
 shift
 case "$kind" in
   yaml)
-    if listed=$(changed_files "${@/%//*.yaml}" "${@/%//*.yml}"); then
-      mapfile -t files < <(printf '%s' "$listed")
+    if changed_files "${@/%//*.yaml}" "${@/%//*.yml}" >"$listed"; then
+      mapfile -d '' -t files <"$listed"
     else
       files=("$@")
     fi
     command=(yamllint)
     ;;
   nix)
-    if listed=$(changed_files '*.nix'); then
-      mapfile -t files < <(printf '%s' "$listed")
-    else
-      mapfile -t files < <(git ls-files -co --exclude-standard '*.nix')
+    if ! changed_files '*.nix' >"$listed"; then
+      git ls-files -z -co --exclude-standard -- '*.nix' >"$listed"
     fi
+    mapfile -d '' -t files <"$listed"
     command=(nixfmt --check)
     ;;
   *)
@@ -43,4 +46,8 @@ case "$kind" in
     exit 64
     ;;
 esac
+# Prefix option-like paths only, keeping yamllint's ignore matches intact.
+for i in "${!files[@]}"; do
+  if [[ ${files[i]} == -* ]]; then files[i]="./${files[i]}"; fi
+done
 if ((${#files[@]})); then "${command[@]}" "${files[@]}"; fi
