@@ -28,3 +28,5 @@ ed06d05a4f2d9725f92552702a56497fcad60361:tofu/cloudflare-access/policies.tf.json
 5bc26b225409ef4046256b93c99c4fb081e287f0:gitops/canvas/app/canvas_semantic.py:generic-api-key:36
 # Test fixture: _fetch_timeline("key", ...) passes the literal string "key".
 10c3b6bce67dc64bc4bdf9513f37387b1c5a27d3:tests/test_music_director_strip.py:generic-api-key:529
+# The token argument is followed by a comparison of the schedule name to "nightly".
+a1794eb909f840b70b12018fb85740d59e4f954e:scripts/ci/nixos_deploy.py:generic-api-key:305
