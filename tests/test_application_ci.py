@@ -315,10 +315,13 @@ class StaticSiteTest(unittest.TestCase):
             "%2e%2e/outside.png",
             "missing.png",
         ):
-            with self.subTest(reference=reference):
-                (self.root / "index.html").write_text(f'<img src="{reference}">')
-                with self.assertRaises(ValueError):
-                    validate(self.root)
+            for tag in (f'<img src="{reference}">', f'<use href="{reference}">'):
+                with self.subTest(tag=tag):
+                    (self.root / "index.html").write_text(tag)
+                    with self.assertRaises(ValueError):
+                        validate(self.root)
+        (self.root / "index.html").write_text('<svg><use href="#icon"/></svg>')
+        validate(self.root)
 
     def test_symlink_assets_and_html_base_are_rejected(self) -> None:
         (self.root / "image.png").write_bytes(b"fixture")
@@ -805,6 +808,12 @@ class NodeReleaseTest(unittest.TestCase):
                     node_release.run_tests(source, test_root, entries, "")
                 with self.assertRaisesRegex(ValueError, "contained relative"):
                     node_release.run_tests(source, test_root, entries, "../x")
+
+    def test_files_manifest_survives_validation_unchanged(self) -> None:
+        from scripts.ci.node_release import check_files_manifest
+
+        files = ["src/", ["dist", "app/dist"]]
+        self.assertEqual(check_files_manifest(json.dumps(files)), files)
 
     def test_build_drops_node_env_so_dev_dependencies_install(self) -> None:
         from scripts.ci.node_release import run_build

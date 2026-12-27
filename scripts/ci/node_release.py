@@ -225,7 +225,8 @@ def check_files_manifest(raw: str) -> list[Any]:
         raise ValueError("Files manifest is not JSON") from error
     if not isinstance(value, list):
         raise ValueError("Files manifest must be a list")
-    return check_pairs(value, "app/")
+    check_pairs(value, "app/")
+    return value
 
 
 def check_outputs_manifest(raw: str) -> list[Any]:

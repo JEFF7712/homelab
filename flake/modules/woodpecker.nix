@@ -183,18 +183,6 @@ in
 
   options.homelab.woodpecker = {
     enable = lib.mkEnableOption "Woodpecker CI with server-owned container execution policy";
-    serverHost = lib.mkOption {
-      type = lib.types.str;
-      default = "http://ci.internal:8000";
-    };
-    forgejoUrl = lib.mkOption {
-      type = lib.types.str;
-      default = "https://git.rupan.dev";
-    };
-    forgejoClientId = lib.mkOption {
-      type = lib.types.str;
-      default = "0b07d9b0-bd0a-4634-a0d3-a47f8c2229fb";
-    };
     authority = lib.mkOption {
       type = lib.types.raw;
       readOnly = true;
@@ -300,10 +288,6 @@ in
       "d /persist/woodpecker 0750 woodpecker woodpecker -"
       "d /persist/woodpecker/server-data 0700 woodpecker woodpecker -"
       "d /persist/woodpecker/manual-backups 0700 root root -"
-      # Manual pre-enroll sqlite copies must not accumulate in /root, which
-      # is tmpfs: 2.6G of them caused the 2026-10-09 homelab-04 DiskPressure
-      # outage. Stage intentional copies under /persist/woodpecker/manual-backups.
-      "r /root/woodpecker.sqlite.before-enroll-*"
       "d /persist/service-release-ci 0700 service-release service-release -"
     ];
     services.woodpecker-server = {
@@ -325,12 +309,12 @@ in
         '';
       });
       environment = {
-        WOODPECKER_HOST = cfg.serverHost;
+        WOODPECKER_HOST = "http://ci.internal:8000";
         WOODPECKER_SERVER_ADDR = ":8000";
         WOODPECKER_GRPC_ADDR = "127.0.0.1:9000";
         WOODPECKER_GITEA = "true";
-        WOODPECKER_GITEA_URL = cfg.forgejoUrl;
-        WOODPECKER_GITEA_CLIENT = cfg.forgejoClientId;
+        WOODPECKER_GITEA_URL = "https://git.rupan.dev";
+        WOODPECKER_GITEA_CLIENT = "0b07d9b0-bd0a-4634-a0d3-a47f8c2229fb";
         WOODPECKER_OPEN = "false";
         WOODPECKER_STATUS_CONTEXT = "ci/woodpecker";
         WOODPECKER_STATUS_CONTEXT_FORMAT = "{{ .context }}/{{ .workflow }}";

@@ -62,8 +62,10 @@ def validate(root: Path) -> None:
             for key in ("src", "poster"):
                 if values.get(key):
                     asset(str(values[key]), self.parent)
-            if tag == "link" and values.get("href"):
-                asset(str(values["href"]), self.parent)
+            if tag in {"link", "image", "use", "feimage"}:
+                for key in ("href", "xlink:href"):
+                    if values.get(key):
+                        asset(str(values[key]), self.parent)
             if tag == "object" and values.get("data"):
                 asset(str(values["data"]), self.parent)
             if values.get("style"):
