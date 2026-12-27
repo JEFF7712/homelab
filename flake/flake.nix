@@ -73,6 +73,7 @@
               system = "x86_64-linux";
               specialArgs = {
                 inherit fleetInventory;
+                laptopNiks3 = niks3.packages.x86_64-linux.niks3;
                 releaseMirrorPackage = forgejo-release-mirror.packages.x86_64-linux.default;
                 ciShellRoots = self.ciShellRoots.x86_64-linux;
               };
@@ -174,6 +175,7 @@
           age
           deadnix
           gitMinimal
+          util-linux
           gitleaks
           # hooks/common.sh treats a missing jq as "cannot read hook input"
           # and answers every hook with a bare {}, so without this the agent
@@ -345,6 +347,7 @@
                 pkgs.bash
                 pkgs.coreutils
                 pkgs.gitMinimal
+                pkgs.util-linux
                 pkgs.gitleaks
                 pkgs.jq
                 pkgs.just
