@@ -43,6 +43,7 @@
         "nixos-deploy retries the open laptop lock update and delivers new main commits."
       ],
       "operations": [
+        "secret-history",
         "registry-gc-fixture",
         "registry-drift-check",
         "cloudflare-access-drift",
