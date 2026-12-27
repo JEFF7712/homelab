@@ -206,7 +206,7 @@ in
       after = [ "tank-forgejo.mount" ];
       requires = [ "tank-forgejo.mount" ];
       unitConfig.ConditionPathIsSymbolicLink = "!/tank/forgejo/repositories";
-      restartIfChanged = false;
+      unitConfig.RequiresMountsFor = "/tank/forgejo-nvme";
       path = with pkgs; [
         coreutils
         gawk
@@ -218,12 +218,6 @@ in
       ];
       serviceConfig = {
         Type = "simple";
-        PrivateMounts = true;
-        PrivateNetwork = true;
-        RuntimeDirectory = [
-          "forgejo-seed"
-          "forgejo-seed-snapshot"
-        ];
         Nice = 15;
         IOSchedulingClass = "idle";
         # Staging is optional: "-" keeps its failure from failing a host switch.
