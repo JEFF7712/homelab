@@ -131,6 +131,25 @@ data:
                 Lidarr logged SQLite corruption or a TaskManager failure, so its
                 scheduled tasks may have stopped; run PRAGMA integrity_check.
 
+          # Navidrome serves normally with a damaged table until a query or
+          # migration reads it; that blocked 0.66.0 on 2026-12-22. Runbook:
+          # beets.md.
+          - alert: NavidromeDatabaseCorrupt
+            expr: |
+              count_over_time(
+                {namespace="media", container=~"navidrome|lookup"}
+                |= "database disk image is malformed"
+                [10m]
+              ) > 0
+            for: 0m
+            labels:
+              severity: critical
+            annotations:
+              summary: "Navidrome database corruption"
+              description: >-
+                {{ $labels.container }} logged SQLite corruption in navidrome.db;
+                run PRAGMA integrity_check on a copy.
+
       - name: host-security-alerts
         # The operator laptop runs sudo interactively all day, so its sudo
         # prompts and root shells are expected rather than suspicious.
