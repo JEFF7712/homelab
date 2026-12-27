@@ -47,6 +47,7 @@ in
       restartIfChanged = false;
       unitConfig.RequiresMountsFor =
         "/persist"
+        + lib.optionalString (config.networking.hostName == "nas-01") " /tank/forgejo-nvme"
         + lib.optionalString (
           cfg.bookshelfConfigPath != ""
           || cfg.homeAssistantConfigPath != ""

@@ -690,14 +690,14 @@ def run_backup(
             suffix = "platform-backup-" + datetime.datetime.now(datetime.UTC).strftime(
                 "%Y%m%dT%H%M%S"
             )
-            # Forgejo and Garage keep metadata on zroot and data on tank.
+            # Capture the repository mirror alongside the Forgejo database.
             # Metadata is captured first so the data snapshot is never older
             # than what the metadata references; datasets sharing a pool
             # are snapshotted atomically.
             tank_datasets = ["tank/forgejo", "tank/s3"]
             if cluster_snapshot:
                 tank_datasets.append("tank/cluster")
-            for pool_datasets in (["zroot/persist"], tank_datasets):
+            for pool_datasets in (["zroot/persist", "zroot/forgejo"], tank_datasets):
                 pool_snapshots = [dataset + "@" + suffix for dataset in pool_datasets]
                 subprocess.run(["zfs", "snapshot", *pool_snapshots], check=True)
                 snapshots.extend(pool_snapshots)
@@ -718,7 +718,7 @@ def run_backup(
             if niks3_src.is_dir():
                 shutil.copytree(niks3_src, stage / "niks3", symlinks=True)
 
-            for dataset in ["tank/forgejo", "tank/s3"]:
+            for dataset in ["tank/forgejo", "tank/forgejo-nvme", "tank/s3"]:
                 datasets.append("/" + dataset + "/.zfs/snapshot/" + suffix)
 
             if bookshelf_relative is not None:
