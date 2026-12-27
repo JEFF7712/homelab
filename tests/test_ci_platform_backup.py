@@ -242,6 +242,10 @@ class PlatformBackupStagingTests(unittest.TestCase):
             self.assertFalse([c for c in commands if c[0] == "systemctl"])
             snapshot_calls = [c for c in commands if c[:2] == ["zfs", "snapshot"]]
             self.assertEqual(len(snapshot_calls), 2)
+            suffix = snapshot_calls[0][2].split("@")[1]
+            self.assertEqual(snapshot_calls[0][3], "zroot/forgejo@" + suffix)
+            upload = next(c for c in commands if c[0] == "restic" and "backup" in c)
+            self.assertIn("/tank/forgejo-nvme/.zfs/snapshot/" + suffix, upload)
             self.assertTrue(snapshot_calls[0][2].startswith("zroot/persist@"))
             self.assertEqual(
                 [name.split("@")[0] for name in snapshot_calls[1][2:]],
