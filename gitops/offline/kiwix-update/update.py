@@ -412,6 +412,18 @@ def link_map(root: Path, target: Path) -> None:
     os.replace(temporary, link)
 
 
+def md5_stream(handle: BinaryIO) -> str:
+    """MD5 of the rest of a file, dropping it from the page cache as it goes."""
+    digest = hashlib.md5(usedforsecurity=False)
+    read = 0
+    while chunk := handle.read(CHUNK):
+        digest.update(chunk)
+        read += len(chunk)
+        if read % FLUSH_EVERY < len(chunk):
+            drop_cache(handle)
+    return digest.hexdigest()
+
+
 def verify_map(path: Path, build: MapBuild) -> None:
     if path.stat().st_size != build.size:
         raise UpdateError(f"{path.name}: size {path.stat().st_size} != {build.size}")
@@ -419,14 +431,8 @@ def verify_map(path: Path, build: MapBuild) -> None:
         if handle.read(len(PMTILES_MAGIC)) != PMTILES_MAGIC:
             raise UpdateError(f"{path.name}: not a PMTiles v3 file")
         handle.seek(0)
-        digest = hashlib.md5(usedforsecurity=False)
-        read = 0
-        while chunk := handle.read(CHUNK):
-            digest.update(chunk)
-            read += len(chunk)
-            if read % FLUSH_EVERY < len(chunk):
-                drop_cache(handle)
-    if digest.hexdigest() != build.md5:
+        digest = md5_stream(handle)
+    if digest != build.md5:
         raise UpdateError(f"{path.name}: MD5 mismatch")
 
 

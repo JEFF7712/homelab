@@ -140,6 +140,24 @@ class RemoteTests(unittest.TestCase):
         self.assertEqual(calls[0][-1], "send-due")
         self.assertEqual(notify.call_count, 2)
 
+    def test_failed_send_does_not_refresh_the_success_heartbeat(self):
+        self.state.mkdir(parents=True)
+        self.master.parent.mkdir(parents=True)
+        self.master.write_bytes(self.book)
+        self.queue.parent.mkdir(parents=True)
+        self.queue.write_text('{"items":[]}')
+        heartbeat = self.state / "last-success"
+        with (
+            patch.object(runner.sys, "argv", ["runner", "send-due"]),
+            patch.object(runner, "snapshot"),
+        ):
+            runner.invoke.return_value = 1
+            self.assertEqual(runner.main(), 1)
+            self.assertFalse(heartbeat.exists())
+            runner.invoke.return_value = 0
+            self.assertEqual(runner.main(), 0)
+            self.assertTrue(heartbeat.exists())
+
     def test_send_loop_disabled_by_zero_interval(self):
         shutdown = Mock()
         with (

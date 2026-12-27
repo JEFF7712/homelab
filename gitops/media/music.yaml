@@ -20,7 +20,7 @@ spec:
         # The lookup ConfigMap has no name hash, so a script change alone
         # would not restart the sidecar; this digest of lookup.py does
         # (tests/test_navidrome_lookup.py keeps it current).
-        homelab.rupan.dev/lookup-script: "f28faee09359d68c"
+        homelab.rupan.dev/lookup-script: "184b9d1008a005dd"
     spec:
       automountServiceAccountToken: false
       securityContext:

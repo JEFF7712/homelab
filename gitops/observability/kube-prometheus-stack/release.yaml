@@ -384,11 +384,11 @@ spec:
               - instance
               - mountpoint
           - source_matchers:
-              - alertname = "ZfsPoolCapacityCritical"
+              - alertname = "ZfsPoolSpaceCritical"
             target_matchers:
-              - alertname = "ZfsPoolCapacityWarning"
+              - alertname = "ZfsPoolSpaceWarning"
             equal:
-              - pool
+              - zpool
           - source_matchers:
               - alertname = "SmartDeviceTemperatureCritical"
             target_matchers:

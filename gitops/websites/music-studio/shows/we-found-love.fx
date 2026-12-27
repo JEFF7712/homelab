@@ -20,8 +20,6 @@ const PINK = [1, 0.015, 0.3];
 const GOLD = [1, 0.36, 0.03];
 const ICE = [0.75, 0.88, 1];
 const slot = () => round((centre("bars").x - x) / 0.26 + 3.5);
-const bx = () => (slot() - 3.5) * 0.26;
-const by = () => y - 1.24;
 const couch = () => on("bars");
 const rails = () => on("windows", "dining");
 const low = () => on("counter");
@@ -176,8 +174,6 @@ clip(352, 384, led(sucked(max(stack(outward(), RED, PINK) + climber() + filling(
 const sideOf = () => mod((on("windows") + couch() * step(slot(), 3.5) > 0 ? 1 : 0) + beatN(), 2);
 const halves = () => (sideOf() > 0.5 ? PINK : [0, 0.22, 1]);
 const club = () => (mod(floor(cb / 4), 2) < 1 ? PINK : BLUE);
-const DEEP = [0, 0.2, 1];
-const against = () => (mod(floor(cb / 4), 2) < 1 ? DEEP : PINK);
 clip(384, 392, led(max(flood(), (rails() + low()) * halves() * 1.3 * pump(0.2) + couch() * halves() * 0.3 * pump(0.2) + riffX(0, 1, halves(), 1.4) + snapBack(0.4))), { name: "Drop two: the room splits and swaps" });
 clip(392, 400, led(room(club(), 1.3 * pump(0.1), 0.1) + hop(1.15) + snapBack()), { name: "Drop two: blocks hop" });
 clip(400, 412, led(room(BLUE, 1.3 * pump(0.1), 0.06) + riffX(0.52, 1, CYAN, 1.3) + crowd(0.46, 1.3) + confetti(0.5) + snapBack()), { name: "Drop two: all of it" });

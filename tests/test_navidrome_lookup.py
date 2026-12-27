@@ -1,6 +1,8 @@
 import hashlib
+import importlib.util
 import json
 import sqlite3
+import sys
 import tempfile
 import threading
 import unittest
@@ -12,16 +14,20 @@ from urllib.parse import urlencode
 
 import yaml
 
-from scripts.navidrome_lookup import (
-    Library,
-    make_handler,
-)
 from tests.gitops_render import config_map
 
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = ROOT / "gitops" / "media" / "music.yaml"
 NETWORK_POLICY = ROOT / "gitops" / "media" / "network-policy.yaml"
-SCRIPT = ROOT / "scripts" / "navidrome_lookup.py"
+SCRIPT = ROOT / "gitops" / "media" / "navidrome-lookup" / "lookup.py"
+
+_spec = importlib.util.spec_from_file_location("navidrome_lookup", SCRIPT)
+assert _spec and _spec.loader
+_module = importlib.util.module_from_spec(_spec)
+sys.modules[_spec.name] = _module
+_spec.loader.exec_module(_module)
+Library = _module.Library
+make_handler = _module.make_handler
 
 
 def genre_tags(*values: str) -> str:
@@ -106,6 +112,19 @@ class TestLibrary(unittest.TestCase):
             server.server_close()
 
 
+class TestScoring(unittest.TestCase):
+    def track(self, title: str) -> object:
+        return _module.Track(title, "YOASOBI", "", 200.0, None, (), ())
+
+    def test_non_latin_titles_are_not_all_the_same_song(self) -> None:
+        idol = self.track("アイドル")
+        self.assertEqual(_module.score(idol, "YOASOBI", "群青", None), 0.0)
+        self.assertGreater(_module.score(idol, "YOASOBI", "アイドル", None), 0.0)
+
+    def test_punctuation_only_title_matches_nothing(self) -> None:
+        self.assertEqual(_module.score(self.track("???"), "YOASOBI", "!!!", None), 0.0)
+
+
 class TestManifest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -128,8 +147,6 @@ class TestManifest(unittest.TestCase):
         )
 
     def test_configmap_matches_script_source(self) -> None:
-        # gitops/media/navidrome-lookup/lookup.py is the copy kustomize can
-        # load; the rendered ConfigMap must equal the tested source.
         rendered = config_map("media", "navidrome-lookup")
         self.assertEqual(rendered["data"]["lookup.py"], SCRIPT.read_text())
 

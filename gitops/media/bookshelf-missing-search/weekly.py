@@ -46,12 +46,7 @@ def api(method: str, path: str, body: dict | None = None) -> Any:
         raise ApiError(f"{method} {path}: {e}") from e
 
 
-def run_command(
-    call: Callable[..., Any],
-    name: str,
-    sleep: Callable[[float], None] = time.sleep,
-    timeout: float = RESCAN_TIMEOUT,
-) -> None:
+def run_command(call: Callable[..., Any], name: str) -> None:
     cmd = call("POST", "/command", {"name": name})
     waited = 0.0
     while True:
@@ -60,9 +55,9 @@ def run_command(
             return
         if status in ("failed", "aborted", "cancelled", "orphaned"):
             raise ApiError(f"{name} ended {status}")
-        if waited >= timeout:
-            raise ApiError(f"{name} still {status} after {timeout:.0f}s")
-        sleep(POLL_SECONDS)
+        if waited >= RESCAN_TIMEOUT:
+            raise ApiError(f"{name} still {status} after {RESCAN_TIMEOUT:.0f}s")
+        time.sleep(POLL_SECONDS)
         waited += POLL_SECONDS
 
 

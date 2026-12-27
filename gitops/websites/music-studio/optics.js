@@ -92,10 +92,9 @@ export function optics(renderer, scene, camera) {
       time: { value: 0 },
       image: { value: beauty.texture },
       halo: { value: up[0].texture },
-      strength: { value: 1 },
       exposure: { value: 1 },
     },
-    `uniform sampler2D image,halo,crevice;uniform vec2 half_;uniform bool detail;uniform float strength,exposure,time;${squash}
+    `uniform sampler2D image,halo,crevice;uniform vec2 half_;uniform bool detail;uniform float exposure,time;${squash}
     // Film-like shoulder. Bright saturated light rolls off per channel, so a
     // tube reads as a hot core inside a pure-coloured glow.
     vec3 curve(vec3 x){return x*(1.+x/30.)/(1.+x);}
@@ -128,7 +127,7 @@ export function optics(renderer, scene, camera) {
         // Lamps and highlights do not darken.
         c*=mix(o/4.,1.,smoothstep(.02,.2,max(c.r,max(c.g,c.b))));
       }
-      c=mix(c,texture(halo,v).rgb*.21,.10*strength);
+      c=mix(c,texture(halo,v).rgb*.21,.10);
       vec2 q=v-.5;
       c*=exposure*(1.-.42*dot(q,q));
       // A show reads as colour first. Lift saturation a little, as phones do.
@@ -139,7 +138,7 @@ export function optics(renderer, scene, camera) {
     }`,
   );
   const size = new T.Vector2();
-  const render = (exposure, strength, high) => {
+  const render = (exposure, high) => {
     renderer.getDrawingBufferSize(size);
     const samples = high ? 4 : 0;
     if (beauty.samples !== samples) {
@@ -177,7 +176,6 @@ export function optics(renderer, scene, camera) {
       paint.paint(grow, up[i]);
       from = up[i];
     }
-    finish.uniforms.strength.value = strength;
     finish.uniforms.exposure.value = exposure;
     paint.paint(finish, null);
   };

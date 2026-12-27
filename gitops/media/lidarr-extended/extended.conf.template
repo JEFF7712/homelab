@@ -46,9 +46,6 @@ preferSpecialEditions="true"
 dlClientSource="both"
 arlToken="__DEEZER_ARL__"
 tidalCountryCode="US"
-# Upstream default canary (166356219) no longer returns audio streams
-# from the Tidal API, which would fail the client self-test and exit
-# the Audio daemon. This album is verified downloadable via tidaler.
 failedDownloadAttemptThreshold="6"
 deezerClientTestDownloadId="197472472"
 # Upstream default canary (166356219) no longer returns audio streams
