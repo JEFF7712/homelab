@@ -30,6 +30,28 @@ class GuardClassificationTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assert_kind(command, "forbidden")
 
+    def test_dev_launcher_preserves_nested_decisions(self) -> None:
+        for launcher in (
+            "scripts/dev",
+            "./scripts/dev",
+            "/tmp/checkout/scripts/dev",
+            "bash scripts/dev",
+        ):
+            for command in (
+                "git status",
+                "git push origin main",
+                "kubectl delete pod example",
+                "sops -d example.json",
+                "bash -c 'kubectl delete pod example'",
+            ):
+                with self.subTest(launcher=launcher, command=command):
+                    wrapped = f"{launcher} {command}"
+                    self.assertEqual(assess(wrapped), assess(command))
+                    self.assertEqual(
+                        assess(f"{AUTHORIZATION_MARKER} {wrapped}"),
+                        assess(f"{AUTHORIZATION_MARKER} {command}"),
+                    )
+
     def test_live_mutations_require_authorization(self) -> None:
         for command in (
             "kubectl -n immich delete pod immich-cluster-2",

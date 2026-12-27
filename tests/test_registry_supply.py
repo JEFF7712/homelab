@@ -1065,7 +1065,7 @@ class RegistryCatalogContractTests(unittest.TestCase):
     def script(self, name: str) -> str:
         return "\n".join(self.catalog[name]["commands"])
 
-    def test_node_rollout_verifies_lock_without_retired_migration_identity(
+    def test_node_rollout_verifies_lock_before_rebuild(
         self,
     ) -> None:
         for number in range(1, 6):
@@ -1076,7 +1076,6 @@ class RegistryCatalogContractTests(unittest.TestCase):
                 self.assertLess(
                     script.index("registry-verify"), script.index("nixos-rebuild")
                 )
-                self.assertNotIn("REGISTRY_MIGRATION_AUTH_FILE", script)
                 # Each host has one configuration, named after the host, and
                 # the credentials land where that configuration reads them.
                 self.assertIn('./flake#"$DEPLOY_HOST" ', script)

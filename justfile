@@ -1,8 +1,8 @@
-# Every recipe line runs in the pinned dev shell. Lines run directly when
+# Every recipe line runs in the pinned dev shell (scripts/dev). Lines run directly when
 # already inside it (direnv, nix develop, CI; any of the repo's shells sets
 # HOMELAB_DEV_SHELL, unlike IN_NIX_SHELL, which an unrelated nix shell also
 # sets), from latency-bounded hooks, or outside a checkout carrying the flake.
-set shell := ["bash", "-c", 'if [[ -n "${HOMELAB_DEV_SHELL:-}" || -n "${AGENT_HOOK_ACTIVE:-}" || ! -f flake/flake.nix ]]; then exec bash -c "$@"; fi; exec nix develop ./flake -c bash -c "$@"', "just-shell"]
+set shell := ["bash", "-c", 'if [[ -n "${HOMELAB_DEV_SHELL:-}" || -n "${AGENT_HOOK_ACTIVE:-}" || ! -f flake/flake.nix ]]; then exec bash -c "$@"; fi; exec scripts/dev bash -c "$@"', "just-shell"]
 
 # Python under the ruff lint and format gates; scripts/checks/python.sh lists
 # the same paths (tests/test_python_gate_paths.py keeps them equal).
@@ -64,8 +64,8 @@ fmt:
 
 fmt-check:
     ruff format --check {{python_paths}}
-    yamllint gitops home-assistant
-    nixfmt --check $(git ls-files -co --exclude-standard '*.nix')
+    bash scripts/checks/lint-changed.sh yaml gitops home-assistant
+    bash scripts/checks/lint-changed.sh nix
     for stack in tofu/*/; do tofu -chdir="$stack" fmt -check; done
 
 check-python:

@@ -2,7 +2,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 for tool in yamllint kubectl kubeconform python shellcheck; do command -v "$tool" >/dev/null || { echo "missing required tool: $tool; run nix develop ./flake" >&2; exit 127; }; done
-if [[ "${CI_LINT_EXTERNAL:-0}" != "1" ]]; then yamllint gitops; fi
+if [[ "${CI_LINT_EXTERNAL:-0}" != "1" ]]; then bash scripts/checks/lint-changed.sh yaml gitops; fi
 # Shell scripts that ConfigMap generators deploy into workloads, linted
 # like the repository's own (scripts/checks/agent-workflows.sh).
 shopt -s globstar nullglob

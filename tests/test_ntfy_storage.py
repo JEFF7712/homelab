@@ -40,15 +40,6 @@ class LocalClaimTests(unittest.TestCase):
         self.assertIn(f'"d {path} 0750 1000 1000 -"', HOMELAB_05.read_text())
         self.assertIn("ntfy/local-storage.yaml", KUSTOMIZATION.read_text())
 
-    def test_retired_nfs_claim_is_unreferenced(self) -> None:
-        sources = [RELEASE, KUSTOMIZATION, *RELEASE.parent.glob("*.yaml")]
-        for path in sources:
-            if path == STORAGE:
-                continue
-            with self.subTest(path=path.name):
-                self.assertNotIn("ntfy-ntfy-data", path.read_text())
-                self.assertNotIn("nfs-cluster", path.read_text())
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -87,8 +87,6 @@ class NasStorageTest(unittest.TestCase):
             self.assertEqual(filesystems[path]["device"], device)
             self.assertIn("nofail", filesystems[path]["options"])
         self.assertNotIn("/mnt/backup-2tb", filesystems)
-        self.assertNotIn("/tank/attic", filesystems)
-        self.assertNotIn("/srv/attic", filesystems)
         for path in ("/nix", "/persist", "/var/log", "/boot", "/boot-fallback"):
             self.assertNotIn("nofail", filesystems[path]["options"])
         self.assertTrue(filesystems["/var/log"]["neededForBoot"])

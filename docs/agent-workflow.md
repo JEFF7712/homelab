@@ -2,10 +2,12 @@
 
 The shared CLI is `python -m scripts.agent`; `just` provides stable recipes. Startup and offline checks do not contact infrastructure or decrypt secrets.
 
+Run `scripts/dev COMMAND [ARGS...]` for the default shell, including from the slim CI and operations shells. Just recipes already inside a repository shell retain that shell. The launcher caches the Nix environment per checkout, evaluator path, platform and shell inputs. A miss prunes idle entries older than 14 days. Active commands hold a shared lock on their profile. Without `flock`, the launcher uses `nix develop` directly.
+
 ## Commands
 
 - `just agent-context [--json] [--task ID]`: bounded startup packet with locally observed hostname, tools and credential-presence hints; see [environment and access](runbooks/agent-environment.md). `AGENT_TASK_ID` is a session-scoped alternative. Without either, active tasks are listed and none is selected.
-- `just agent-run ID CLIENT [-- CLIENT_ARGS...]`: validate an active or blocked task, then launch `codex`, `claude`, `cursor` (the `agent` executable), `opencode`, `antigravity` (the `agy` executable), or `muse` inside the pinned `nix develop ./flake` environment with session-scoped `AGENT_TASK_ID`. Client arguments are forwarded literally and its exit status is preserved. It does not create a shared active-task pointer.
+- `just agent-run ID CLIENT [-- CLIENT_ARGS...]`: validate an active or blocked task, then launch `codex`, `claude`, `cursor` (the `agent` executable), `opencode`, `antigravity` (the `agy` executable), or `muse` inside the pinned dev shell (`scripts/dev`) with session-scoped `AGENT_TASK_ID`. Client arguments are forwarded literally and its exit status is preserved. It does not create a shared active-task pointer.
 - `just agent-verify [--json] [--task ID] [--record] -- COMMAND...`: run the command with unique output/report evidence, verification time, and before/after source fingerprints. Preserve a positive command exit status; return nonzero if a passing command changed source during execution. `--record` appends the verification to the explicitly selected or inherited task using revision conflict detection. Reports survive a checkpoint conflict. Without `--record`, the task is not modified.
 - `just agent-smoke ID CLIENT [--timeout SECONDS]`: explicitly exercise the installed client with one verification command that exits 7. Record actual hook receipts and failure evidence. Codex/OpenCode/Cursor use configured providers; Claude uses a loopback API fixture to exercise its real hook engine without provider inference. Default total client budget is 120 seconds. This is an opt-in integration probe, excluded from startup and routine offline tests.
 - `just doctor [--json]`: local tools (including `tea` for Forgejo work), paths, nested flake, adapter JSON/TOML syntax, and credential references. It never reads credential values. Adapter presence and valid syntax do not prove that a client loaded the hooks.
@@ -58,10 +60,10 @@ To isolate concurrent tasks:
 Forgejo is the primary Git host. A change request carries the standing delivery authorization in [`AGENTS.md`](../AGENTS.md), including publishing and merging through `just ship`. Changes to agent-bounding controls, persistent-data destruction, and host-level exposure retain the exact-change operator approval boundary described there. Agents use the dedicated machine user `homelab-agent`, never a personal account. Before publishing, run the checks below from the pinned dev shell. They are read-only and separate Forgejo API access from Git SSH access:
 
 ```sh
-nix develop ./flake -c tea --version
-nix develop ./flake -c tea login list
-nix develop ./flake -c tea pulls list --repo JEFF7712/homelab --limit 1
-nix develop ./flake -c git ls-remote git-agent:JEFF7712/homelab.git HEAD
+scripts/dev tea --version
+scripts/dev tea login list
+scripts/dev tea pulls list --repo JEFF7712/homelab --limit 1
+scripts/dev git ls-remote git-agent:JEFF7712/homelab.git HEAD
 ```
 
 `tea login list` must show the `homelab-agent` login at `http://git.internal:3000`, and the PR-list command must succeed. `git ls-remote` checks the dedicated machine-user SSH path. A passing API check does not prove that Git can push, and a passing SSH check does not prove that `tea` can create a PR. Never print or copy `~/.config/tea/config.yml`; it contains the token.
@@ -70,7 +72,7 @@ One-time setup (human, Forgejo UI): create `homelab-agent`, add it as collaborat
 
 Troubleshoot by the failing step:
 
-- `tea: command not found`: enter `nix develop ./flake`; `tea` is provided by the pinned dev shell.
+- `tea: command not found`: run it through `scripts/dev`; `tea` is provided by the pinned dev shell.
 - `tea pulls list` cannot authenticate or returns 403: check that `tea login list` has the expected URL and machine user. The human owner must provision or rotate the scoped token using the setup above. Do not ask for or print token contents.
 - `git ls-remote git-agent:JEFF7712/homelab.git HEAD` fails: fix network/DNS or provision the dedicated SSH identity using the setup above. This is independent of `tea` login.
 - Branch push is denied: confirm the `git-agent` alias and machine-user collaborator access, and check that the branch is not protected. Do not fall back to a personal identity.
@@ -104,6 +106,8 @@ Before an authorized apply, confirm the target identity, inspect the plan or ren
 ## Check mapping
 
 `just check-changed` asks CI's own router (`scripts/ci/scope.py`) which lanes a change needs and runs them locally: the checks its paths map to, and the unit tests that read or import a changed file. It differs from CI only to fit the shared agent VM: two test workers, host evaluation without the flake check builds, and a full gate without either (`SKIP_FLAKE_CHECK=1 CI_UNIT_TESTS_EXTERNAL=1`). The local full gate scans commits since the merge base with `origin/main`. Missing bases and changes to Gitleaks configuration select all available history. Run `bash scripts/checks/secrets.sh --full-history` to require complete HEAD history. Shallow CI jobs can miss removed secrets, so the nightly `secret-history` operation fetches and scans the entire history of main. The topology build runs in CI only. Changes to validation machinery, flake inputs, the justfile, or a path no rule maps select the full gate. OpenTofu checks provision missing providers from a plugin cache shared across worktrees. `3d-prints/` is git-ignored local-only content and selects no checks.
+
+Outside CI, `yamllint` and `nixfmt` check only the files that differ from `origin/main` (`scripts/checks/lint-changed.sh`); CI checks every file.
 
 The GitOps gate fails when a custom-resource schema is missing. Required CRD schemas are pinned under `schemas/kubernetes/`, so local and CI validation use the same offline inputs. `just refresh-crd-schemas` snapshots all served cluster schemas into ignored `.agent-cache/schemas/` for review when the pinned set needs updating. `just provision-check-deps` installs the locked OpenTofu provider before the offline gate. GitOps validation skips encrypted SOPS manifests, whose kind is ciphertext until Flux decrypts them, and the vendored CRD definitions themselves. Live probes are reported separately from repository validation.
 

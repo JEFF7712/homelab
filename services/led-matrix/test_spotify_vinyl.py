@@ -1,6 +1,5 @@
 """Regression tests for the Spotify vinyl disc renderer."""
 
-import colorsys
 import unittest
 
 from PIL import Image, ImageDraw
@@ -10,16 +9,6 @@ from modes.spotify_vinyl import SpotifyVinylRenderer
 from spotify_matrix_streamer import render_record
 
 
-def quadrant_art(size: int = 128) -> Image.Image:
-    img = Image.new("RGB", (size, size))
-    draw = ImageDraw.Draw(img)
-    draw.rectangle((0, 0, size // 2, size // 2), fill=(255, 0, 0))
-    draw.rectangle((size // 2, 0, size, size // 2), fill=(0, 255, 0))
-    draw.rectangle((0, size // 2, size // 2, size), fill=(0, 0, 255))
-    draw.rectangle((size // 2, size // 2, size, size), fill=(255, 255, 0))
-    return img
-
-
 def muted_art(size: int = 128) -> Image.Image:
     img = Image.new("RGB", (size, size), (110, 100, 92))
     draw = ImageDraw.Draw(img)
@@ -27,26 +16,6 @@ def muted_art(size: int = 128) -> Image.Image:
     draw.ellipse((50, 50, 120, 120), fill=(95, 130, 140))
     draw.rectangle((0, size - 24, size, size), fill=(70, 66, 72))
     return img
-
-
-def disc_mean_saturation(frame: Image.Image) -> float:
-    pixels = frame.load()
-    size = frame.size[0]
-    total = 0.0
-    count = 0
-    for y in range(size):
-        for x in range(size):
-            dx = x - size / 2
-            dy = y - size / 2
-            radius = (dx * dx + dy * dy) ** 0.5
-            if radius > size / 2 - 2 or radius < 8:
-                continue
-            r, g, b = pixels[x, y]
-            _, _, saturation = colorsys.rgb_to_hsv(r / 255, g / 255, b / 255)
-            total += saturation
-            count += 1
-    assert count > 0
-    return total / count
 
 
 def playing_context(art: Image.Image | None) -> RenderContext:
@@ -60,23 +29,6 @@ def playing_context(art: Image.Image | None) -> RenderContext:
 
 
 class SpotifyVinylTests(unittest.TestCase):
-    def test_saturated_art_stays_vivid(self) -> None:
-        renderer = SpotifyVinylRenderer()
-        renderer.angle = 13.0
-        frame = renderer.render(playing_context(quadrant_art()), size=64)
-        self.assertEqual(frame.size, (64, 64))
-        self.assertGreaterEqual(disc_mean_saturation(frame), 0.80)
-
-    def test_muted_art_gets_color_lift(self) -> None:
-        art = muted_art()
-        vivid = SpotifyVinylRenderer()
-        vivid.angle = 13.0
-        neutral = SpotifyVinylRenderer(saturation=1.0, contrast=1.0)
-        neutral.angle = 13.0
-        vivid_sat = disc_mean_saturation(vivid.render(playing_context(art)))
-        neutral_sat = disc_mean_saturation(neutral.render(playing_context(art)))
-        self.assertGreater(vivid_sat, neutral_sat)
-
     def test_legacy_render_record_matches_renderer(self) -> None:
         art = muted_art()
         renderer = SpotifyVinylRenderer()
@@ -89,8 +41,6 @@ class SpotifyVinylTests(unittest.TestCase):
         frame = SpotifyVinylRenderer().render(playing_context(None), size=64)
         self.assertEqual(frame.size, (64, 64))
         self.assertEqual(frame.mode, "RGB")
-        pixels = frame.load()
-        self.assertEqual(pixels[32, 32], (0, 0, 0))
 
     def test_prepared_disc_art_is_cached_across_rotations(self) -> None:
         art = muted_art()

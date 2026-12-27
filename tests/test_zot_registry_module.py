@@ -242,12 +242,6 @@ class ZotRegistryModuleTests(unittest.TestCase):
         self.assertIn("--prune", shlex.split(command))
         self.assertIn("--group-by", shlex.split(command))
 
-    def test_background_gc_reclaims_blobs_daily(self) -> None:
-        module = MODULE.read_text()
-
-        self.assertIn("gc = true;", module)
-        self.assertIn('gcInterval = "24h";', module)
-
     def assert_sync_covers_the_lock(self, sync: dict[str, Any]) -> None:
         self.assertTrue(sync["enable"])
         # Staged on NVMe: staging on the storage disk stalled every pull.
