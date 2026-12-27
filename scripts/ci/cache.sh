@@ -9,6 +9,11 @@ trap 'rm -rf "$cache_work"' EXIT
 export XDG_CONFIG_HOME="$cache_work/config"
 mkdir -p "$XDG_CONFIG_HOME"
 
+if [[ "$target_set" == homelab && -n "${NIKS3_TOKEN:-}" && -f config/ci/laptop-cache-paths.txt ]]; then
+  timeout -k 30s 15m bash scripts/ci/warm_laptop.sh ||
+    echo "WARNING: laptop dependency cache incomplete" >&2
+fi
+
 serial_targets=()
 if [[ "$target_set" == "homelab" ]]; then
   build_targets=(
