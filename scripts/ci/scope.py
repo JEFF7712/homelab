@@ -493,11 +493,7 @@ def determine(root: Path, env: Mapping[str, str] | None = None) -> Scope:
 
 
 def _determine(root: Path, env: Mapping[str, str]) -> Scope:
-    source = (
-        env.get("CI_PIPELINE_SOURCE")
-        or env.get("CI_PIPELINE_EVENT")
-        or env.get("CI_VALIDATION_EVENT", "")
-    )
+    source = env.get("CI_PIPELINE_SOURCE") or env.get("CI_PIPELINE_EVENT", "")
     if (
         source not in {"push", "merge_request_event", "pull_request"}
         or env.get("CI_COMMIT_TAG")
