@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -155,6 +156,19 @@ def _split_commands(body: str) -> list[str]:
     return [part.strip() for part in parts if part.strip()]
 
 
+def _run_commands(body: str) -> list[str]:
+    """The shell commands of a RUN body, in shell or JSON-array form."""
+    body = re.sub(r"^(\s*--[a-z]+(=\S+)?)+", "", body).strip()
+    if not body.startswith("["):
+        return _split_commands(body)
+    try:
+        argv = [str(part) for part in json.loads(body)]
+    except json.JSONDecodeError:
+        # Docker runs an unparseable array as a shell command.
+        return _split_commands(body)
+    return _split_commands(argv[2] if argv[1:2] == ["-c"] else " ".join(argv))
+
+
 def check_run_lines(text: str) -> None:
     """Reject network/package-manager fetches in RUN instructions.
 
@@ -167,8 +181,7 @@ def check_run_lines(text: str) -> None:
     for line in _join_continuations(text):
         if not line.upper().startswith("RUN"):
             continue
-        body = line[3:]
-        for command in _split_commands(body):
+        for command in _run_commands(line[3:]):
             argv = command.split()
             if not argv:
                 continue
@@ -187,3 +200,25 @@ def check_run_lines(text: str) -> None:
                 raise ValueError(
                     f"RUN must not git clone; retain inputs locally: {line}"
                 )
+
+
+def check_delivery_files(root: Path) -> None:
+    """Reject compose files and GitHub workflows that bypass local delivery."""
+    for name in ("docker-compose.yaml", "docker-compose.yml"):
+        candidate = root / name
+        if candidate.is_file():
+            compose = candidate.read_text(encoding="utf-8")
+            if "type=gha" in compose:
+                raise ValueError(f"{name} must not use external GitHub cache")
+            if re.search(r"ghcr\.io/jeff7712", compose, re.IGNORECASE):
+                raise ValueError(f"{name} must not reference external GHCR images")
+    workflows = root / ".github" / "workflows"
+    for workflow in sorted(workflows.glob("*.yml")) + sorted(workflows.glob("*.yaml")):
+        content = workflow.read_text(encoding="utf-8")
+        if "registry.rupan.dev" in content:
+            raise ValueError(
+                f"{workflow.name} must not publish to the local registry; "
+                "delivery belongs to Woodpecker"
+            )
+        if "type=gha" in content:
+            raise ValueError(f"{workflow.name} must not use external GitHub cache")

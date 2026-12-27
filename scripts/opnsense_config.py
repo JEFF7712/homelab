@@ -80,36 +80,36 @@ def synchronize(rendered: Path, root: Path, *, check: bool) -> list[str]:
     return [str(target.relative_to(root)) for target, _ in pending]
 
 
+def provider_schema(directory: Path) -> Path:
+    """Initialise the provider in `directory` and dump its schema."""
+    subprocess.run(
+        [
+            "tofu",
+            f"-chdir={directory}",
+            "init",
+            "-backend=false",
+            "-lockfile=readonly",
+            "-input=false",
+        ],
+        stdout=subprocess.DEVNULL,
+        check=True,
+    )
+    schema = directory / "schema.json"
+    with schema.open("w") as handle:
+        subprocess.run(
+            ["tofu", f"-chdir={directory}", "providers", "schema", "-json"],
+            stdout=handle,
+            check=True,
+        )
+    return schema
+
+
 def provider_options(root: Path, *, check: bool) -> bool:
     with tempfile.TemporaryDirectory(prefix="opnsense-provider-") as temporary:
         directory = Path(temporary)
         for name in ("providers.tf", "variables.tf", ".terraform.lock.hcl"):
             shutil.copyfile(root / "tofu/opnsense" / name, directory / name)
-        subprocess.run(
-            [
-                "tofu",
-                f"-chdir={directory}",
-                "init",
-                "-backend=false",
-                "-lockfile=readonly",
-                "-input=false",
-            ],
-            stdout=subprocess.DEVNULL,
-            check=True,
-        )
-        schema = directory / "schema.json"
-        with schema.open("w") as handle:
-            subprocess.run(
-                [
-                    "tofu",
-                    f"-chdir={directory}",
-                    "providers",
-                    "schema",
-                    "-json",
-                ],
-                stdout=handle,
-                check=True,
-            )
+        schema = provider_schema(directory)
         result = subprocess.run(
             [
                 "nix",

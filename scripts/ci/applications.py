@@ -313,18 +313,11 @@ def load_catalog(path: Path) -> tuple[Application, ...]:
                 and "/nginxinc/nginx-unprivileged" not in app.release_base_image
             ):
                 raise ValueError("Static node releases require an nginx base image")
-        if app.release_kind == "container":
-            if app.artifact_repository != f"apps/{app.id}":
-                raise ValueError("Application artifact must match its identity")
-        elif app.release_kind in {"static", "node"}:
-            if app.artifact_repository != f"apps/{app.id}":
-                raise ValueError("Application artifact must match its identity")
-        elif app.validator in {"nixos-config-v1", "firmware-v1"}:
+        if app.validator in {"nixos-config-v1", "firmware-v1"}:
             if app.artifact_repository != "-":
                 raise ValueError("Non-published applications must not claim artifacts")
-        else:
-            if app.artifact_repository != f"apps/{app.id}":
-                raise ValueError("Application artifact must match its identity")
+        elif app.artifact_repository != f"apps/{app.id}":
+            raise ValueError("Application artifact must match its identity")
         if app.deployment_path == "-":
             if not (
                 app.release_kind == "none"

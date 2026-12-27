@@ -82,15 +82,19 @@ def registry_auth(directory: Path, user: str, password: str) -> Path:
     return directory
 
 
-def published_receipt(
-    request: dict[str, Any], tag: str, retain: bool = True
-) -> dict[str, Any]:
+def registry_headers(request: dict[str, Any]) -> dict[str, str]:
     password = publisher_password(request["publisher_auth"])
     auth = base64.b64encode(f"publisher-jarvis-nemotron:{password}".encode()).decode()
-    headers = {
+    return {
         "Authorization": "Basic " + auth,
         "Accept": "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json",
     }
+
+
+def published_receipt(
+    request: dict[str, Any], tag: str, retain: bool = True
+) -> dict[str, Any]:
+    headers = registry_headers(request)
     base = "https://registry.rupan.dev/v2/" + REPOSITORY + "/"
     with urllib.request.urlopen(
         urllib.request.Request(base + "manifests/" + tag, headers=headers), timeout=60
@@ -484,16 +488,8 @@ def finalize(request: dict[str, Any]) -> dict[str, Any]:
     if candidate["digest"] != request["digest"]:
         raise ValueError("Native candidate changed after k3s verification")
     tag = "0.0." + str(1_000_000 + request["number"])
-    auth = base64.b64encode(
-        (
-            "publisher-jarvis-nemotron:" + publisher_password(request["publisher_auth"])
-        ).encode()
-    ).decode()
     base = "https://registry.rupan.dev/v2/" + REPOSITORY + "/manifests/"
-    headers = {
-        "Authorization": "Basic " + auth,
-        "Accept": "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json",
-    }
+    headers = registry_headers(request)
     with urllib.request.urlopen(
         urllib.request.Request(base + request["digest"], headers=headers), timeout=60
     ) as response:

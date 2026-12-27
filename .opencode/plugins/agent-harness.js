@@ -111,19 +111,12 @@ export const AgentHarness = async ({ worktree, directory, client }) => {
       try {
         const record = validationFailureRecord(input, output);
         if (!record) return;
-        const payload = JSON.stringify({
+        sharedHook(root, "validation-result", {
           session_id: sessionIdentity(input.sessionID),
           hook_event_name: "PostToolUse",
           tool_input: { command: record.command },
           tool_response: { exit_code: record.exit_code },
-        });
-        execFileSync("bash", [`${root}/hooks/validation-result`], {
-          input: payload + "\n",
-          cwd: root,
-          timeout: 5000,
-          stdio: ["pipe", "ignore", "ignore"],
-          env: { ...process.env, AGENT_HOOK_CLIENT: "opencode" },
-        });
+        }, 5000);
       } catch {
         // Fail open: recording must never block tool results.
       }

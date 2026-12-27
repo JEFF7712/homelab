@@ -1,7 +1,7 @@
 {
   "repository": "JEFF7712/canvas-mcp",
-  "tag": "v0.10.1",
-  "commit": "29244421043c7655e033e21c50102ada36b7783c",
+  "tag": "v0.10.2",
+  "commit": "a711fcc4e72fbbc71305c46dc120c22c2225c4a3",
   "files": [
     {
       "path": "app/canvas_access.py",
@@ -17,7 +17,7 @@
     },
     {
       "path": "app/canvas_data.py",
-      "sha256": "c22e9ae5b7f78489e555b0a00af9a8f783c23753dad8c1cf74ee0866606e1f61"
+      "sha256": "48e40d1d0d2ac9ee527066d6d3ce3ef7fd126686a2ce62ac2949b1dd422f8b35"
     },
     {
       "path": "app/canvas_demo.py",
@@ -33,11 +33,11 @@
     },
     {
       "path": "app/canvas_mcp.py",
-      "sha256": "3aa1eb7541d629fb01fc00374d154fa6ebd49caa3cf71c557bb6a73b044daeb9"
+      "sha256": "41b8f7a120563c6848c0deec4151bbbcdc716d2e0b7b2230f18ca8cb8d9d71fe"
     },
     {
       "path": "app/canvas_notify.py",
-      "sha256": "fc8f9f128c0d694d44fd2d08f2c7aa51b8bbfc4fc933df93f48269dd523737a3"
+      "sha256": "0712bbe9cdebf736b7d6dbe922ed482d1a90a68eb0548b5496791773a8c9f523"
     },
     {
       "path": "app/canvas_pdf.py",
@@ -49,7 +49,7 @@
     },
     {
       "path": "app/canvas_query.py",
-      "sha256": "7cccc6159f62d380f29481d4cdfafcfff30e93a71bb72a5609f6ce8e769f5ebf"
+      "sha256": "a93e471838f939fde15c72561b2f2963aade0cb623fe25be242f7f836d94782b"
     },
     {
       "path": "app/canvas_resources.py",
@@ -57,7 +57,7 @@
     },
     {
       "path": "app/canvas_semantic.py",
-      "sha256": "33395bc90b94e05f3e1558240056d9a506dc10d6712691141a73c3acd24c8271"
+      "sha256": "b43195ada319cb7aa14feff4aea179730ae0fbc710f70aa5534638104c43bace"
     },
     {
       "path": "app/canvas_study.py",
@@ -65,7 +65,7 @@
     },
     {
       "path": "app/canvas_sync.py",
-      "sha256": "730bc0a68ef003737a6d71ec29d4e34a2dba1546e0538d4e430bc52a4430b44e"
+      "sha256": "3f63af353d3e5b7bac578b835418a9ca913c7be0904ee911a8bb7a7a9670854b"
     },
     {
       "path": "app/canvas_vision.py",
@@ -73,7 +73,7 @@
     },
     {
       "path": "app/canvas_youtube.py",
-      "sha256": "0e381d78287ab37e687383bf68458a7a80a1e2f3e8a44547b8ac454079c42800"
+      "sha256": "f84187ead21ecf2502ed955946e5156ccf7a80a110c30b7553a8da30d8a9ab7c"
     },
     {
       "path": "vendor/manifest.json",

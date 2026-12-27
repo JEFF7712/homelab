@@ -21,6 +21,7 @@ import json
 import os
 import sys
 import tempfile
+import traceback
 from collections import Counter
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -1786,6 +1787,18 @@ def handle(server: Server, message: dict[str, Any]) -> dict[str, Any] | None:
             )
             reply["result"] = {
                 "content": [{"type": "text", "text": text}],
+                "isError": True,
+            }
+        except Exception as error:  # noqa: BLE001 - one bad call must not end the session
+            traceback.print_exc(file=sys.stderr)
+            reply["result"] = {
+                "content": [
+                    {
+                        "type": "text",
+                        "text": f"{params.get('name')} failed unexpectedly: "
+                        f"{type(error).__name__}",
+                    }
+                ],
                 "isError": True,
             }
     else:

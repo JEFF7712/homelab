@@ -291,6 +291,7 @@ def diagnose(name: str, run: Kubectl = kubectl, root: Path = ROOT) -> dict[str, 
         and not [p for p in problems if not p["ready"]]
         and not report["job_problems"]
         and not report["digest_mismatches"]
+        and not report["errors"]
     )
     return report
 

@@ -10,6 +10,7 @@ from typing import Any
 
 from scripts.verifier.service import (
     CONTEXT,
+    EVALUATION_ATTEMPTS,
     OUTDATED,
     Approvals,
     Forge,
@@ -81,6 +82,10 @@ def git(repo: Path, *args: str) -> str:
     return subprocess.run(
         ["git", "-C", str(repo), *args], check=True, capture_output=True, text=True
     ).stdout.strip()
+
+
+def touch_sops(repo: Path) -> None:
+    (repo / ".sops.yaml").write_text("x\n")
 
 
 class MergePolicyService(unittest.TestCase):
@@ -293,10 +298,7 @@ class MergePolicyService(unittest.TestCase):
         self.assertNotIn("@rupan", forge.comments[10][0]["body"])
 
     def test_an_approvals_outage_never_flips_a_status(self) -> None:
-        def touch_policy(repo: Path) -> None:
-            (repo / ".sops.yaml").write_text("x\n")
-
-        head = self.branch(11, touch_policy)
+        head = self.branch(11, touch_sops)
         self.approvals.heads[11] = [head]
         forge = FakeForge([self.pull(11, head)])
         judged: dict[int, tuple[str, str, str, str]] = {}
@@ -312,10 +314,7 @@ class MergePolicyService(unittest.TestCase):
     def test_approved_head_behind_overlapping_main_reports_the_new_reason(
         self,
     ) -> None:
-        def touch_policy(repo: Path) -> None:
-            (repo / ".sops.yaml").write_text("x\n")
-
-        head = self.branch(9, touch_policy)
+        head = self.branch(9, touch_sops)
         forge = FakeForge([self.pull(9, head)])
         judged: dict[int, tuple[str, str, str, str]] = {}
         run_once(forge, self.mirror, self.approvals, judged)
@@ -335,10 +334,7 @@ class MergePolicyService(unittest.TestCase):
         self.assertEqual(len(forge.statuses), 2, "an unchanged reason is not re-posted")
 
     def test_approval_carries_over_a_main_update_but_not_a_new_change(self) -> None:
-        def touch_policy(repo: Path) -> None:
-            (repo / ".sops.yaml").write_text("x\n")
-
-        approved = self.branch(7, touch_policy)
+        approved = self.branch(7, touch_sops)
         # main advances, then the PR branch is updated from it.
         (self.remote / "README").write_text("main moved\n")
         git(self.remote, "add", "-A")
@@ -374,10 +370,7 @@ class MergePolicyService(unittest.TestCase):
         self.assertEqual(forge.statuses[-1][1]["state"], "failure")
 
     def test_a_new_gated_file_after_approval_needs_a_new_approval(self) -> None:
-        def touch_policy(repo: Path) -> None:
-            (repo / ".sops.yaml").write_text("x\n")
-
-        approved = self.branch(8, touch_policy)
+        approved = self.branch(8, touch_sops)
         self.approvals.heads[8] = [approved]
         git(self.remote, "checkout", "-q", "pr8")
         (self.remote / "config/spend.json").parent.mkdir(parents=True, exist_ok=True)
@@ -394,11 +387,8 @@ class MergePolicyService(unittest.TestCase):
         self,
     ) -> None:
         # Carry-over requires the new head to build on the approved one.
-        def touch_policy(repo: Path) -> None:
-            (repo / ".sops.yaml").write_text("x\n")
-
-        approved = self.branch(9, touch_policy)
-        other = self.branch(10, touch_policy)
+        approved = self.branch(9, touch_sops)
+        other = self.branch(10, touch_sops)
         self.approvals.heads[10] = [approved]
         forge = FakeForge([self.pull(10, other)])
         run_once(forge, self.mirror, self.approvals, {})
@@ -410,6 +400,33 @@ class MergePolicyService(unittest.TestCase):
         forge.moved[4] = "f" * 40
         run_once(forge, self.mirror, self.approvals, {})
         self.assertEqual(forge.statuses, [])
+
+    def test_a_malformed_head_fails_alone(self) -> None:
+        def write(path: str, text: str):
+            def change(repo: Path) -> None:
+                (repo / path).parent.mkdir(parents=True, exist_ok=True)
+                (repo / path).write_text(text)
+
+            return change
+
+        cases = (
+            write("config/ci/operations.json", "[]"),
+            write("gitops/example/app.yaml", "kind: ConfigMap\nmetadata: x\n"),
+        )
+        for number, change in enumerate(cases, 20):
+            with self.subTest(number=number):
+                bad = self.branch(number, change)
+                good = self.branch(
+                    number + 10, lambda repo: (repo / "README").write_text("x\n")
+                )
+                forge = FakeForge(
+                    [self.pull(number, bad), self.pull(number + 10, good)]
+                )
+                errors: dict[tuple[int, str], int] = {}
+                for _ in range(EVALUATION_ATTEMPTS):
+                    run_once(forge, self.mirror, self.approvals, {}, errors=errors)
+                states = {sha: body["state"] for sha, body in forge.statuses}
+                self.assertEqual(states, {good: "success", bad: "failure"})
 
     def test_repeated_evaluation_errors_fail_closed_with_a_reason(self) -> None:
         forge = FakeForge([self.pull(5, "e" * 40)])

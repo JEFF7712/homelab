@@ -538,13 +538,10 @@ def run_once(
                     decision.state,
                     decision.description,
                 )
-        except (
-            subprocess.SubprocessError,
-            OSError,
-            KeyError,
-            ValueError,
-        ) as error:
-            log.warning("PR #%s: %s", number, error)
+        except Exception as error:  # noqa: BLE001
+            # A head's files are untrusted: one that breaks evaluation fails
+            # itself below, instead of stopping the loop for every other PR.
+            log.warning("PR #%s: %s: %s", number, type(error).__name__, error)
             attempts = errors.get((number, head), 0) + 1
             errors[(number, head)] = attempts
             if attempts == EVALUATION_ATTEMPTS and not dry_run:

@@ -5,6 +5,7 @@ from pathlib import Path
 
 from scripts.ci.dockerfile_supply import (
     check_copy_sources,
+    check_delivery_files,
     check_run_lines,
     parse_dockerfile,
 )
@@ -66,27 +67,7 @@ def validate(root: Path) -> None:
             )
         if not (root / "uv.lock").is_file():
             raise ValueError("pyproject.toml services require committed uv.lock")
-    for name in ("docker-compose.yaml", "docker-compose.yml"):
-        candidate = root / name
-        if candidate.is_file():
-            compose = candidate.read_text(encoding="utf-8")
-            if "type=gha" in compose:
-                raise ValueError(f"{name} must not use external GitHub cache")
-            if re.search(r"ghcr\.io/jeff7712", compose, re.IGNORECASE):
-                raise ValueError(f"{name} must not reference external GHCR images")
-    workflows = root / ".github" / "workflows"
-    if workflows.is_dir():
-        for workflow in sorted(workflows.glob("*.yml")) + sorted(
-            workflows.glob("*.yaml")
-        ):
-            content = workflow.read_text(encoding="utf-8")
-            if "registry.rupan.dev" in content:
-                raise ValueError(
-                    f"{workflow.name} must not publish to the local registry; "
-                    "delivery belongs to Woodpecker"
-                )
-            if "type=gha" in content:
-                raise ValueError(f"{workflow.name} must not use external GitHub cache")
+    check_delivery_files(root)
 
 
 if __name__ == "__main__":

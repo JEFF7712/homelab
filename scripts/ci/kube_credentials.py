@@ -36,11 +36,8 @@ PROFILES = {
         "public_key": "registry-issuer.pub",
     },
 }
-# Existing HA callers keep their fixed default while the second capability is staged.
-ACCOUNT = PROFILES["ha"]["account"]
 SUBJECT = "system:serviceaccount:home-assistant:ha-deployer"
 NAME = PROFILES["ha"]["secret"]
-OLD_NAME = PROFILES["ha"]["legacy_secret"]
 API = "https://ci.rupan.dev/api/repos/1"
 MAX_DURATION = 3600
 

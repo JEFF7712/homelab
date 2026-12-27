@@ -2,6 +2,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import socket
 import ssl
 import subprocess
@@ -105,17 +106,6 @@ class Inventory:
     vlans: object
 
 
-@dataclass(frozen=True)
-class ProviderInventory:
-    dhcp_reservation_ids: set[str]
-    dhcp_subnet_ids: set[str]
-    firewall_filter_ids: set[str]
-    outbound_nat_ids: set[str]
-    unbound_acl_ids: set[str]
-    unbound_forward_ids: set[str]
-    vlan_ids: set[str]
-
-
 def collect_inventory(client: Client) -> Inventory:
     providers = client.get("/api/core/backup/providers")
     backup_provider = _first_identifier(providers)
@@ -129,7 +119,7 @@ def collect_inventory(client: Client) -> Inventory:
     try:
         assignments = client.get("/api/interfaces/assignment/search_item")
     except RuntimeError as error:
-        if not str(error).endswith(("HTTP 403", "HTTP 404")):
+        if not re.match(r"OPNsense returned HTTP (403|404)\b", str(error)):
             raise
         assignments = None
     return Inventory(
@@ -140,22 +130,6 @@ def collect_inventory(client: Client) -> Inventory:
         backup_provider=backup_provider,
         interfaces=interfaces,
         vlans=vlans,
-    )
-
-
-def collect_provider_inventory(client: JsonClient) -> ProviderInventory:
-    return ProviderInventory(
-        vlan_ids=_row_uuids(client.get("/api/interfaces/vlan_settings/search_item")),
-        dhcp_subnet_ids=_row_uuids(client.get("/api/kea/dhcpv4/search_subnet")),
-        dhcp_reservation_ids=_row_uuids(
-            client.get("/api/kea/dhcpv4/search_reservation")
-        ),
-        firewall_filter_ids=_row_uuids(client.get("/api/firewall/filter/search_rule")),
-        outbound_nat_ids=_row_uuids(client.get("/api/firewall/source_nat/search_rule")),
-        unbound_acl_ids=_row_uuids(client.get("/api/unbound/settings/search_acl")),
-        unbound_forward_ids=_row_uuids(
-            client.get("/api/unbound/settings/search_forward")
-        ),
     )
 
 
@@ -189,17 +163,6 @@ def _encrypt_with_age(backup: bytes, recipient: str, destination: Path) -> None:
     )
 
 
-def parse_credentials(contents: str) -> Credentials:
-    values: dict[str, str] = {}
-    for line in contents.splitlines():
-        label, separator, value = line.replace("=", ":", 1).partition(":")
-        if separator and label.strip() in {"key", "secret"}:
-            values[label.strip()] = value.strip()
-    if not values.get("key") or not values.get("secret"):
-        raise ValueError("credential file must contain key and secret labels")
-    return Credentials(key=values["key"], secret=values["secret"])
-
-
 def _first_identifier(response: object) -> str:
     if not isinstance(response, dict):
         raise ValueError("OPNsense response is not an object")
@@ -224,21 +187,6 @@ def _first_identifier(response: object) -> str:
     if not isinstance(identifier, str) or not identifier:
         raise ValueError("OPNsense response row has no id")
     return identifier
-
-
-def _row_uuids(response: object) -> set[str]:
-    if not isinstance(response, dict):
-        raise ValueError("OPNsense response is not an object")
-    rows = response.get("rows")
-    if not isinstance(rows, list):
-        raise ValueError("OPNsense response contains no rows")
-    return {
-        uuid
-        for row in rows
-        if isinstance(row, dict)
-        for uuid in [row.get("uuid")]
-        if isinstance(uuid, str) and uuid
-    }
 
 
 def main(

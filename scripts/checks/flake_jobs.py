@@ -96,7 +96,13 @@ def run(
         while (target := source.get()) is not None:
             with lock:
                 built += 1
-            if not build(target):
+            try:
+                ok = build(target)
+            except Exception as error:
+                with lock:
+                    failures.append(f"{target.target}: build raised {error!r}")
+                continue
+            if not ok:
                 with lock:
                     failures.append(f"{target.target}: build failed")
 
