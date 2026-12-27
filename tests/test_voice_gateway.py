@@ -72,9 +72,7 @@ class HalfOpenTrialTest(unittest.IsolatedAsyncioTestCase):
         gw = trial_gateway()
         backend = gw.backends[0]
         opened = (asyncio.StreamReader(), ResettingWriter())
-        with mock.patch.object(
-            gateway.asyncio, "open_connection", return_value=opened
-        ):
+        with mock.patch.object(gateway.asyncio, "open_connection", return_value=opened):
             await gw.handle_stt(client_reader(), ClientWriter())
         self.assertFalse(backend.half_open_in_flight)
         self.assertEqual(backend.failures, 2)
@@ -83,9 +81,7 @@ class HalfOpenTrialTest(unittest.IsolatedAsyncioTestCase):
         gw = trial_gateway()
         backend = gw.backends[0]
         opened = (asyncio.StreamReader(), ClientWriter())
-        with mock.patch.object(
-            gateway.asyncio, "open_connection", return_value=opened
-        ):
+        with mock.patch.object(gateway.asyncio, "open_connection", return_value=opened):
             task = asyncio.create_task(gw.handle_stt(client_reader(), ClientWriter()))
             while not backend.half_open_in_flight:
                 await asyncio.sleep(0)

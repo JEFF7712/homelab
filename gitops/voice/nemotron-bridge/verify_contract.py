@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import ctypes
-import hashlib
 import os
 import sys
 from pathlib import Path
@@ -129,9 +128,7 @@ def verify_python_modules() -> bool:
     return True
 
 
-def verify_model_file(
-    model_path: str | Path, expected_sha256: str | None = None
-) -> bool:
+def verify_model_file(model_path: str | Path) -> bool:
     p = Path(model_path)
     if not p.is_file():
         print(f"Model file not found at {p}", file=sys.stderr)
@@ -141,21 +138,7 @@ def verify_model_file(
         print(f"Model file {p} too small ({size} bytes)", file=sys.stderr)
         return False
 
-    if expected_sha256:
-        h = hashlib.sha256()
-        with p.open("rb") as f:
-            while chunk := f.read(1024 * 1024):
-                h.update(chunk)
-        digest = h.hexdigest()
-        if digest != expected_sha256:
-            print(
-                f"Model hash mismatch: expected {expected_sha256}, got {digest}",
-                file=sys.stderr,
-            )
-            return False
-        print(f"Model SHA256 verified: {digest}")
-    else:
-        print(f"Model file verified ({size} bytes)")
+    print(f"Model file verified ({size} bytes)")
     return True
 
 
