@@ -283,10 +283,9 @@ class FleetLock:
     def acquire(self) -> None:
         self.lock_path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            self._fd = os.open(
-                str(self.lock_path), os.O_CREAT | os.O_RDWR | os.O_TRUNC, 0o600
-            )
+            self._fd = os.open(str(self.lock_path), os.O_CREAT | os.O_RDWR, 0o600)
             fcntl.flock(self._fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.ftruncate(self._fd, 0)
             content = json.dumps(
                 {
                     "pid": os.getpid(),
@@ -296,6 +295,9 @@ class FleetLock:
             )
             os.write(self._fd, content.encode("utf-8"))
         except (BlockingIOError, OSError) as err:
+            if self._fd is not None:
+                os.close(self._fd)
+                self._fd = None
             owner_info = "unknown"
             if self.lock_path.is_file():
                 try:
