@@ -1689,6 +1689,24 @@ class Shipper:
 
     # Orchestration ---------------------------------------------------------
 
+    def deploy(
+        self,
+        plan: Plan,
+        merged: str,
+        changed: list[str],
+        catalog: dict[str, Any],
+        cwd: Path,
+    ) -> dict[str, Any]:
+        if plan.run:
+            self.run_plan(plan.run, merged, catalog)
+        gitops = [p for p in changed if p.startswith("gitops/")]
+        if gitops or any(p.startswith("registry/") for p in changed):
+            self.wait_flux(merged, gitops)
+        self.summary["state"] = "deployed"
+        self.verify_live(cwd)
+        self.say("done")
+        return self.summary
+
     def resume(self, cwd: Path, revision: str) -> dict[str, Any]:
         if self.git("status", "--porcelain", "--untracked-files=no", cwd=cwd):
             raise ShipError("Commit or discard tracked changes before resuming")
@@ -1704,15 +1722,7 @@ class Shipper:
         self.summary.update(
             merged=merged, changed=changed, planned=plan.run, held=plan.held
         )
-        if plan.run:
-            self.run_plan(plan.run, merged, catalog)
-        gitops = [p for p in changed if p.startswith("gitops/")]
-        if gitops or any(p.startswith("registry/") for p in changed):
-            self.wait_flux(merged, gitops)
-        self.summary["state"] = "deployed"
-        self.verify_live(cwd)
-        self.say("done")
-        return self.summary
+        return self.deploy(plan, merged, changed, catalog, cwd)
 
     def ship(self, cwd: Path) -> dict[str, Any]:
         branch, head = self.preflight(cwd)
@@ -1742,15 +1752,7 @@ class Shipper:
             return self.summary
         merged = self.merge(pull)
         self.summary["merged"] = merged
-        if plan.run:
-            self.run_plan(plan.run, merged, catalog)
-        gitops = [p for p in changed if p.startswith("gitops/")]
-        if gitops or any(p.startswith("registry/") for p in changed):
-            self.wait_flux(merged, gitops)
-        self.summary["state"] = "deployed"
-        self.verify_live(cwd)
-        self.say("done")
-        return self.summary
+        return self.deploy(plan, merged, changed, catalog, cwd)
 
 
 def main(argv: list[str] | None = None) -> int:
