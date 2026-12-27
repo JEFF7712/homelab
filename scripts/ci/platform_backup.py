@@ -432,8 +432,13 @@ def drill_host(host: str, scratch: Path, now: datetime.datetime) -> str:
     databases = [path for pattern in SQLITE_PATTERNS for path in target.rglob(pattern)]
     if not databases:
         raise ValueError("no databases restored")
-    if host == "nas-01" and not any(target.rglob("homelab.git")):
-        raise ValueError("homelab.git not restored")
+    if host == "nas-01":
+        mirror = any(
+            path.startswith("/tank/forgejo-nvme/") for path in snapshot.get("paths", [])
+        )
+        root = target / "tank/forgejo-nvme" if mirror else target
+        if not any(root.glob("**/repositories/jeff7712/homelab.git/HEAD")):
+            raise ValueError("active homelab.git not restored")
     verify_restored_backup(target)
     return f"pass: {snapshot['short_id']} {len(databases)} databases"
 

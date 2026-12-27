@@ -49,7 +49,7 @@ These observations identify recovery inputs; they do not certify a complete set.
 
 | Component | Authoritative source and recovery material | Coverage or evidence | Remaining acceptance gap |
 | --- | --- | --- | --- |
-| Forgejo | `flake/modules/forgejo.nix`; `/persist/forgejo` including `data/forgejo.db`, repositories under `/tank/forgejo/repositories` | Platform backup snapshots `zroot/persist` and `zroot/forgejo` together, then `tank/forgejo`. If the repository root is a link, restore `/tank/forgejo-nvme/seed/repositories` from the same backup as the DB. Never promote the frozen HDD copy over newer refs. | Restore DB, repositories, package blobs, LFS, attachments and configuration together; exercise package download, Git clone and authentication |
+| Forgejo | `flake/modules/forgejo.nix`; `/persist/forgejo` including `data/forgejo.db`, repositories under `/tank/forgejo-nvme/seed/repositories` | Platform backup snapshots `zroot/persist` and `zroot/forgejo` together, then `tank/forgejo`. If the repository root is a link, restore `/tank/forgejo-nvme/seed/repositories` from the same backup as the DB. Never promote the frozen HDD copy over newer refs. | Restore DB, repositories, package blobs, LFS, attachments and configuration together; exercise package download, Git clone and authentication |
 | Woodpecker | `flake/modules/woodpecker.nix`; `/persist/woodpecker/server-data/woodpecker.sqlite` and top-level config files; credentials in `secrets/hosts/homelab-04.sops.yaml` and `secrets/woodpecker-clone.sops.env` | Platform backup uses SQLite online backup and copies top-level files; the encrypted credentials recover from Git with an operator age identity | Restore server and signed policy with agents stopped; verify repository IDs, secrets, OAuth and protected status contexts against restored Forgejo |
 | Garage and infrastructure state | `flake/modules/nas-s3.nix`, `flake/modules/tofu-state.nix`; `/persist/garage`, `/tank/s3`, `/persist/tofu-state` | Platform backup takes crash-consistent ZFS snapshots of Forgejo/Garage without stopping them (zroot metadata before tank data) and separately snapshots state SQLite and TLS/credential files | Prove metadata/object consistency and exact state serials/lineages; keep state writers and CI authority disabled until validated |
 | Platform backup destination | `flake/modules/platform-backup.nix`, `scripts/ci/platform_backup.py`; `platform-backup.env` in `secrets/shared/platform-backup.sops.yaml` | Live NAS and homelab-04 environments were mode 0600 and pointed at R2; timers enabled. Last observed exits: NAS 2026-10-14 12:05:15 CDT, runner 12:00:39 CDT, both success | Job success is not a restore receipt; independent password/access custody and complete offline repository export remain preflight requirements |
@@ -452,3 +452,38 @@ dataset therefore retries on the next two-hourly run. `RestoreDrillFailed`,
 `RestoreDrillStale` (no pass in eight days) and `RestoreDrillMissing` page
 through ntfy. Run it now with
 `HOMELAB_AUTHORIZED=1 ssh nas-01 systemctl start platform-restore-drill`.
+
+## Forgejo storage rollback
+
+The first start on the mirror exchanges the original directory and a relative
+link while Forgejo is stopped. A service rollback to the immediately preceding
+generation follows that link and continues writing to the mirror. Keep both
+datasets mounted. The directory `/tank/forgejo/repositories.pre-nvme` is
+frozen at cutover and cannot account for later pushes.
+
+To return writes to the HDD, first disable automatic restarts and stop Forgejo
+through an operator maintenance session. Confirm there are no Git writers.
+As forgejo, copy the authoritative mirror into a fresh directory on the HDD
+and check the entire result before exchanging the link.
+
+```bash
+set -euo pipefail
+cd /tank/forgejo
+src=/tank/forgejo-nvme/seed/repositories
+test -L repositories && test repositories -ef "$src" || exit 1
+test -s "$src/jeff7712/homelab.git/HEAD"
+dst=$(mktemp -d ./recovered.XXXXXXXX)
+rsync -aHAXc --numeric-ids "$src/" "$dst/"
+changes=$(rsync -aHAXnci --numeric-ids --delete "$src/" "$dst/")
+test -z "$changes"
+sync -f "$dst"
+mv --exchange --no-copy -T "$dst" repositories
+sync -f .
+```
+
+Activate the preceding HDD-root generation with the mirror still mounted.
+Verify authenticated clone and compare refs against the stopped mirror.
+Keep the original frozen copy, exchanged link and mirror until backup and
+restore verification. Reconcile the desired configuration and restore drill
+before deploying another generation. If the mirror is lost, restore the
+matching database and repositories from a single platform backup instead.

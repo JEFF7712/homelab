@@ -1,4 +1,9 @@
-# Persistent agent and Pi worker audit, 2026-10-22
+# Persistent agent and Pi worker audit, 2026-10-22 (retired)
+
+> **Retired on 2026-12-27 by operator decision. Do not implement.** Kept as a
+> historical record of the platform as audited in October. `projectctl`, which
+> the plan relies on, was deleted in #3165. The verdict, escalations and staged
+> plan below are closed; none of them awaits a decision.
 
 Phase 0 audit of [RFC-001](2026-10-22-persistent-agent-pi-workers-rfc.md).
 The RFC is a proposal; this document records what the repository, the live
