@@ -22,7 +22,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA = 1
-VERSION = "0.10.1"
+VERSION = "0.10.2"
 # UW–Madison letter scale; individual syllabi may set their own cutoffs.
 DEFAULT_TARGETS = {"A": 93.0, "AB": 88.0, "B": 83.0, "BC": 78.0, "C": 70.0}
 DEFAULT_BASE_URL = "https://canvas.wisc.edu"
@@ -208,7 +208,7 @@ def _parse(markup: str | None) -> _Text:
 def html_to_text(markup: str | None) -> str:
     if not markup:
         return ""
-    text = INVISIBLE.sub("", html.unescape("".join(_parse(markup).parts)))
+    text = INVISIBLE.sub("", "".join(_parse(markup).parts))
     text = re.sub(r"[ \t\r\f\v]+", " ", text)
     return re.sub(r"\n\s*\n+", "\n\n", text).strip()
 
@@ -1020,6 +1020,9 @@ def _times(date: dt.date, text: str | None) -> tuple[str | None, str | None]:
     clocks = [_clock(part, fallback) for part in parts[:2]]
     if not clocks or clocks[0] is None:
         return None, None
+    if len(clocks) > 1 and clocks[1] is not None and clocks[0] > clocks[1]:
+        # '11:30-1:30 PM' crosses noon: the unmarked start is the morning one.
+        clocks[0] = _clock(parts[0], "a") or clocks[0]
 
     def at(clock: tuple[int, int]) -> str:
         return dt.datetime(
@@ -1640,7 +1643,7 @@ def schedule(
                     "time": exam.get("time"),
                 }
             )
-    return sorted(rows, key=lambda r: r["at"])
+    return sorted(rows, key=lambda r: parse_time(r["at"]))
 
 
 def missing_assignments(snapshot: dict[str, Any]) -> list[dict[str, Any]]:
@@ -2022,15 +2025,15 @@ def project_grade(
     has_unknown = bool(unknown_work)
     floor = percent(0.0, 0.0)
     ceiling = percent(1.0, 1.0)
-    if floor is not None and ceiling is not None and floor > ceiling + 1e-9:
-        raise CanvasLookupError("internal check failed: minimum above maximum")
 
     def solve(cutoff: float) -> Any:
         if floor is None or ceiling is None:
             return None
-        if floor >= cutoff:
+        # Drops can make perfect work score below zero work (a bonus score is
+        # dropped instead of a small one), so the range is not floor..ceiling.
+        if min(floor, ceiling) >= cutoff:
             return "secured"
-        if ceiling < cutoff:
+        if max(floor, ceiling) < cutoff:
             return "out of reach"
         low, high = 0.0, 1.0
         for _ in range(50):  # monotonic in the fraction; drops make it piecewise

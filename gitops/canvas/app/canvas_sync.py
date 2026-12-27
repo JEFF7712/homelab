@@ -524,10 +524,12 @@ class Syncer:
                 "participants": [p.get("name") for p in raw.get("participants") or []],
             }
             previous = cached.get(raw["id"])
-            if previous and previous.get("last_message_at") == raw.get(
-                "last_message_at"
+            if (
+                previous
+                and previous.get("messages")
+                and previous.get("last_message_at") == raw.get("last_message_at")
             ):
-                entry["messages"] = previous.get("messages", [])
+                entry["messages"] = previous["messages"]
             else:
                 full = _section(
                     account,
@@ -536,6 +538,12 @@ class Syncer:
                         f"/conversations/{cid}", {"auto_mark_as_read": "false"}
                     ),
                 )
+                if full is None and previous:
+                    # Keep the old thread under its old stamp so the next sync retries.
+                    entry["last_message_at"] = previous.get("last_message_at")
+                    entry["messages"] = previous.get("messages", [])
+                    conversations.append(entry)
+                    continue
                 names = {
                     p.get("id"): p.get("name")
                     for p in (full or {}).get("participants") or []
@@ -788,7 +796,13 @@ class Syncer:
                         f"{base}/discussion_topics/{tid}/view"
                     ),
                 )
-                entry["entries"] = _thread(view or {})
+                if view is not None:
+                    entry["entries"] = _thread(view)
+                elif previous:
+                    # Keep the old thread under its old stamp so the next sync retries.
+                    entry["last_reply_at"] = previous.get("last_reply_at")
+                    if "entries" in previous:
+                        entry["entries"] = previous["entries"]
             out.append(entry)
         return out
 

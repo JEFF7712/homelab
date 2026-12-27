@@ -522,8 +522,10 @@ class Index:
         out: list[tuple[float, dict[str, Any]]] = []
         for score, info in scored:
             page = (
+                info["course_id"],
                 info["kind"],
                 info["title"],
+                info.get("url"),
                 info.get("file_id"),
                 info.get("page_number"),
             )

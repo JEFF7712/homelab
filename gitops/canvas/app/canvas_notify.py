@@ -37,10 +37,22 @@ LETTERS = (
 MAX_QUEUE = 50
 
 
-def letter(score: float | None) -> str | None:
+def scale(course: dict[str, Any]) -> list[tuple[str, float]]:
+    """The course's own cutoffs from its syllabus, else the default scale."""
+    stored = ((course.get("grading_policy") or {}).get("targets") or {}).get("value")
+    if not stored:
+        return list(LETTERS)
+    return sorted(
+        ((str(name), float(cutoff)) for name, cutoff in stored.items()),
+        key=lambda band: band[1],
+        reverse=True,
+    )
+
+
+def letter(score: float | None, bands: Any = LETTERS) -> str | None:
     if score is None:
         return None
-    return next((name for name, cutoff in LETTERS if score >= cutoff), "F")
+    return next((name for name, cutoff in bands if score >= cutoff), "F")
 
 
 def _local(moment: dt.datetime) -> dt.datetime:
@@ -127,12 +139,13 @@ def plan(
     bands = dict(state.get("bands", {}))
     for c in courses:
         score = (c.get("score") or {}).get("current_score")
-        now_letter = letter(score)
+        cutoffs = scale(c)
+        now_letter = letter(score, cutoffs)
         before = bands.get(str(c["id"]))
+        rank = [name for name, _ in cutoffs] + ["F"]
         if now_letter is None:
             continue
-        if not first and before and before != now_letter:
-            rank = [name for name, _ in LETTERS] + ["F"]
+        if not first and before in rank and before != now_letter:
             down = rank.index(now_letter) > rank.index(before)
             messages.append(
                 {
@@ -149,6 +162,8 @@ def plan(
 
     sent = set(state.get("exam_sent", []))
     for exam in exams:
+        if exam.get("kind") == "makeup exam" and data.MAKEUP.search(exam["title"]):
+            continue  # judged by its own title: nearby words only suggest a makeup
         if (
             exam.get("applicable_sections")
             and exam.get("applies_to_student") is not True
