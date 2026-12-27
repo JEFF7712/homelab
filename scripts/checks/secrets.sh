@@ -2,10 +2,19 @@
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 
+if [[ ${1:-} == --full-history ]]; then
+  if [[ $(git rev-parse --is-shallow-repository) != false ]]; then
+    echo "Full history required. Fetch with git fetch --unshallow first." >&2
+    exit 2
+  fi
+  git --no-lazy-fetch rev-list --objects --missing=error HEAD >/dev/null
+  exec gitleaks detect --source . --redact --log-opts=HEAD
+fi
+
 # On a push, CI's shallow clone holds one commit whose diff is the whole tree;
 # scanning all 40 MB took 30 s of a two-minute gate. The policy service lists
-# the files changed since main, so scan those; every other file was scanned by
-# the push that changed it, and scheduled and tag runs still scan everything.
+# the files changed since main, so scan those. The separate nightly
+# secret-history operation checks commits absent from shallow validation clones.
 if [[ "${CI_PIPELINE_SOURCE:-${CI_PIPELINE_EVENT:-}}" == push && -z "${CI_COMMIT_TAG:-}" &&
   -n "${CI_SCOPE_FILES:-}" && $(git rev-parse --is-shallow-repository) == true ]]; then
   if changed=$(jq -er 'if all(.[]; test("^[A-Za-z0-9_.][A-Za-z0-9_@+=,./-]*$")) then join(" ") else error end' <<<"$CI_SCOPE_FILES" 2>/dev/null) &&
@@ -20,12 +29,12 @@ base=""
 source="${CI_PIPELINE_SOURCE:-${CI_PIPELINE_EVENT:-}}"
 
 # Outside CI, scan the commits this checkout adds to main: the 6,600 already
-# there took 7 to 16 minutes, the slowest lane of every local full gate. CI
-# scans each push, and scheduled runs still scan all history. A change to the
-# gitleaks configuration can expose old commits, so it scans everything.
+# there took 7 to 16 minutes, the slowest lane of every local full gate. A
+# change to the Gitleaks configuration can expose old commits, so rescan them.
 if [[ -z "$source" && -z "${CI:-}" ]] &&
   local_base=$(git merge-base origin/main HEAD 2>/dev/null) &&
-  git diff --quiet "$local_base" -- '.gitleaks*'; then
+  git diff --quiet "$local_base" -- '.gitleaks*' &&
+  untracked=$(git ls-files --others -- '.gitleaks*') && [[ -z "$untracked" ]]; then
   gitleaks detect --source . --redact --log-opts="$local_base..HEAD"
   exit $?
 fi
