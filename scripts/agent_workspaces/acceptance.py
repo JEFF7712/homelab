@@ -484,14 +484,27 @@ def run_two_guest_acceptance(
         if cleanup_errors:
             evidence["cleanup_errors"] = cleanup_errors
             evidence["result"] = "failed"
-        try:
-            evidence_path.parent.mkdir(parents=True, exist_ok=True)
-            evidence_path.write_text(
-                json.dumps(evidence, indent=2, sort_keys=True) + "\n",
-                encoding="utf-8",
-            )
-        except OSError as error:
-            evidence_error = error
+        evidence_error = _write_evidence(evidence_path, evidence)
+    return _accepted(evidence, failure, cleanup_errors, evidence_error)
+
+
+def _write_evidence(path: pathlib.Path, evidence: dict[str, Any]) -> OSError | None:
+    try:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps(evidence, indent=2, sort_keys=True) + "\n", encoding="utf-8"
+        )
+    except OSError as error:
+        return error
+    return None
+
+
+def _accepted(
+    evidence: dict[str, Any],
+    failure: BaseException | None,
+    cleanup_errors: list[str],
+    evidence_error: OSError | None,
+) -> dict[str, Any]:
     if failure is not None:
         raise failure
     if cleanup_errors:
@@ -743,19 +756,6 @@ def run_real_access_acceptance(
             if cleanup_errors:
                 evidence["cleanup_errors"] = cleanup_errors
                 evidence["result"] = "failed"
-        try:
-            evidence_path.parent.mkdir(parents=True, exist_ok=True)
-            evidence_path.write_text(
-                json.dumps(evidence, indent=2, sort_keys=True) + "\n",
-                encoding="utf-8",
-            )
-        except OSError as error:
-            evidence_error = error
+        evidence_error = _write_evidence(evidence_path, evidence)
 
-    if failure is not None:
-        raise failure
-    if cleanup_errors:
-        raise WorkspaceError("live acceptance cleanup failed; inspect evidence")
-    if evidence_error is not None:
-        raise WorkspaceError(f"cannot write acceptance evidence: {evidence_error}")
-    return evidence
+    return _accepted(evidence, failure, cleanup_errors, evidence_error)
