@@ -29,7 +29,7 @@ library again, replacing each old file as it goes.
 | --- | --- |
 | Source | `services/song-timeline/` (`timeline.py` and `jobs.py` pure; `analyzer.py` allin1; `server.py` HTTP) |
 | Image | `registry.rupan.dev/apps/song-timeline`, published by `song-timeline-publish` |
-| Workload | `gitops/media/song-timeline.yaml`, rendered from `services/song-timeline/deploy/song-timeline.yaml` by the first publish |
+| Workload | `gitops/media/song-timeline.yaml` |
 | Address | `http://song-timeline.media.svc.cluster.local:8890` |
 | Storage | `song-timeline-data` (NFS, 2 GiB): one JSON timeline per song, plus `queue.json` and `failures.json` |
 | Library | `media-library`, read-only at `/media`; paths are relative to `/media/music` (Navidrome's music folder) |
