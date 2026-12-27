@@ -36,21 +36,23 @@ class HttpError(RuntimeError):
     self.status = status
     self.body = body
 
-def request(method, url, headers=None, body=None, timeout=25, context=None, text=False):
+def request_text(method, url, headers=None, body=None, timeout=25, context=None):
   data = json.dumps(body).encode("utf-8") if body is not None else None
-  req_headers = {"Accept": "*/*" if text else "application/json", **(headers or {})}
+  req_headers = {"Accept": "*/*", **(headers or {})}
   if data is not None:
     req_headers.setdefault("Content-Type", "application/json")
   req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
   try:
     with urllib.request.urlopen(req, timeout=timeout, context=context) as resp:
-      raw = resp.read().decode("utf-8", errors="replace")
-      if text:
-        return raw
-      return json.loads(raw) if raw else {}
+      return resp.read().decode("utf-8", errors="replace")
   except urllib.error.HTTPError as exc:
     raw = exc.read().decode("utf-8", errors="replace")
     raise HttpError(exc.code, raw) from exc
+
+def request(method, url, headers=None, body=None, timeout=25, context=None):
+  headers = {"Accept": "application/json", **(headers or {})}
+  raw = request_text(method, url, headers, body, timeout, context)
+  return json.loads(raw) if raw else {}
 
 def forgejo(method, path, body=None):
   headers = {
@@ -78,7 +80,7 @@ def kube_post(path, body):
   return request("POST", f"{KUBE_API}{path}", kube_headers(), body, context=kube_context())
 
 def kube_text(path):
-  return request("GET", f"{KUBE_API}{path}", kube_headers(), context=kube_context(), text=True)
+  return request_text("GET", f"{KUBE_API}{path}", kube_headers(), context=kube_context())
 
 def load_repo_file(path):
   repos = []
