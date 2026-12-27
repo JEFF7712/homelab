@@ -45,12 +45,6 @@ spec:
                 runAsUser: 1000
                 runAsGroup: 1000
               env:
-                - name: MUSIC_DIR
-                  value: /music/music
-                - name: PLAYLIST_DIR
-                  value: /music/music/playlists
-                - name: LIDARR_URL
-                  value: http://lidarr
                 - name: SPOTIFY_CLIENT_ID
                   valueFrom:
                     secretKeyRef:

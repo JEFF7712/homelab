@@ -114,10 +114,8 @@ configMapGenerator:
       disableNameSuffixHash: true
     files:
       - jellyfin-backup/backup.py
-  # navidrome-lookup/lookup.py is a byte-for-byte copy of
-  # scripts/navidrome_lookup.py, the linted and tested source, which kustomize
-  # cannot load from outside this directory. Edit that file and copy it here;
-  # tests/test_navidrome_lookup.py keeps the two equal.
+  # navidrome-lookup/lookup.py is the only copy of the sidecar; it is linted
+  # and tested in place (tests/test_navidrome_lookup.py).
   - name: navidrome-lookup
     namespace: media
     options:

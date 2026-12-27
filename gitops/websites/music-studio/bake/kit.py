@@ -343,11 +343,7 @@ def _grid_box(w, h, d, step, corner):
             p = core + out.normalized() * r
         v.co = p
     bmesh.ops.triangulate(bm, faces=[f for f in bm.faces if len(f.verts) > 4])
-    mesh = bpy.data.meshes.new("Cloth")
-    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
-    bm.to_mesh(mesh)
-    bm.free()
-    return mesh
+    return from_bmesh("Cloth", bm)
 
 
 def settle(mesh, key, frames, colliders=(), pin=None, post=2, **cfg):

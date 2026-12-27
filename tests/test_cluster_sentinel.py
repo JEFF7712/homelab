@@ -1,4 +1,6 @@
+import os
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -106,6 +108,49 @@ class RenovateVerdictTests(unittest.TestCase):
         ):
             with self.subTest(runs=runs):
                 self.assertEqual(self.verdict(runs), "")
+
+
+@unittest.skipUnless(shutil.which("jq"), "jq is not installed")
+class FailedQueryTests(unittest.TestCase):
+    def test_failed_kubectl_keeps_state_and_fails_the_run(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            (root / "topic").write_text("topic")
+            script = root / "sentinel.sh"
+            script.write_text(
+                SCRIPT.read_text().replace("/config/ntfy-topic", str(root / "topic"))
+            )
+            kubectl = root / "kubectl"
+            kubectl.write_text(
+                f"""#!/bin/sh
+case "$*" in
+  *"get configmap"*) echo '{{"data": {{"flux-resources": "bad"}}}}' ;;
+  *patch*) echo "$*" >> {root}/patches ;;
+  *) echo "the server is unavailable" >&2; exit 1 ;;
+esac
+"""
+            )
+            kubectl.chmod(0o755)
+            curl = root / "curl"
+            curl.write_text(f'#!/bin/sh\necho "$@" >> {root}/notices\n')
+            curl.chmod(0o755)
+            result = subprocess.run(
+                ["sh", str(script)],
+                env={
+                    **os.environ,
+                    "PATH": f"{root}:{os.environ['PATH']}",
+                    "NTFY_TOKEN": "t",
+                },
+                capture_output=True,
+                text=True,
+            )
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("flux-resources query failed", result.stderr)
+            notices = (root / "notices").read_text()
+            self.assertNotIn("recovered", notices)
+            self.assertNotIn("Flux", notices)
+            patches = (root / "patches").read_text()
+            self.assertNotIn("flux-resources", patches)
 
 
 class StateConfigMapTests(unittest.TestCase):

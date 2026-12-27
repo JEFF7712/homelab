@@ -210,3 +210,6 @@ class StudioLibraryTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn("separation", result)
             events["version"] = 4
             self.assertNotIn("events", (await catalog.timeline(key))["timeline"])
+            replies["/events"] = (500, {})
+            with self.assertRaises(RuntimeError):
+                await catalog.timeline(key)

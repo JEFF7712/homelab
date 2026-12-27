@@ -169,6 +169,25 @@ class ClusterSecretIsolation(unittest.TestCase):
         self.assertNotIn("DARKBIT_PRINTIFY_API_TOKEN", exposure)
         self.assertEqual(exposure["DISCORD_OWNER_USER_IDS"], {"discord-bot"})
 
+    def test_keyring_pod_gets_no_egress_from_namespace_allow_policies(self) -> None:
+        # Cilium allow rules are additive over the keyring's deny-all policy.
+        egress = next(
+            doc
+            for doc in self.pod
+            if doc["kind"] == "CiliumNetworkPolicy"
+            and doc["metadata"]["name"] == "external-api-egress"
+        )
+        self.assertEqual(
+            egress["spec"]["endpointSelector"]["matchExpressions"],
+            [
+                {
+                    "key": "app",
+                    "operator": "NotIn",
+                    "values": ["pod-agent-antigravity-keyring"],
+                }
+            ],
+        )
+
     def test_public_product_feed_has_no_credentials_or_database_mount(self) -> None:
         deployment = next(
             d
