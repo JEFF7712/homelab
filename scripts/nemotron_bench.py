@@ -29,31 +29,6 @@ DEFAULT_BOOST = 2.5
 DEFAULT_CHUNK_MS = 100
 MAX_BOOST = 5.0
 
-DEFAULT_VOCAB_PHRASES = [
-    "Govee",
-    "downstairs",
-    "living room",
-    "bedroom",
-    "kitchen",
-    "tulip lamp",
-    "mushroom lamp",
-    "floor lamp",
-    "desk lamp",
-    "light strip",
-    "good vibes sign",
-    "Spotify",
-    "Young Thug",
-    "The Weeknd",
-    "Kendrick Lamar",
-    "Drake",
-    "Travis Scott",
-    "Kanye West",
-    "Frank Ocean",
-    "Marvin Gaye",
-    "Metro Boomin",
-    "Jarvis",
-]
-
 
 @dataclass
 class TurnTimestamps:
@@ -171,18 +146,6 @@ def summarize_metric(turns: list[dict[str, object]]) -> dict[str, object]:
     if wers:
         summary["wer"] = summarize(wers)
     return summary
-    if not values:
-        return {"count": 0, "mean": 0.0, "p50": 0.0, "p95": 0.0, "max": 0.0}
-    ordered = sorted(values)
-    p50 = statistics.median(ordered)
-    p95_index = min(len(ordered) - 1, int(0.95 * len(ordered)))
-    return {
-        "count": float(len(ordered)),
-        "mean": statistics.fmean(ordered),
-        "p50": p50,
-        "p95": float(ordered[p95_index]),
-        "max": float(ordered[-1]),
-    }
 
 
 def encode_wyoming(
@@ -195,31 +158,6 @@ def encode_wyoming(
     if payload:
         header["payload_length"] = len(payload)
     return json.dumps(header).encode() + b"\n" + data_bytes + payload
-
-
-def decode_wyoming_frame(buffer: bytes) -> tuple[dict[str, object], bytes]:
-    line, sep, rest = buffer.partition(b"\n")
-    if not sep:
-        raise ValueError("incomplete wyoming header line")
-    header = json.loads(line.decode())
-    data: dict[str, object] = {}
-    data_length = int(header.get("data_length") or 0)
-    payload_length = int(header.get("payload_length") or 0)
-    if len(rest) < data_length + payload_length:
-        raise ValueError("incomplete wyoming frame body")
-    if data_length:
-        raw = rest[:data_length]
-        parsed = json.loads(raw.decode())
-        if isinstance(parsed, dict):
-            data = parsed
-    payload = rest[data_length : data_length + payload_length]
-    remaining = rest[data_length + payload_length :]
-    event: dict[str, object] = {
-        "type": header.get("type"),
-        "data": data,
-        "payload": payload,
-    }
-    return event, remaining
 
 
 async def read_wyoming_event(
@@ -307,9 +245,9 @@ def build_commit() -> dict[str, object]:
     return {"type": "input_audio_buffer.commit"}
 
 
-def ws_encode_frame(opcode: int, payload: bytes, mask: bool = True) -> bytes:
+def ws_encode_frame(opcode: int, payload: bytes) -> bytes:
     first = 0x80 | (opcode & 0x0F)
-    mask_bit = 0x80 if mask else 0
+    mask_bit = 0x80
     length = len(payload)
     if length < 126:
         header = struct.pack("!BB", first, mask_bit | length)
@@ -317,8 +255,6 @@ def ws_encode_frame(opcode: int, payload: bytes, mask: bool = True) -> bytes:
         header = struct.pack("!BBH", first, mask_bit | 126, length)
     else:
         header = struct.pack("!BBQ", first, mask_bit | 127, length)
-    if not mask:
-        return header + payload
     mask_key = os.urandom(4)
     masked = bytes(b ^ mask_key[i % 4] for i, b in enumerate(payload))
     return header + mask_key + masked
@@ -391,12 +327,12 @@ async def ws_handshake(
 
 
 async def ws_send_text(writer: asyncio.StreamWriter, obj: dict[str, object]) -> None:
-    writer.write(ws_encode_frame(0x1, json.dumps(obj).encode(), mask=True))
+    writer.write(ws_encode_frame(0x1, json.dumps(obj).encode()))
     await writer.drain()
 
 
 async def ws_send_binary(writer: asyncio.StreamWriter, data: bytes) -> None:
-    writer.write(ws_encode_frame(0x2, data, mask=True))
+    writer.write(ws_encode_frame(0x2, data))
     await writer.drain()
 
 
@@ -432,7 +368,7 @@ async def replay_nemotron_turn(
     timeout: float = 60.0,
 ) -> tuple[TurnTimestamps, str, int]:
     host, port, path = parse_realtime_url(url)
-    contexts = build_speech_contexts(phrases or []) if phrases else None
+    contexts = build_speech_contexts(phrases, boost=boost) if phrases else None
     session_update = build_session_update(
         sample_rate=sample_rate, language=language, speech_contexts=contexts
     )
@@ -737,16 +673,17 @@ def cmd_replay_nemotron(args: argparse.Namespace) -> int:
 
 
 def cmd_ollama_probe(args: argparse.Namespace) -> int:
+    placement = ollama_placement(args.host, timeout=args.timeout)
+    generate = ollama_generate_probe(
+        args.host, args.model, prompt=args.prompt, timeout=args.timeout
+    )
     output: dict[str, object] = {
-        "placement": ollama_placement(args.host, timeout=args.timeout),
-        "generate": ollama_generate_probe(
-            args.host, args.model, prompt=args.prompt, timeout=args.timeout
-        ),
+        "placement": placement,
+        "generate": generate,
         "gpu": nvidia_smi_snapshot(),
     }
     print(json.dumps(output, indent=2))
-    ok = bool(output["placement"]) and bool(output["generate"])
-    return 0 if ok else 1
+    return 0 if placement["ok"] and generate["ok"] else 1
 
 
 def build_parser() -> argparse.ArgumentParser:

@@ -102,6 +102,14 @@
           mountpoint = "/var/log";
           options.mountpoint = "legacy";
         };
+        forgejo = {
+          type = "zfs_fs";
+          mountpoint = "/tank/forgejo-nvme";
+          options = {
+            mountpoint = "legacy";
+            quota = "32G";
+          };
+        };
         # niks3 cache store (Garage metadata and data). Kept on the SSD mirror
         # because the Nix binary cache serves many small random reads to every
         # CI container; on the shared tank HDD it saturated I/O above 80% full

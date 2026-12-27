@@ -119,7 +119,7 @@ ls -la /tmp/restore-forgejo
 '
 ```
 The restored files include:
-- Repositories under `.../forgejo/repositories`
+- Repositories under `.../forgejo/repositories` before migration or `.../forgejo-nvme/seed/repositories` after migration. SSHFS must expose the real directory.
 - Consistent SQLite database dumps under `.../forgejo/backups/forgejo-*.sqlite`
 - Attachments, avatars, JWT secrets, and SSH keys under `.../forgejo/backups/state`
 

@@ -175,14 +175,6 @@ class Backend:
     def is_available(self, now: float) -> bool:
         return self.healthy and self.open_until <= now
 
-    def is_usable(self, now: float) -> bool:
-        # Usable if currently healthy and cooldown expired, or eligible for a trial
-        if not self.healthy:
-            return False
-        if self.open_until <= now:
-            return True
-        return self.failures > 0 and not self.half_open_in_flight
-
 
 class Metrics:
     def __init__(self, mode: str) -> None:
@@ -422,7 +414,16 @@ class Gateway:
                     return backend, reader, writer
                 except (OSError, TimeoutError):
                     self.record_failure(backend)
+                except asyncio.CancelledError:
+                    backend.half_open_in_flight = False
+                    raise
             raise ConnectionError("no Wyoming backend is available")
+
+    def release_trials(self, names: set[str]) -> None:
+        """End half-open trials of backends an exchange used, whatever its outcome."""
+        for backend in self.backends:
+            if backend.name in names:
+                backend.half_open_in_flight = False
 
     async def handle_tts(
         self, client_reader: asyncio.StreamReader, client_writer: asyncio.StreamWriter
@@ -480,6 +481,7 @@ class Gateway:
                     backend=backend.name,
                 )
             finally:
+                backend.half_open_in_flight = False
                 await safe_close(backend_writer)
                 await safe_close(client_writer)
             return
@@ -618,6 +620,7 @@ class Gateway:
         except (OSError, ConnectionError, asyncio.IncompleteReadError, ValueError):
             self.metrics.inc("jarvis_gateway_stream_failures_total", mode=self.mode)
         finally:
+            self.release_trials(attempted)
             await safe_close(client_writer)
 
     async def handle_stt(
@@ -730,8 +733,7 @@ class Gateway:
                 ):
                     self.record_failure(backend)
 
-                backend_writer.close()
-                await backend_writer.wait_closed()
+                await safe_close(backend_writer)
 
             # If primary failed and fallback is available, replay buffered events
             if not transcript_received and len(attempted) < len(self.backends):
@@ -739,31 +741,44 @@ class Gateway:
                     fallback, fb_reader, fb_writer = await self.connect_backend(
                         attempted
                     )
+                except ConnectionError:
+                    fallback = None
+                if fallback is not None:
                     attempted.add(fallback.name)
                     fb_turn = TurnMetrics(self.mode, fallback.name, self.metrics)
-                    for ev in buffered_events:
-                        fb_turn.client_event(ev)
-                        fb_writer.write(encode_event(ev))
-                    await fb_writer.drain()
-
-                    resp = await asyncio.wait_for(
-                        read_event(fb_reader), timeout=self.response_timeout
-                    )
-                    if resp is not None and resp.get("type") == "transcript":
-                        fb_turn.backend_event(resp)
-                        self.record_success(fallback)
-                        client_writer.write(encode_event(resp))
-                        await client_writer.drain()
-                        transcript_received = True
-                    else:
-                        self.record_failure(fallback)
-                    await safe_close(fb_writer)
-                except Exception:
-                    pass
+                    try:
+                        for ev in buffered_events:
+                            fb_turn.client_event(ev)
+                            fb_writer.write(encode_event(ev))
+                        await fb_writer.drain()
+                        resp = await asyncio.wait_for(
+                            read_event(fb_reader), timeout=self.response_timeout
+                        )
+                    except (
+                        TimeoutError,
+                        asyncio.TimeoutError,
+                        OSError,
+                        ConnectionError,
+                        asyncio.IncompleteReadError,
+                        ValueError,
+                    ):
+                        resp = None
+                    try:
+                        if resp is not None and resp.get("type") == "transcript":
+                            fb_turn.backend_event(resp)
+                            self.record_success(fallback)
+                            client_writer.write(encode_event(resp))
+                            await client_writer.drain()
+                            transcript_received = True
+                        else:
+                            self.record_failure(fallback)
+                    finally:
+                        await safe_close(fb_writer)
 
         except (OSError, ConnectionError, asyncio.IncompleteReadError, ValueError):
             self.metrics.inc("jarvis_gateway_stream_failures_total", mode=self.mode)
         finally:
+            self.release_trials(attempted)
             await safe_close(backend_writer)
             await safe_close(client_writer)
 
@@ -818,18 +833,6 @@ def parse_backends(value: str) -> list[Backend]:
     return result
 
 
-def parse_voice_map(value: str | None) -> dict[str, dict[str, str]]:
-    if not value:
-        return dict(DEFAULT_VOICE_MAP)
-    try:
-        data = json.loads(value)
-        if isinstance(data, dict):
-            return data
-    except Exception:
-        pass
-    return dict(DEFAULT_VOICE_MAP)
-
-
 def serve_metrics(metrics: Metrics, backends: list[Backend], port: int) -> None:
     class Handler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:
@@ -849,7 +852,7 @@ def serve_metrics(metrics: Metrics, backends: list[Backend], port: int) -> None:
                 self.end_headers()
                 self.wfile.write(body)
             elif self.path == "/readyz":
-                usable = any(backend.is_usable(now) for backend in backends)
+                usable = any(backend.is_available(now) for backend in backends)
                 if usable:
                     body = b"ready\n"
                     status = 200
@@ -878,9 +881,8 @@ async def amain() -> None:
     args = parser.parse_args()
 
     backends = parse_backends(os.environ["WYOMING_BACKENDS"])
-    voice_map = parse_voice_map(os.environ.get("WYOMING_VOICE_MAP"))
     metrics = Metrics(args.mode)
-    gateway = Gateway(args.mode, backends, metrics, voice_map=voice_map)
+    gateway = Gateway(args.mode, backends, metrics)
 
     Thread(
         target=serve_metrics, args=(metrics, backends, args.metrics_port), daemon=True

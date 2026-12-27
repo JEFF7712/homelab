@@ -128,7 +128,6 @@ class VoiceSatelliteProtocol(APIServer):
         self._continue_conversation = False
         self._timer_finished = False
         self._timer_ring_start: Optional[float] = None
-        self._processing = False
         self._pipeline_active = False
         self._external_wake_words: Dict[str, VoiceAssistantExternalWakeWord] = {}
         self._disconnect_event = asyncio.Event()
@@ -658,7 +657,6 @@ class VoiceSatelliteProtocol(APIServer):
                 if processing:
                     _LOGGER.debug("Playing processing sound: %s", processing)
                     self.state.stop_word.is_active = True  # type: ignore[attr-defined]
-                    self._processing = True
                     self.duck()
                     self.state.tts_player.play(self.state.processing_sound)
 
@@ -1090,15 +1088,8 @@ class VoiceSatelliteProtocol(APIServer):
         self.duck()
         self.state.tts_player.play(
             self.state.start_listening_sound,
-            done_callback=self._on_start_listening_sound_finished,
+            done_callback=lambda: self._on_wakeup_sound_finished(""),
         )
-
-    def _on_start_listening_sound_finished(self) -> None:
-        """Callback invoked when the start-listening chime finishes; begin STT streaming."""
-        _LOGGER.debug("Start-listening sound finished, starting audio streaming")
-        self.send_messages([VoiceAssistantRequest(start=True, wake_word_phrase="")])
-        self._is_streaming_audio = True
-        self._emit(LVAEvent.LISTENING)
 
     def stop(self) -> None:
         self.state.active_wake_words.discard(self.state.stop_word.id)
@@ -1283,23 +1274,20 @@ class VoiceSatelliteProtocol(APIServer):
         # Otherwise a secondary client (a diagnostic tool, a second dashboard, or
         # Home Assistant's own overlapping reconnect) dropping would stop audio
         # that belongs to a client still connected.
-        if self.state.satellite is self:
-            # Stop any ongoing audio playback and wake/stop word processing.
-            try:
-                self.state.music_player.stop()
-            except Exception:  # pylint: disable=broad-except
-                _LOGGER.exception("Failed to stop music player during disconnect")
+        # Stop any ongoing audio playback and wake/stop word processing.
+        try:
+            self.state.music_player.stop()
+        except Exception:  # pylint: disable=broad-except
+            _LOGGER.exception("Failed to stop music player during disconnect")
 
-            try:
-                self.state.tts_player.stop()
-            except Exception:  # pylint: disable=broad-except
-                _LOGGER.exception("Failed to stop TTS player during disconnect")
+        try:
+            self.state.tts_player.stop()
+        except Exception:  # pylint: disable=broad-except
+            _LOGGER.exception("Failed to stop TTS player during disconnect")
 
-            self.state.stop_word.is_active = False  # type: ignore[attr-defined]
-            self.state.connected = False
-
-        if self.state.satellite is self:
-            self.state.satellite = None
+        self.state.stop_word.is_active = False  # type: ignore[attr-defined]
+        self.state.connected = False
+        self.state.satellite = None
 
         if self.state.mute_switch_entity is not None:
             self.state.mute_switch_entity.sync_with_state()

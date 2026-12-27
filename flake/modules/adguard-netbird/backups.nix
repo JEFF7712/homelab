@@ -330,8 +330,13 @@ let
 
         HA_MATTER_DIR=$(${pkgs.findutils}/bin/find "$NAS_CLUSTER_MOUNT" -maxdepth 1 -name "home-assistant-home-assistant-matter-server-pvc-*" 2>/dev/null | ${pkgs.coreutils}/bin/head -n 1)
 
-        if [ ! -d "$NAS_MOUNT/forgejo/repositories" ]; then
-          fail "Forgejo repositories directory not found at $NAS_MOUNT/forgejo/repositories"
+        FJ_REPOS="$NAS_MOUNT/forgejo/repositories"
+        if [ -L "$FJ_REPOS" ]; then
+          [ "$(${pkgs.coreutils}/bin/readlink "$FJ_REPOS")" = ../forgejo-nvme/seed/repositories ] || fail "Unexpected Forgejo link"
+          FJ_REPOS="$NAS_MOUNT/forgejo-nvme/seed/repositories"
+        fi
+        if [ ! -d "$FJ_REPOS/jeff7712/homelab.git" ]; then
+          fail "Forgejo repositories missing at $FJ_REPOS"
         fi
 
         FORGEJO_BACKUPS_DIR="$NAS_MOUNT/forgejo/backups"
@@ -398,7 +403,7 @@ let
           "$IMMICH_LIB_DIR/profile"
           "$DUMPS_DIR"
           "$HA_CONFIG_DIR"
-          "$NAS_MOUNT/forgejo/repositories"
+          "$FJ_REPOS"
           "$FORGEJO_BACKUPS_DIR"
           "$PLATFORM_STATE_DIR"
           "$NAS_MOUNT/s3"

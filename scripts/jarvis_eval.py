@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import subprocess
 import sys
 import time
 from pathlib import Path
@@ -20,24 +19,10 @@ from typing import Any
 import yaml
 
 from scripts.home_assistant.client import HomeAssistantClient
+from scripts.record_jev_decisions import find_repo_root
 
 CORPUS_PATH = Path("tests/jarvis_voice_eval_corpus.yaml")
 DEFAULT_URL = "http://10.0.40.13:8123"
-
-
-def find_repo_root() -> Path:
-    try:
-        res = subprocess.run(
-            ["git", "rev-parse", "--show-toplevel"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        if res.returncode == 0 and res.stdout.strip():
-            return Path(res.stdout.strip())
-    except Exception:
-        pass
-    return Path.cwd()
 
 
 def resolve_token(token_arg: str | None, token_file_arg: str | None) -> str:
