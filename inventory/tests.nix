@@ -165,6 +165,7 @@ let
           firstDNS
           // {
             name = lib.toUpper firstDNS.name;
+            coredns = null;
             adguardOrder = 99;
             unboundOrder = 99;
           }
@@ -174,7 +175,13 @@ let
     duplicateDNSViewOrder = rejects (load {
       dns = lib.mkForce [
         firstDNS
-        (firstDNS // { name = "other.internal"; })
+        (
+          firstDNS
+          // {
+            name = "other.internal";
+            coredns = null;
+          }
+        )
       ];
     });
     unboundOnlyVIPs =

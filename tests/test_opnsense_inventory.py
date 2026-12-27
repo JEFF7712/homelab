@@ -41,7 +41,7 @@ class AssignmentApiUnavailableClient(FakeClient):
     def get(self, path: str) -> object:
         if path == "/api/interfaces/assignment/search_item":
             self.calls.append(("GET", path))
-            raise RuntimeError("OPNsense returned HTTP 404")
+            raise RuntimeError("OPNsense returned HTTP 404: {\"status\": 404}")
         return super().get(path)
 
 

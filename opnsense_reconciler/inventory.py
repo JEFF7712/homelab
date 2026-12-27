@@ -2,6 +2,7 @@ import argparse
 import hashlib
 import json
 import os
+import re
 import socket
 import ssl
 import subprocess
@@ -129,7 +130,7 @@ def collect_inventory(client: Client) -> Inventory:
     try:
         assignments = client.get("/api/interfaces/assignment/search_item")
     except RuntimeError as error:
-        if not str(error).endswith(("HTTP 403", "HTTP 404")):
+        if not re.match(r"OPNsense returned HTTP (403|404)\b", str(error)):
             raise
         assignments = None
     return Inventory(
