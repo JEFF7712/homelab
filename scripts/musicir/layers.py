@@ -183,12 +183,8 @@ class Section:
     group: str = ""
     changes: list[str] = field(default_factory=list)
     key: str = ""
-    # The analyser's boundaries (seconds) before snapping to bars.
-    detected_start: float = 0.0
-    detected_end: float = 0.0
-    # Each stem's level against its own loud level (dB, 0 = loud) and
-    # against the mix (dB): what "full" or "faint" is measured from.
-    prominence: dict[str, float] = field(default_factory=dict)
+    # Each stem's level against the mix (dB): what "full" or "faint" is
+    # measured from.
     to_mix: dict[str, float] = field(default_factory=dict)
     # Normalised lyric lines sung in the section (synced lyrics).
     lines: frozenset[str] = frozenset()
@@ -244,8 +240,6 @@ def sections(
             last_bar=last,
             start=g.bars[first - 1].start,
             end=g.bars[last - 1].end,
-            detected_start=float(s["start"]),
-            detected_end=float(s["end"]),
         )
         for kind, values in (
             ("energy", bars_rms),
@@ -259,7 +253,6 @@ def sections(
         mix = float(bars_rms[span].mean())
         levels = {st: float(stem_bars[st][span].mean()) for st in STEMS}
         for st in STEMS:
-            section.prominence[st] = round(levels[st] - stem_loud[st], 1)
             section.to_mix[st] = round(levels[st] - mix, 1)
             gap = stem_loud[st] - levels[st]
             # Relative to the stem's own range, unless it is barely there at
@@ -415,14 +408,6 @@ class Moment:
     kind: str
     detail: str
     salience: float
-
-
-def moments(
-    timeline: dict[str, Any], g: Grid, f: dict[str, np.ndarray], found: list[Section]
-) -> list[Moment]:
-    """Points a light should consider, most salient first: atomic_moments
-    merged per beat (a derived view; the atomic events stay the record)."""
-    return merge_moments(atomic_moments(timeline, g, f, found), g)
 
 
 def atomic_moments(
