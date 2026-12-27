@@ -200,6 +200,33 @@ in
       };
     };
 
+    systemd.services.forgejo-seed = {
+      description = "Stage and verify a snapshot of the Git repositories on the NVMe mirror";
+      wantedBy = [ "multi-user.target" ];
+      after = [ "tank-forgejo.mount" ];
+      requires = [ "tank-forgejo.mount" ];
+      unitConfig.ConditionPathIsSymbolicLink = "!/tank/forgejo/repositories";
+      restartIfChanged = false;
+      path = with pkgs; [
+        coreutils
+        gawk
+        git
+        python3
+        rsync
+        util-linux
+        zfs
+      ];
+      serviceConfig = {
+        Type = "simple";
+        PrivateMounts = true;
+        PrivateNetwork = true;
+        RuntimeDirectory = "forgejo-seed";
+        Nice = 15;
+        IOSchedulingClass = "idle";
+        ExecStart = "${pkgs.bash}/bin/bash ${../../scripts/nas/forgejo-seed.sh} ${../../scripts/nas/forgejo-benchmark.py}";
+      };
+    };
+
     systemd.services.forgejo = {
       wants = [ "forgejo-oidc.service" ];
       after = [ "tank-forgejo.mount" ];
