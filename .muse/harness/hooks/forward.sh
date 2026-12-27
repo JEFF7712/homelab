@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 set -euo pipefail
+hook=$1
 payload=$(cat)
 directory=$(jq -r '.cwd // empty' <<<"$payload") || { printf '%s\n' '{}'; exit 0; }
 root=$(git -C "$directory" rev-parse --show-toplevel 2>/dev/null) || { printf '%s\n' '{}'; exit 0; }
-[[ -f "$root/hooks/stop" ]] || { printf '%s\n' '{}'; exit 0; }
+[[ -f "$root/hooks/$hook" ]] || { printf '%s\n' '{}'; exit 0; }
 cd "$root"
-AGENT_HOOK_CLIENT=muse bash "$root/hooks/stop" <<<"$payload"
+AGENT_HOOK_CLIENT=muse bash "$root/hooks/$hook" <<<"$payload"
