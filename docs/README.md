@@ -113,6 +113,7 @@ evidence from that time, not permanent health or capacity guarantees.
 
 - [Agent workflow specification](agent-workflow-spec.md): historical implementation spec; current behavior belongs to the workflow guide.
 - `docs/research/`: dated investigations and acceptance evidence, including [pod-agent release history](research/2026-10-07-pod-agent-release-history.md).
+- [Persistent agent RFC](research/2026-10-22-persistent-agent-pi-workers-rfc.md) and [audit](research/2026-10-22-persistent-agent-audit.md): retired on 2026-12-27, not to be implemented.
 - `docs/agent-tasks/`: point-in-time task exports; check file history before using a handoff. Local task state and raw runtime evidence remain in ignored `.agent-state/`.
 
 Historical records can contain superseded paths, commands, approvals and proposed
