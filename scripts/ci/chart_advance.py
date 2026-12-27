@@ -462,9 +462,12 @@ def kubectl_json(*args: str) -> Any:
     return json.loads(result.stdout)
 
 
-def running_images(namespace: str) -> list[tuple[str, bool]]:
-    """(imageID, ready or finished) for every container of every pod."""
-    pods = kubectl_json("-n", namespace, "get", "pods") or {"items": []}
+def running_images(namespace: str) -> list[tuple[str, bool]] | None:
+    """(imageID, ready or finished) for every container of every pod; None when
+    the pods cannot be listed."""
+    pods = kubectl_json("-n", namespace, "get", "pods")
+    if pods is None:
+        return None
     return [
         (
             str(status.get("imageID", "")),
@@ -528,13 +531,11 @@ def settle_bumps(
             "helmrelease",
             str(metadata.get("name")),
         )
-        verdict, why = settle_verdict(
-            live,
-            new_version,
-            running_images(workload_namespace(release)),
-            digests,
-        )
-        if verdict == "waiting" and now - merged > SETTLE_TIMEOUT:
+        images = running_images(workload_namespace(release))
+        verdict, why = settle_verdict(live, new_version, images or [], digests)
+        if verdict == "waiting" and images is None:
+            why = "the pods cannot be listed"
+        elif verdict == "waiting" and now - merged > SETTLE_TIMEOUT:
             verdict, why = "failed", f"still {why} after {SETTLE_TIMEOUT // 3600}h"
         if verdict == "waiting":
             print(f"chart settle #{number}: waiting: {why}")
@@ -550,10 +551,7 @@ def settle_bumps(
             continue
         text = (root / path).read_text()
         revert = ChartBump(number, path, new_version, old_version)
-        swapped = {
-            name: old
-            for name, old in zip(digests.values(), digests.keys(), strict=True)
-        }
+        swapped = {new: old for old, new in digests.items()}
         pinned = {new: {"digest": new} for new in swapped}
         (root / path).write_text(bump_release(text, revert, pinned, swapped))
         title = f"charts: revert #{number}, {release_id(release)} {new_version} failed"

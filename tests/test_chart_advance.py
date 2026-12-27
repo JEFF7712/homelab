@@ -287,12 +287,14 @@ class SettleBumpsTest(unittest.TestCase):
                 comments.append(data)
             return []
 
-        for status, reason, expected in (
-            ("False", "UpgradeFailed", "reverted"),
-            ("Unknown", "Progressing", None),
+        for status, reason, expected, images, timeout in (
+            ("False", "UpgradeFailed", "reverted", [], ca.SETTLE_TIMEOUT),
+            ("Unknown", "Progressing", None, [], ca.SETTLE_TIMEOUT),
+            ("Unknown", "Progressing", "reverted", [], 60),
+            ("Unknown", "Progressing", None, None, 60),
         ):
             with (
-                self.subTest(reason=reason),
+                self.subTest(reason=reason, images=images, timeout=timeout),
                 tempfile.TemporaryDirectory() as directory,
             ):
                 root = Path(directory)
@@ -310,7 +312,8 @@ class SettleBumpsTest(unittest.TestCase):
                 }
                 with (
                     patch.object(ca, "kubectl_json", return_value=live),
-                    patch.object(ca, "running_images", return_value=[]),
+                    patch.object(ca, "running_images", return_value=images),
+                    patch.object(ca, "SETTLE_TIMEOUT", timeout),
                 ):
                     outcome, busy = ca.settle_bumps(
                         root,

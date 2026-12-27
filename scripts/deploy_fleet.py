@@ -283,10 +283,9 @@ class FleetLock:
     def acquire(self) -> None:
         self.lock_path.parent.mkdir(parents=True, exist_ok=True)
         try:
-            self._fd = os.open(
-                str(self.lock_path), os.O_CREAT | os.O_RDWR | os.O_TRUNC, 0o600
-            )
+            self._fd = os.open(str(self.lock_path), os.O_CREAT | os.O_RDWR, 0o600)
             fcntl.flock(self._fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            os.ftruncate(self._fd, 0)
             content = json.dumps(
                 {
                     "pid": os.getpid(),
@@ -296,6 +295,9 @@ class FleetLock:
             )
             os.write(self._fd, content.encode("utf-8"))
         except (BlockingIOError, OSError) as err:
+            if self._fd is not None:
+                os.close(self._fd)
+                self._fd = None
             owner_info = "unknown"
             if self.lock_path.is_file():
                 try:
@@ -832,9 +834,7 @@ class FleetDeployer:
             logger.info("SSH reachability confirmed for %s", host.name)
 
         # 2. If any K3s host is targeted, verify cluster node health
-        k3s_targeted = any(
-            h.host_type in ("k3s-worker", "k3s-stateful") for h in self.targets
-        )
+        k3s_targeted = any(h.host_type in K3S_TYPES for h in self.targets)
         if k3s_targeted:
             logger.info("Checking K3s cluster node readiness...")
             ready, msg = verify_k3s_nodes_ready(runner=self.runner, timeout=10.0)
@@ -1341,7 +1341,7 @@ class FleetDeployer:
         ):
             raise FleetDeploymentError(f"{host.name} has newly failed systemd units")
         self.verify_no_crash_loops(host)
-        if host.host_type in ("k3s-worker", "k3s-stateful"):
+        if host.host_type in K3S_TYPES:
             self.wait_node_ready(host.name)
         elif host.host_type == "appliance-dns":
             self.verify_dns_appliance(host.ip)
@@ -1644,7 +1644,7 @@ class FleetDeployer:
             "----------------------------------------------------------------------"
         )
 
-        is_k3s = host.host_type in ("k3s-worker", "k3s-stateful")
+        is_k3s = host.host_type in K3S_TYPES
         is_stateful_k3s = host.host_type == "k3s-stateful"
         cordoned = False
         activation_attempted = False

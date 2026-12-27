@@ -236,15 +236,6 @@
         "name": "iot_bambu_ports",
         "type": "port"
       },
-      "iot_living_room_wled": {
-        "content": [
-          "10.0.20.181"
-        ],
-        "description": "Living room WLED controller",
-        "enabled": true,
-        "name": "iot_living_room_wled",
-        "type": "host"
-      },
       "iot_tuya_sw01": {
         "content": [
           "10.0.20.178"

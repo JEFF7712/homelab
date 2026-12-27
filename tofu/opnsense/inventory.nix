@@ -298,12 +298,6 @@
         description = "SMB2/3 network file sharing port";
         enabled = true;
       };
-      iot_living_room_wled = {
-        type = "host";
-        description = "Living room WLED controller";
-        enabled = true;
-        devices = [ "living_room_wled" ];
-      };
       wled_ports = {
         type = "port";
         content = [

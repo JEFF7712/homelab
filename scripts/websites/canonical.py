@@ -106,15 +106,11 @@ def diff_sites(base: dict[str, Site], head: dict[str, Site]) -> list[str]:
     return lines
 
 
-class _Missing:
-    pass
-
-
-_MISSING = _Missing()
+_MISSING = object()
 
 
 def _show(value: Any) -> str:
-    if isinstance(value, _Missing):
+    if value is _MISSING:
         return "<absent>"
     return json.dumps(value, sort_keys=True)
 

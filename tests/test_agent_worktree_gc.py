@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import tempfile
@@ -74,6 +75,28 @@ class WorktreeGcTest(unittest.TestCase):
         self.assertEqual(verdicts["merged"], "collectable")
         self.assertEqual(verdicts["ahead"], "has commits not on main")
         self.assertEqual(verdicts["dirty"], "has uncommitted changes")
+
+    def test_ignored_unfinished_task_records_keep_the_worktree(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "repo"
+            root.mkdir()
+            git(root, "init", "-q", "-b", "main")
+            (root / ".gitignore").write_text(".agent-state/\n")
+            git(root, "add", ".gitignore")
+            git(root, "commit", "-qm", "base")
+            git(root, "update-ref", "refs/remotes/origin/main", "HEAD")
+            for name, status in (("active", "active"), ("done", "complete")):
+                git(root, "worktree", "add", "-q", f".worktrees/{name}", "-b", name)
+                task = root / ".worktrees" / name / ".agent-state/tasks/t1"
+                task.mkdir(parents=True)
+                (task / "task.json").write_text(json.dumps({"status": status}))
+            verdicts = {
+                w.path.name: classify(root, w, root)
+                for w in parse_worktrees(git(root, "worktree", "list", "--porcelain"))
+                if ".worktrees" in w.path.parts
+            }
+        self.assertEqual(verdicts["active"], "has unfinished task records")
+        self.assertEqual(verdicts["done"], "collectable")
 
     def test_recently_created_worktree_is_kept(self) -> None:
         with tempfile.TemporaryDirectory() as directory:

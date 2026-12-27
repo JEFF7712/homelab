@@ -172,8 +172,8 @@ class Captions:
             KeyError,
             ET.ParseError,
         ) as error:
-            if record and record.get("cues"):
-                return record
             fresh["error"] = f"{type(error).__name__}: {error}"[:300]
+        if record and record.get("cues") and not fresh.get("cues"):
+            return record  # keep the captions we have; still due, so retried
         _write_json(self.dir / f"{video_id}.json", fresh)
         return fresh

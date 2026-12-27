@@ -291,11 +291,11 @@ class DeployFleetTest(unittest.TestCase):
     def test_fleet_lock_contention(self) -> None:
         with tempfile.TemporaryDirectory() as tmpdir:
             lock_path = Path(tmpdir) / "deploy.lock"
-            lock1 = FleetLock(lock_path)
+            lock1 = FleetLock(lock_path, metadata={"holder": "first"})
             lock1.acquire()
             try:
                 lock2 = FleetLock(lock_path)
-                with self.assertRaises(LockContentionError):
+                with self.assertRaisesRegex(LockContentionError, "first"):
                     lock2.acquire()
             finally:
                 lock1.release()
