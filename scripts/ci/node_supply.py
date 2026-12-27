@@ -31,6 +31,7 @@ from pathlib import Path
 from typing import Any
 
 from scripts.ci.node_release import (
+    check_digest,
     check_seeds_manifest,
     check_supply_item,
     extract_tarball,
@@ -43,10 +44,6 @@ def digest(path: Path) -> str:
         for chunk in iter(lambda: handle.read(8 * 1024 * 1024), b""):
             h.update(chunk)
     return "sha256:" + h.hexdigest()
-
-
-def digest_bytes(data: bytes) -> str:
-    return "sha256:" + hashlib.sha256(data).hexdigest()
 
 
 def run(cmd: list[str], cwd: Path, env: dict[str, str] | None = None) -> None:
@@ -81,7 +78,6 @@ def pack(
     toolchain: Path,
     out_dir: Path,
     build_script: str = "build",
-    plugin_snapshot: Path | None = None,
     extra_libcs: tuple[str, ...] = (),
     seed_snapshots: tuple[tuple[Path, str], ...] = (),
 ) -> dict:
@@ -144,22 +140,6 @@ def pack(
         app_dir, work, ignore=ignore, symlinks=False, ignore_dangling_symlinks=True
     )
     work_build = work if not node_dir else work / node_dir
-    if plugin_snapshot is not None:
-        plugins_parent = work_build / ".quartz"
-        plugins_parent.mkdir(parents=True, exist_ok=True)
-        with tarfile.open(plugin_snapshot, "r:gz") as archive:
-            for member in archive.getmembers():
-                if member.name.startswith("/") or re.search(
-                    r"(^|/)\.\.(/|$)", member.name
-                ):
-                    raise ValueError(f"Plugin snapshot entry escapes: {member.name}")
-            archive.extractall(plugins_parent, filter="fully_trusted")
-        extracted = plugins_parent / "plugins"
-        bound = work.resolve()
-        for child in extracted.rglob("*"):
-            if child.is_symlink() and not child.resolve().is_relative_to(bound):
-                raise ValueError(f"Plugin snapshot link escapes workspace: {child}")
-
     unpack_seeds(work, seed_snapshots)
 
     run(
@@ -445,12 +425,6 @@ def retire(requests_text: str, applications: set[str]) -> str:
     return json.dumps(document, indent=2) + "\n"
 
 
-def check_digest(value: str) -> str:
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", value):
-        raise ValueError(f"Invalid digest: {value}")
-    return value
-
-
 def toolchain_version(archive: Path) -> str:
     with tarfile.open(archive, "r:gz") as tar:
         first = tar.next()
@@ -670,7 +644,6 @@ def main(argv: list[str] | None = None) -> int:
     pack_cmd.add_argument("--toolchain", type=Path, required=True)
     pack_cmd.add_argument("--out-dir", type=Path, required=True)
     pack_cmd.add_argument("--build-script", default="build")
-    pack_cmd.add_argument("--plugin-snapshot", type=Path, default=None)
     pack_cmd.add_argument("--extra-libc", action="append", default=[])
     upload_cmd = sub.add_parser("upload", help="upload a retained file")
     upload_cmd.add_argument("--package", required=True)
@@ -692,7 +665,6 @@ def main(argv: list[str] | None = None) -> int:
             args.toolchain,
             args.out_dir,
             args.build_script,
-            args.plugin_snapshot,
             tuple(args.extra_libc),
         )
     elif args.command == "publish":

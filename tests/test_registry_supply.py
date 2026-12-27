@@ -391,9 +391,7 @@ class TransientInterstitialTests(unittest.TestCase):
     """A registry Cloudflare is intercepting must not read as drift."""
 
     def _client(self) -> OciClient:
-        client = OciClient(retries=0)
-        client.inspect_tool = "skopeo"
-        return client
+        return OciClient(retries=0)
 
     def _http_client(self, error: Exception) -> OciClient:
         client = OciClient(retries=0)

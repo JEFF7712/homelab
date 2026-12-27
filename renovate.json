@@ -8,9 +8,6 @@
   ],
   "prHourlyLimit": 4,
   "gitAuthor": "Renovate Bot <bot@renovateapp.com>",
-  "major": {
-    "enabled": true
-  },
   "labels": [
     "renovate",
     "dependencies",
@@ -30,9 +27,6 @@
     "secrets/**",
     "services/song-timeline/requirements*.txt"
   ],
-  "printConfig": false,
-  "automergeType": "pr",
-  "platformAutomerge": true,
   "automergeStrategy": "merge-commit",
   "branchTopic": "{{{depNameSanitized}}}-{{{newVersion}}}{{#if isLockfileUpdate}}-lockfile{{/if}}",
   "commitMessagePrefix": "renovate:",

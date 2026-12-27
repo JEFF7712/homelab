@@ -643,12 +643,6 @@ def _live_outbound_nat(response: object) -> dict[str, dict[str, object]]:
     return live_by_description
 
 
-def _outbound_nat_live_fields(
-    live: dict[str, object],
-) -> dict[str, object]:
-    return {key: live.get(key) for key in OUTBOUND_NAT_FIELDS}
-
-
 def _outbound_nat_verify_fields(
     live: dict[str, object],
 ) -> dict[str, object]:
@@ -804,17 +798,6 @@ def _split_networks(value: object) -> list[str]:
 
 def _normalize_unbound_enabled(value: object) -> str:
     return "1" if value in (1, "1", True, "true") else "0"
-
-
-def _unbound_acl_live_fields(
-    live: dict[str, object],
-) -> dict[str, object]:
-    return {
-        "name": live.get("name"),
-        "enabled": live.get("enabled"),
-        "action": live.get("action"),
-        "networks": live.get("networks", []),
-    }
 
 
 UNBOUND_HOST_OVERRIDE_FIELDS: tuple[str, ...] = (

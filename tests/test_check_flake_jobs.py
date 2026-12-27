@@ -65,6 +65,30 @@ class FlakeJobsTest(unittest.TestCase):
             ],
         )
 
+    def test_an_exception_escaping_a_build_is_a_failure_and_building_continues(
+        self,
+    ) -> None:
+        built: list[str] = []
+
+        def build(target: Check) -> bool:
+            built.append(target.attr)
+            if target.attr == "checks.a":
+                raise PermissionError("timing directory")
+            return True
+
+        count, failures = run(
+            [
+                line(attr="checks.a", drvPath="/nix/store/a.drv"),
+                line(attr="checks.b", drvPath="/nix/store/b.drv"),
+                line(attr="checks.c", drvPath="/nix/store/c.drv"),
+            ],
+            build,
+        )
+        self.assertEqual(count, 3)
+        self.assertEqual(sorted(built), ["checks.a", "checks.b", "checks.c"])
+        self.assertEqual(len(failures), 1)
+        self.assertIn("/nix/store/a.drv^*: build raised", failures[0])
+
     def test_checks_build_concurrently_up_to_the_job_count(self) -> None:
         # Both builds must be in flight at once for the barrier to release;
         # a single builder would time out on the first build.

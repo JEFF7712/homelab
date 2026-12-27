@@ -29,7 +29,7 @@ import re
 import subprocess
 import sys
 import tempfile
-from collections.abc import Iterable, Mapping
+from collections.abc import Collection, Iterable, Mapping
 from typing import Any
 
 LOCK = "registry/images.lock.json"
@@ -320,14 +320,14 @@ def tree_namespaces(root: pathlib.Path) -> dict[str, str]:
 
 
 def workloads(
-    text: str, override: str | None = None
+    text: str, override: str | None = None, kinds: Collection[str] = WORKLOADS
 ) -> list[tuple[str, str, str, set[str]]]:
-    """(kind, namespace, name, mirror digests) for each workload in a manifest."""
+    """(kind, namespace, name, mirror digests) for each of `kinds` in a manifest."""
     import yaml
 
     found = []
     for document in yaml.safe_load_all(text):
-        if not isinstance(document, dict) or document.get("kind") not in WORKLOADS:
+        if not isinstance(document, dict) or document.get("kind") not in kinds:
             continue
         metadata = document.get("metadata") or {}
         digests = {match[2] for match in MIRROR.finditer(yaml.safe_dump(document))}
@@ -366,6 +366,18 @@ def pod_digests(pod: Mapping[str, Any]) -> set[str]:
     return found
 
 
+def get_json(kubectl: str, namespace: str, *args: str) -> Any:
+    return json.loads(
+        subprocess.run(
+            [kubectl, "-n", namespace, "get", *args, "-o", "json"],
+            capture_output=True,
+            text=True,
+            cwd="/tmp",
+            check=True,
+        ).stdout
+    )
+
+
 def verify(root: pathlib.Path, paths: list[str], timeout: str = "10m") -> list[str]:
     """Wait for each changed workload and require its pods to run the new digests."""
     import os
@@ -395,39 +407,13 @@ def verify(root: pathlib.Path, paths: list[str], timeout: str = "10m") -> list[s
             if rollout.returncode:
                 failures.append(f"{namespace}/{target}: {rollout.stderr.strip()[:200]}")
                 continue
-            spec = json.loads(
-                subprocess.run(
-                    [kubectl, "-n", namespace, "get", target, "-o", "json"],
-                    capture_output=True,
-                    text=True,
-                    cwd="/tmp",
-                    check=True,
-                ).stdout
-            )["spec"]
+            spec = get_json(kubectl, namespace, target)["spec"]
             if spec.get("replicas") == 0:
                 continue  # Scaled to zero on purpose: no pod can report.
             labels = ",".join(
                 f"{k}={v}" for k, v in spec["selector"]["matchLabels"].items()
             )
-            pods = json.loads(
-                subprocess.run(
-                    [
-                        kubectl,
-                        "-n",
-                        namespace,
-                        "get",
-                        "pods",
-                        "-l",
-                        labels,
-                        "-o",
-                        "json",
-                    ],
-                    capture_output=True,
-                    text=True,
-                    cwd="/tmp",
-                    check=True,
-                ).stdout
-            )
+            pods = get_json(kubectl, namespace, "pods", "-l", labels)
             running = {
                 digest
                 for pod in pods["items"]
@@ -439,27 +425,6 @@ def verify(root: pathlib.Path, paths: list[str], timeout: str = "10m") -> list[s
                     f"{namespace}/{target}: running {sorted(running)}, wanted {sorted(digests)}"
                 )
     return failures
-
-
-def cronjobs(text: str, override: str | None = None) -> list[tuple[str, str, set[str]]]:
-    """(namespace, name, mirror digests) for each CronJob in a manifest."""
-    import yaml
-
-    found = []
-    for document in yaml.safe_load_all(text):
-        if not isinstance(document, dict) or document.get("kind") != "CronJob":
-            continue
-        metadata = document.get("metadata") or {}
-        digests = {match[2] for match in MIRROR.finditer(yaml.safe_dump(document))}
-        if digests:
-            found.append(
-                (
-                    override or metadata.get("namespace", "default"),
-                    metadata["name"],
-                    digests,
-                )
-            )
-    return found
 
 
 def scheduled_runs(
@@ -481,18 +446,12 @@ def scheduled_runs(
     waiting: list[str] = []
     namespaces = tree_namespaces(root)
     for path in paths:
-        for namespace, name, digests in cronjobs(
-            (root / path).read_text(), overriding_namespace(path, namespaces)
+        for _, namespace, name, digests in workloads(
+            (root / path).read_text(),
+            overriding_namespace(path, namespaces),
+            {"CronJob"},
         ):
-            jobs = json.loads(
-                subprocess.run(
-                    [kubectl, "-n", namespace, "get", "jobs", "-o", "json"],
-                    capture_output=True,
-                    text=True,
-                    cwd="/tmp",
-                    check=True,
-                ).stdout
-            )["items"]
+            jobs = get_json(kubectl, namespace, "jobs")["items"]
             runs = []
             for job in jobs:
                 metadata = job.get("metadata") or {}

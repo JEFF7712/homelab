@@ -3,7 +3,7 @@
 Any linked worktree, wherever a client created it (.worktrees/,
 .claude/worktrees/, ~/.codex/worktrees/, nested in another), is collectable
 when it has no tracked or
-untracked changes, is not locked, is not the caller's own checkout, its
+untracked changes, holds no unfinished ignored task record, is not locked, is not the caller's own checkout, its
 HEAD is contained in origin/main, and its HEAD reflog has been idle for at least
 --min-idle-hours. The idle window keeps a freshly created worktree, which is
 clean and merged until its first commit, from being collected under an agent
@@ -15,6 +15,7 @@ its branch with `git branch -d`, which refuses anything unmerged. Without
 from __future__ import annotations
 
 import argparse
+import json
 import subprocess
 import sys
 import time
@@ -77,6 +78,20 @@ def last_activity(worktree: Path) -> float:
     return float(stamp) if stamp.isdigit() else worktree.stat().st_mtime
 
 
+def has_unfinished_task(worktree: Path) -> bool:
+    """Ignored task records are not in git status but die with the worktree."""
+    for record in (worktree / ".agent-state" / "tasks").glob("*/task.json"):
+        try:
+            if (
+                json.loads(record.read_text(encoding="utf-8")).get("status")
+                != "complete"
+            ):
+                return True
+        except (OSError, ValueError, AttributeError):
+            return True
+    return False
+
+
 def classify(
     root: Path,
     worktree: Worktree,
@@ -92,6 +107,8 @@ def classify(
         return "missing (run git worktree prune)"
     if git("status", "--porcelain", cwd=worktree.path).stdout.strip():
         return "has uncommitted changes"
+    if has_unfinished_task(worktree.path):
+        return "has unfinished task records"
     if git(
         "merge-base", "--is-ancestor", worktree.head, "origin/main", cwd=root
     ).returncode:

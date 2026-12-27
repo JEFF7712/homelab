@@ -602,19 +602,8 @@ def _inventory_entry(reference: ImageReference) -> dict[str, Any]:
 
 
 def atomic_write_json(path: pathlib.Path, value: Mapping[str, Any]) -> None:
-    path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(value, indent=2, sort_keys=True) + "\n"
-    descriptor, temporary = tempfile.mkstemp(prefix=f".{path.name}.", dir=path.parent)
-    try:
-        with os.fdopen(descriptor, "w", encoding="utf-8") as handle:
-            handle.write(payload)
-            handle.flush()
-            os.fsync(handle.fileno())
-        os.replace(temporary, path)
-        _fsync_directory(path.parent)
-    finally:
-        if os.path.exists(temporary):
-            os.unlink(temporary)
+    atomic_write_bytes(path, payload.encode("utf-8"))
 
 
 def atomic_write_private(path: pathlib.Path, payload: str) -> None:
@@ -1115,13 +1104,6 @@ class OciClient:
                 self.cache_dir = pathlib.Path.cwd() / ".agent-cache" / "manifests"
         else:
             raise RegistryError(f"invalid cache_dir: {cache_dir!r}")
-        self.inspect_tool = (
-            "skopeo"
-            if shutil.which("skopeo")
-            else "crane"
-            if shutil.which("crane")
-            else None
-        )
         self.copy_tool = "skopeo" if shutil.which("skopeo") else None
 
     @staticmethod
@@ -1366,12 +1348,6 @@ class OciClient:
         status, headers, body = last
         if status == 200:
             return status, headers, body
-        if status in {401, 403} and anonymous:
-            raise TransientRegistryError(
-                f"{operation}: registry refused with {status} for {registry}/{path}, and the "
-                "request carried no credential, so it is not a statement about "
-                "the content"
-            )
         raise RegistryError(
             f"{operation} failed with HTTP {status} for {registry}/{path}"
         )
@@ -1507,27 +1483,6 @@ class OciClient:
         raise AssertionError("unreachable")
 
 
-def manifest_details(
-    client: OciClient, reference: str, *, destination: bool = False
-) -> tuple[str, str, list[str]]:
-    raw = client.raw_manifest(reference, destination=destination)
-    digest = "sha256:" + hashlib.sha256(raw).hexdigest()
-    try:
-        manifest = json.loads(raw)
-    except json.JSONDecodeError as error:
-        raise RegistryError(
-            f"registry returned invalid manifest JSON for {reference}"
-        ) from error
-    if not isinstance(manifest, dict):
-        raise RegistryError(
-            f"registry returned invalid manifest document for {reference}"
-        )
-    media_type = manifest.get("mediaType")
-    if not isinstance(media_type, str):
-        raise RegistryError(f"manifest lacks mediaType for {reference}")
-    return digest, media_type, _platforms(manifest)
-
-
 def resolve_inventory(
     inventory: Mapping[str, Any],
     client: OciClient,
@@ -1559,7 +1514,7 @@ def resolve_inventory(
         try:
             try:
                 inspected = local_reference if original_reference else reference
-                observed_digest, media_type, platforms = manifest_details(
+                observed_digest, media_type, platforms = _inspect_digest(
                     client,
                     inspected.immutable if inspected.digest else inspected.canonical,
                     destination=inspected.registry == destination_registry,
@@ -1572,9 +1527,10 @@ def resolve_inventory(
             except RegistryError:
                 if original_reference is None:
                     raise
-                observed_digest, media_type, platforms = manifest_details(
+                observed_digest, media_type, platforms = _inspect_digest(
                     client,
                     reference.immutable if reference.digest else reference.canonical,
+                    destination=False,
                 )
                 resolution = {"status": "source-registry-verified"}
             if reference.digest and observed_digest != reference.digest:
@@ -2234,6 +2190,10 @@ def _inspect_digest(
         raise RegistryError(
             f"registry returned invalid manifest JSON for {reference}"
         ) from error
+    if not isinstance(manifest, dict):
+        raise RegistryError(
+            f"registry returned invalid manifest document for {reference}"
+        )
     media_type = manifest.get("mediaType")
     if not isinstance(media_type, str):
         raise RegistryError(f"manifest lacks mediaType for {reference}")
@@ -2501,22 +2461,12 @@ def verify_lock(
             continue
         try:
             outcome = verify_record(client, lock, record)
-        except TransientRegistryError as error:
-            outcome = {
-                "id": record["id"],
-                "status": "indeterminate",
-                "destination": f"{lock['destination_registry']}/{record['destination_repository']}@{record['digest']}",
-                "expected_digest": record["digest"],
-                "observed_digest": None,
-                "platforms": {"expected": record["platforms"], "observed": []},
-                "referrers": [],
-                "tags": [],
-                "errors": [str(error)],
-            }
         except RegistryError as error:
             outcome = {
                 "id": record["id"],
-                "status": "failed",
+                "status": "indeterminate"
+                if isinstance(error, TransientRegistryError)
+                else "failed",
                 "destination": f"{lock['destination_registry']}/{record['destination_repository']}@{record['digest']}",
                 "expected_digest": record["digest"],
                 "observed_digest": None,
@@ -2945,12 +2895,12 @@ def parse_htpasswd(content: str) -> dict[str, str]:
     return entries
 
 
-def _auth_file_user(auth: str) -> str:
+def _auth_file_credentials(auth: str) -> tuple[str, str]:
     decoded = base64.b64decode(auth).decode()
-    user, separator, _ = decoded.partition(":")
+    user, separator, password = decoded.partition(":")
     if not separator:
         raise RegistryError("registry auth entry is not base64 of user:password")
-    return user
+    return user, password
 
 
 def _verify_htpasswd(path: pathlib.Path, user: str, password: str) -> bool:
@@ -3113,10 +3063,7 @@ def check_auth_consistency(
                     )
                     continue
                 try:
-                    user = _auth_file_user(config["auth"])
-                    password = (
-                        base64.b64decode(config["auth"]).decode().partition(":")[2]
-                    )
+                    user, password = _auth_file_credentials(config["auth"])
                 except (
                     KeyError,
                     TypeError,

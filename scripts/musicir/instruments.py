@@ -21,9 +21,7 @@ import numpy as np
 from scripts.musicir import groove, layers
 
 # One rule for where a part's onsets recur: the service's (groove.py).
-PATTERN_SHARE = groove.PATTERN_SHARE
 pattern = groove.pattern
-slot_shares = groove.slot_shares
 
 # A part plays in a section with this many onsets a bar, or (pitched parts)
 # sounding this share of the section. Crashes are rarer than that: a section
