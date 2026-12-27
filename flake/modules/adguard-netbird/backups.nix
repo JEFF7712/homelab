@@ -706,6 +706,15 @@ let
     record_metric 1
     echo "Offsite copy complete"
   '';
+
+  # The root filesystem is a 2 GiB tmpfs that every service on this host
+  # shares. A check copies more index and tree data than that into its
+  # temporary cache; when it filled up, restic reported a damaged repository.
+  resticScratch = {
+    XDG_CACHE_HOME = "/persist/restic/cache";
+    HOME = "/persist/restic";
+    TMPDIR = "/persist/restic/tmp";
+  };
 in
 {
   sops.secrets.backup-restic-password = { };
@@ -753,17 +762,13 @@ in
       pkgs.openssh
       pkgs.systemd
     ];
-    environment = {
-      XDG_CACHE_HOME = "/var/cache/immich-external-backup";
-      HOME = "/var/cache/immich-external-backup";
-    };
+    environment = resticScratch;
     serviceConfig = {
       Type = "oneshot";
       TimeoutStartSec = "4h";
       Restart = "on-failure";
       RestartSec = "20min";
       ExecStart = backupScript;
-      CacheDirectory = "immich-external-backup";
       LoadCredential = [
         "password:${config.sops.secrets.backup-restic-password.path}"
         "ssh_key:${config.sops.secrets.backup-reader-ssh-key.path}"
@@ -783,6 +788,9 @@ in
 
   systemd.services.immich-external-backup-prune = {
     description = "Prune external backup repository with retention policy";
+    # The nightly backup often runs past 06:00. Ordering queues this start
+    # behind it; the script's own lock would only refuse.
+    after = [ "immich-external-backup.service" ];
     unitConfig.RequiresMountsFor = [ "/mnt/backups" ];
     path = [
       pkgs.coreutils
@@ -792,15 +800,11 @@ in
       pkgs.gawk
       pkgs.restic
     ];
-    environment = {
-      XDG_CACHE_HOME = "/var/cache/immich-external-backup";
-      HOME = "/var/cache/immich-external-backup";
-    };
+    environment = resticScratch;
     serviceConfig = {
       Type = "oneshot";
-      TimeoutStartSec = "2h";
+      TimeoutStartSec = "8h";
       ExecStart = pruneScript;
-      CacheDirectory = "immich-external-backup";
       LoadCredential = [
         "password:${config.sops.secrets.backup-restic-password.path}"
       ];
@@ -819,6 +823,10 @@ in
 
   systemd.services.immich-external-backup-check = {
     description = "Verify integrity of external backup repository";
+    after = [
+      "immich-external-backup.service"
+      "immich-external-backup-prune.service"
+    ];
     unitConfig.RequiresMountsFor = [ "/mnt/backups" ];
     path = [
       pkgs.coreutils
@@ -826,15 +834,11 @@ in
       pkgs.systemd
       pkgs.restic
     ];
-    environment = {
-      XDG_CACHE_HOME = "/var/cache/immich-external-backup";
-      HOME = "/var/cache/immich-external-backup";
-    };
+    environment = resticScratch;
     serviceConfig = {
       Type = "oneshot";
       TimeoutStartSec = "2h";
       ExecStart = checkScript;
-      CacheDirectory = "immich-external-backup";
       LoadCredential = [
         "password:${config.sops.secrets.backup-restic-password.path}"
       ];
@@ -865,16 +869,12 @@ in
       pkgs.gnugrep
       pkgs.restic
     ];
-    environment = {
-      XDG_CACHE_HOME = "/var/cache/immich-offsite-copy";
-      HOME = "/var/cache/immich-offsite-copy";
-    };
+    environment = resticScratch;
     serviceConfig = {
       Type = "oneshot";
       # The script stops itself by Sunday 05:30; this is only a backstop.
       TimeoutStartSec = "7d";
       ExecStart = offsiteScript;
-      CacheDirectory = "immich-offsite-copy";
       LoadCredential = [
         "password:${config.sops.secrets.backup-restic-password.path}"
       ];
@@ -895,5 +895,8 @@ in
     "d /mnt/backups 0700 root root -"
     "d /mnt/backups/restic-repo 0700 root root -"
     "d /run/backup-source 0700 root root -"
+    "d /persist/restic 0700 root root -"
+    "d /persist/restic/cache 0700 root root -"
+    "d /persist/restic/tmp 0700 root root 7d"
   ];
 }

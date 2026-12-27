@@ -30,8 +30,8 @@ This runbook documents the dedicated 1 TB external HDD backup architecture hoste
    - **Woodpecker & Forgejo:** Created using online SQLite `.backup` APIs before files are pulled.
 6. **Cycle Verification Protocol (No Yesterday's Dumps):** Every source preparation job produces an atomic `backup-manifest.json` (k3s publishes it inside a frozen generation selected by `LATEST`) recording `status: "success"`, the current `cycle: "YYYYMMDD"`, dump file name, and file size. The backup runner strictly verifies that today's manifest matches the current cycle and was generated within the last 6 hours, failing closed if any source dump failed or is stale.
 7. **Timing Coordination:** The runner actively coordinates with `k3s-backup-prep` on `homelab-01`, polling for up to 5 minutes to confirm completion of the current cycle's etcd snapshot before Restic execution begins.
-8. **Separate Pruning & Mutual Exclusion:** Pruning runs in an independent service (`immich-external-backup-prune.service`, Sundays at 06:00) that strictly refuses to execute if a backup or check is active, if the mutual exclusion lock is held, or if the last successful backup is older than 36 hours. Automatic pruning enforces `--keep-last 3` alongside the 14-daily, 8-weekly, and 3-monthly policy.
-9. **Weekly Integrity Check:** A data verification check (`immich-external-backup-check.service`, Sundays at 08:00) validates pack integrity across repository subsets.
+8. **Separate Pruning & Mutual Exclusion:** Pruning runs in an independent service (`immich-external-backup-prune.service`, Sundays at 06:00, queued by systemd behind a nightly backup that is still running) that strictly refuses to execute if a backup or check is active, if the mutual exclusion lock is held, or if the last successful backup is older than 36 hours. Automatic pruning enforces `--keep-last 3` alongside the 14-daily, 8-weekly, and 3-monthly policy.
+9. **Weekly Integrity Check:** A data verification check (`immich-external-backup-check.service`, Sundays at 08:00, after the prune) validates pack integrity across repository subsets.
 
 ---
 
@@ -220,7 +220,7 @@ ls -la /tmp/restore-local
 
 ## Integrity & Hardware Health
 
-1. **Repository Check:** Weekly integrity verification runs via `immich-external-backup-check.timer` (Sundays at 05:00 AM) using `restic check --read-data-subset=1/10`.
+1. **Repository Check:** Weekly integrity verification runs via `immich-external-backup-check.timer` (Sundays at 08:00) using `restic check --read-data-subset=1/10`. Restic keeps its cache and temporary files in `/persist/restic`: the 2 GiB root tmpfs is too small, and a check that runs out of space reports a damaged repository. Look for `no space left on device` before treating that report as real. `just ship --resume <merge-sha> --deploy external-backup-maintenance` starts a prune and check on demand; `ExternalBackupMaintenanceFailed` alerts when either fails.
 2. **SMART Monitoring:** `services.smartd` continuously monitors the 1 TB HDD (`/dev/disk/by-uuid/00d3f54f-28f8-454c-929a-8c8191ab3624`) and logs disk degradation or I/O errors to systemd journal.
 3. **Prometheus Metrics:** The node exporter textfile collector at `/var/lib/node-exporter-textfile/immich_backup.prom` exports:
    - `immich_backup_last_status` (1 = success, 0 = failure)

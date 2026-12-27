@@ -102,6 +102,30 @@ class OffsiteBackupTest(unittest.TestCase):
         self.assertNotIn("restic forget", script)
         self.assertNotIn("restic prune", script)
 
+    def test_maintenance_waits_for_the_backup_and_never_fills_the_root(self) -> None:
+        units = evaluate(
+            "adguard-netbird-01.config",
+            "c: builtins.mapAttrs (_: s: { inherit (s) after environment; }) {"
+            " inherit (c.systemd.services) immich-external-backup"
+            " immich-external-backup-prune immich-external-backup-check"
+            " immich-offsite-copy; }",
+        )
+        backup, prune = (
+            "immich-external-backup.service",
+            "immich-external-backup-prune.service",
+        )
+        self.assertIn(backup, units["immich-external-backup-prune"]["after"])
+        self.assertLessEqual(
+            {backup, prune}, set(units["immich-external-backup-check"]["after"])
+        )
+        # The root filesystem is a small tmpfs; restic needs more than it holds.
+        for name, unit in units.items():
+            for variable in ("XDG_CACHE_HOME", "TMPDIR"):
+                with self.subTest(unit=name, variable=variable):
+                    self.assertTrue(
+                        unit["environment"][variable].startswith("/persist/")
+                    )
+
 
 if __name__ == "__main__":
     unittest.main()
