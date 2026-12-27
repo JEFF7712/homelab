@@ -192,11 +192,12 @@ class Catalog:
                     params={"path": mapping.item_id},
                     allow_redirects=False,
                 ) as response:
-                    extra = (
-                        song_events(await response.json(), data["duration"])
-                        if response.status == 200
-                        else {}
-                    )
+                    if response.status == 200:
+                        extra = song_events(await response.json(), data["duration"])
+                    elif response.status in (202, 404):
+                        extra = {}
+                    else:
+                        raise RuntimeError("Timeline unavailable")
             # Never forward library paths, provider identifiers or raw audio.
             fields = ("version", "duration", "beats", "sections", "drops", "stems")
             return {
