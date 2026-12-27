@@ -1093,6 +1093,290 @@ data:
             },
             "overrides": []
           }
+        },
+        {
+          "id": 39,
+          "title": "Generation canary failures",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 152,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_ops \" |= \" failures=\" | logfmt | unwrap failures | __error__=\"\" [45m]) by (generation)",
+              "legendFormat": "generation {{generation}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 40,
+          "title": "Checks skipped",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 152,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_ops \" |= \" skipped=\" | logfmt | unwrap skipped | __error__=\"\" [45m]) by (generation)",
+              "legendFormat": "generation {{generation}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 41,
+          "title": "Fan speed",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 160,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample \" |= \" fan_rpm=\" | logfmt | unwrap fan_rpm | __error__=\"\" [15m]) by (generation)",
+              "legendFormat": "generation {{generation}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "rpm"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 42,
+          "title": "Chassis SEN4",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 160,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample \" |= \" sen4_c=\" | logfmt | unwrap sen4_c | __error__=\"\" [15m]) by (generation)",
+              "legendFormat": "generation {{generation}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "celsius"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 43,
+          "title": "Package limit (MMIO)",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 0,
+            "y": 168,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample \" |= \" pl1_w=\" | logfmt | unwrap pl1_w | __error__=\"\" [15m]) by (generation)",
+              "legendFormat": "generation {{generation}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "watt"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 44,
+          "title": "Throttle counter change",
+          "type": "timeseries",
+          "gridPos": {
+            "x": 12,
+            "y": 168,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_sample \" |= \" throttle_delta=\" | logfmt | unwrap throttle_delta | __error__=\"\" [15m]) by (generation)",
+              "legendFormat": "generation {{generation}}"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 45,
+          "title": "Adaptive cache roots",
+          "type": "stat",
+          "gridPos": {
+            "x": 0,
+            "y": 176,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_ops \" |= \" promoted=\" | logfmt | unwrap promoted | __error__=\"\" [8d]) by (hostname)",
+              "legendFormat": "hostname {{hostname}}",
+              "queryType": "instant"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 46,
+          "title": "Worker checks completed",
+          "type": "stat",
+          "gridPos": {
+            "x": 12,
+            "y": 176,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_ops \" |= \" jobs=\" | logfmt | unwrap jobs | __error__=\"\" [8d]) by (generation)",
+              "legendFormat": "generation {{generation}}",
+              "queryType": "instant"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 47,
+          "title": "Potentially affected packages",
+          "type": "stat",
+          "gridPos": {
+            "x": 0,
+            "y": 184,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_ops \" |= \" candidates=\" | logfmt | unwrap candidates | __error__=\"\" [8d]) by (host_id)",
+              "legendFormat": "host_id {{host_id}}",
+              "queryType": "instant"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
+        },
+        {
+          "id": 48,
+          "title": "Direct inputs over 90 days old",
+          "type": "stat",
+          "gridPos": {
+            "x": 12,
+            "y": 184,
+            "w": 12,
+            "h": 8
+          },
+          "datasource": {
+            "type": "loki",
+            "uid": "${logs}"
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "last_over_time({hostname=\"laptop-nixos\"} |= \"laptop_ops \" |= \" stale=\" | logfmt | unwrap stale | __error__=\"\" [8d]) by (host_id)",
+              "legendFormat": "host_id {{host_id}}",
+              "queryType": "instant"
+            }
+          ],
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short"
+            },
+            "overrides": []
+          }
         }
       ]
     }
