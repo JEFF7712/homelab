@@ -239,7 +239,10 @@ def main() -> int:
                 return 0
             try:
                 code = invoke(["send-due"])
-                atomic_write(STATE / "last-success", engine.now().isoformat().encode())
+                if code == 0:
+                    atomic_write(
+                        STATE / "last-success", engine.now().isoformat().encode()
+                    )
                 return code
             except Exception:
                 traceback.print_exc()
