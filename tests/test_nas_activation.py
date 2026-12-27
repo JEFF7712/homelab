@@ -31,9 +31,10 @@ class NasActivationTest(unittest.TestCase):
                     "   dataDir = c.services.restic.server.dataDir;"
                     "   readerGroups = c.users.users.backup-reader.extraGroups;"
                     " };"
-                    " mover = let svc = c.systemd.services.media-rebalance-dec25.serviceConfig;"
+                    " mover = let unit = c.systemd.services.media-rebalance-dec25;"
+                    " svc = unit.serviceConfig;"
                     " user = c.users.users.${svc.User}; in {"
-                    " inherit (user) uid isSystemUser;"
+                    " inherit (unit) wantedBy requiredBy; inherit (user) uid isSystemUser;"
                     " gid = c.users.groups.${svc.Group}.gid; };"
                     " garage = { inherit (c.systemd.services.garage.serviceConfig)"
                     " TimeoutStartSec Restart RestartSec; }; }",
@@ -50,9 +51,16 @@ class NasActivationTest(unittest.TestCase):
         self.assertFalse(self.config["local"])
         self.assertFalse(self.config["platform"])
 
-    def test_media_mover_resolves_to_existing_file_owner(self) -> None:
+    def test_media_mover_is_manual_and_uses_existing_file_owner(self) -> None:
         self.assertEqual(
-            self.config["mover"], {"uid": 911, "gid": 1001, "isSystemUser": True}
+            self.config["mover"],
+            {
+                "uid": 911,
+                "gid": 1001,
+                "isSystemUser": True,
+                "wantedBy": [],
+                "requiredBy": [],
+            },
         )
 
     def test_garage_retries_after_a_busy_pool_timeout(self) -> None:
