@@ -210,9 +210,6 @@ def build_config(
     htpasswd: pathlib.Path,
     port: int,
     user: str,
-    *,
-    gc_delay: str = "1s",
-    gc_interval: str = "2s",
 ) -> dict[str, Any]:
     """A config shaped like production's, with collection on a short leash.
 
@@ -227,8 +224,8 @@ def build_config(
             "commit": True,
             "dedupe": True,
             "gc": True,
-            "gcDelay": gc_delay,
-            "gcInterval": gc_interval,
+            "gcDelay": "1s",
+            "gcInterval": "2s",
             "retention": {
                 "policies": [
                     {
@@ -369,14 +366,7 @@ class DisposableRegistry:
         return self._send("PUT", path, body=body, headers=headers)
 
     def delete(self, path: str) -> int:
-        request = urllib.request.Request(f"http://{self.host}{path}", method="DELETE")
-        token = base64.b64encode(f"{self.user}:{self.password}".encode()).decode()
-        request.add_header("Authorization", f"Basic {token}")
-        try:
-            with urllib.request.urlopen(request, timeout=30) as response:
-                return response.status
-        except urllib.error.HTTPError as error:
-            return error.code
+        return self._send("DELETE", path)[0]
 
     def manifest_exists(self, repository: str, reference: str) -> bool:
         status, _ = self.get(f"/v2/{repository}/manifests/{reference}", accept=ACCEPT)

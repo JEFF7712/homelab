@@ -58,11 +58,10 @@ class Engine:
         credentials: Path | None = None,
         *,
         local_state_dir: Path | None = None,
-        cli_config: str | None = None,
     ) -> None:
         self.blueprint, self.work_root, self.tofu = blueprint, work_root, tofu
         self.keys, self.credentials = keys, credentials
-        self.local_state_dir, self.cli_config = local_state_dir, cli_config
+        self.local_state_dir = local_state_dir
         self.work_root.mkdir(mode=0o700, parents=True, exist_ok=True)
         self.work_root.chmod(0o700)
         if local_state_dir:
@@ -128,8 +127,6 @@ class Engine:
             TPLINK_EASYSMART_PASSWORD="readonly",
             TPLINK_EASYSMART_ALLOW_UNVERIFIED_FIRMWARE="false",
         )
-        if self.cli_config:
-            env["TF_CLI_CONFIG_FILE"] = self.cli_config
         if not self.local_state_dir:
             ca = directory / "state-ca.pem"
             ca.write_text(backend["ca_pem"])
