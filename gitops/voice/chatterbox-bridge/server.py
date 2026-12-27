@@ -22,10 +22,11 @@ import json
 import logging
 import os
 import re
-import struct
 from dataclasses import dataclass, field
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from threading import Lock, Thread
+
+import numpy as np
 
 LOG = logging.getLogger("chatterbox-bridge")
 
@@ -38,12 +39,6 @@ _TAG_RE = re.compile(r"\[[^\[\]]{1,32}\]")
 WATERMARK_AVAILABLE = True
 
 
-try:
-    import numpy as np
-except ImportError:
-    np = None
-
-
 def strip_paralinguistic_tags(text: str) -> str:
     """Remove [laugh]-style tags HA replies must never vocalize."""
     cleaned = _TAG_RE.sub("", text)
@@ -51,58 +46,28 @@ def strip_paralinguistic_tags(text: str) -> str:
 
 
 def normalize_peak(samples, target: float = 0.89, max_gain: float = 10.0):
-    """Lift quiet Turbo output toward full scale (vectorized or pure).
+    """Lift quiet Turbo output toward full scale.
 
     Turbo ships unnormalized audio (often -11 dB peak); played at the
     satellite's volume that is nearly inaudible next to Piper. Gain is
     capped so near-silence never becomes amplified noise.
     """
-    if np is not None and isinstance(samples, np.ndarray):
-        if samples.size == 0:
-            return samples
-        peak = float(np.max(np.abs(samples)))
-        if peak <= 0.0:
-            return samples
-        gain = min(target / peak, max_gain)
-        return samples * gain
-
-    values = [float(v) for v in samples]
-    peak = max((abs(v) for v in values), default=0.0)
+    if samples.size == 0:
+        return samples
+    peak = float(np.max(np.abs(samples)))
     if peak <= 0.0:
-        return values
+        return samples
     gain = min(target / peak, max_gain)
-    return [v * gain for v in values]
+    return samples * gain
 
 
 def samples_to_pcm16(samples) -> bytes:
-    """Convert float samples in [-1, 1] to little-endian int16 PCM (vectorized or pure)."""
-    if np is not None and isinstance(samples, np.ndarray):
-        if samples.size == 0:
-            return b""
-        scaled = np.rint(samples.astype(np.float32) * 32767.0)
-        clipped = np.clip(scaled, -32768.0, 32767.0).astype("<i2")
-        return clipped.tobytes()
-
-    if np is not None:
-        try:
-            arr = np.asarray(samples, dtype=np.float32)
-            if arr.size == 0:
-                return b""
-            scaled = np.rint(arr * 32767.0)
-            clipped = np.clip(scaled, -32768.0, 32767.0).astype("<i2")
-            return clipped.tobytes()
-        except Exception:
-            pass
-
-    out = bytearray()
-    for value in samples:
-        scaled = int(round(float(value) * 32767.0))
-        if scaled > 32767:
-            scaled = 32767
-        elif scaled < -32768:
-            scaled = -32768
-        out += struct.pack("<h", scaled)
-    return bytes(out)
+    """Convert float samples in [-1, 1] to little-endian int16 PCM."""
+    if samples.size == 0:
+        return b""
+    scaled = np.rint(samples.astype(np.float32) * 32767.0)
+    clipped = np.clip(scaled, -32768.0, 32767.0).astype("<i2")
+    return clipped.tobytes()
 
 
 def chunk_pcm(pcm: bytes, chunk_bytes: int):
@@ -261,11 +226,6 @@ class ChatterboxEngine:
         self._model = None
         self._sample_rate = 24000
         self.device_used: str = config.device
-        self.is_healthy: bool = True
-
-    @property
-    def sample_rate(self) -> int:
-        return self._sample_rate
 
     def load(self) -> None:
         import torch
@@ -274,7 +234,6 @@ class ChatterboxEngine:
         device = config.device
         if device == "cuda" and not torch.cuda.is_available():
             if not config.allow_cpu_fallback:
-                self.is_healthy = False
                 raise RuntimeError(
                     "CUDA requested for Chatterbox Turbo but torch.cuda is unavailable; CPU fallback is disabled"
                 )
@@ -351,11 +310,6 @@ class TtsCache:
             self._cache[key] = val
             self._order.append(key)
 
-    def clear(self) -> None:
-        with self._lock:
-            self._cache.clear()
-            self._order.clear()
-
 
 HISTOGRAM_BUCKETS = (0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 5.0, 10.0)
 
@@ -373,10 +327,6 @@ class RuntimeMetrics:
     def inc(self, name: str, delta: int = 1) -> None:
         with self._lock:
             self.counters[name] = self.counters.get(name, 0) + delta
-
-    def set_gauge(self, name: str, value: int | float) -> None:
-        with self._lock:
-            self.gauges[name] = value
 
     def observe(self, name: str, value: float) -> None:
         with self._lock:
@@ -643,16 +593,10 @@ async def amain() -> None:
     class MetricsHandler(BaseHTTPRequestHandler):
         def do_GET(self) -> None:  # noqa: N802
             if self.path == "/healthz":
-                if getattr(engine, "is_healthy", True):
-                    self.send_response(200)
-                    self.send_header("Content-Type", "text/plain")
-                    self.end_headers()
-                    self.wfile.write(b"OK\n")
-                else:
-                    self.send_response(503)
-                    self.send_header("Content-Type", "text/plain")
-                    self.end_headers()
-                    self.wfile.write(b"Service Unavailable\n")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/plain")
+                self.end_headers()
+                self.wfile.write(b"OK\n")
                 return
             if self.path != "/metrics":
                 self.send_response(404)

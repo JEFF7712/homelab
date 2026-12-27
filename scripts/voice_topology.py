@@ -26,10 +26,6 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 VOICE_DIR = ROOT / "gitops" / "voice"
-GATEWAYS = {
-    "stt": "wyoming-whisper",
-    "tts": "wyoming-chatterbox",
-}
 SATELLITE_ENTITY = "assist_satellite.homelab_05_satellite_assist_satellite"
 DEFAULT_HA_URL = "http://10.0.40.13:8123"
 
@@ -269,10 +265,7 @@ def fetch_live_pipelines(base_url: str, token: str, timeout: float) -> dict[str,
         try:
             ws = client._get_ws()
             payload = ws.call("assist_pipeline/pipeline/list")
-            try:
-                states = ws.call("get_states")
-            except Exception:
-                states = None
+            states = ws.call("get_states")
             return summarize_pipelines(payload, states)
         finally:
             if client._ws is not None:

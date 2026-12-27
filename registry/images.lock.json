@@ -8310,11 +8310,11 @@
       ],
       "destination_repository": "upstream/lscr.io/linuxserver/qbittorrent",
       "destination_tags": [
-        "5.3.1_v2.1.3-ls495",
-        "retention-deployed-af8cc154ff901130"
+        "5.3.2_v2.1.3-ls497",
+        "retention-deployed-5f60c84225b8798b"
       ],
-      "digest": "sha256:af8cc154ff9011302b023e3e9b62366e6c5abaadacb9cbb18b8c346a2802835e",
-      "id": "upstream-linuxserver-qbittorrent-0ed6d3c8cb5d",
+      "digest": "sha256:5f60c84225b8798b5e5d80773b5f9788858062ae925984be76718bea912f32a7",
+      "id": "upstream-linuxserver-qbittorrent-292da2246f0f",
       "kind": "upstream",
       "media_type": "application/vnd.oci.image.index.v1+json",
       "platforms": [
@@ -8332,11 +8332,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:af8cc154ff9011302b023e3e9b62366e6c5abaadacb9cbb18b8c346a2802835e",
-        "reference": "lscr.io/linuxserver/qbittorrent:5.3.1_v2.1.3-ls495@sha256:af8cc154ff9011302b023e3e9b62366e6c5abaadacb9cbb18b8c346a2802835e",
+        "digest": "sha256:5f60c84225b8798b5e5d80773b5f9788858062ae925984be76718bea912f32a7",
+        "reference": "lscr.io/linuxserver/qbittorrent:5.3.2_v2.1.3-ls497@sha256:5f60c84225b8798b5e5d80773b5f9788858062ae925984be76718bea912f32a7",
         "registry": "lscr.io",
         "repository": "linuxserver/qbittorrent",
-        "tag": "5.3.1_v2.1.3-ls495"
+        "tag": "5.3.2_v2.1.3-ls497"
       }
     },
     {

@@ -298,6 +298,7 @@ in
       "tank/backups".useTemplate = [ "operational" ];
       "tank/backups/syncthing".useTemplate = [ "operational" ];
       "tank/cluster".useTemplate = [ "operational" ];
+      "zroot/forgejo".useTemplate = [ "operational" ];
       "tank/forgejo".useTemplate = [ "operational" ];
       "tank/media".useTemplate = [ "media" ];
       "media2/media".useTemplate = [ "media" ];
@@ -323,6 +324,7 @@ in
       "tank-cluster.mount"
     ];
     unitConfig.RequiresMountsFor = map (dataset: "/${dataset}") localBackupDatasets ++ [
+      "/tank/forgejo-nvme"
       "/mnt/backup-local"
     ];
     path = [
@@ -351,6 +353,7 @@ in
 
       # A fixed snapshot name keeps restic source paths stable, so each run
       # finds its parent snapshot and skips unchanged files.
+      findmnt -n -S zroot/forgejo --mountpoint /tank/forgejo-nvme >/dev/null
       snapshots=()
       sources=()
       for dataset in ${lib.escapeShellArgs localBackupDatasets}; do
@@ -369,6 +372,10 @@ in
         done
       }
       trap cleanup EXIT
+      mirror=local-backup-$(date +%Y%m%dT%H%M%S)
+      zfs snapshot "zroot/forgejo@$mirror"
+      snapshots+=("zroot/forgejo@$mirror")
+      sources+=("/tank/forgejo-nvme/.zfs/snapshot/$mirror")
 
       restic backup --host nas-01 --tag nas-data --group-by host,tags ${resticReadConcurrency} \
         ${

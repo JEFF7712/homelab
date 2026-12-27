@@ -1,13 +1,11 @@
-"""Wyoming Voice-ID Proxy.
+"""Speaker identification and transcript guards for the Nemotron bridge.
 
-Intercepts Wyoming STT audio events, identifies the speaker using sherpa-onnx
-speaker embeddings, and prepends speaker <Name> to the transcript.
+Identifies the speaker using sherpa-onnx speaker embeddings and prepends
+speaker <Name> to transcripts for speaker-dependent commands.
 """
 
 from __future__ import annotations
 
-import argparse
-import asyncio
 import json
 import logging
 import urllib.request
@@ -16,18 +14,9 @@ from pathlib import Path
 try:
     import numpy as np
     import sherpa_onnx
-    from wyoming.asr import Transcript
-    from wyoming.audio import AudioChunk, AudioStart, AudioStop
-    from wyoming.event import async_read_event, async_write_event
 except ImportError:
     np = None  # type: ignore[assignment]
     sherpa_onnx = None  # type: ignore[assignment]
-    Transcript = None  # type: ignore[assignment]
-    AudioChunk = None  # type: ignore[assignment]
-    AudioStart = None  # type: ignore[assignment]
-    AudioStop = None  # type: ignore[assignment]
-    async_read_event = None  # type: ignore[assignment]
-    async_write_event = None  # type: ignore[assignment]
 
 logging.basicConfig(
     level=logging.INFO,
@@ -154,23 +143,6 @@ class VoiceIdClassifier:
         return None, scores
 
 
-class SessionState:
-    def __init__(self) -> None:
-        self.audio_buffer = bytearray()
-        self.speaker: str | None = None
-        self.recognition_done = asyncio.Event()
-        self.recognition_done.set()
-        self.identify_task: asyncio.Task | None = None
-
-    def reset_audio(self) -> None:
-        if self.identify_task is not None and not self.identify_task.done():
-            self.identify_task.cancel()
-        self.identify_task = None
-        self.audio_buffer.clear()
-        self.speaker = None
-        self.recognition_done.set()
-
-
 def normalize_transcript(text: str) -> str:
     """Lowercase, drop sentence punctuation, collapse whitespace."""
     clean = text.strip().lower()
@@ -264,197 +236,3 @@ def format_transcript_with_speaker(transcript: str, speaker: str | None) -> str:
         return f"speaker {speaker} {body}"
 
     return transcript
-
-
-async def handle_client(
-    reader_c: asyncio.StreamReader,
-    writer_c: asyncio.StreamWriter,
-    upstream_host: str,
-    upstream_port: int,
-    classifier: VoiceIdClassifier,
-) -> None:
-    client_addr = writer_c.get_extra_info("peername")
-    logger.info(f"Incoming connection from {client_addr}")
-
-    try:
-        reader_u, writer_u = await asyncio.open_connection(upstream_host, upstream_port)
-    except Exception as e:
-        logger.error(
-            f"Failed to connect to upstream {upstream_host}:{upstream_port}: {e}"
-        )
-        writer_c.close()
-        await writer_c.wait_closed()
-        return
-
-    session = SessionState()
-
-    async def client_to_upstream() -> None:
-        try:
-            while True:
-                event = await async_read_event(reader_c)
-                if event is None:
-                    break
-
-                if AudioStart.is_type(event.type):
-                    session.reset_audio()
-
-                elif AudioChunk.is_type(event.type):
-                    if event.payload:
-                        session.audio_buffer.extend(event.payload)
-
-                elif AudioStop.is_type(event.type):
-                    session.recognition_done.clear()
-                    pcm = bytes(session.audio_buffer)
-
-                    # Promptly forward audio-stop to upstream Whisper
-                    await async_write_event(event, writer_u)
-
-                    # Compute speaker identification off the asyncio loop
-                    async def do_identify(audio_data: bytes) -> None:
-                        try:
-                            if classifier is not None and audio_data:
-                                speaker, _ = await asyncio.to_thread(
-                                    classifier.identify_pcm, audio_data
-                                )
-                                session.speaker = speaker
-                            else:
-                                session.speaker = None
-                        except Exception as e:
-                            logger.error(
-                                f"Error in speaker identification: {e}", exc_info=True
-                            )
-                            session.speaker = None
-                        finally:
-                            session.recognition_done.set()
-
-                    if (
-                        session.identify_task is not None
-                        and not session.identify_task.done()
-                    ):
-                        session.identify_task.cancel()
-                    session.identify_task = asyncio.create_task(do_identify(pcm))
-                    continue
-
-                await async_write_event(event, writer_u)
-        except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError):
-            pass
-        except Exception as e:
-            logger.error(f"Error in client_to_upstream: {e}", exc_info=True)
-        finally:
-            session.reset_audio()
-            writer_u.close()
-            try:
-                await writer_u.wait_closed()
-            except Exception:
-                pass
-
-    async def upstream_to_client() -> None:
-        try:
-            while True:
-                event = await async_read_event(reader_u)
-                if event is None:
-                    break
-
-                if Transcript.is_type(event.type):
-                    try:
-                        await asyncio.wait_for(
-                            session.recognition_done.wait(), timeout=1.5
-                        )
-                    except TimeoutError:
-                        logger.warning(
-                            "Timed out waiting for speaker recognition to finish"
-                        )
-
-                    if event.data and "text" in event.data:
-                        orig_text = event.data["text"].strip()
-                        if is_garbage_transcript(orig_text):
-                            logger.warning(
-                                f"Dropping hallucinated transcript: '{orig_text}' "
-                                f"(speaker: {session.speaker})"
-                            )
-                            orig_text = ""
-                            formatted_text = ""
-                        else:
-                            formatted_text = format_transcript_with_speaker(
-                                orig_text, session.speaker
-                            )
-                        event.data["text"] = formatted_text
-                        logger.info(
-                            f"Transcript formatted: '{orig_text}' -> '{formatted_text}' "
-                            f"(speaker: {session.speaker})"
-                        )
-                    session.reset_audio()
-
-                await async_write_event(event, writer_c)
-        except (asyncio.CancelledError, ConnectionResetError, BrokenPipeError):
-            pass
-        except Exception as e:
-            logger.error(f"Error in upstream_to_client: {e}", exc_info=True)
-        finally:
-            writer_c.close()
-            try:
-                await writer_c.wait_closed()
-            except Exception:
-                pass
-
-    t1 = asyncio.create_task(client_to_upstream())
-    t2 = asyncio.create_task(upstream_to_client())
-
-    done, pending = await asyncio.wait([t1, t2], return_when=asyncio.FIRST_COMPLETED)
-    for task in pending:
-        task.cancel()
-    logger.info(f"Connection closed for {client_addr}")
-
-
-async def run_proxy(args: argparse.Namespace) -> None:
-    classifier = VoiceIdClassifier(
-        model_path=args.model,
-        profiles_path=args.profiles,
-        model_url=args.model_url,
-    )
-
-    server = await asyncio.start_server(
-        lambda r, w: handle_client(
-            r, w, args.upstream_host, args.upstream_port, classifier
-        ),
-        args.host,
-        args.port,
-    )
-
-    addrs = ", ".join(str(sock.getsockname()) for sock in server.sockets)
-    logger.info(
-        f"Wyoming Voice-ID Proxy listening on {addrs} -> upstream {args.upstream_host}:{args.upstream_port}"
-    )
-
-    async with server:
-        await server.serve_forever()
-
-
-def main() -> None:
-    parser = argparse.ArgumentParser(description="Wyoming Voice-ID Proxy")
-    parser.add_argument("--host", default="0.0.0.0", help="Listen host")
-    parser.add_argument("--port", type=int, default=10300, help="Listen port")
-    parser.add_argument(
-        "--upstream-host", default="127.0.0.1", help="Upstream Whisper host"
-    )
-    parser.add_argument(
-        "--upstream-port", type=int, default=10301, help="Upstream Whisper port"
-    )
-    parser.add_argument(
-        "--model", default="/data/model.onnx", help="Path to CAMP++ ONNX model"
-    )
-    parser.add_argument(
-        "--profiles", default="/data/profiles.json", help="Path to profiles.json"
-    )
-    parser.add_argument(
-        "--model-url",
-        default="https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
-        help="URL to download model if missing",
-    )
-    args = parser.parse_args()
-
-    asyncio.run(run_proxy(args))
-
-
-if __name__ == "__main__":
-    main()

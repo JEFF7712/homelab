@@ -140,7 +140,6 @@ in
       "d /persist/forgejo 0750 forgejo forgejo -"
       "d /persist/forgejo/data 0750 forgejo forgejo -"
       "d /tank/forgejo 0750 forgejo forgejo -"
-      "d /tank/forgejo/repositories 0750 forgejo forgejo -"
     ];
 
     services.forgejo = {
@@ -200,38 +199,8 @@ in
       };
     };
 
-    systemd.services.forgejo-seed = {
-      description = "Stage and verify a snapshot of the Git repositories on the NVMe mirror";
-      wantedBy = [ "multi-user.target" ];
-      after = [ "tank-forgejo.mount" ];
-      requires = [ "tank-forgejo.mount" ];
-      unitConfig.ConditionPathIsSymbolicLink = "!/tank/forgejo/repositories";
-      restartIfChanged = false;
-      path = with pkgs; [
-        coreutils
-        gawk
-        git
-        python3
-        rsync
-        util-linux
-        zfs
-      ];
-      serviceConfig = {
-        Type = "simple";
-        PrivateMounts = true;
-        PrivateNetwork = true;
-        RuntimeDirectory = [
-          "forgejo-seed"
-          "forgejo-seed-snapshot"
-        ];
-        Nice = 15;
-        IOSchedulingClass = "idle";
-        # Staging is optional: "-" keeps its failure from failing a host switch.
-        ExecStart = "-${pkgs.bash}/bin/bash ${../../scripts/nas/forgejo-seed.sh} ${../../scripts/nas/forgejo-benchmark.py}";
-      };
-    };
-
     systemd.services.forgejo = {
+      unitConfig.RequiresMountsFor = "/tank/forgejo-nvme";
       wants = [ "forgejo-oidc.service" ];
       after = [ "tank-forgejo.mount" ];
       requires = [ "tank-forgejo.mount" ];
@@ -240,7 +209,9 @@ in
           "+${pkgs.writeShellScript "ensure-forgejo-storage-permissions" ''
             set -eu
             ${pkgs.coreutils}/bin/install -d -m 0750 -o forgejo -g forgejo /tank/forgejo
-            ${pkgs.coreutils}/bin/install -d -m 0750 -o forgejo -g forgejo /tank/forgejo/repositories
+            if [ ! -L /tank/forgejo/repositories ]; then
+              ${pkgs.coreutils}/bin/install -d -m 0750 -o forgejo -g forgejo /tank/forgejo/repositories
+            fi
             ${pkgs.coreutils}/bin/install -d -m 0700 -o forgejo -g forgejo /persist/forgejo
             ${pkgs.coreutils}/bin/install -d -m 0700 -o forgejo -g forgejo /persist/forgejo/data
           ''}"
