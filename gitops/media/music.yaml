@@ -1,5 +1,7 @@
 # Music: navidrome + nightly beets tagger. Library is read-only for the
-# server; beets owns writes on its schedule.
+# server; beets owns writes on its schedule. Navidrome's database is on
+# homelab-05 NVMe: on the NFS claim navidrome-data it corrupted. Artwork (14 GB
+# of image files) and nightly database backups stay on that claim.
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -22,7 +24,7 @@ spec:
         # The lookup ConfigMap has no name hash, so a script change alone
         # would not restart the sidecar; this digest of lookup.py does
         # (tests/test_navidrome_lookup.py keeps it current).
-        homelab.rupan.dev/lookup-script: "184b9d1008a005dd"
+        homelab.rupan.dev/lookup-script: "f59dcee7fec426b4"
     spec:
       automountServiceAccountToken: false
       securityContext:
@@ -30,6 +32,72 @@ spec:
         fsGroupChangePolicy: OnRootMismatch
         seccompProfile:
           type: RuntimeDefault
+      nodeSelector:
+        kubernetes.io/hostname: homelab-05
+      initContainers:
+        # One-time copy from the NFS claim, while Recreate keeps the old pod
+        # stopped so the database and its WAL are consistent. Navidrome starts
+        # only on a verified copy. The NFS originals remain as the rollback
+        # copy. Replace with the database guard once the move is verified.
+        - name: migrate-data
+          image: registry.rupan.dev/upstream/docker.io/library/python@sha256:c6ead215bfd31f1e433d968853b7a769989117115b728874824e6c0a27cb96fc  # yamllint disable-line rule:line-length
+          command:
+            - python3
+            - -c
+            - |
+              import hashlib, os, shutil, sqlite3, sys
+              from pathlib import Path
+              OLD, NEW = Path("/old"), Path("/new")
+              marker, database = NEW / ".migrated-from-nfs", NEW / "navidrome.db"
+              if marker.exists():
+                  if not database.is_file() or database.stat().st_size == 0:
+                      sys.exit("migrated volume has no database")
+                  sys.exit(0)
+              def digest(path):
+                  with path.open("rb") as handle:
+                      return hashlib.file_digest(handle, "sha256").hexdigest()
+              for suffix in ("-wal", "-shm", ""):
+                  Path(f"{database}{suffix}").unlink(missing_ok=True)
+              for suffix in ("", "-wal"):
+                  source, target = Path(f"{OLD}/navidrome.db{suffix}"), Path(f"{database}{suffix}")
+                  if suffix and not source.exists():
+                      continue
+                  shutil.copyfile(source, target)
+                  if digest(source) != digest(target):
+                      sys.exit(f"{source.name} differs after the copy")
+                  print("copied", source.name, target.stat().st_size, flush=True)
+              # Mount point for the NFS artwork folder.
+              (NEW / "artwork").mkdir(exist_ok=True)
+              shutil.copytree(OLD / "plugins", NEW / "plugins", dirs_exist_ok=True)
+              connection = sqlite3.connect(database)
+              result = connection.execute("PRAGMA integrity_check").fetchall()
+              if result != [("ok",)]:
+                  sys.exit(f"integrity_check: {result[:5]}")
+              for table in ("media_file", "album", "artist", "playlist_tracks", "annotation", "user"):
+                  print(table, connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
+              connection.close()
+              if os.stat(database).st_uid != 1000:
+                  sys.exit("database is not owned by uid 1000")
+              marker.touch()
+              print("migrated", flush=True)
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+          volumeMounts:
+            - name: data
+              mountPath: /new
+            - name: nfs-data
+              mountPath: /old
+              readOnly: true
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 512Mi
       containers:
         - name: navidrome
           image: registry.rupan.dev/upstream/docker.io/deluan/navidrome@sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f  # yamllint disable-line rule:line-length
@@ -47,14 +115,21 @@ spec:
               value: 1h
             - name: ND_SCANNER_PURGEMISSING
               value: always
+            # Before the 02:50 NAS snapshot that restic copies off-host.
+            - name: ND_BACKUP_PATH
+              value: /backup
+            - name: ND_BACKUP_SCHEDULE
+              value: "30 1 * * *"
+            - name: ND_BACKUP_COUNT
+              value: "3"
             - name: ND_LOGLEVEL
               value: info
             - name: TZ
               value: America/Chicago
           ports:
             - containerPort: 4533
-          # Schema migrations run before the port opens; on the NFS database
-          # they can take minutes, longer than the liveness probe allows.
+          # Schema migrations run before the port opens and can take minutes,
+          # longer than the liveness probe allows.
           startupProbe:
             tcpSocket:
               port: 4533
@@ -72,6 +147,12 @@ spec:
           volumeMounts:
             - name: data
               mountPath: /data
+            - name: nfs-data
+              mountPath: /data/artwork
+              subPath: artwork
+            - name: nfs-data
+              mountPath: /backup
+              subPath: db-backups
             - name: media
               mountPath: /media
               readOnly: true
@@ -126,6 +207,9 @@ spec:
               memory: 512Mi
       volumes:
         - name: data
+          persistentVolumeClaim:
+            claimName: navidrome-data-05
+        - name: nfs-data
           persistentVolumeClaim:
             claimName: navidrome-data
         - name: lookup-script
