@@ -38,7 +38,7 @@ Use `nixfmt`, two-space YAML indentation, and typed Python with four-space inden
 
 ## Verification Contract
 
-Use the pinned environment (`nix develop ./flake`). The canonical gates are:
+Use the pinned environment: prefix a command with `scripts/dev` (for example `scripts/dev python -m unittest tests.test_agent_guard`). It is `nix develop ./flake -c` with the environment cached, 0.3 s instead of 2 to 18 s; `just` recipes already use it. The canonical gates are:
 
 ```sh
 just check-changed  # scoped validation selected from changed paths

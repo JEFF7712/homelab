@@ -7,7 +7,7 @@ Absent hints do not prove access is unavailable (for example, kubectl can use an
 exec credential plugin and SSH can use an identity file without an agent).
 Startup never reads secret contents or contacts a service. Run `just doctor`
 for local readiness and `just doctor --live` for read-only authentication checks
-when the task needs infrastructure access. Use `nix develop ./flake` for missing
+when the task needs infrastructure access. Use `scripts/dev <command>` for missing
 repository tools. MCP tools are client-specific; discover them through the
 client's tool inventory rather than assuming another client has the same tools.
 
