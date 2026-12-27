@@ -65,7 +65,7 @@ in
 
     extentPaths = lib.mkOption {
       type = lib.types.listOf lib.types.str;
-      default = [ "/persist/monero" ];
+      default = [ ];
       description = ''
         btrfs paths whose allocated and referenced extent bytes are published
         (compsize). Files rewritten in place, such as an LMDB database on a
