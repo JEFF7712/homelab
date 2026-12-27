@@ -87,18 +87,22 @@ def lease_message(holder: str, expires: float) -> str:
     )
 
 
-def lease_holder(message: str, now: float) -> str | None:
-    """Who holds an unexpired lease; None once it expired or is unreadable."""
+def parse_lease(message: str) -> tuple[str, int] | None:
+    """(holder, expiry) of a lease message; None when no line carries one."""
     for line in reversed(message.splitlines()):
         try:
             payload = json.loads(line)
         except ValueError:
             continue
         if isinstance(payload, dict) and isinstance(payload.get("expires"), int):
-            if payload["expires"] > now:
-                return str(payload.get("holder", "unknown"))
-            return None
+            return str(payload.get("holder", "unknown")), payload["expires"]
     return None
+
+
+def lease_holder(message: str, now: float) -> str | None:
+    """Who holds an unexpired lease; None once it expired or is unreadable."""
+    lease = parse_lease(message)
+    return lease[0] if lease and lease[1] > now else None
 
 
 @dataclass(frozen=True)
@@ -611,6 +615,10 @@ class MergeLease:
         self.git("fetch", "--quiet", "--no-write-fetch-head", self.remote, LEASE_REF)
         return self.git("log", "-1", "--format=%B", sha).stdout
 
+    def committed(self, sha: str) -> int | None:
+        stamp = self.git("log", "-1", "--format=%ct", sha).stdout.strip()
+        return int(stamp) if stamp.isdigit() else None
+
     def swap(self, expected: str, new: str) -> bool:
         """Point the lease at new (or delete it) only if it still is expected."""
         result = self.git(
@@ -665,10 +673,14 @@ class MergeLease:
                         waiting = holder
                     time.sleep(LEASE_POLL_SECONDS + random.uniform(0, 5))
                     continue
-                if not message:
-                    # Unreadable is not expired; never take a lease blind.
-                    time.sleep(LEASE_POLL_SECONDS)
-                    continue
+                if not parse_lease(message):
+                    # Unreadable is not expired; never take a lease blind. It
+                    # still lapses a TTL after its commit so a crashed ship
+                    # cannot block the queue forever.
+                    committed = self.committed(expected) if message else None
+                    if committed is None or time.time() < committed + LEASE_TTL_SECONDS:
+                        time.sleep(LEASE_POLL_SECONDS)
+                        continue
                 self.shipper.say("taking over an expired merge lease")
             new = self.commit()
             if self.swap(expected, new):
