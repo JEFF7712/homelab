@@ -8,6 +8,11 @@
 let
   cfg = config.services.homelab-zot-registry;
 
+  listenPort = 5000;
+  metricsPort = 9100;
+  storagePath = "/tank/registry";
+  statusPath = "/persist/zot/status";
+
   # Shared with the GC fixture in CI so both run one zot build.
   inherit ((import ../../nix/zot-release.nix { inherit pkgs lib; }))
     zotPackage
@@ -33,12 +38,12 @@ let
     builtins.toJSON {
       distSpecVersion = "1.1.1";
       storage = {
-        rootDirectory = cfg.storagePath;
+        rootDirectory = storagePath;
         commit = true;
         dedupe = true;
         gc = true;
         gcInterval = "24h";
-        fastRestart = cfg.fastRestart;
+        fastRestart = true;
         # A digest fetched on demand has no tag, and zot collects untagged
         # manifests unless a policy says otherwise. Repositories that match no
         # policy (apps/**) keep that default.
@@ -52,7 +57,7 @@ let
       };
       http = {
         address = "127.0.0.1";
-        port = toString cfg.listenPort;
+        port = toString listenPort;
         realm = cfg.hostName;
         compat = [ "docker2s2" ];
         # Importer uploads stream from upstream at source speed, so multi-GB
@@ -126,7 +131,7 @@ let
 
   ensureStoragePermissions = pkgs.writeShellScript "ensure-zot-storage-permissions" ''
     set -eu
-    ${pkgs.coreutils}/bin/install -d -m 0750 -o zot -g zot ${lib.escapeShellArg cfg.storagePath}
+    ${pkgs.coreutils}/bin/install -d -m 0750 -o zot -g zot ${lib.escapeShellArg storagePath}
     # A switch can restart zot before tmpfiles runs, and ReadWritePaths needs
     # the directory to exist.
     ${pkgs.coreutils}/bin/install -d -m 0700 -o zot -g zot ${syncStagePath}
@@ -146,18 +151,16 @@ let
         printf 'homelab_zot_tls_certificate_expiry_timestamp_seconds %s\n' "$expiry"
       fi
 
-      for status in backup import; do
-        marker="${cfg.statusPath}/$status-last-success"
-        if test -r "$marker"; then
-          read -r timestamp < "$marker"
-          test -n "$timestamp"
-          case "$timestamp" in
-            *[!0-9]*) exit 1 ;;
-          esac
-          printf '# TYPE homelab_zot_%s_last_success_timestamp_seconds gauge\n' "$status"
-          printf 'homelab_zot_%s_last_success_timestamp_seconds %s\n' "$status" "$timestamp"
-        fi
-      done
+      marker="${statusPath}/backup-last-success"
+      if test -r "$marker"; then
+        read -r timestamp < "$marker"
+        test -n "$timestamp"
+        case "$timestamp" in
+          *[!0-9]*) exit 1 ;;
+        esac
+        printf '# TYPE homelab_zot_backup_last_success_timestamp_seconds gauge\n'
+        printf 'homelab_zot_backup_last_success_timestamp_seconds %s\n' "$timestamp"
+      fi
     } > "$temporary"
 
     ${pkgs.coreutils}/bin/chmod 0644 "$temporary"
@@ -179,24 +182,6 @@ in
       type = lib.types.str;
       default = "registry.rupan.dev";
       description = "Private DNS name served by the TLS reverse proxy.";
-    };
-
-    listenPort = lib.mkOption {
-      type = lib.types.port;
-      default = 5000;
-      description = "Loopback port used between nginx and zot.";
-    };
-
-    storagePath = lib.mkOption {
-      type = lib.types.str;
-      default = "/tank/registry";
-      description = "Mounted local filesystem containing all zot data and metadata.";
-    };
-
-    fastRestart = lib.mkOption {
-      type = lib.types.bool;
-      default = true;
-      description = "Skip full storage directory reconciliation on startup when metaDB fast-restart stamp matches.";
     };
 
     htpasswdFile = lib.mkOption {
@@ -235,12 +220,6 @@ in
       description = "IPv4 networks permitted to connect to the registry TLS endpoint.";
     };
 
-    metricsPort = lib.mkOption {
-      type = lib.types.port;
-      default = 9100;
-      description = "Port for the NAS node exporter scrape endpoint.";
-    };
-
     metricsAllowedSourceNetworks = lib.mkOption {
       type = lib.types.listOf lib.types.str;
       default = [
@@ -249,12 +228,6 @@ in
         "10.42.0.0/16"
       ];
       description = "Management and cluster networks permitted to scrape node exporter.";
-    };
-
-    statusPath = lib.mkOption {
-      type = lib.types.str;
-      default = "/persist/zot/status";
-      description = "Directory containing Unix-timestamp success markers for registry backup and import jobs.";
     };
   };
 
@@ -272,24 +245,12 @@ in
         message = "services.homelab-zot-registry.acmeEmail must be set";
       }
       {
-        assertion = lib.hasPrefix "/" cfg.storagePath;
-        message = "services.homelab-zot-registry.storagePath must be absolute";
-      }
-      {
-        assertion = cfg.storagePath == "/tank/registry";
-        message = "homelab-zot-registry storage must use the tank/registry dataset at /tank/registry";
-      }
-      {
         assertion = lib.hasPrefix "/" cfg.htpasswdFile && lib.hasPrefix "/" cfg.accessControlFile;
         message = "zot runtime credential paths must be absolute";
       }
       {
         assertion = lib.hasPrefix "/" cfg.cloudflareTokenFile;
         message = "the zot Cloudflare token path must be absolute";
-      }
-      {
-        assertion = lib.hasPrefix "/" cfg.statusPath;
-        message = "the zot status marker path must be absolute";
       }
     ];
 
@@ -316,9 +277,9 @@ in
       ];
       requires = [ "tank-registry.mount" ];
       unitConfig = {
-        ConditionPathIsMountPoint = cfg.storagePath;
+        ConditionPathIsMountPoint = storagePath;
         RequiresMountsFor = [
-          cfg.storagePath
+          storagePath
           syncStagePath
         ];
       };
@@ -349,7 +310,7 @@ in
         ProtectKernelTunables = true;
         ProtectSystem = "strict";
         ReadWritePaths = [
-          cfg.storagePath
+          storagePath
           syncStagePath
         ];
         RestrictAddressFamilies = [
@@ -386,7 +347,7 @@ in
         onlySSL = true;
         useACMEHost = cfg.hostName;
         locations."/" = {
-          proxyPass = "http://127.0.0.1:${toString cfg.listenPort}";
+          proxyPass = "http://127.0.0.1:${toString listenPort}";
           proxyWebsockets = true;
           extraConfig = ''
             client_max_body_size 0;
@@ -400,7 +361,7 @@ in
 
     services.prometheus.exporters.node = {
       enable = true;
-      port = cfg.metricsPort;
+      port = metricsPort;
       listenAddress = "0.0.0.0";
       enabledCollectors = [
         "filesystem"
@@ -457,7 +418,7 @@ in
         network: "ip saddr ${network} tcp dport 443 accept"
       ) cfg.allowedSourceNetworks)
       (lib.concatMapStringsSep "\n" (
-        network: "ip saddr ${network} tcp dport ${toString cfg.metricsPort} accept"
+        network: "ip saddr ${network} tcp dport ${toString metricsPort} accept"
       ) cfg.metricsAllowedSourceNetworks)
     ];
 
@@ -466,11 +427,11 @@ in
     ];
 
     systemd.tmpfiles.rules = [
-      "d ${cfg.storagePath} 0750 zot zot -"
+      "d ${storagePath} 0750 zot zot -"
       "d /persist/zot 0750 root zot -"
       # The age removes what an interrupted fetch left behind.
       "d ${syncStagePath} 0700 zot zot 2d"
-      "d ${cfg.statusPath} 0750 zot zot -"
+      "d ${statusPath} 0750 zot zot -"
     ];
   };
 }

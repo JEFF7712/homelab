@@ -52,11 +52,11 @@ def iso(when: float) -> str:
 
 
 def ok(payload):
-    return HttpResponse(200, {}, json.dumps(payload))
+    return HttpResponse(200, json.dumps(payload))
 
 
 def text(code: int, body: str = ""):
-    return HttpResponse(code, {}, body)
+    return HttpResponse(code, body)
 
 
 class Network:
@@ -69,7 +69,7 @@ class Network:
         self.fallbacks = [
             (
                 lambda url: "/pulls?state=closed" in url,
-                HttpResponse(200, {}, "[]"),
+                HttpResponse(200, "[]"),
             )
         ]
         self.calls = []
@@ -177,22 +177,18 @@ def project(
     forgejo_repo="JEFF7712/alpha",
     github_repo="JEFF7712/alpha",
     default_branch="main",
-    ci_kind="development",
     wid: int | None = 1,
     project_type: str | None = "development",
     github_mirror=True,
     is_archived=False,
-    state="active",
 ):
     return Project(
         name,
         forgejo_repo,
         github_repo,
         default_branch,
-        ci_kind,
         wid,
         project_type,
-        state,
         github_mirror,
         is_archived,
     )
@@ -764,6 +760,19 @@ class ServiceTests(PatchedNetwork):
         collector.run()
         self.assertIn("http://ci.internal:8000/healthz", self.net.calls)
         self.assertNotIn("http://ci.internal:8000/api/healthz", self.net.calls)
+
+    def test_serve_forever_logs_a_failed_collection(self):
+        state = rm.MonitorState(
+            self.settings, rm.Collector(self.settings, (), frozenset())
+        )
+        state.poll_once = mock.Mock(side_effect=RuntimeError("truncated"))
+        with (
+            mock.patch.object(rm.time, "sleep", side_effect=StopIteration),
+            self.assertLogs(level="ERROR") as logs,
+            self.assertRaises(StopIteration),
+        ):
+            state.serve_forever()
+        self.assertIn("truncated", "\n".join(logs.output))
 
     def test_forgejo_down_fails_collection(self):
         self.net.override(lambda u: u.endswith("/api/v1/version"), text(500, "boom"))

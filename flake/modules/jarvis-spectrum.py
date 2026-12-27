@@ -12,6 +12,7 @@ import json
 import logging
 import os
 import subprocess
+import tempfile
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -32,10 +33,7 @@ def pick_monitor_source(pw_dump: Any, match: str) -> str:
     Returns "<sink>.monitor" for the first Audio/Sink whose node name
     contains `match`, else "auto" so cava falls back to the default.
     """
-    try:
-        objects = pw_dump if isinstance(pw_dump, list) else []
-    except (TypeError, AttributeError):
-        return "auto"
+    objects = pw_dump if isinstance(pw_dump, list) else []
     for entry in objects:
         if not isinstance(entry, dict):
             continue
@@ -270,7 +268,6 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sink-match", default="SPDIF")
     parser.add_argument("--cava-bin", default="cava")
     parser.add_argument("--pw-dump-bin", default="pw-dump")
-    parser.add_argument("--config-path", default="")
     args = parser.parse_args(argv)
 
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
@@ -283,19 +280,12 @@ def main(argv: list[str] | None = None) -> int:
     config_text = build_cava_config(
         state.source, args.bars, args.framerate, args.max_range
     )
-    if args.config_path:
-        config_path = args.config_path
-        with open(config_path, "w", encoding="utf-8") as handle:
-            handle.write(config_text)
-    else:
-        import tempfile
-
-        handle = tempfile.NamedTemporaryFile(
-            "w", prefix="jarvis-spectrum-", suffix=".conf", delete=False
-        )
-        with handle:
-            handle.write(config_text)
-        config_path = handle.name
+    handle = tempfile.NamedTemporaryFile(
+        "w", prefix="jarvis-spectrum-", suffix=".conf", delete=False
+    )
+    with handle:
+        handle.write(config_text)
+    config_path = handle.name
 
     stop = threading.Event()
     worker = threading.Thread(

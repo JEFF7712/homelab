@@ -204,11 +204,10 @@ class Library:
             or set(manifest["samples"]) != set(KINDS)
         ):
             raise ValueError("unsupported recorded sound library")
-        self.files: dict[str, list[str]] = {}
         self.samples: dict[str, list[np.ndarray]] = {}
         total = 0
         for kind in KINDS:
-            names, clips = [], []
+            clips = []
             for sample in manifest["samples"][kind]:
                 name = sample["file"]
                 if Path(name).name != name or not name.endswith(".pcm"):
@@ -222,11 +221,9 @@ class Library:
                     or hashlib.sha256(data).hexdigest() != sample["sha256"]
                 ):
                     raise ValueError(f"invalid recorded sample: {name}")
-                names.append(name)
                 clips.append(np.frombuffer(data, "<i2").astype(np.float32) / 32768)
             if not clips:
                 raise ValueError(f"missing recorded samples: {kind}")
-            self.files[kind] = names
             self.samples[kind] = clips
         self.library = hashlib.sha256(manifest_data).hexdigest()
 

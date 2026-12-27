@@ -43,17 +43,6 @@ in
       description = "Contact email for the ACME account.";
     };
 
-    allowedSourceNetworks = lib.mkOption {
-      type = lib.types.listOf lib.types.str;
-      default = [
-        fleetInventory.networks.management.cidr
-        fleetInventory.networks.infrastructure.cidr
-        "10.42.0.0/16"
-        "100.64.0.0/10"
-      ];
-      description = "IPv4 networks permitted to connect to the npm cache TLS endpoint. Port 443 is already accepted for these networks by the zot module.";
-    };
-
     maxCacheSize = lib.mkOption {
       type = lib.types.str;
       default = "100g";
