@@ -22,18 +22,6 @@ in
   options.homelab.apollo-ble-bridge = {
     enable = lib.mkEnableOption "Apollo BLE to Home Assistant MQTT bridge";
 
-    mac = lib.mkOption {
-      type = lib.types.str;
-      default = "01:05:46:00:3A:71";
-      description = "Bluetooth MAC address of the light strip";
-    };
-
-    name = lib.mkOption {
-      type = lib.types.str;
-      default = "Apollo LED Strip";
-      description = "Friendly name for Home Assistant discovery";
-    };
-
     mqttHost = lib.mkOption {
       type = lib.types.str;
       default = fleetInventory.hosts.adguard-netbird-01.address;
@@ -55,12 +43,6 @@ in
     passwordFile = lib.mkOption {
       type = lib.types.path;
       description = "Runtime path of the MQTT broker password file, outside the store.";
-    };
-
-    udpPort = lib.mkOption {
-      type = lib.types.int;
-      default = 21324;
-      description = "UDP port for LedFx music mode frames";
     };
 
     stateDir = lib.mkOption {
@@ -114,20 +96,7 @@ in
 
   config = lib.mkIf cfg.enable (
     let
-      activeDevices =
-        if cfg.devices == { } then
-          {
-            default = {
-              enable = true;
-              mac = cfg.mac;
-              name = cfg.name;
-              objectId = "apollo_led_strip";
-              area = "Living Room";
-              udpPort = cfg.udpPort;
-            };
-          }
-        else
-          lib.filterAttrs (_: dev: dev.enable) cfg.devices;
+      activeDevices = lib.filterAttrs (_: dev: dev.enable) cfg.devices;
 
       makeService = devName: devCfg: {
         description = "Apollo BLE LED Strip MQTT Bridge (${devCfg.name})";
@@ -173,22 +142,9 @@ in
         (toString cfg.stateDir)
       ];
 
-      systemd.services =
-        if cfg.devices == { } then
-          {
-            apollo-ble-bridge = makeService "default" {
-              enable = true;
-              mac = cfg.mac;
-              name = cfg.name;
-              objectId = "apollo_led_strip";
-              area = "Living Room";
-              udpPort = cfg.udpPort;
-            };
-          }
-        else
-          lib.mapAttrs' (
-            devName: devCfg: lib.nameValuePair "apollo-ble-bridge-${devName}" (makeService devName devCfg)
-          ) activeDevices;
+      systemd.services = lib.mapAttrs' (
+        devName: devCfg: lib.nameValuePair "apollo-ble-bridge-${devName}" (makeService devName devCfg)
+      ) activeDevices;
     }
   );
 }
