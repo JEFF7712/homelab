@@ -16,6 +16,7 @@ STUBS = {
     "nix": f"""
 printf '%s\\n' "$*" >> "$RECEIPT/nix"
 if [[ "$*" == *laptop-smoke* && "$NIKS3_MODE" == boot-failure ]]; then exit 1; fi
+if [[ "$*" == *linux.ml && "$NIKS3_MODE" == shell-failure ]]; then exit 1; fi
 case "$1" in
   build) printf '%s\\n' {OUTPUT} ;;
   flake) printf '{{}}\\n' ;;
@@ -103,7 +104,25 @@ class CachePublishTests(unittest.TestCase):
         self.assertIn("laptop-smoke", commands[0])
         self.assertIn("--max-jobs 1 --cores 2", commands[1])
         for name in ("c", "python", "cbe", "ml", "homelab"):
-            self.assertIn(f"./flake#devShells.x86_64-linux.{name}", commands[1].split())
+            self.assertTrue(
+                any(
+                    c.startswith("build --no-link --max-jobs 1 --cores 2")
+                    and c.endswith(f"./flake#devShells.x86_64-linux.{name}")
+                    for c in commands[2:]
+                )
+            )
+
+    def test_failed_shell_does_not_block_system_or_other_shells(self) -> None:
+        result, receipts = self.publish("test-token", "shell-failure", "nixos-laptop")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("shell cache incomplete", result.stderr)
+        self.assertEqual(receipts["niks3"], f"{OUTPUT}\n{DEPENDENCY}\n" * 2)
+        commands = (receipts["nix"] or "").splitlines()
+        closures = [c for c in commands if c.startswith("path-info")]
+        self.assertIn("nixosConfigurations.laptop", closures[0])
+        self.assertNotIn("devShells", closures[0])
+        self.assertIn("linux.homelab", closures[1])
+        self.assertNotIn("linux.ml", closures[1])
 
     def test_pushes_every_unique_path_to_niks3_only(self) -> None:
         result, receipts = self.publish("test-niks3-token")

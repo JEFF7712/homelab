@@ -25,8 +25,10 @@ or independent restoration acceptance.
 
 For revisions with `checks/laptop-smoke.nix`, the laptop publication runs
 the isolated 2 GiB guest first. Failure stops publication and branch advancement.
-The native builder then builds the system and all five named dev shells with
-one job and two cores. The same upload includes their derivation requisites.
+The native builder publishes the system first. A separate 30-minute pass
+builds the five named shells serially with one job and two cores, then uploads
+successful closures and their derivation requisites. A shell failure warns
+without blocking deployment. Check for the shell upload receipt separately.
 The guest checks Home Manager, greetd and the Nix socket. It does not test
 physical disks, secure boot, the GPU or login with real credentials.
 

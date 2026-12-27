@@ -41,6 +41,25 @@ validation. Cron and deployment events are rejected.
 Application variable overrides and operation requests are rejected before
 homelab API lookups. Repository-selected workflow commands are ignored.
 
+For NixOS, feature pushes run the source and lock validator under
+`nixos-branch-hygiene`. Only the PR runs the required `application-validation`
+for that branch. Main pushes and manual runs always include the full flake
+check. PRs targeting main with 1 to 29 reported paths limited to Markdown docs,
+desktop QML/JS/KDL/CSS, Quickshell QML/JS tests, Bash checks or the desktop
+scripts `bar-popup` and `monitor-brightness` run the source validator and
+formatting. Those two scripts also get Bash syntax checks. Full runs overlap
+formatting with flake evaluation and require both to succeed. When the catalog
+base matches the CI shell image, both sandbox hosts reuse its Nix store. Missing, larger, mixed or unknown path sets get full
+validation. Use a manual run to force full evaluation.
+
+The daily retention job exports `homelab_nixos_pr_*` gauges from completed
+PR validations among the newest 50 Woodpecker pipelines. Durations measure
+start to finish in seconds. Compare failures and reruns with runs. A same-head
+recovery counts a failed PR followed by success at the same commit and ref.
+It flags possible flakes, including infrastructure failures. In-place reruns
+can overwrite old results. Empty samples omit timing gauges.
+
+
 Forgejo requires authenticated repository access. Create pilot repositories
 private, and repair Woodpecker metadata after visibility changes. The pinned
 Forgejo adapter supplies both visibility and SCM privacy so repair can update

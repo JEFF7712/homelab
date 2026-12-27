@@ -28,7 +28,7 @@ spec:
           # recovery, 0.15 s queue skip debounce); recheck both when upgrading.
           # flake/modules/sendspin-player.nix pins the homelab-05 client to this
           # release's aiosendspin (9.1.1); bump it in the same change.
-          image: registry.rupan.dev/upstream/ghcr.io/music-assistant/server@sha256:bc5fc89e943cd4821ee8af1c810a426c95121d9021cc4d8c7fd1105463bf84cc  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/ghcr.io/music-assistant/server@sha256:07fb767987d2589d797416bd5616b72c6f7833776becfeb35bff03117c2effdb  # yamllint disable-line rule:line-length
           command:
             - /app/venv/bin/python
             - /opt/homelab/recovery.py

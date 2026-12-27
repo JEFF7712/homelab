@@ -53,30 +53,16 @@ the UDP traffic to port 19132. If Playit reallocates the tunnel, update
 `kubectl -n minecraft logs deploy/minecraft -c bridge` for "Registered with the
 external signaling service". The outage worker checks the Java route only.
 
-Approving a Bedrock request needs the Xbox ID. The server learns it from any
-join attempt since its last start, including refused ones, and otherwise asks
-the GeyserMC API, which only knows players it has seen before. If approval
-reports an unknown Xbox ID, have the friend try to join once and approve again.
+## Public access and monitoring
 
-## Join requests
+Java and Bedrock players can join directly without approval. Online authentication
+and bans remain active. The page at https://mc.rupan.dev shows connection
+instructions and status. The retired POST /request endpoint returns 410.
+The private dashboard at https://mc-requests.rupan.dev remains behind
+Cloudflare Access. Existing requests and the legacy list are preserved.
+Neither controls admission.
 
-The public form at https://mc.rupan.dev uses a separate Deployment without
-world access. Cloudflare Access protects https://mc-requests.rupan.dev
-with the owner wildcard policy. The private port accepts only tunnel traffic.
-Approve looks up the Java account, writes its UUID into `whitelist.json`
-and sends `whitelist reload`. Vanilla `whitelist add` repeated that lookup on
-the game thread and stalled the server for about five seconds. Reject clears a request without changing access.
-Confirm the username with your friend before approving. The checked-in
-whitelist seeds new volumes only. The active list lives on the world claim.
-The game service accepts status and allowlist calls from the join pod only.
-
-The goops-mail worker in observability polls the internal notification
-port every 30 seconds. It emails the owner via Resend and marks delivered
-requests on the persistent queue. Bursts are batched for five minutes.
-The worker reuses the existing alert sender secret within observability.
-Check `kubectl -n observability logs deploy/goops-mail` for delivery failures.
-
-The same worker checks the server from outside every minute. It resolves the
+The goops-mail worker in observability checks the server from outside every minute. It resolves the
 public SRV record over DNS-over-HTTPS and sends a Java status ping through
 Playit. It also fetches `https://mc.rupan.dev/status`. After five consecutive
 failed checks it emails the owner once, and again on recovery. Short restarts

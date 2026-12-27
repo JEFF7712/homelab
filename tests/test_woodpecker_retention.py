@@ -34,6 +34,36 @@ def load_module():
 retention = load_module()
 
 
+class NixOSMetricsTest(unittest.TestCase):
+    def test_recovery_requires_same_pr_and_commit(self) -> None:
+        row = dict(
+            event="pull_request",
+            ref="refs/pull/1/head",
+            commit="a",
+            started=10,
+            finished=20,
+            status="success",
+        )
+        result = retention.nixos_pr_metrics(
+            [
+                dict(row, number=5, event="push"),
+                dict(row, number=4, rerun_count=1, finished=40),
+                dict(row, number=3, commit="b", finished=30),
+                dict(row, number=2, status="failure"),
+                dict(row, number=1, status="running"),
+            ]
+        )
+        for metric in [
+            "runs 3",
+            "median_seconds 20",
+            "failures 1",
+            "reruns 1",
+            "same_head_recoveries 1",
+            "latest_seconds 30",
+        ]:
+            self.assertIn(f"homelab_nixos_pr_{metric}\n", result)
+
+
 def log(level: str, message: str, **fields: Any) -> str:
     return json.dumps({"level": level, "message": message, **fields})
 

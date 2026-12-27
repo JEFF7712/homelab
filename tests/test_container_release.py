@@ -1003,6 +1003,80 @@ class RunLineParsingTest(unittest.TestCase):
 class NixOSLaneTest(unittest.TestCase):
     ROOT = Path(__file__).resolve().parents[1]
 
+    def lane(self, **pipeline):
+        import yaml
+
+        config = configuration(
+            {
+                "repo": {"id": 21, "owner": "JEFF7712", "name": "nixos-config"},
+                "pipeline": {
+                    "event": "pull_request",
+                    "ref": "refs/pull/124/head",
+                    "branch": "main",
+                    "commit": "d" * 40,
+                    **pipeline,
+                },
+            },
+            load_catalog(self.ROOT / "config/ci/applications.json"),
+        )["configs"][0]
+        return config["name"], yaml.safe_load(config["data"])["steps"]
+
+    def test_feature_push_cannot_green_the_pr(self) -> None:
+        name, steps = self.lane(event="push", ref="refs/heads/test-purge")
+        self.assertEqual(name, "nixos-branch-hygiene.yaml")
+        self.assertEqual(len(steps), 1)
+        self.assertIn("python -I", steps[0]["commands"][0])
+
+    def test_desktop_pr_still_runs_formatting(self) -> None:
+        name, steps = self.lane(
+            changed_files=["home/configs/quickshell/Topbar.qml", "docs/vm.md"]
+        )
+        self.assertEqual(name, "application-validation.yaml")
+        self.assertEqual(
+            steps[-1]["commands"],
+            [build_users.setup_command(), "nix fmt -- --fail-on-change --no-cache"],
+        )
+
+    def test_desktop_scripts_get_syntax_checks(self) -> None:
+        _, steps = self.lane(
+            changed_files=[
+                "home/scripts/bar-popup",
+                "checks/quickshell-services/30-media-cava.bash",
+            ]
+        )
+        self.assertIn("bash -n -- home/scripts/bar-popup", steps[-1]["commands"])
+        self.assertEqual(steps[-1]["name"], "nix-format")
+
+    def test_either_parallel_failure_blocks_validation(self) -> None:
+        _, steps = self.lane()
+        for fmt, flake in [(0, 0), (1, 0), (0, 2), (1, 2)]:
+            with self.subTest(fmt=fmt, flake=flake):
+                code = f'nix() {{ if [ "$1" = fmt ]; then return {fmt}; else return {flake}; fi; }}\n'
+                run = subprocess.run(
+                    ["sh", "-ec", code + steps[-1]["commands"][-1]], check=False
+                )
+                self.assertEqual(run.returncode == 0, fmt == flake == 0)
+
+    def test_full_validation_fallback(self) -> None:
+        for changes in [
+            {},
+            {"changed_files": []},
+            {"changed_files": ["README.md"] * 30},
+            {"changed_files": ["docs/a.md", "hosts/laptop/base.nix"]},
+            {"changed_files": ["home/configs/test.nix"]},
+            {"changed_files": ["flake.lock"]},
+            {"changed_files": ["home/scripts/get-config"]},
+            {"changed_files": ["home/scripts/bar-popup;false"]},
+            {"changed_files": [None]},
+            {"event": "manual", "changed_files": ["README.md"]},
+            {"event": "push", "ref": "refs/heads/main", "changed_files": ["README.md"]},
+        ]:
+            with self.subTest(changes=changes):
+                _, steps = self.lane(**changes)
+                self.assertIn(
+                    "nix flake check --no-write-lock-file", steps[-1]["commands"][-1]
+                )
+
     def test_nixos_push_gets_hygiene_plus_flake_check(self) -> None:
         import yaml
 
@@ -1024,8 +1098,8 @@ class NixOSLaneTest(unittest.TestCase):
         names = [step["name"] for step in workflow["steps"]]
         self.assertEqual(names, ["application-validation", "nix-flake-check"])
         check = workflow["steps"][1]
-        self.assertIn("nixos/nix", check["image"])
-        self.assertIn("nix flake check --no-write-lock-file", check["commands"])
+        self.assertEqual(check["image"], "localhost/homelab-ci-job:shells")
+        self.assertIn("nix flake check --no-write-lock-file", check["commands"][-1])
         # nixbld UIDs are shared with the host daemon, which kills them.
         self.assertIn(
             build_users.NIX_SETTING + "\n",
