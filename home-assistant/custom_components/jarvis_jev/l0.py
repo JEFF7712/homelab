@@ -262,14 +262,11 @@ def _build(kind: str, match: re.Match[str], cleaned: str) -> Command | None:
         else:
             phrase, state = match.group(1), match.group(2)
         return _command(phrase, f"turn_{state}")
-    if kind == "onoff_area":
-        state, area = match.group(1), match.group(2)
-        target = _AREA_KEY.get(area)
-        if target is None or f"turn_{state}" not in TARGETS[target].actions:
-            return None
-        return Command(target, f"turn_{state}", 1.0)
-    if kind == "onoff_area_trail":
-        area, state = match.group(1), match.group(2)
+    if kind in {"onoff_area", "onoff_area_trail"}:
+        if kind == "onoff_area":
+            state, area = match.group(1), match.group(2)
+        else:
+            area, state = match.group(1), match.group(2)
         target = _AREA_KEY.get(area)
         if target is None or f"turn_{state}" not in TARGETS[target].actions:
             return None

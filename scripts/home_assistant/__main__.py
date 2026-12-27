@@ -110,6 +110,24 @@ def get_client(args: argparse.Namespace, repo_root: Path) -> HomeAssistantClient
     return HomeAssistantClient(base_url=url, token=token)
 
 
+def git_status_porcelain(repo_root: Path, path: str) -> str:
+    """Porcelain status of path; raises when git cannot report it, so a guard
+    never passes because the check itself failed."""
+    try:
+        res = subprocess.run(
+            ["git", "status", "--porcelain", "--", path],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+    except OSError as exc:
+        raise RuntimeError(f"git status could not run: {exc}") from exc
+    if res.returncode != 0:
+        raise RuntimeError(f"git status failed: {res.stderr.strip()}")
+    return res.stdout.strip()
+
+
 def output_result(
     data: dict[str, Any], json_output: bool, human_formatter: Any = None
 ) -> None:
@@ -121,9 +139,6 @@ def output_result(
         print(json.dumps(data, indent=2))
 
 
-# ----------------------------------------------------------------------
-# Command: inventory
-# ----------------------------------------------------------------------
 def cmd_inventory(args: argparse.Namespace, repo_root: Path) -> int:
     client = get_client(args, repo_root)
     try:
@@ -138,6 +153,7 @@ def cmd_inventory(args: argparse.Namespace, repo_root: Path) -> int:
         return ExitCode.UNAVAILABLE.value
 
     surfaces: list[SurfaceInventory] = []
+    failed: list[str] = []
     # Probe each surface safely
     try:
         autos = client.list_entities()
@@ -168,8 +184,8 @@ def cmd_inventory(args: argparse.Namespace, repo_root: Path) -> int:
                 "scenes", scene_count, "ui-editable", "Home Assistant UI scenes"
             )
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        failed.append(f"automations, scripts and scenes: {exc}")
 
     try:
         dashboards = client.list_dashboards()
@@ -181,8 +197,8 @@ def cmd_inventory(args: argparse.Namespace, repo_root: Path) -> int:
                 "Lovelace storage dashboards",
             )
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        failed.append(f"dashboards: {exc}")
 
     try:
         areas = client.list_areas()
@@ -191,8 +207,8 @@ def cmd_inventory(args: argparse.Namespace, repo_root: Path) -> int:
                 "areas", len(areas), "ui-editable", "Area registry entries"
             )
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        failed.append(f"areas: {exc}")
 
     try:
         devices = client.list_devices()
@@ -201,8 +217,8 @@ def cmd_inventory(args: argparse.Namespace, repo_root: Path) -> int:
                 "devices", len(devices), "ui-editable", "Device registry entries"
             )
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        failed.append(f"devices: {exc}")
 
     try:
         entities = client.list_entities()
@@ -211,8 +227,8 @@ def cmd_inventory(args: argparse.Namespace, repo_root: Path) -> int:
                 "entities", len(entities), "ui-editable", "Entity registry entries"
             )
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        failed.append(f"entities: {exc}")
 
     try:
         entries = client.list_config_entries()
@@ -224,8 +240,19 @@ def cmd_inventory(args: argparse.Namespace, repo_root: Path) -> int:
                 "Config entry integrations",
             )
         )
-    except Exception:
-        pass
+    except Exception as exc:
+        failed.append(f"integrations: {exc}")
+
+    if failed:
+        output_result(
+            {
+                "status": "unavailable",
+                "error": "inventory probe failed: " + "; ".join(failed),
+                "schema_version": "1.0",
+            },
+            args.json,
+        )
+        return ExitCode.UNAVAILABLE.value
 
     summary = {s.surface: s.count for s in surfaces}
     report = InventoryReport(
@@ -272,9 +299,6 @@ def cmd_inventory(args: argparse.Namespace, repo_root: Path) -> int:
     return ExitCode.CLEAN.value
 
 
-# ----------------------------------------------------------------------
-# Command: capture
-# ----------------------------------------------------------------------
 def cmd_capture(args: argparse.Namespace, repo_root: Path) -> int:
     client = get_client(args, repo_root)
     try:
@@ -400,9 +424,17 @@ def export_live_docs(
     return live_docs, errors
 
 
-# ----------------------------------------------------------------------
-# Command: diff
-# ----------------------------------------------------------------------
+def load_baseline_docs(
+    baseline_rec: BaselineRecord | None,
+) -> dict[str, ResourceDocument]:
+    raw: dict[str, ResourceDocument] = {}
+    if baseline_rec:
+        for rk, rdata in baseline_rec.resources.items():
+            kind, key = rk.split("/", 1)
+            raw[rk] = ResourceDocument(kind=kind, key=key, desired=rdata.get("desired"))
+    return canonicalize_docs(raw)
+
+
 def cmd_diff(args: argparse.Namespace, repo_root: Path) -> int:
     client = get_client(args, repo_root)
     planner = Planner(repo_root, args.instance, client=client)
@@ -414,14 +446,7 @@ def cmd_diff(args: argparse.Namespace, repo_root: Path) -> int:
         )
         return ExitCode.UNAVAILABLE.value
 
-    raw_baseline: dict[str, ResourceDocument] = {}
-    if baseline_rec:
-        for rk, rdata in baseline_rec.resources.items():
-            kind, key = rk.split("/", 1)
-            raw_baseline[rk] = ResourceDocument(
-                kind=kind, key=key, desired=rdata.get("desired")
-            )
-    baseline_docs = canonicalize_docs(raw_baseline)
+    baseline_docs = load_baseline_docs(baseline_rec)
     git_docs = canonicalize_docs(load_source_tree(repo_root))
 
     live_docs, errors = export_live_docs(client)
@@ -467,9 +492,6 @@ def cmd_diff(args: argparse.Namespace, repo_root: Path) -> int:
     return ExitCode.CLEAN.value
 
 
-# ----------------------------------------------------------------------
-# Command: adopt
-# ----------------------------------------------------------------------
 def cmd_adopt(args: argparse.Namespace, repo_root: Path) -> int:
     client = get_client(args, repo_root)
     try:
@@ -499,14 +521,7 @@ def cmd_adopt(args: argparse.Namespace, repo_root: Path) -> int:
         )
         return ExitCode.UNAVAILABLE.value
 
-    raw_baseline: dict[str, ResourceDocument] = {}
-    if baseline_rec:
-        for rk, rdata in baseline_rec.resources.items():
-            kind, key = rk.split("/", 1)
-            raw_baseline[rk] = ResourceDocument(
-                kind=kind, key=key, desired=rdata.get("desired")
-            )
-    baseline_docs = canonicalize_docs(raw_baseline)
+    baseline_docs = load_baseline_docs(baseline_rec)
     git_docs = canonicalize_docs(load_source_tree(repo_root))
     live_docs, errors = export_live_docs(client)
 
@@ -602,20 +617,18 @@ def cmd_adopt(args: argparse.Namespace, repo_root: Path) -> int:
 
     # Check for uncommitted Git changes on target files
     dirty_files: list[str] = []
-    for item in items_to_adopt:
-        target_path = get_source_path(repo_root, item.kind, item.key)
-        try:
-            res = subprocess.run(
-                ["git", "status", "--porcelain", "--", str(target_path)],
-                cwd=repo_root,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if res.returncode == 0 and res.stdout.strip():
+    try:
+        for item in items_to_adopt:
+            target_path = get_source_path(repo_root, item.kind, item.key)
+            if git_status_porcelain(repo_root, str(target_path)):
                 dirty_files.append(str(target_path.relative_to(repo_root)))
-        except Exception:
-            pass
+    except RuntimeError as exc:
+        output_result(
+            {"status": "error", "message": f"Adoption blocked: {exc}"},
+            args.json,
+            lambda d: print(f"Error: {d['message']}"),
+        )
+        return ExitCode.CONFLICT_OR_INVALID.value
 
     if dirty_files:
         err_res = {
@@ -719,9 +732,6 @@ def cmd_adopt(args: argparse.Namespace, repo_root: Path) -> int:
     return ExitCode.CLEAN.value
 
 
-# ----------------------------------------------------------------------
-# Command: validate
-# ----------------------------------------------------------------------
 def cmd_validate(args: argparse.Namespace, repo_root: Path) -> int:
     if getattr(args, "sync_gitops", False):
         sync_core_to_gitops(repo_root)
@@ -799,9 +809,29 @@ def cmd_validate(args: argparse.Namespace, repo_root: Path) -> int:
     return ExitCode.CLEAN.value if is_valid else ExitCode.CONFLICT_OR_INVALID.value
 
 
-# ----------------------------------------------------------------------
-# Command: plan
-# ----------------------------------------------------------------------
+def secret_gate(
+    args: argparse.Namespace,
+    git_docs: dict[str, ResourceDocument],
+    selected: set[str] | None,
+) -> int | None:
+    """Reject plaintext credentials in the Git source about to be planned."""
+    findings: list[str] = []
+    for rk_str, doc in git_docs.items():
+        if selected is None or rk_str in selected or doc.key in selected:
+            findings.extend(detect_secrets(doc.desired, path=rk_str))
+    if not findings:
+        return None
+    output_result(
+        {
+            "status": "error",
+            "message": f"Planning blocked: sensitive credentials detected in Git source: {'; '.join(findings)}",
+            "secret_findings": findings,
+        },
+        args.json,
+    )
+    return ExitCode.CONFLICT_OR_INVALID.value
+
+
 def cmd_plan(args: argparse.Namespace, repo_root: Path) -> int:
     client = get_client(args, repo_root)
     planner = Planner(repo_root, args.instance, client=client)
@@ -813,17 +843,10 @@ def cmd_plan(args: argparse.Namespace, repo_root: Path) -> int:
         )
         return ExitCode.UNAVAILABLE.value
 
-    raw_baseline: dict[str, ResourceDocument] = {}
     baseline_hash = "uninitialized"
     if baseline_rec:
         baseline_hash = baseline_rec.content_hash
-        for rk, rdata in baseline_rec.resources.items():
-            kind, key = rk.split("/", 1)
-            raw_baseline[rk] = ResourceDocument(
-                kind=kind, key=key, desired=rdata.get("desired")
-            )
-
-    baseline_docs = canonicalize_docs(raw_baseline)
+    baseline_docs = load_baseline_docs(baseline_rec)
     git_docs = canonicalize_docs(load_source_tree(repo_root))
     try:
         health = client.check_health()
@@ -846,24 +869,9 @@ def cmd_plan(args: argparse.Namespace, repo_root: Path) -> int:
 
     selected = set(args.select) if args.select else None
 
-    # Secret check on planned Git source
-    secret_findings: list[str] = []
-    for rk_str, doc in git_docs.items():
-        if selected is None or rk_str in selected or doc.key in selected:
-            findings = detect_secrets(doc.desired, path=rk_str)
-            if findings:
-                secret_findings.extend(findings)
-
-    if secret_findings:
-        output_result(
-            {
-                "status": "error",
-                "message": f"Planning blocked: sensitive credentials detected in Git source: {'; '.join(secret_findings)}",
-                "secret_findings": secret_findings,
-            },
-            args.json,
-        )
-        return ExitCode.CONFLICT_OR_INVALID.value
+    blocked = secret_gate(args, git_docs, selected)
+    if blocked is not None:
+        return blocked
 
     git_rev = get_git_revision(repo_root)
 
@@ -912,9 +920,6 @@ def cmd_plan(args: argparse.Namespace, repo_root: Path) -> int:
     return ExitCode.CLEAN.value
 
 
-# ----------------------------------------------------------------------
-# Command: apply
-# ----------------------------------------------------------------------
 def cmd_apply(args: argparse.Namespace, repo_root: Path) -> int:
     client = get_client(args, repo_root)
     planner = Planner(repo_root, args.instance, client=client)
@@ -922,6 +927,15 @@ def cmd_apply(args: argparse.Namespace, repo_root: Path) -> int:
 
     plan_path: Path | None = None
     if getattr(args, "plan_file", None):
+        if args.select:
+            output_result(
+                {
+                    "status": "error",
+                    "message": "--select cannot be combined with --plan-file; the plan already fixes the selection",
+                },
+                args.json,
+            )
+            return ExitCode.CONFLICT_OR_INVALID.value
         plan_path = Path(args.plan_file)
         if not plan_path.is_file():
             output_result(
@@ -937,16 +951,8 @@ def cmd_apply(args: argparse.Namespace, repo_root: Path) -> int:
     else:
         # Generate plan on the fly if authorized
         baseline_rec = planner.load_baseline()
-        raw_baseline: dict[str, ResourceDocument] = {}
         baseline_hash = baseline_rec.content_hash if baseline_rec else "uninitialized"
-        if baseline_rec:
-            for rk, rdata in baseline_rec.resources.items():
-                kind, key = rk.split("/", 1)
-                raw_baseline[rk] = ResourceDocument(
-                    kind=kind, key=key, desired=rdata.get("desired")
-                )
-
-        baseline_docs = canonicalize_docs(raw_baseline)
+        baseline_docs = load_baseline_docs(baseline_rec)
         canon_git_docs = git_docs
         try:
             health = client.check_health()
@@ -967,6 +973,9 @@ def cmd_apply(args: argparse.Namespace, repo_root: Path) -> int:
             errors=errors,
         )
         selected = set(args.select) if args.select else None
+        blocked = secret_gate(args, canon_git_docs, selected)
+        if blocked is not None:
+            return blocked
         source_payload = canonical_json(
             {rk: d.desired for rk, d in sorted(canon_git_docs.items())}
         )
@@ -1084,9 +1093,6 @@ def build_verify_summary(
     }
 
 
-# ----------------------------------------------------------------------
-# Command: verify
-# ----------------------------------------------------------------------
 def cmd_verify(args: argparse.Namespace, repo_root: Path) -> int:
     client = get_client(args, repo_root)
     try:
@@ -1118,24 +1124,22 @@ def cmd_verify(args: argparse.Namespace, repo_root: Path) -> int:
     if is_verified and checkpoint_requested:
         # Check if local Git working tree has uncommitted modifications
         try:
-            res = subprocess.run(
-                ["git", "status", "--porcelain", "--", "home-assistant"],
-                cwd=repo_root,
-                capture_output=True,
-                text=True,
-                check=False,
+            dirty = git_status_porcelain(repo_root, "home-assistant")
+        except RuntimeError as exc:
+            output_result(
+                {"status": "error", "message": f"Cannot checkpoint baseline: {exc}"},
+                args.json,
             )
-            if res.returncode == 0 and res.stdout.strip():
-                output_result(
-                    {
-                        "status": "error",
-                        "message": "Cannot checkpoint baseline: local Git working tree has uncommitted changes in home-assistant/. Commit changes before checkpointing.",
-                    },
-                    args.json,
-                )
-                return ExitCode.CONFLICT_OR_INVALID.value
-        except Exception:
-            pass
+            return ExitCode.CONFLICT_OR_INVALID.value
+        if dirty:
+            output_result(
+                {
+                    "status": "error",
+                    "message": "Cannot checkpoint baseline: local Git working tree has uncommitted changes in home-assistant/. Commit changes before checkpointing.",
+                },
+                args.json,
+            )
+            return ExitCode.CONFLICT_OR_INVALID.value
 
         planner = Planner(repo_root, args.instance, client=client)
         git_rev = get_git_revision(repo_root)
@@ -1174,10 +1178,7 @@ def cmd_verify(args: argparse.Namespace, repo_root: Path) -> int:
             )
             return ExitCode.CONFLICT_OR_INVALID.value
 
-    try:
-        live_docs, live_errors = export_live_docs(client)
-    except Exception as exc:
-        live_docs, live_errors = {}, {"export": sanitize_error(exc)}
+    live_docs, live_errors = export_live_docs(client)
     summary = build_verify_summary(git_docs, mismatches, live_docs)
 
     res = {
@@ -1230,9 +1231,6 @@ def cmd_verify(args: argparse.Namespace, repo_root: Path) -> int:
     return ExitCode.CLEAN.value if is_verified else ExitCode.DRIFT_OR_PENDING.value
 
 
-# ----------------------------------------------------------------------
-# Command: revert
-# ----------------------------------------------------------------------
 def cmd_revert(args: argparse.Namespace, repo_root: Path) -> int:
     selected = set(args.select) if args.select else None
     if not selected:
@@ -1321,9 +1319,6 @@ def cmd_revert(args: argparse.Namespace, repo_root: Path) -> int:
         return ExitCode.CONFLICT_OR_INVALID.value
 
 
-# ----------------------------------------------------------------------
-# CLI parser
-# ----------------------------------------------------------------------
 def build_parser() -> argparse.ArgumentParser:
     common_parser = argparse.ArgumentParser(add_help=False)
     common_parser.add_argument(

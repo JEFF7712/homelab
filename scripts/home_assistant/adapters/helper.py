@@ -82,11 +82,7 @@ class HelperAdapter(BaseAdapter):
                 "it into Git."
             )
         elif action.action == ActionType.DELETE:
-            raise NotImplementedError(
-                f"Cannot delete helper '{action.key}': removing the registry entry "
-                "does not delete the helper. Delete it in the Home Assistant UI, "
-                "then adopt the deletion."
-            )
+            self.delete(client, action.key)
         else:
             raise ValueError(
                 f"Unknown action '{action.action}' for helper {action.key}"

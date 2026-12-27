@@ -5,7 +5,6 @@ from dataclasses import dataclass
 from typing import Any
 
 from .const import (
-    CLARIFY_THRESHOLD,
     CLIMATE_THRESHOLD,
     DEFAULT_TEMPERATURE_F,
     LIGHT_THRESHOLD,
@@ -436,8 +435,6 @@ def _decide_music(text: str, target_name: str, confidence: float) -> Decision:
     if target_name != "satellite_media_player":
         return Decision("clarify", speech="Sorry, I didn't catch that.")
     if confidence < LIGHT_THRESHOLD:
-        if confidence >= CLARIFY_THRESHOLD:
-            return Decision("clarify", speech="Sorry, I didn't catch that.")
         return Decision("clarify", speech="Sorry, I didn't catch that.")
     if extract_music_request(text) is None:
         return Decision("clarify", speech="Please say what to play.")
@@ -526,8 +523,6 @@ def decide(text: str, payload: Any) -> Decision:
         else LIGHT_THRESHOLD
     )
     if confidence < threshold:
-        if confidence >= CLARIFY_THRESHOLD:
-            return Decision("clarify", speech="Sorry, I didn't catch that.")
         return Decision("clarify", speech="Sorry, I didn't catch that.")
 
     if not defaulted and not _has_command_evidence(

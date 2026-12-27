@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from typing import Any
 
-from ..canonical import canonical_hash, strip_volatile
+from ..canonical import canonical_hash
 from ..client import HomeAssistantClient, HomeAssistantNotFoundError
 from ..models import ActionType, OwnerMode, PlanAction, ResourceDocument
 from .base import BaseAdapter
@@ -43,17 +43,6 @@ class DashboardAdapter(BaseAdapter):
                 continue
 
         return docs
-
-    def canonicalize(self, doc: ResourceDocument) -> ResourceDocument:
-        clean_desired = strip_volatile(doc.desired)
-        return ResourceDocument(
-            schema_version=doc.schema_version,
-            kind=self.kind,
-            key=doc.key,
-            owner_mode=self.owner_mode,
-            desired=clean_desired,
-            metadata=dict(doc.metadata),
-        )
 
     def validate(self, doc: ResourceDocument) -> list[str]:
         errors: list[str] = []
@@ -102,12 +91,7 @@ class DashboardAdapter(BaseAdapter):
             }
             client.save_dashboard_config(action.key, conf)
         elif action.action == ActionType.DELETE:
-            dashboards = {
-                d.get("url_path"): d.get("id") for d in client.list_dashboards()
-            }
-            dashboard_id = dashboards.get(action.key)
-            if dashboard_id:
-                client.delete_dashboard(dashboard_id)
+            self.delete(client, action.key)
 
     def verify(self, client: HomeAssistantClient, doc: ResourceDocument) -> bool:
         try:

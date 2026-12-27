@@ -53,13 +53,6 @@ class ResourceKey:
     def __str__(self) -> str:
         return f"{self.kind}/{self.key}"
 
-    @classmethod
-    def from_str(cls, s: str) -> ResourceKey:
-        if "/" not in s:
-            raise ValueError(f"Invalid resource key format '{s}', expected 'kind/key'")
-        kind, key = s.split("/", 1)
-        return cls(kind=kind, key=key)
-
 
 @dataclass
 class ResourceDocument:
@@ -85,19 +78,6 @@ class ResourceDocument:
             "desired": to_json_compatible(self.desired),
             "metadata": to_json_compatible(self.metadata),
         }
-
-    @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> ResourceDocument:
-        from .canonical import from_json_compatible
-
-        return cls(
-            schema_version=data.get("schema_version", "1.0"),
-            kind=data["kind"],
-            key=data["key"],
-            owner_mode=data.get("owner_mode", OwnerMode.UI_EDITABLE.value),
-            desired=from_json_compatible(data.get("desired")),
-            metadata=from_json_compatible(data.get("metadata", {})),
-        )
 
 
 @dataclass
@@ -180,10 +160,6 @@ class PlanAction:
     before: Any | None = None
     after: Any | None = None
     expected_live_hash: str | None = None
-
-    @property
-    def resource_key(self) -> ResourceKey:
-        return ResourceKey(self.kind, self.key)
 
     def to_dict(self) -> dict[str, Any]:
         from .canonical import to_json_compatible

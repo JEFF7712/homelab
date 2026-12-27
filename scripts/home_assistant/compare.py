@@ -171,12 +171,5 @@ def compare_three_way(
             )
         )
 
-    summary: dict[str, int] = {}
-    for it in items:
-        s_val = it.status.value
-        summary[s_val] = summary.get(s_val, 0) + 1
-
     now_iso = datetime.now(UTC).isoformat()
-    return DiffReport(
-        instance=instance, timestamp=now_iso, summary=summary, items=items
-    )
+    return DiffReport(instance=instance, timestamp=now_iso, items=items)

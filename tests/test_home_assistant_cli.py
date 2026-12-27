@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -42,6 +43,7 @@ class TestHomeAssistantCLI(unittest.TestCase):
     def setUp(self) -> None:
         self.temp_dir = tempfile.TemporaryDirectory()
         self.root = Path(self.temp_dir.name)
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
         (self.root / "home-assistant" / "core").mkdir(parents=True)
         (self.root / "home-assistant" / "automations").mkdir(parents=True)
         (self.root / "home-assistant" / "dashboards").mkdir(parents=True)

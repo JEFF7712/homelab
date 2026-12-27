@@ -1387,7 +1387,7 @@ class Director:
                 self._gather_info(
                     queued.title, queued.artist, queued.duration, queued.spotify_id
                 ),
-                self._queued_cover(queued),
+                self._art_palette(queued.art_url),
             )
             if self._track_key != key:
                 return
@@ -1643,9 +1643,6 @@ class Director:
                 },
             )
         )
-
-    async def _queued_cover(self, queued: QueuedTrack) -> tuple[Palette | None, bool]:
-        return await self._art_palette(queued.art_url)
 
     async def _art_palette(self, url: str | None) -> tuple[Palette | None, bool]:
         """The cover palette at url, and whether the art was decoded (so a

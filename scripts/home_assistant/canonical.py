@@ -281,9 +281,6 @@ def from_json_compatible(obj: Any) -> Any:
     return obj
 
 
-_to_json_compatible = to_json_compatible
-
-
 def canonical_json(data: Any) -> str:
     """Produce deterministic JSON representation with sorted keys."""
     clean = strip_volatile(data)
@@ -353,9 +350,6 @@ SENSITIVE_KEY_TERMS: tuple[str, ...] = (
 def detect_secrets(obj: Any, path: str = "") -> list[str]:
     """Check configuration data for potential plaintext credentials."""
     findings: list[str] = []
-
-    if isinstance(obj, SecretTag):
-        return findings
 
     if isinstance(obj, str):
         for pattern in SECRET_PATTERNS:
