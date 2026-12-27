@@ -195,6 +195,22 @@ spec:
               The immich_backup_last_success_timestamp_seconds metric is missing from
               adguard-netbird-01:9100. Check node exporter textfile collector.
 
+        - alert: ExternalBackupMaintenanceFailed
+          expr: |
+            node_systemd_unit_state{
+              job="adguard-netbird-01-node",
+              name=~"immich-external-backup-(prune|check).service",
+              state="failed"
+            } == 1
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.name }} failed on adguard-netbird-01"
+            description: >-
+              The external backup is not being pruned or its integrity is unverified.
+              Read journalctl -u {{ $labels.name }} on adguard-netbird-01.
+
         # The copy is weekly and home-pc-01 is a family desktop that may be off,
         # so one failed run is not an alert; nine days without a copy is.
         - alert: OffsiteBackupStale
