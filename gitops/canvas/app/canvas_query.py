@@ -423,7 +423,10 @@ def query(
             if ids and row.get("id") not in ids and row.get("event_id") not in ids:
                 continue
             if since or before:
-                at = data.parse_time(row.get(date))
+                stamp = row.get(date)
+                if stamp is None and date == "start_at":
+                    stamp = row.get("date")  # a date-only exam has no start_at
+                at = data.parse_time(stamp)
                 if not at or (since and at < since) or (before and at >= before):
                     continue
             if where:
