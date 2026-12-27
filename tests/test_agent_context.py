@@ -38,12 +38,14 @@ class AgentContextTest(unittest.TestCase):
         commit(repository, "initial")
         return repository
 
-    def create_task(self, repository: Path, task_id: str) -> None:
+    def create_task(
+        self, repository: Path, task_id: str, payload: dict | None = None
+    ) -> None:
         result = subprocess.run(
             [sys.executable, "-m", "scripts.agent", "task-new", task_id, "--json"],
             cwd=repository,
             env={**os.environ, "PYTHONPATH": str(REPOSITORY_ROOT)},
-            input=json.dumps(creation_payload()),
+            input=json.dumps(payload or creation_payload()),
             capture_output=True,
             text=True,
             check=False,
@@ -133,16 +135,7 @@ class AgentContextTest(unittest.TestCase):
             repository = self.make_repo(directory)
             payload = creation_payload()
             payload["next_action"] = "Use token=secret-value from ~/.ssh/id_ed25519"
-            create = subprocess.run(
-                [sys.executable, "-m", "scripts.agent", "task-new", "one"],
-                cwd=repository,
-                env={**os.environ, "PYTHONPATH": str(REPOSITORY_ROOT)},
-                input=json.dumps(payload),
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            self.assertEqual(create.returncode, 0, create.stderr)
+            self.create_task(repository, "one", payload)
             result = run_agent(repository, "task-export", "one")
             handoff = (repository / "docs/agent-tasks/one.md").read_text()
         self.assertEqual(result.returncode, 0, result.stderr)

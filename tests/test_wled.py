@@ -228,12 +228,6 @@ class PresetTest(unittest.TestCase):
         self.assertNotIn("bri", body)
 
 
-class LibraryTest(unittest.TestCase):
-    def setUp(self) -> None:
-        self.config = wled.load_config(ROOT)
-        self.names = {body["n"] for body in self.config["library"].values()}
-
-
 class ReportTest(unittest.TestCase):
     CONFIG = {"firmware": {"version": "16.0.1"}}
     INFO = {"ver": "16.0.1"}

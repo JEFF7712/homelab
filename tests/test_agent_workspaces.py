@@ -150,12 +150,6 @@ class ManifestTests(unittest.TestCase):
             "ha_api": "198.51.100.10",
             "ingress_sources": ["192.0.2.128/25"],
         }
-        second["storage"] = {
-            "system_disk": "/persist/agent-workspaces/other-dev/disks/system.qcow2",
-            "system_disk_gib": 32,
-            "data_disk": "/persist/agent-workspaces/other-dev/disks/data.qcow2",
-            "data_disk_gib": 100,
-        }
         second["browser_identity"] = "RUPAN@example.test"
         with self.assertRaisesRegex(
             WorkspaceError, "duplicate workspace browser identity"
@@ -192,12 +186,6 @@ class ManifestTests(unittest.TestCase):
             "ntp": ["162.159.200.1"],
             "ha_api": "198.51.100.10",
             "ingress_sources": ["192.0.2.128/25"],
-        }
-        second["storage"] = {
-            "system_disk": "/persist/agent-workspaces/other-dev/disks/system.qcow2",
-            "system_disk_gib": 32,
-            "data_disk": "/persist/agent-workspaces/other-dev/disks/data.qcow2",
-            "data_disk_gib": 100,
         }
         with self.assertRaisesRegex(WorkspaceError, "network segments overlap"):
             self.load([first, second])
@@ -369,12 +357,6 @@ class ManifestTests(unittest.TestCase):
             "ntp": ["162.159.200.1"],
             "ha_api": "198.51.100.10",
             "ingress_sources": ["192.0.2.128/25"],
-        }
-        second["storage"] = {
-            "system_disk": "/persist/agent-workspaces/a-user/disks/system.qcow2",
-            "system_disk_gib": 32,
-            "data_disk": "/persist/agent-workspaces/a-user/disks/data.qcow2",
-            "data_disk_gib": 100,
         }
         disabled = {
             "id": "future-user",

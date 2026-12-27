@@ -271,10 +271,17 @@ def build_config(
 class DisposableRegistry:
     """A throwaway zot on loopback, torn down when the context exits."""
 
-    def __init__(self, binary: str, root: pathlib.Path, port: int) -> None:
+    def __init__(
+        self,
+        binary: str,
+        root: pathlib.Path,
+        port: int,
+        config: dict[str, Any] | None = None,
+    ) -> None:
         self.binary = binary
         self.root = root
         self.port = port
+        self.config = config
         self.user = "fixture"
         # A throwaway credential for a loopback registry that is deleted on
         # exit; it never authenticates against anything real.
@@ -288,12 +295,10 @@ class DisposableRegistry:
         self.root.mkdir(parents=True, exist_ok=True)
         write_htpasswd(self.htpasswd, self.user, self.password)
         write_auth_file(self.auth_file, self.host, self.user, self.password)
-        self.config_path.write_text(
-            json.dumps(
-                build_config(self.root / "storage", self.htpasswd, self.port, self.user)
-            ),
-            encoding="utf-8",
+        config = self.config or build_config(
+            self.root / "storage", self.htpasswd, self.port, self.user
         )
+        self.config_path.write_text(json.dumps(config), encoding="utf-8")
         self._log = (self.root / "zot.log").open("wb")
         self.process = subprocess.Popen(
             [self.binary, "serve", str(self.config_path)],

@@ -504,111 +504,49 @@ class DevelopmentPipelineGenerationTest(unittest.TestCase):
         self.assertNotIn("privileged", step)
 
     def test_cmake_cpp_pipeline_generation(self) -> None:
-        proj = DevelopmentProject(
-            name="md-engine",
-            repository="JEFF7712/md-engine",
-            woodpecker_repository_id=35,
-            default_branch="main",
-            kind="cmake-cpp-v1",
-            tier="sandbox",
-            visibility="public",
-            state="migrate",
-        )
-        req = {
-            "repo": {"id": 35, "owner": "JEFF7712", "name": "md-engine"},
-            "pipeline": {
-                "event": "push",
-                "ref": "refs/heads/main",
-                "commit": "3" * 40,
-                "number": 1,
-                "from_fork": False,
-            },
-        }
-        result = development_configuration(req, (proj,))
-        workflow = yaml.safe_load(result["configs"][0]["data"])
-        self.assertEqual(workflow["labels"]["tier"], "sandbox")
-        step = workflow["steps"][0]
-        self.assertEqual(step["name"], "cmake-build")
-        self.assertEqual(step["image"], CUDA_VALIDATION_IMAGE)
-        self.assertEqual(
-            step["commands"],
-            [
-                'cmake -B build -DCMAKE_CXX_FLAGS="-I/usr/local/cuda/include"',
-                "cmake --build build",
-            ],
-        )
-        self.assertNotIn("environment", step)
-        self.assertNotIn("secrets", step)
-        self.assertNotIn("volumes", step)
-        self.assertNotIn("privileged", step)
-
-    def test_cuda_cmake_pipeline_generation(self) -> None:
-        proj = DevelopmentProject(
-            name="md-engine",
-            repository="JEFF7712/md-engine",
-            woodpecker_repository_id=35,
-            default_branch="main",
-            kind="cuda-cmake-v1",
-            tier="sandbox",
-            visibility="public",
-            state="migrate",
-        )
-        req = {
-            "repo": {"id": 35, "owner": "JEFF7712", "name": "md-engine"},
-            "pipeline": {
-                "event": "push",
-                "ref": "refs/heads/main",
-                "commit": "4" * 40,
-                "number": 1,
-                "from_fork": False,
-            },
-        }
-        result = development_configuration(req, (proj,))
-        workflow = yaml.safe_load(result["configs"][0]["data"])
-        self.assertEqual(workflow["labels"]["tier"], "sandbox")
-        step = workflow["steps"][0]
-        self.assertEqual(step["name"], "cmake-build")
-        self.assertEqual(step["image"], CUDA_VALIDATION_IMAGE)
-        self.assertEqual(
-            step["commands"],
-            [
-                'cmake -B build -DCMAKE_CXX_FLAGS="-I/usr/local/cuda/include"',
-                "cmake --build build",
-            ],
-        )
-        self.assertNotIn("environment", step)
-        self.assertNotIn("secrets", step)
-        self.assertNotIn("volumes", step)
-        self.assertNotIn("privileged", step)
+        for kind in ("cmake-cpp-v1", "cuda-cmake-v1"):
+            with self.subTest(kind=kind):
+                proj = DevelopmentProject(
+                    name="md-engine",
+                    repository="JEFF7712/md-engine",
+                    woodpecker_repository_id=35,
+                    default_branch="main",
+                    kind=kind,
+                    tier="sandbox",
+                    visibility="public",
+                    state="migrate",
+                )
+                req = {
+                    "repo": {"id": 35, "owner": "JEFF7712", "name": "md-engine"},
+                    "pipeline": {
+                        "event": "push",
+                        "ref": "refs/heads/main",
+                        "commit": "3" * 40,
+                        "number": 1,
+                        "from_fork": False,
+                    },
+                }
+                result = development_configuration(req, (proj,))
+                workflow = yaml.safe_load(result["configs"][0]["data"])
+                self.assertEqual(workflow["labels"]["tier"], "sandbox")
+                step = workflow["steps"][0]
+                self.assertEqual(step["name"], "cmake-build")
+                self.assertEqual(step["image"], CUDA_VALIDATION_IMAGE)
+                self.assertEqual(
+                    step["commands"],
+                    [
+                        'cmake -B build -DCMAKE_CXX_FLAGS="-I/usr/local/cuda/include"',
+                        "cmake --build build",
+                    ],
+                )
+                self.assertNotIn("environment", step)
+                self.assertNotIn("secrets", step)
+                self.assertNotIn("volumes", step)
+                self.assertNotIn("privileged", step)
 
 
 class NegativeSecurityTest(unittest.TestCase):
-    def setUp(self) -> None:
-        self.project = DevelopmentProject(
-            name="autocompress",
-            repository="JEFF7712/autocompress",
-            woodpecker_repository_id=100,
-            default_branch="main",
-            kind="python-uv-v1",
-            tier="sandbox",
-            visibility="public",
-            state="migrate",
-        )
-        self.request = {
-            "repo": {
-                "id": 100,
-                "owner": "JEFF7712",
-                "name": "autocompress",
-                "default_branch": "main",
-            },
-            "pipeline": {
-                "event": "push",
-                "ref": "refs/heads/main",
-                "commit": "a" * 40,
-                "number": 1,
-                "from_fork": False,
-            },
-        }
+    setUp = DevelopmentPipelineGenerationTest.setUp
 
     def test_unknown_repo_id_fails_closed(self) -> None:
         req = copy.deepcopy(self.request)

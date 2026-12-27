@@ -1,16 +1,27 @@
 from __future__ import annotations
 
 import shutil
-import subprocess
-import tempfile
 import unittest
 from pathlib import Path
 from typing import ClassVar
 
 import yaml
 
+from tests.promtool_helpers import assert_promtool_passes
+
 ROOT = Path(__file__).resolve().parents[1]
 RULES = ROOT / "gitops/observability/kube-prometheus-stack/cluster-rules.yaml"
+
+
+def cluster_alert_group(name: str, alerts: set[str]) -> dict:
+    if shutil.which("promtool") is None:
+        raise unittest.SkipTest("promtool is required for behavioral PromQL cases")
+    groups = yaml.safe_load(RULES.read_text())["spec"]["groups"]
+    cluster_group = next(g for g in groups if g["name"] == "cluster.rules")
+    rules = [r for r in cluster_group["rules"] if r.get("alert") in alerts]
+    for rule in rules:
+        rule.pop("annotations", None)
+    return {"name": name, "rules": rules}
 
 
 class BackupAlertTests(unittest.TestCase):
@@ -18,19 +29,10 @@ class BackupAlertTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        if shutil.which("promtool") is None:
-            raise unittest.SkipTest("promtool is required for behavioral PromQL cases")
-        groups = yaml.safe_load(RULES.read_text())["spec"]["groups"]
-        cluster_group = next(g for g in groups if g["name"] == "cluster.rules")
-        backup_alerts = {
-            "ExternalBackupFailed",
-            "ExternalBackupStale",
-            "ExternalBackupMissing",
-        }
-        rules = [r for r in cluster_group["rules"] if r.get("alert") in backup_alerts]
-        for rule in rules:
-            rule.pop("annotations", None)
-        cls.group = {"name": "backup.rules", "rules": rules}
+        cls.group = cluster_alert_group(
+            "backup.rules",
+            {"ExternalBackupFailed", "ExternalBackupStale", "ExternalBackupMissing"},
+        )
 
     def run_case(
         self,
@@ -38,9 +40,6 @@ class BackupAlertTests(unittest.TestCase):
         eval_time: str,
         expected: dict[str, list[dict[str, str]]],
     ) -> None:
-        tmp = Path(tempfile.mkdtemp(prefix="backup-promtool-"))
-        self.addCleanup(shutil.rmtree, tmp, True)
-        (tmp / "rules.yaml").write_text(yaml.safe_dump({"groups": [self.group]}))
         tests = [
             {
                 "eval_time": eval_time,
@@ -49,30 +48,7 @@ class BackupAlertTests(unittest.TestCase):
             }
             for alertname, alert_instances in expected.items()
         ]
-        (tmp / "test.yaml").write_text(
-            yaml.safe_dump(
-                {
-                    "rule_files": ["rules.yaml"],
-                    "evaluation_interval": "1m",
-                    "tests": [
-                        {
-                            "interval": "1m",
-                            "input_series": series,
-                            "alert_rule_test": tests,
-                        }
-                    ],
-                }
-            )
-        )
-        result = subprocess.run(
-            ["promtool", "test", "rules", str(tmp / "test.yaml")],
-            capture_output=True,
-            text=True,
-            cwd=tmp,
-            timeout=120,
-            check=False,
-        )
-        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        assert_promtool_passes(self, [self.group], series, tests)
 
     def test_recent_successful_backup_is_quiet(self) -> None:
         # Eval time is at 2h (7200s). Last success was at 3600s (1 hour ago, fresh). Status = 1.
@@ -179,15 +155,9 @@ class OffsiteBackupAlertTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        if shutil.which("promtool") is None:
-            raise unittest.SkipTest("promtool is required for behavioral PromQL cases")
-        groups = yaml.safe_load(RULES.read_text())["spec"]["groups"]
-        cluster_group = next(g for g in groups if g["name"] == "cluster.rules")
-        alerts = {"OffsiteBackupStale", "OffsiteBackupMissing"}
-        rules = [r for r in cluster_group["rules"] if r.get("alert") in alerts]
-        for rule in rules:
-            rule.pop("annotations", None)
-        cls.group = {"name": "offsite.rules", "rules": rules}
+        cls.group = cluster_alert_group(
+            "offsite.rules", {"OffsiteBackupStale", "OffsiteBackupMissing"}
+        )
 
     def test_one_missed_week_is_quiet(self) -> None:
         series = [{"series": self.SUCCESS, "values": "0+0x16000"}]
@@ -232,15 +202,9 @@ class AgentWorkspaceBackupAlertTests(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls) -> None:
-        if shutil.which("promtool") is None:
-            raise unittest.SkipTest("promtool is required for behavioral PromQL cases")
-        groups = yaml.safe_load(RULES.read_text())["spec"]["groups"]
-        cluster_group = next(g for g in groups if g["name"] == "cluster.rules")
-        alert = "AgentWorkspaceBackupStale"
-        rules = [r for r in cluster_group["rules"] if r.get("alert") == alert]
-        for rule in rules:
-            rule.pop("annotations", None)
-        cls.group = {"name": "agent-workspace-backup.rules", "rules": rules}
+        cls.group = cluster_alert_group(
+            "agent-workspace-backup.rules", {"AgentWorkspaceBackupStale"}
+        )
 
     def test_warns_after_two_days_or_without_a_metric(self) -> None:
         series = [{"series": self.SUCCESS, "values": "0+0x6000"}]

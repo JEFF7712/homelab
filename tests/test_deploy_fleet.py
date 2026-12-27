@@ -2,6 +2,7 @@ import json
 import subprocess
 import tempfile
 import unittest
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -29,6 +30,60 @@ from scripts.deploy_fleet import (
     verify_k3s_nodes_ready,
     verify_ssh,
 )
+
+
+def recording_runner(
+    recorded_argv: list[str],
+) -> Callable[..., subprocess.CompletedProcess[str]]:
+    def runner(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        del kwargs
+        recorded_argv.extend(argv)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    return runner
+
+
+def k3s_nodes_runner(
+    statuses: dict[str, str],
+) -> Callable[..., subprocess.CompletedProcess[str]]:
+    payload = {
+        "items": [
+            {
+                "metadata": {"name": name},
+                "status": {"conditions": [{"type": "Ready", "status": status}]},
+            }
+            for name, status in statuses.items()
+        ]
+    }
+
+    def runner(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        del kwargs
+        return subprocess.CompletedProcess(argv, 0, json.dumps(payload), "")
+
+    return runner
+
+
+def recording_notifier(
+    notifications: list[dict[str, object]],
+) -> Callable[..., bool]:
+    def notifier(
+        title: str, message: str, priority: str, tags: list[str] | None
+    ) -> bool:
+        notifications.append(
+            {"title": title, "message": message, "priority": priority, "tags": tags}
+        )
+        return True
+
+    return notifier
+
+
+def node_ready_runner(
+    argv: list[str], **kwargs: object
+) -> subprocess.CompletedProcess[str]:
+    del kwargs
+    if "node" in argv and "get" in argv:
+        return subprocess.CompletedProcess(argv, 0, "True", "")
+    return subprocess.CompletedProcess(argv, 0, "", "")
 
 
 class DeployFleetTest(unittest.TestCase):
@@ -320,19 +375,11 @@ class DeployFleetTest(unittest.TestCase):
 
     def test_verify_ssh_with_opts(self) -> None:
         recorded_argv: list[str] = []
-
-        def runner(
-            argv: list[str], **kwargs: object
-        ) -> subprocess.CompletedProcess[str]:
-            del kwargs
-            recorded_argv.extend(argv)
-            return subprocess.CompletedProcess(argv, 0, "", "")
-
         self.assertTrue(
             verify_ssh(
                 "10.0.30.12",
                 "rupan",
-                runner=runner,
+                runner=recording_runner(recorded_argv),
                 ssh_opts=["-i", "/custom/key", "-o", "StrictHostKeyChecking=no"],
             )
         )
@@ -342,115 +389,38 @@ class DeployFleetTest(unittest.TestCase):
 
     def test_verify_ssh_from_env(self) -> None:
         recorded_argv: list[str] = []
-
-        def runner(
-            argv: list[str], **kwargs: object
-        ) -> subprocess.CompletedProcess[str]:
-            del kwargs
-            recorded_argv.extend(argv)
-            return subprocess.CompletedProcess(argv, 0, "", "")
-
         with patch.dict(
             "os.environ", {"NIX_SSHOPTS": "-i /env/key -o IdentitiesOnly=yes"}
         ):
-            self.assertTrue(verify_ssh("10.0.30.12", "rupan", runner=runner))
+            self.assertTrue(
+                verify_ssh(
+                    "10.0.30.12", "rupan", runner=recording_runner(recorded_argv)
+                )
+            )
             self.assertIn("-i", recorded_argv)
             self.assertIn("/env/key", recorded_argv)
             self.assertIn("IdentitiesOnly=yes", recorded_argv)
 
     def test_verify_k3s_nodes_ready_all_ready(self) -> None:
-        nodes_payload = {
-            "items": [
-                {
-                    "metadata": {"name": "homelab-01"},
-                    "status": {"conditions": [{"type": "Ready", "status": "True"}]},
-                },
-                {
-                    "metadata": {"name": "homelab-02"},
-                    "status": {"conditions": [{"type": "Ready", "status": "True"}]},
-                },
-                {
-                    "metadata": {"name": "homelab-03"},
-                    "status": {"conditions": [{"type": "Ready", "status": "True"}]},
-                },
-                {
-                    "metadata": {"name": "homelab-04"},
-                    "status": {"conditions": [{"type": "Ready", "status": "True"}]},
-                },
-                {
-                    "metadata": {"name": "homelab-05"},
-                    "status": {"conditions": [{"type": "Ready", "status": "True"}]},
-                },
-            ]
-        }
-
-        def runner(
-            argv: list[str], **kwargs: object
-        ) -> subprocess.CompletedProcess[str]:
-            del kwargs
-            return subprocess.CompletedProcess(argv, 0, json.dumps(nodes_payload), "")
-
-        ready, msg = verify_k3s_nodes_ready(runner=runner)
+        ready, msg = verify_k3s_nodes_ready(
+            runner=k3s_nodes_runner({f"homelab-0{i}": "True" for i in range(1, 6)})
+        )
         self.assertTrue(ready)
         self.assertIn("All K3s nodes are Ready", msg)
 
     def test_verify_k3s_nodes_ready_one_not_ready(self) -> None:
-        nodes_payload = {
-            "items": [
-                {
-                    "metadata": {"name": "homelab-01"},
-                    "status": {"conditions": [{"type": "Ready", "status": "True"}]},
-                },
-                {
-                    "metadata": {"name": "homelab-02"},
-                    "status": {"conditions": [{"type": "Ready", "status": "False"}]},
-                },
-                {
-                    "metadata": {"name": "homelab-03"},
-                    "status": {"conditions": [{"type": "Ready", "status": "True"}]},
-                },
-                {
-                    "metadata": {"name": "homelab-04"},
-                    "status": {"conditions": [{"type": "Ready", "status": "True"}]},
-                },
-                {
-                    "metadata": {"name": "homelab-05"},
-                    "status": {"conditions": [{"type": "Ready", "status": "True"}]},
-                },
-            ]
-        }
-
-        def runner(
-            argv: list[str], **kwargs: object
-        ) -> subprocess.CompletedProcess[str]:
-            del kwargs
-            return subprocess.CompletedProcess(argv, 0, json.dumps(nodes_payload), "")
-
-        ready, msg = verify_k3s_nodes_ready(runner=runner)
+        ready, msg = verify_k3s_nodes_ready(
+            runner=k3s_nodes_runner(
+                {f"homelab-0{i}": "False" if i == 2 else "True" for i in range(1, 6)}
+            )
+        )
         self.assertFalse(ready)
         self.assertIn("Node homelab-02 is NotReady", msg)
 
     def test_verify_k3s_nodes_ready_missing_node(self) -> None:
-        nodes_payload = {
-            "items": [
-                {
-                    "metadata": {"name": "homelab-01"},
-                    "status": {"conditions": [{"type": "Ready", "status": "True"}]},
-                },
-                {
-                    "metadata": {"name": "homelab-02"},
-                    "status": {"conditions": [{"type": "Ready", "status": "True"}]},
-                },
-            ]
-        }
-
-        def runner(
-            argv: list[str], **kwargs: object
-        ) -> subprocess.CompletedProcess[str]:
-            del kwargs
-            return subprocess.CompletedProcess(argv, 0, json.dumps(nodes_payload), "")
-
-        ready, msg = verify_k3s_nodes_ready(runner=runner)
+        ready, msg = verify_k3s_nodes_ready(
+            runner=k3s_nodes_runner({"homelab-01": "True", "homelab-02": "True"})
+        )
         self.assertFalse(ready)
         self.assertIn(
             "Cluster missing expected nodes: homelab-03, homelab-04, homelab-05", msg
@@ -980,29 +950,13 @@ class DeployFleetTest(unittest.TestCase):
     def test_notification_on_success(self) -> None:
         notifications: list[dict[str, object]] = []
 
-        def mock_notifier(
-            title: str, message: str, priority: str, tags: list[str] | None
-        ) -> bool:
-            notifications.append(
-                {"title": title, "message": message, "priority": priority, "tags": tags}
-            )
-            return True
-
-        def mock_runner(
-            argv: list[str], **kwargs: object
-        ) -> subprocess.CompletedProcess[str]:
-            del kwargs
-            if "node" in argv and "get" in argv:
-                return subprocess.CompletedProcess(argv, 0, "True", "")
-            return subprocess.CompletedProcess(argv, 0, "", "")
-
         deployer = self.deployer(
             targets=[FLEET_HOSTS["homelab-02"]],
             dry_run=False,
             skip_preflight=True,
             skip_cooldown=True,
-            runner=mock_runner,
-            notifier=mock_notifier,
+            runner=node_ready_runner,
+            notifier=recording_notifier(notifications),
         )
         deployer.execute()
 
@@ -1012,14 +966,6 @@ class DeployFleetTest(unittest.TestCase):
 
     def test_notification_on_failure(self) -> None:
         notifications: list[dict[str, object]] = []
-
-        def mock_notifier(
-            title: str, message: str, priority: str, tags: list[str] | None
-        ) -> bool:
-            notifications.append(
-                {"title": title, "message": message, "priority": priority, "tags": tags}
-            )
-            return True
 
         def mock_runner(
             argv: list[str], **kwargs: object
@@ -1035,7 +981,7 @@ class DeployFleetTest(unittest.TestCase):
             skip_preflight=True,
             skip_cooldown=True,
             runner=mock_runner,
-            notifier=mock_notifier,
+            notifier=recording_notifier(notifications),
         )
 
         with self.assertRaises(FleetDeploymentError):
@@ -1048,28 +994,14 @@ class DeployFleetTest(unittest.TestCase):
     def test_notification_disabled_with_no_notify(self) -> None:
         notifications: list[dict[str, object]] = []
 
-        def mock_notifier(
-            title: str, message: str, priority: str, tags: list[str] | None
-        ) -> bool:
-            notifications.append({"title": title, "message": message})
-            return True
-
-        def mock_runner(
-            argv: list[str], **kwargs: object
-        ) -> subprocess.CompletedProcess[str]:
-            del kwargs
-            if "node" in argv and "get" in argv:
-                return subprocess.CompletedProcess(argv, 0, "True", "")
-            return subprocess.CompletedProcess(argv, 0, "", "")
-
         deployer = self.deployer(
             targets=[FLEET_HOSTS["homelab-02"]],
             dry_run=False,
             skip_preflight=True,
             skip_cooldown=True,
             enable_notifications=False,
-            runner=mock_runner,
-            notifier=mock_notifier,
+            runner=node_ready_runner,
+            notifier=recording_notifier(notifications),
         )
         deployer.execute()
         self.assertEqual(len(notifications), 0)
