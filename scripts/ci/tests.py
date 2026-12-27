@@ -152,7 +152,6 @@ SLOW_MODULES = (
     "test_verifier_websites",
     "test_verifier_service",
     "test_music_studio",
-    "test_monero_module",
     "test_offsite_backup",
     "test_host_log_shipping",
     "test_uptime_monitor",

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import base64
 import hashlib
+import http.client
 import io
 import itertools
 import json
@@ -475,7 +476,14 @@ class Workshop:
         while True:
             try:
                 self.observe(json.loads(self.fetch("/api/states")), time.time())
-            except (OSError, ValueError, KeyError, TypeError, AttributeError):
+            except (
+                OSError,
+                http.client.HTTPException,
+                ValueError,
+                KeyError,
+                TypeError,
+                AttributeError,
+            ):
                 pass  # Preserve last observation, visibly marked stale by the client.
             time.sleep(5)
 
@@ -624,13 +632,6 @@ def handler(app: Workshop):
                             },
                         },
                     )
-            if path == "/camera":
-                try:
-                    return self.reply(
-                        200, app.fetch("/api/camera_proxy/" + CAMERA), "image/jpeg"
-                    )
-                except OSError:
-                    return self.reply(503, {"error": "Camera unavailable"})
             if path == "/camera.mjpeg":
                 return self.stream_camera()
             if path == "/model":

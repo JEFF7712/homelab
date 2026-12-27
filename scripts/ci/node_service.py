@@ -1,10 +1,10 @@
 from __future__ import annotations
 
-import re
 from pathlib import Path
 
 from scripts.ci.dockerfile_supply import (
     check_copy_sources,
+    check_delivery_files,
     parse_dockerfile,
 )
 
@@ -65,24 +65,7 @@ def validate(root: Path) -> None:
     )
     if not has_lock:
         raise ValueError("Node service requires committed package lockfile")
-    for name in ("docker-compose.yaml", "docker-compose.yml"):
-        if (root / name).is_file():
-            compose = (root / name).read_text(encoding="utf-8")
-            if "type=gha" in compose:
-                raise ValueError(f"{name} must not use external GitHub cache")
-            if re.search(r"ghcr\.io/jeff7712", compose, re.IGNORECASE):
-                raise ValueError(f"{name} must not reference external GHCR images")
-    github = root / ".github" / "workflows"
-    if github.is_dir():
-        for workflow in sorted(github.glob("*.yml")) + sorted(github.glob("*.yaml")):
-            content = workflow.read_text(encoding="utf-8")
-            if "registry.rupan.dev" in content:
-                raise ValueError(
-                    f"{workflow.name} must not publish to the local registry; "
-                    "delivery belongs to Woodpecker"
-                )
-            if "type=gha" in content:
-                raise ValueError(f"{workflow.name} must not use external GitHub cache")
+    check_delivery_files(root)
 
 
 if __name__ == "__main__":

@@ -993,6 +993,17 @@ class RunLineParsingTest(unittest.TestCase):
                 "FROM x\nRUN pip install --no-index --find-links=/w /app && apt-get install -y curl\n"
             )
 
+    def test_flags_and_json_arrays_do_not_hide_an_installer(self) -> None:
+        for body in (
+            "--network=default apt-get install -y curl",
+            "--mount=type=cache,target=/x --network=default pip install foo",
+            '["apt-get", "install", "-y", "curl"]',
+            '["/bin/sh", "-c", "cd /app && npm ci"]',
+        ):
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                self.check(body)
+        self.check('--mount=type=cache,target=/x ["mkdir", "-p", "/opt/npm"]')
+
     def test_rejects_bare_uv_sync(self) -> None:
         from scripts.ci.dockerfile_supply import check_run_lines
 

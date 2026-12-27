@@ -159,8 +159,6 @@ class Session:
     """A single CDP connection to the kiosk page target."""
 
     def __init__(self, ws_url: str, timeout: float) -> None:
-        from urllib.parse import urlsplit
-
         parts = urlsplit(ws_url)
         host = parts.hostname or "127.0.0.1"
         port = parts.port or 9222

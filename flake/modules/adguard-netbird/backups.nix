@@ -335,9 +335,6 @@ let
         fi
 
         FORGEJO_BACKUPS_DIR="$NAS_MOUNT/forgejo/backups"
-        if [ ! -d "$FORGEJO_BACKUPS_DIR" ]; then
-          fail "Forgejo backups directory not found at $FORGEJO_BACKUPS_DIR"
-        fi
 
         # 6. Application PVCs (from frozen point-in-time ZFS snapshot)
         BOOKSHELF_DIR=$(${pkgs.findutils}/bin/find "$NAS_CLUSTER_MOUNT" -maxdepth 1 -name "media-bookshelf-config-pvc-*" 2>/dev/null | ${pkgs.coreutils}/bin/head -n 1)

@@ -755,21 +755,8 @@ def collect_supply(
         data, _ = tree[target_path]
         tree[target_path] = (data, 0o755)
     for entry in sorted(scripts, key=lambda e: e["name"]):
-        module_path = (
-            "app"
-            + entry["syspath"][4:]
-            + "/"
-            + entry["module"].replace(".", "/")
-            + ".py"
-        )
-        package_init = (
-            "app"
-            + entry["syspath"][4:]
-            + "/"
-            + entry["module"].replace(".", "/")
-            + "/__init__.py"
-        )
-        if module_path not in app_members and package_init not in app_members:
+        module = "app" + entry["syspath"][4:] + "/" + entry["module"].replace(".", "/")
+        if app_members.isdisjoint({module + ".py", module + "/__init__.py"}):
             raise ValueError(f"Script module is not released: {entry['module']}")
         tree[f"usr/local/bin/{entry['name']}"] = (
             launcher_script(entry["syspath"], entry["module"], entry["attr"]),
@@ -839,12 +826,10 @@ def assemble(
     runtime["Entrypoint"] = entrypoint
     runtime["WorkingDir"] = workdir
     merged_env = []
-    seen = set()
     for line in runtime.get("Env", []):
         key = line.split("=", 1)[0]
         if key not in env:
             merged_env.append(line)
-            seen.add(key)
     for key in sorted(env):
         merged_env.append(f"{key}={env[key]}")
     runtime["Env"] = merged_env

@@ -295,7 +295,6 @@ class HomelabFourRetentionTest(unittest.TestCase):
         self.assertIn("--tree /persist:2 ", self.config["usageExec"])
         self.assertEqual(self.config["usageTimer"], "*-*-* 00/2:17:00")
         self.assertIn("--filesystem /persist ", self.config["usageExec"])
-        self.assertIn("--extents /persist/monero", self.config["usageExec"])
         self.assertIn("--tree /persist/docker:3 ", self.config["usageExec"])
 
     def test_docker_prunes_idle_cache_only_under_pressure(self) -> None:
