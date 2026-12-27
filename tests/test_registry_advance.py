@@ -291,9 +291,7 @@ class ScheduledRunTest(unittest.TestCase):
 
     def test_a_completed_run_verifies_and_a_failed_one_fails(self) -> None:
         after = self.SINCE + 60
-        self.assertEqual(
-            self.check([self.job("a", NEW, after, "Complete")]), ([], [])
-        )
+        self.assertEqual(self.check([self.job("a", NEW, after, "Complete")]), ([], []))
         failures, waiting = self.check([self.job("a", NEW, after, "Failed")])
         self.assertIn("media/cronjob/sweep", failures[0])
         self.assertEqual(waiting, [])
