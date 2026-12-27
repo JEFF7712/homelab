@@ -8345,45 +8345,6 @@
         "status": "unsupported"
       },
       "consumers": [
-        "gitops/media/registry-sources.yaml:30"
-      ],
-      "destination_repository": "upstream/lscr.io/linuxserver/radarr",
-      "destination_tags": [
-        "6.4.4.10685-ls327",
-        "retention-deployed-7a20f20de63706ee"
-      ],
-      "digest": "sha256:7a20f20de63706eee2ff6e4ac1f989a70c961f456aa47ccb6c78f2bb7657d9ae",
-      "id": "upstream-linuxserver-radarr-5b44328efda1",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:7a20f20de63706eee2ff6e4ac1f989a70c961f456aa47ccb6c78f2bb7657d9ae",
-        "reference": "lscr.io/linuxserver/radarr:6.4.4.10685-ls327@sha256:7a20f20de63706eee2ff6e4ac1f989a70c961f456aa47ccb6c78f2bb7657d9ae",
-        "registry": "lscr.io",
-        "repository": "linuxserver/radarr",
-        "tag": "6.4.4.10685-ls327"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
         "gitops/media/registry-sources.yaml:62"
       ],
       "destination_repository": "upstream/lscr.io/linuxserver/radarr",
@@ -8415,6 +8376,45 @@
         "registry": "lscr.io",
         "repository": "linuxserver/radarr",
         "tag": "7.0.3.10918-ls330"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:30"
+      ],
+      "destination_repository": "upstream/lscr.io/linuxserver/radarr",
+      "destination_tags": [
+        "7.1.2.11103-ls333",
+        "retention-deployed-19c62708aa10459a"
+      ],
+      "digest": "sha256:19c62708aa10459ab1a71261e0b3d4827f619a08a6b0d9b10deea854b587f25a",
+      "id": "upstream-linuxserver-radarr-f67e9236733e",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:19c62708aa10459ab1a71261e0b3d4827f619a08a6b0d9b10deea854b587f25a",
+        "reference": "lscr.io/linuxserver/radarr:7.1.2.11103-ls333@sha256:19c62708aa10459ab1a71261e0b3d4827f619a08a6b0d9b10deea854b587f25a",
+        "registry": "lscr.io",
+        "repository": "linuxserver/radarr",
+        "tag": "7.1.2.11103-ls333"
       }
     },
     {
