@@ -78,7 +78,6 @@ class ApolloBleBridge:
         mqtt_port: int,
         mqtt_user: str | None,
         mqtt_pass: str | None,
-        udp_host: str = "127.0.0.1",
         udp_port: int = DEFAULT_UDP_PORT,
         state_file: Path | None = None,
         object_id: str | None = None,
@@ -93,7 +92,6 @@ class ApolloBleBridge:
         self.mqtt_port = mqtt_port
         self.mqtt_user = mqtt_user
         self.mqtt_pass = mqtt_pass
-        self.udp_host = udp_host
         self.udp_port = udp_port
         self.state_file = state_file
 
@@ -277,6 +275,10 @@ class ApolloBleBridge:
         if now - self._last_ble_write < 0.08:
             return
 
+        # A frame the lock would drop must not count as sent
+        if self._lock.locked():
+            return
+
         # Black-frame coalescing: avoid repeatedly spamming black frames during silence
         if (r, g, b) == (0, 0, 0):
             if self._in_music_mode and self._last_sent_rgb != (0, 0, 0):
@@ -381,12 +383,10 @@ class ApolloBleBridge:
         loop = asyncio.get_running_loop()
 
         # Start UDP listener for LedFx
-        logger.info(
-            "Starting LedFx UDP listener on %s:%s...", self.udp_host, self.udp_port
-        )
+        logger.info("Starting LedFx UDP listener on 127.0.0.1:%s...", self.udp_port)
         transport, _ = await loop.create_datagram_endpoint(
             lambda: LedFxUdpProtocol(self),
-            local_addr=(self.udp_host, self.udp_port),
+            local_addr=("127.0.0.1", self.udp_port),
         )
         self._udp_transport = transport
 
@@ -463,11 +463,6 @@ def parse_args() -> argparse.Namespace:
         "--mqtt-pass", default=os.getenv("MQTT_PASS", ""), help="MQTT password"
     )
     parser.add_argument(
-        "--udp-host",
-        default=os.getenv("UDP_HOST", "127.0.0.1"),
-        help="LedFx UDP bind host",
-    )
-    parser.add_argument(
         "--udp-port",
         type=int,
         default=int(os.getenv("UDP_PORT", str(DEFAULT_UDP_PORT))),
@@ -505,7 +500,6 @@ def main() -> None:
         mqtt_port=args.mqtt_port,
         mqtt_user=args.mqtt_user or None,
         mqtt_pass=args.mqtt_pass or None,
-        udp_host=args.udp_host,
         udp_port=args.udp_port,
         state_file=args.state_file,
         object_id=args.object_id,

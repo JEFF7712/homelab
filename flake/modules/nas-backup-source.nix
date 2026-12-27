@@ -136,14 +136,14 @@
                 GARAGE_DIR="$BACKUP_DIR/garage"
                 ${pkgs.coreutils}/bin/install -d -m 0750 -o root -g backup-reader "$GARAGE_DIR"
                 if [ -d /persist/garage ]; then
-                  ${pkgs.coreutils}/bin/cp -a /persist/garage/* "$GARAGE_DIR/" 2>/dev/null || true
+                  ${pkgs.coreutils}/bin/cp -a /persist/garage/. "$GARAGE_DIR/"
                 fi
 
                 # 3. ZFS encryption keys and SSH host key
                 KEYS_DIR="$BACKUP_DIR/keys"
                 ${pkgs.coreutils}/bin/install -d -m 0750 -o root -g backup-reader "$KEYS_DIR"
                 if [ -d /persist/keys ]; then
-                  ${pkgs.coreutils}/bin/cp -a /persist/keys/* "$KEYS_DIR/" 2>/dev/null || true
+                  ${pkgs.coreutils}/bin/cp -a /persist/keys/. "$KEYS_DIR/"
                 fi
                 if [ -f /persist/secrets/registry-auth.json ]; then
                   ${pkgs.coreutils}/bin/cp -a /persist/secrets/registry-auth.json "$KEYS_DIR/"

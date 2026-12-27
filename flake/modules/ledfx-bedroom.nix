@@ -2,20 +2,16 @@
   config,
   lib,
   pkgs,
-  fleetInventory,
   ...
 }:
 let
   cfg = config.homelab.ledfxBedroom;
 
-  # Upstream digest, as recorded in registry/images.lock.json and used by the
-  # shared-spaces manifest. The local registry stores this image as a converted
-  # Docker v2 manifest whose own digest differs from the upstream OCI index, so
-  # the upstream digest is not addressable there ("manifest unknown"). The
+  # The local registry stores this image as a converted Docker v2 manifest whose
+  # own digest differs from the upstream OCI index in registry/images.lock.json,
+  # so the upstream digest is not addressable there ("manifest unknown"). The
   # import pipeline republishes it under a retention tag that embeds the
-  # upstream digest, which is the stable local handle. tests assert the two
-  # stay tied together.
-  upstreamDigest = "sha256:a5ff8549a847d1b2a10595a1137cc4e7352f7d29aafb96eff63cef92634b3036";
+  # upstream digest, which is the stable local handle.
   image = "registry.rupan.dev/upstream/ghcr.io/ledfx/ledfx:retention-deployed-a5ff8549a847d1b2";
 
   prepareState = pkgs.writeShellScript "prepare-ledfx-bedroom-state" ''
@@ -115,23 +111,6 @@ in
   options.homelab.ledfxBedroom = {
     enable = lib.mkEnableOption "Bedroom-scoped LedFx on the NAS, isolated from shared spaces";
 
-    image = lib.mkOption {
-      type = lib.types.str;
-      default = image;
-      description = "Local-registry reference for the shared LedFx build.";
-    };
-
-    upstreamDigest = lib.mkOption {
-      type = lib.types.str;
-      default = upstreamDigest;
-      description = ''
-        Upstream digest this instance tracks, matching the shared-spaces pin in
-        registry/images.lock.json. The local image reference is the retention
-        tag that embeds this digest, because the registry stores a converted
-        manifest whose own digest differs.
-      '';
-    };
-
     pulseSource = lib.mkOption {
       type = lib.types.str;
       default = "bluez_output.E4_58_BC_10_CA_C9.1.monitor";
@@ -159,18 +138,6 @@ in
       type = lib.types.port;
       default = 8888;
       description = "Host port for the LedFx REST API and web UI. Reachable from LAN, cluster, and NetBird.";
-    };
-
-    oscTarget = lib.mkOption {
-      type = lib.types.str;
-      default = "${fleetInventory.hosts.adguard-netbird-01.address}:9000";
-      description = "relay host:port that receives this instance's OSC frames.";
-    };
-
-    oscPath = lib.mkOption {
-      type = lib.types.str;
-      default = "/bedroom";
-      description = "OSC path this instance streams to. Must match the relay's mapping.";
     };
 
     timeZone = lib.mkOption {

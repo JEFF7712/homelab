@@ -319,8 +319,8 @@ The walks cover `/persist` at depth 2 plus the k3s containerd store
 allocates space that `du -x` cannot see, so the same unit publishes it:
 
 - `homelab_path_extent_disk_bytes` minus
-  `homelab_path_extent_referenced_bytes` (compsize, `extentPaths`, default
-  `/persist/monero`): extents kept after in-place rewrites, such as LMDB pages
+  `homelab_path_extent_referenced_bytes` (compsize, for each path
+  in `extentPaths`; none by default): extents kept after in-place rewrites, such as LMDB pages
   on a copy-on-write directory.
 - `homelab_deleted_open_bytes{process}`: deleted files on `/persist`'s device
   still held open.
