@@ -149,6 +149,23 @@ data:
               description: >-
                 {{ $labels.container }} logged SQLite corruption in navidrome.db;
                 run PRAGMA integrity_check on a copy.
+          # The database is only on homelab-05; this nightly copy to the NFS
+          # claim is what restic backs up.
+          - alert: NavidromeBackupStale
+            expr: |
+              absent_over_time(
+                {namespace="media", container="navidrome"}
+                |= "Backup complete"
+                [36h]
+              )
+            for: 12h
+            labels:
+              severity: warning
+            annotations:
+              summary: "No Navidrome database backup in 2 days"
+              description: >-
+                Navidrome's 01:30 backup to the NFS claim has not completed;
+                check its logs for "Error backing up database".
 
       - name: host-security-alerts
         # The operator laptop runs sudo interactively all day, so its sudo
