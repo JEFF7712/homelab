@@ -1341,7 +1341,7 @@
                 "uid": "prometheus"
               },
               "editorMode": "code",
-              "expr": "sum(rate(coredns_forward_requests_total[$__rate_interval]))",
+              "expr": "sum(rate(coredns_proxy_request_duration_seconds_count[$__rate_interval]))",
               "legendFormat": "__auto",
               "range": true,
               "refId": "A"
