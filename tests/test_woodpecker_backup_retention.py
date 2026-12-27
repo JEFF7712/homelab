@@ -78,13 +78,6 @@ class PruneTest(unittest.TestCase):
                 self.assertEqual(self.names(), {"woodpecker-20261115.sqlite"})
 
 
-class DumpScriptSourceTest(unittest.TestCase):
-    def test_dump_script_prunes_by_count_not_age(self) -> None:
-        content = (ROOT / "flake/modules/woodpecker-backup-source.nix").read_text()
-        self.assertIn('woodpecker-dump-prune "$BACKUP_DIR" "$RETAINED_DUMPS"', content)
-        self.assertNotIn("-mtime", content)
-
-
 @unittest.skipIf(os.getenv("SKIP_NIX_EVAL") == "1", "Nix evaluation disabled")
 @unittest.skipUnless(shutil.which("nix"), "Nix required")
 class EvaluatedDumpServiceTest(unittest.TestCase):

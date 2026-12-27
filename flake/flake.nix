@@ -175,6 +175,7 @@
           age
           deadnix
           gitMinimal
+          util-linux
           gitleaks
           # hooks/common.sh treats a missing jq as "cannot read hook input"
           # and answers every hook with a bare {}, so without this the agent
@@ -346,6 +347,7 @@
                 pkgs.bash
                 pkgs.coreutils
                 pkgs.gitMinimal
+                pkgs.util-linux
                 pkgs.gitleaks
                 pkgs.jq
                 pkgs.just

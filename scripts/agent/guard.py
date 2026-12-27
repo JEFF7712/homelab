@@ -194,6 +194,17 @@ def _strip_prefix(words: list[str]) -> list[str]:
         word = words[index]
         if ASSIGNMENT.match(word) or word in WRAPPERS:
             index += 1
+        elif (
+            _program(word) == "bash"
+            and index + 1 < len(words)
+            and (
+                words[index + 1] == "scripts/dev"
+                or words[index + 1].endswith("/scripts/dev")
+            )
+        ):
+            index += 2
+        elif word == "scripts/dev" or word.endswith("/scripts/dev"):
+            index += 1
         elif word == "timeout" and index + 1 < len(words):
             index += 2
         elif word == "nix" and words[index + 1 : index + 2] == ["develop"]:

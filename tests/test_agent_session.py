@@ -96,6 +96,10 @@ class AgentSessionTest(unittest.TestCase):
             (root / "justfile").write_text((root_source / "justfile").read_text())
             (root / "flake").mkdir()
             (root / "flake/flake.nix").write_text("{}\n")
+            (root / "flake/flake.lock").write_text("{}\n")
+            (root / "nix").mkdir()
+            (root / "scripts").mkdir()
+            shutil.copy(root_source / "scripts/dev", root / "scripts/dev")
             (root / "bin").mkdir()
             client = root / "bin/codex"
             client.write_text(
@@ -106,10 +110,10 @@ class AgentSessionTest(unittest.TestCase):
             nix.write_text(
                 f"#!{sys.executable}\n"
                 "import os, sys\n"
-                "arguments = sys.argv[1:]\n"
-                "if arguments[:3] != ['develop', './flake', '-c']:\n"
+                "if sys.argv[1:4] != ['print-dev-env', './flake', '--profile']:\n"
                 "    raise SystemExit('agent launcher did not enter the pinned dev shell')\n"
-                "os.execvp(arguments[3], arguments[3:])\n"
+                "os.symlink('/', sys.argv[4])\n"
+                "print('export HOMELAB_DEV_SHELL=default')\n"
             )
             nix.chmod(0o755)
             commit(root, "initial")
@@ -133,6 +137,7 @@ class AgentSessionTest(unittest.TestCase):
                     },
                     "PYTHONPATH": str(root_source),
                     "PATH": f"{root / 'bin'}:{os.environ['PATH']}",
+                    "XDG_CACHE_HOME": str(root / "cache"),
                 },
                 capture_output=True,
                 text=True,
