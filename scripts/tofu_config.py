@@ -28,35 +28,24 @@ TEXT_OUTPUTS = {"switches/port-map.md": "docs/network/switch-port-map.md"}
 def synchronize(rendered: Path, root: Path, *, check: bool) -> list[str]:
     # Validate everything before writing anything, including the independent
     # runtime switch identity and membership contract.
-    values = {name: json.loads((rendered / name).read_text()) for name in OUTPUTS}
-    validate_inventory(values["switches/inventory.json"])
-    texts = {name: (rendered / name).read_text() for name in TEXT_OUTPUTS}
-    changed = []
-    for name, value in values.items():
+    validate_inventory(json.loads((rendered / "switches/inventory.json").read_text()))
+    pending: list[tuple[Path, str]] = []
+    for name in OUTPUTS:
+        value = json.loads((rendered / name).read_text())
         target = root / "tofu" / name
         if target.exists() and json.loads(target.read_text()) == value:
             continue
-        changed.append("tofu/" + name)
-    for source, target in TEXT_OUTPUTS.items():
-        path = root / target
-        if not path.exists() or path.read_text() != texts[source]:
-            changed.append(target)
+        pending.append((target, json.dumps(value, indent=2, sort_keys=True) + "\n"))
+    for source, destination in TEXT_OUTPUTS.items():
+        content = (rendered / source).read_text()
+        target = root / destination
+        if not target.exists() or target.read_text() != content:
+            pending.append((target, content))
     if not check:
-        for name in changed:
-            if name in TEXT_OUTPUTS.values():
-                continue
-            target = root / name
+        for target, content in pending:
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(
-                json.dumps(values[name.removeprefix("tofu/")], indent=2, sort_keys=True)
-                + "\n"
-            )
-        for source, target in TEXT_OUTPUTS.items():
-            if target in changed:
-                path = root / target
-                path.parent.mkdir(parents=True, exist_ok=True)
-                path.write_text(texts[source])
-    return changed
+            target.write_text(content)
+    return [str(target.relative_to(root)) for target, _ in pending]
 
 
 def synchronize_all(rendered: Path, root: Path, *, check: bool) -> list[str]:
@@ -103,25 +92,7 @@ def provider_options(root: Path, *, check: bool) -> list[str]:
                 root / "tofu" / name / ".terraform.lock.hcl",
                 directory / ".terraform.lock.hcl",
             )
-            subprocess.run(
-                [
-                    "tofu",
-                    f"-chdir={directory}",
-                    "init",
-                    "-backend=false",
-                    "-lockfile=readonly",
-                    "-input=false",
-                ],
-                stdout=subprocess.DEVNULL,
-                check=True,
-            )
-            schema = directory / "schema.json"
-            with schema.open("w") as handle:
-                subprocess.run(
-                    ["tofu", f"-chdir={directory}", "providers", "schema", "-json"],
-                    stdout=handle,
-                    check=True,
-                )
+            schema = opnsense_config.provider_schema(directory)
             result = subprocess.check_output(
                 [
                     "nix",
