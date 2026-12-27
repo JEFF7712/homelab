@@ -126,9 +126,10 @@ spec:
       storage: 50Gi
   volumeName: lidarr-config-nvme-05
 ---
-# Navidrome data on homelab-05 local NVMe. Its SQLite database corrupted on the
-# NFS claim navidrome-data (found 2026-12-27, damaged since November). Nightly
-# database backups go to that claim, so they keep NAS snapshots and restic.
+# Navidrome's database and caches on homelab-05 local NVMe. The database
+# corrupted on the NFS claim navidrome-data (found 2026-12-27, damaged since
+# November). Artwork and nightly database backups stay on that claim, so they
+# keep NAS snapshots and restic.
 apiVersion: v1
 kind: PersistentVolume
 metadata:

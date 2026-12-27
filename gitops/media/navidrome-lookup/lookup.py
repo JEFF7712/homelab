@@ -5,9 +5,9 @@ Serves GET /lookup?isrc=&artist=&title=&duration= and returns the best local
 match with its genres, BPM and ISRCs, so Home Assistant can choose music
 lighting from local tags.
 
-The database (about 770 MB on NFS) is read once into an in-memory index by
+The database (about 770 MB) is read once into an in-memory index by
 ISRC and cleaned title, and read again at most every REFRESH_SECONDS when it
-has changed. Queries against the file itself took 17 s by title and 35 s by
+has changed. Queries against the file itself, then on NFS, took 17 s by title and 35 s by
 ISRC (a JSON scan of every track) in 2026-12, longer than Home Assistant
 waits, so every lookup failed. The index answers in microseconds.
 """
@@ -32,7 +32,7 @@ logger = logging.getLogger("navidrome_lookup")
 
 DURATION_TOLERANCE_SECONDS = 5.0
 # Navidrome rewrites its WAL on every play, so re-reading on each change
-# would re-read hundreds of MB from NFS all day; new files can wait this long.
+# would re-read hundreds of MB all day; new files can wait this long.
 REFRESH_SECONDS = 1800.0
 ARTIST_SEPARATORS = re.compile(
     r"\s*(?:,|&|;|/|•|\bx\b|\bfeat\.?|\bft\.?|\bfeaturing\b|\bwith\b|\band\b)\s*",

@@ -121,7 +121,7 @@ trigger through only when `area_colors`, `brightness_pct` or
   database at `http://navidrome-lookup.media.svc.cluster.local:4534/lookup`.
   It answers from an in-memory index of the database, read at startup and
   again at most every 30 minutes when the file changed; `/healthz` reports
-  the indexed track count. Querying the 770 MB file on NFS per request took
+  the indexed track count. Querying the 770 MB file per request, then on NFS, took
   17-35 s, past the director's 8 s timeout, so until 2026-12-13 no song got
   library genres, BPM or paths. Indexed, a lookup takes 6-25 ms. The index
   of 125,814 tracks holds about 150 MiB; building it peaked at 494 MiB with

@@ -93,13 +93,35 @@ the database remained empty.
 
 ## Navidrome database
 
-`navidrome.db` is SQLite on the NFS claim `navidrome-data`. Navidrome serves
-normally with one damaged table, but the next schema migration that rewrites
-that table fails with `database disk image is malformed` and the pod
-crash-loops. That blocked 0.66.0 on 2026-12-22: `item_artwork` had held a page
-of an album-name index since November. Before a release with migrations, check
-a copy taken from an hourly `tank/cluster` snapshot (database and `-wal`
-together) with `PRAGMA integrity_check`, and start the new image against it.
+`navidrome.db` and Navidrome's caches are on homelab-05 NVMe at
+`/persist/navidrome`, the local volume `navidrome-data-05`. They moved from the
+NFS claim `navidrome-data` on 2026-12-27 after the database corrupted there.
+The artwork store (14 GB of image files) stays on that claim, mounted at
+`/data/artwork`. Navidrome runs only on homelab-05.
 
-0.66.0 converts every timestamp, and 0.65.0 cannot read the result. Going back
-means restoring a copy from before the upgrade, not only reverting the image.
+**Backups.** Navidrome writes a consistent copy of the database to `db-backups/`
+on the NFS claim at 01:30 and keeps three. The nightly external backup then
+copies that claim, artwork included, to restic from the `backup-nightly`
+snapshot. To write one now:
+
+```sh
+kubectl -n media exec deploy/navidrome -c navidrome -- /app/navidrome backup create
+```
+
+To restore, scale the Deployment to 0, put the backup at
+`/persist/navidrome/navidrome.db` on homelab-05 (owner 1000:1000), remove any
+`navidrome.db-wal` and `navidrome.db-shm` beside it, and scale back to 1.
+
+The NFS claim also holds the database as it was at the move
+(`navidrome.db`) and before 0.66.0 (`navidrome.db.pre-0660-20261227`, with the
+damaged table). Both are rollback copies and go stale; never point Navidrome
+at them while the NVMe copy is good. 0.66.0 converted every timestamp, so
+0.65.0 can only read the `pre-0660` copy.
+
+**Corruption.** `NavidromeDatabaseCorrupt` (Loki rule) fires when Navidrome or
+the lookup sidecar logs `database disk image is malformed`. Navidrome serves
+normally with one damaged table, but a schema migration that rewrites it fails
+and the pod crash-loops. That blocked 0.66.0 on 2026-12-22: `item_artwork` had
+held a page of an album-name index since November. Before a release with
+migrations, run `PRAGMA integrity_check` on a fresh backup and start the new
+image against a copy of it.
