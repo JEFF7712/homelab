@@ -652,25 +652,6 @@ label > output {
     opacity: 0.2;
   }
 }
-@keyframes sweep {
-  0% {
-    transform: translateY(-100%);
-    opacity: 0;
-  }
-  15% {
-    opacity: 1;
-  }
-  100% {
-    transform: translateY(400%);
-    opacity: 0;
-  }
-}
-@keyframes flash {
-  from {
-    background: var(--on);
-    color: var(--on-ink);
-  }
-}
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,

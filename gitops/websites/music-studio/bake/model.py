@@ -2001,6 +2001,23 @@ def interior_doors():
 # --- Kitchen ------------------------------------------------------------------
 
 
+def nickel_pull(x, y, z, pitch):
+    with at(x, y, z, pitch=pitch):
+        lathe(
+            "nickel",
+            (0, 0, 0),
+            [
+                (0.006, 0),
+                (0.006, 0.012),
+                (0.015, 0.018),
+                (0.0165, 0.024),
+                (0.012, 0.03),
+                (0.004, 0.0315),
+            ],
+            18,
+        )
+
+
 def shaker(x, y, z, w, h, knob_at, d=0.02, facing=-1):
     """An oak frame-and-panel door in the x/y plane."""
     f = facing
@@ -2021,20 +2038,7 @@ def shaker(x, y, z, w, h, knob_at, d=0.02, facing=-1):
             grain="x",
         )
     if knob_at:
-        with at(x + knob_at[0], y + knob_at[1], z + f * 0.013, pitch=f * pi / 2):
-            lathe(
-                "nickel",
-                (0, 0, 0),
-                [
-                    (0.006, 0),
-                    (0.006, 0.012),
-                    (0.015, 0.018),
-                    (0.0165, 0.024),
-                    (0.012, 0.03),
-                    (0.004, 0.0315),
-                ],
-                18,
-            )
+        nickel_pull(x + knob_at[0], y + knob_at[1], z + f * 0.013, f * pi / 2)
 
 
 def cabinets():
@@ -2082,20 +2086,7 @@ def cabinets():
                     0.004,
                     grain="x",
                 )
-                with at(cx, y1 - 0.08, front - 0.013, pitch=-pi / 2):
-                    lathe(
-                        "nickel",
-                        (0, 0, 0),
-                        [
-                            (0.006, 0),
-                            (0.006, 0.012),
-                            (0.015, 0.018),
-                            (0.0165, 0.024),
-                            (0.012, 0.03),
-                            (0.004, 0.0315),
-                        ],
-                        18,
-                    )
+                nickel_pull(cx, y1 - 0.08, front - 0.013, -pi / 2)
         if low:
             box("matte", ((x0 + x1) / 2, 0.05, front + 0.09), (w, 0.1, 0.02), 0)
             box(

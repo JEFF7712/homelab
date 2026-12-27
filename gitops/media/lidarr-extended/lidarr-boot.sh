@@ -26,10 +26,8 @@ command -v ffprobe >/dev/null 2>&1 || true
 echo "--- [lidarr-boot] extended toolchain (pre-installed or self-skipping) ---"
 if ! command -v deemix >/dev/null 2>&1 || ! command -v xq >/dev/null 2>&1; then
   rm -f /config/setup_version.txt
-  if [ -f /config/setup.bash ]; then
-    bash /config/setup.bash
-  fi
-elif [ -f /config/setup.bash ]; then
+fi
+if [ -f /config/setup.bash ]; then
   bash /config/setup.bash
 fi
 

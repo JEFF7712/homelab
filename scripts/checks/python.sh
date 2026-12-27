@@ -38,7 +38,7 @@ pyright_paths=(
   scripts/netbird_agent_workspaces.py scripts/prometheus_storage_migrate.py
   scripts/record_jev_decisions.py scripts/recovery_guest.py scripts/recovery_host.py
   scripts/recovery_pack.py scripts/score_l1_acceptance.py
-  scripts/navidrome_lookup.py scripts/lan_gateway.py
+  scripts/lan_gateway.py
   scripts/voice_stt_switch.py scripts/voice_topology.py scripts/canvas_token.py scripts/canvas_vendor.py scripts/gpu_run.py
   gitops/canvas/app gitops/inference/gateway.py
   flake/modules/moonlight-autostart.py flake/modules/repo_monitor.py flake/modules/kiosk-rotate.py

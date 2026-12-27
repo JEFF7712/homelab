@@ -174,8 +174,6 @@ def update(
                     }
                 )
             state.pop("failed_layers", None)
-    state.pop("bad", None)
-    state.pop("good", None)
     return records
 
 

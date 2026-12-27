@@ -56,8 +56,11 @@ SELECT_ROWS = f"SELECT {', '.join(ROW_COLUMNS)} FROM media_file WHERE missing = 
 
 def normalize(value: str) -> str:
     decomposed = unicodedata.normalize("NFKD", value)
-    ascii_only = decomposed.encode("ascii", "ignore").decode("ascii")
-    return re.sub(r"[^a-z0-9]", "", ascii_only.lower())
+    return "".join(
+        char
+        for char in decomposed.casefold()
+        if char.isalnum() and not unicodedata.combining(char)
+    )
 
 
 def clean_title(title: str) -> str:
@@ -132,7 +135,8 @@ def track_from_row(row: tuple[Any, ...]) -> Track:
 
 def score(track: Track, artist: str, title: str, duration: float | None) -> float:
     """Return a match score, or 0 when the track is not the same recording."""
-    if normalize(clean_title(track.title)) != normalize(clean_title(title)):
+    wanted_title = title_key(title)
+    if not wanted_title or title_key(track.title) != wanted_title:
         return 0.0
     wanted = artist_names(artist)
     found = artist_names(track.artist)

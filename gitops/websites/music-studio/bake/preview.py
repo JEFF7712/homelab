@@ -11,7 +11,7 @@ import bpy
 from mathutils import Vector
 
 sys.path.insert(0, str(Path(__file__).parent))
-from lamps import load_shell, sources
+from lamps import LAYERS, load_shell, sources
 
 args = sys.argv[sys.argv.index("--") + 1 :]
 work = Path(args[0])
@@ -42,9 +42,7 @@ hues = [(0.13, 0.19, 1), (1, 0.02, 0.18), (1, 0.29, 0.04), (0.08, 0.27, 1)] + [
     (0.03 + 0.12 * i, 0.3 - 0.035 * i, 1 - 0.1 * i) for i in range(8)
 ]
 lit = sources(work)
-for i, name in enumerate(
-    ["left", "right", "dining", "counter", *[f"bar{k}" for k in range(8)]]
-):
+for i, name in enumerate(LAYERS[:12]):
     lit(name, hues[i] if show else (0, 0, 0), 14)
 if not show:
     lit("sky", (1, 1, 1), 1)

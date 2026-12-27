@@ -13,8 +13,6 @@ spec:
         kind: HelmRepository
         name: stakater
         namespace: flux-system
-  install:
-    createNamespace: false
   upgrade:
     remediation:
       retries: 3

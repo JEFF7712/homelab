@@ -277,11 +277,7 @@ export async function createRoom({
     finishes.update();
     glass(settings.high && camera.position.y < 2.5, day, camera);
     locate();
-    render(
-      level * EXPOSURE,
-      Number($("#bloom")?.value ?? 56) / 56,
-      settings.high,
-    );
+    render(level * EXPOSURE, settings.high);
     measure(began);
   }
   // Compile every program before the first frame, so the room appears without

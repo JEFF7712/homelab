@@ -16,8 +16,6 @@ CONFIG_DIR = Path("/config")
 
 def fetch(name: str) -> None:
     dest = WORK / name
-    if dest.is_file():
-        return
     with urllib.request.urlopen(f"{BASE}/{name}", timeout=60) as resp:
         dest.write_bytes(resp.read())
     print(f"soularr-boot: fetched {name}")
@@ -41,8 +39,6 @@ def main() -> int:
         )
         return 1
     WORK.mkdir(parents=True, exist_ok=True)
-    LIBS.mkdir(parents=True, exist_ok=True)
-    CONFIG_DIR.mkdir(parents=True, exist_ok=True)
     fetch("requirements.txt")
     fetch("soularr.py")
     env = dict(os.environ)
@@ -71,9 +67,6 @@ def main() -> int:
     rendered = template.replace("__LIDARR_API_KEY__", lidarr_key).replace(
         "__SLSKD_API_KEY__", slskd_key
     )
-    if "__LIDARR_API_KEY__" in rendered or "__SLSKD_API_KEY__" in rendered:
-        print("soularr-boot: placeholder left unreplaced", file=sys.stderr)
-        return 1
     (CONFIG_DIR / "config.ini").write_text(rendered, encoding="utf-8")
     print("soularr-boot: running soularr")
     proc = subprocess.run(
