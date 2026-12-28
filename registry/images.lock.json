@@ -8233,11 +8233,11 @@
       ],
       "destination_repository": "upstream/lscr.io/linuxserver/prowlarr",
       "destination_tags": [
-        "2.7.0.5723-ls168",
-        "retention-deployed-6660787a99b2e582"
+        "3.2.1.5871-ls174",
+        "retention-deployed-e89b1e7cabe90c17"
       ],
-      "digest": "sha256:6660787a99b2e58203539583663c973b48979fc00ff2cb78dc0ea17429e1f6ef",
-      "id": "upstream-linuxserver-prowlarr-865a6c7d4d31",
+      "digest": "sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f",
+      "id": "upstream-linuxserver-prowlarr-df8f2e51697c",
       "kind": "upstream",
       "media_type": "application/vnd.oci.image.index.v1+json",
       "platforms": [
@@ -8255,11 +8255,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:6660787a99b2e58203539583663c973b48979fc00ff2cb78dc0ea17429e1f6ef",
-        "reference": "lscr.io/linuxserver/prowlarr:2.7.0.5723-ls168@sha256:6660787a99b2e58203539583663c973b48979fc00ff2cb78dc0ea17429e1f6ef",
+        "digest": "sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f",
+        "reference": "lscr.io/linuxserver/prowlarr:3.2.1.5871-ls174@sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f",
         "registry": "lscr.io",
         "repository": "linuxserver/prowlarr",
-        "tag": "2.7.0.5723-ls168"
+        "tag": "3.2.1.5871-ls174"
       }
     },
     {
