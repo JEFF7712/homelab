@@ -189,7 +189,7 @@ class ApplicationTest(unittest.TestCase):
         self.assertTrue(path.startswith(REPO + "/secrets"))
         if method == "GET":
             if path == REPO + "/secrets":
-                return list(self.api)
+                return list(self.api) or None  # null when empty, as live
             if missing_ok and path not in self.api:
                 return None
             return {**self.api[path], "value": ""}
