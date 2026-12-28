@@ -101,6 +101,33 @@ Run the application and homelab policy tests in the pinned environment:
 nix develop ./flake -c python -m unittest tests.test_application_ci tests.test_forgejo_ci
 ```
 
+### Provision a node application publisher
+
+Activate the Forgejo repository in Woodpecker and copy its numeric Woodpecker
+ID. Use a checkout whose registry policy already reserves or records
+`forgejo-<project>` on `apps/<project>`. The operator needs an interactive
+terminal, SSH with noninteractive sudo on `rupan@10.0.30.20`, and an admin
+token for `https://ci.rupan.dev` in `~/.config/woodpecker/token` or
+`WOODPECKER_TOKEN`. Avoid overlapping registry deploys or releases.
+
+```sh
+read -r -p 'Woodpecker repository ID for JEFF7712/biotech-media? ' repo_id
+just registry-provision-application residue "$repo_id"
+```
+
+Review the policy diff. Only type `APPLY` if all additional changes are
+intended. Confirm the full repository name, then enter the `node` registry
+password and a read-only Forgejo `read:package` token at the hidden prompts.
+The command checks the node login, rotates the publisher, restarts Zot once
+and checks the new login. A failed login restores both files from the
+printed root-only NAS directory and restarts Zot again.
+
+The command preserves homelab's `registry_htpasswd_file` event and image
+filters, then sets `<project>_registry_password`, `registry_read_password`
+and `supply_read_password` to push only with no image filters. Rerun after
+a partial Woodpecker failure before deploying or releasing. Each run rotates
+the password. Use this for node releases with `node_test` disabled.
+
 ### Node test suites
 
 A node release can set `"node_test": true` in `config/ci/applications.json`
@@ -166,9 +193,6 @@ repository when it passes. That run opens a PR moving only first-party digests,
 waits for the required checks and merges it, and Flux rolls it out. The schedule
 also runs hourly, for a release the policy lost track of across a restart
 (`journalctl -u woodpecker-policy` on homelab-04 names each release it promoted).
-
-Create or rotate a publisher login with `just registry-provision-publisher
-<repository>` from an operator machine (`scripts/registry/provision_publisher.py`).
 
 The source cutover passed live acceptance on 2026-10-08. Darkbit source PR 1
 passed authenticated checkout and application validation and merged under

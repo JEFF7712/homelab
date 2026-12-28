@@ -110,9 +110,9 @@ Verify these boundaries with attempted allowed and denied operations before cuto
 Publisher credentials are per project. Rotation changes one htpasswd entry and the matching producer repository secret. Never reuse another project's password and never print, log, or commit the plaintext.
 
 1. Confirm the generated access-control policy still grants that exact `publisher-<project>` identity write access to only its `apps/<project>` repository.
-2. Generate a new random password and a bcrypt verifier locally with `htpasswd -nbB publisher-<project> "$password"`. Keep the plaintext only in a shell variable or protected temporary file with `umask 077`.
-3. Replace only that user's line in `/persist/zot/htpasswd`, preserving every other entry. Install the replacement atomically as `root:zot` mode `0640`. Do not use `root:root` mode `0600`; the zot service reads the file as the `zot` group and will reject every identity if it cannot read it.
-4. Restart zot. The restart reloads the htpasswd file. With `storage.fastRestart = true` enabled in NixOS, Zot checks the persistent BoltDB stamp (`meta.db`) and skips the full storage filesystem walk on startup when the binary version and storage configuration fingerprint match. Note: Out-of-band filesystem modifications or restores bypass metadata reconciliation unless forced by temporarily setting `services.homelab-zot-registry.fastRestart = false` or clearing the stamp.
+2. Generate a new random password and a bcrypt verifier locally with `htpasswd -nB publisher-<project>`, entering the password at the hidden prompt. Keep the password out of command arguments.
+3. Atomically replace only that user's line in `/persist/zot/htpasswd`, preserving every other entry. The platform operation installs both files as `root:root` mode `0600`. Systemd supplies them to Zot through `LoadCredential`.
+4. Verify that `zot-credentials.path` triggered a Zot restart to reload the htpasswd file. With `storage.fastRestart = true` enabled in NixOS, Zot checks the persistent BoltDB stamp (`meta.db`) and skips the full storage filesystem walk on startup when the binary version and storage configuration fingerprint match. Note: Out-of-band filesystem modifications or restores bypass metadata reconciliation unless forced by temporarily setting `services.homelab-zot-registry.fastRestart = false` or clearing the stamp.
 5. Wait until an anonymous `GET https://registry.rupan.dev/v2/` returns 401, then verify the new credential succeeds on a read and a write within the publisher's own repository.
 6. Store the same plaintext as the producer repository's protected `REGISTRY_PASSWORD` secret, then run one producer build and confirm a new `0.0.N` tag.
 7. Shred temporary material and confirm the job trace contains no credential. Keep a root-only backup of the previous htpasswd file outside Git for rollback; restoring it also requires a zot restart and the same readiness check.
@@ -272,7 +272,11 @@ passes `--allow-observed-drift`: any promotion leaves the snapshot pinning the
 superseded digest until the next refresh, so it reports drift in
 `promote-report.json` instead of failing on it. `just doctor --live` flags a snapshot older than a week.
 
-Provision or rotate a scoped publisher with
+For a Woodpecker node application with its own Forgejo repository, follow
+[Provision a node application publisher](application-ci.md#provision-a-node-application-publisher).
+It uses `forgejo-<project>` and the application repository's push secrets.
+
+Provision or rotate a scoped `publisher-*` login with
 `just registry-provision-publisher apps/<name> [...]`. The lock-rendered
 access policy must already grant exactly one `publisher-*` identity write
 access; the recipe sets a fresh password, restarts zot once, verifies the
