@@ -23,7 +23,7 @@ REPO = "/api/repos/77"
 NAME = "JEFF7712/biotech-media"
 USER = "forgejo-residue"
 NODE, PACKAGE, TOKEN = "fake-reader", "fake-package", "fake-agent"
-OWNER, READER = "fake-owner", "fake-source"
+OWNER = "fake-owner"
 ORIGINAL = b"node:fake-hash\nmaintenance:other-hash\n"
 PUBLISHER = "residue_registry_password"
 COLLABORATOR = f"/repos/{NAME}/collaborators/homelab-agent"
@@ -67,7 +67,6 @@ class ApplicationTest(unittest.TestCase):
             patch.dict(
                 os.environ,
                 {
-                    "FORGEJO_SOURCE_READ_TOKEN": READER,
                     "NIX_SSHOPTS": "-o StrictHostKeyChecking=yes",
                     "WOODPECKER_TOKEN": TOKEN,
                     "REGISTRY_READ_PASSWORD": NODE,
@@ -137,10 +136,11 @@ class ApplicationTest(unittest.TestCase):
         *,
         absent: bool = False,
     ) -> Any:
-        if path == f"/repos/{NAME}" and method == "GET":
-            self.assertIn(auth, (OWNER, READER))
-            return self.repo
+        # The CI source token cannot see application repositories, so every
+        # Forgejo call must use the short-lived owner token.
         self.assertEqual(auth, OWNER)
+        if path == f"/repos/{NAME}" and method == "GET":
+            return self.repo
         if path == COLLABORATOR + "/permission":
             return {"permission": self.direct or "write"}
         self.assertEqual(path, COLLABORATOR)
@@ -208,7 +208,6 @@ class ApplicationTest(unittest.TestCase):
             NODE,
             PACKAGE,
             TOKEN,
-            READER,
             OWNER,
             "fake-first",
             "fake-next",
@@ -370,7 +369,7 @@ class ApplicationTest(unittest.TestCase):
 
     def test_undeclared_public_unknown_and_conflicting_sources_refused(self) -> None:
         with self.assertRaisesRegex(app.ProvisionError, "undeclared"):
-            enrollment.activate(TOKEN, app.Application("other", NAME), 41)
+            enrollment.activate(TOKEN, app.Application("other", NAME))
         for name in (
             "JEFF7712/missing",
             "other/biotech-media",
@@ -384,16 +383,19 @@ class ApplicationTest(unittest.TestCase):
                 self.assertRaises(SystemExit),
             ):
                 app.main()
+        for changes in ({"id": 1}, {"visibility": "public"}):
+            with patch.dict(self.wp, changes), self.assertRaises(SystemExit):
+                app.main()
+        self.mint.assert_not_called()
         for record, changes in [
             (self.repo, {"private": False}),
             (self.repo, {"full_name": "other/repo"}),
             (self.wp, {"forge_remote_id": "22"}),
-            (self.wp, {"id": 1}),
-            (self.wp, {"visibility": "public"}),
         ]:
+            self.revoke.reset_mock()
             with patch.dict(record, changes), self.assertRaises(SystemExit):
                 app.main()
-        self.mint.assert_not_called()
+            self.revoke.assert_called_once_with("revoke")
         self.assertFalse(self.commands or self.writes or self.grants)
 
     def test_scope_rejects_missing_extra_and_administrative_access(self) -> None:

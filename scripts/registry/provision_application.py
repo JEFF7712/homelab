@@ -213,14 +213,7 @@ def secret_names(auth: str, repo_id: int, publisher_key: str) -> set[str]:
 
 
 def provision(auth: str, node: str, supply: str) -> None:
-    if not all(
-        (
-            auth.strip(),
-            node.strip(),
-            supply.strip(),
-            os.environ.get("FORGEJO_SOURCE_READ_TOKEN"),
-        )
-    ):
+    if not all((auth.strip(), node.strip(), supply.strip())):
         raise ProvisionError("Missing CI credentials")
     apps = declarations()
     desired = render_access_control(load_lock(ROOT / "registry/images.lock.json"))
