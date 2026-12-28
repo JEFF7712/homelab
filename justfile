@@ -202,11 +202,6 @@ registry-prefetch +references:
 registry-provision-publisher +repositories:
     python -m scripts.registry.provision_publisher {{repositories}}
 
-# Provision a Forgejo node release after activating its Woodpecker repository.
-[positional-arguments]
-registry-provision-application project woodpecker_repository_id:
-    python -m scripts.registry.provision_application "$@"
-
 registry-access-control output="artifacts/registry/access-control.json":
     python -m scripts.registry access-control --lock registry/images.lock.json --output {{output}}
 

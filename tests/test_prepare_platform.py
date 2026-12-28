@@ -2,7 +2,7 @@ import json
 import unittest
 from pathlib import Path
 
-from scripts.ci.prepare_platform import CRON_ONLY, secret_events
+from scripts.ci.prepare_platform import secret_events
 
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG = json.loads((ROOT / "config/ci/operations.json").read_text())
@@ -12,11 +12,10 @@ class SecretEventsTest(unittest.TestCase):
     def setUp(self) -> None:
         self.events = secret_events(CATALOG)
 
-    def test_every_catalog_secret_allows_deployment_unless_cron_only(self) -> None:
+    def test_every_catalog_secret_allows_deployment(self) -> None:
         self.assertTrue(self.events)
         for name, allowed in self.events.items():
-            if name not in CRON_ONLY:
-                self.assertIn("deployment", allowed, name)
+            self.assertIn("deployment", allowed, name)
 
     def test_secrets_reconciled_on_2026_11_17(self) -> None:
         # Operator-approved: live events were set to these lists, so a
@@ -24,7 +23,29 @@ class SecretEventsTest(unittest.TestCase):
         self.assertEqual(self.events["github_token"], ["cron", "deployment"])
         self.assertEqual(self.events["service_release_ssh_key"], ["deployment"])
         self.assertEqual(self.events["ntfy_token"], ["cron", "deployment"])
-        self.assertEqual(self.events["woodpecker_token"], ["cron"])
+
+    def test_application_provision_only_adds_deployment_for_the_agent_token(
+        self,
+    ) -> None:
+        self.assertEqual(self.events["woodpecker_token"], ["cron", "deployment"])
+        consumers = {
+            op
+            for op, spec in CATALOG.items()
+            if {"from_secret": "woodpecker_token"} in spec["environment"].values()
+        }
+        self.assertEqual(consumers, {"webhook-watchdog", "application-provision"})
+        before = secret_events(
+            {k: v for k, v in CATALOG.items() if k != "application-provision"}
+        )
+        before["woodpecker_token"] = ["cron"]  # former cron-only override
+        self.assertEqual(
+            {
+                name
+                for name, events in self.events.items()
+                if events != before.get(name)
+            },
+            {"woodpecker_token"},
+        )
 
     def test_weekly_grades_refresh_secrets_allow_cron(self) -> None:
         # Live since 2026-11-17 (operator-approved after the fact): the weekly

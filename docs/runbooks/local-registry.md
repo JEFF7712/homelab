@@ -274,7 +274,10 @@ superseded digest until the next refresh, so it reports drift in
 
 For a Woodpecker node application with its own Forgejo repository, follow
 [Provision a node application publisher](application-ci.md#provision-a-node-application-publisher).
-It uses `forgejo-<project>` and the application repository's push secrets.
+The explicit `application-provision` CI operation manages `forgejo-<project>`
+and the source repository's push secrets. Like builder-held logins, these
+entries survive `deploy-registry-platform` through the live htpasswd merge.
+The operation never updates `registry_htpasswd_file`.
 
 Provision or rotate a scoped `publisher-*` login with
 `just registry-provision-publisher apps/<name> [...]`. The lock-rendered

@@ -3,7 +3,7 @@
 `JEFF7712` is a Forgejo organization (owned by the `rupan` site administrator)
 that holds every repository, `homelab` included. Its teams have access to all
 of its repositories, including ones created later, so a new project needs no
-collaborator grant and no token change.
+permanent collaborator grant for routine team access.
 
 Desired state: `config/forgejo/organization.json`. Reconciler:
 `scripts/forgejo_org.py` (`plan` reads only; `apply` creates or corrects the
@@ -33,9 +33,10 @@ accounts. Other accounts (`homelab-renovate`, `homelab-policy`,
 
 The `homelab-agent` token cannot create organization repositories (it lacks
 `write:organization`), and push mirrors need repository-admin rights that the
-team does not grant. Neither is widened, because repository admin can also
-change branch protection. Agents declare the repository instead and run the
-`forgejo-provision` CI operation, which needs no operator step.
+team does not grant. Repository admin can also change branch protection.
+The agent has no standing admin grant from these operations. Agents declare
+the repository and request `forgejo-provision` for repository and mirror
+setup. The temporary exception for webhook setup is described below.
 
 1. Add the repository to `repositories` in `config/forgejo/organization.json`:
 
@@ -78,9 +79,27 @@ change branch protection. Agents declare the repository instead and run the
 No GitHub token is stored: each mirror has its own key, which one repository
 accepts.
 
+### Woodpecker activation
+
+Only `application-provision` grants temporary repository admin to
+`homelab-agent`, only for activation of an inactive Woodpecker repository
+on the [private node publisher list](application-ci.md#provision-a-node-application-publisher).
+CI checks the private Forgejo name and ID again as owner. It requires
+existing write access, grants admin on that one repository, then immediately
+restores the direct write grant or removes the temporary collaborator to
+return to team write, even on activation failure. CI checks effective write
+access and collaborator status before proceeding. Any removal error fails
+the deployment, even if a retry succeeds.
+
+The grant has no automatic expiry. If the job is killed or cleanup cannot
+be verified, check the repository collaborator and effective permission,
+restore the prior write access and revoke any leftover owner token before
+retrying. Active repositories never request this grant.
+
 ### Owner credential
 
-The operation borrows the organization owner (`rupan`) for one run. Over SSH
+Both operations serialize use of the owner with the `forgejo-organization`
+lock. Each activation or organization reconciliation borrows the organization owner (`rupan`) for one run. Over SSH
 to nas-01 it runs `sudo forgejo-provision-token mint`, a helper from
 `flake/modules/forgejo.nix` that calls `forgejo admin user
 generate-access-token` as the `forgejo` user with the scopes

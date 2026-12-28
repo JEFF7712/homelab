@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run as root in /persist/zot. Keep the lock until the operator client has
+# Run as root in /persist/zot. Keep the lock until the CI job has
 # tested the new login. EOF before confirmation also rolls back.
 set -euo pipefail
 umask 077

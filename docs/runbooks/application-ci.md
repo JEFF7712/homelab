@@ -103,30 +103,37 @@ nix develop ./flake -c python -m unittest tests.test_application_ci tests.test_f
 
 ### Provision a node application publisher
 
-Activate the Forgejo repository in Woodpecker and copy its numeric Woodpecker
-ID. Use a checkout whose registry policy already reserves or records
-`forgejo-<project>` on `apps/<project>`. The operator needs an interactive
-terminal, SSH with noninteractive sudo on `rupan@10.0.30.20`, and an admin
-token for `https://ci.rupan.dev` in `~/.config/woodpecker/token` or
-`WOODPECKER_TOKEN`. Avoid overlapping registry deploys or releases.
+For a private node release with `node_test` disabled, declare the private
+repository in `config/forgejo/organization.json` and map its registry path
+to its full Forgejo name in `RESERVED_FORGEJO_FIRST_PARTY` in
+`scripts/registry/core.py`. For example, `apps/residue` maps to
+`JEFF7712/biotech-media`. Keep this mapping after the first release.
+It controls provisioning and preservation of the live login on platform deploys.
 
-```sh
-read -r -p 'Woodpecker repository ID for JEFF7712/biotech-media? ' repo_id
-just registry-provision-application residue "$repo_id"
-```
+After `forgejo-provision` creates the repository, the agent requests
+`just ship --resume <main-sha> --deploy application-provision`. This explicit
+deployment needs the current CI operation catalog and the
+[Woodpecker deployment event grant](ci-pipelines.md#secret-events).
+It checks all declarations and rejects unrelated Zot policy drift before
+activation. For an inactive repository it temporarily grants
+[repository admin](forgejo-organization.md#woodpecker-activation) to
+`homelab-agent` for webhook setup. Use the printed numeric Woodpecker ID
+when enrolling the source in `config/ci/applications.json`.
 
-Review the policy diff. Only type `APPLY` if all additional changes are
-intended. Confirm the full repository name, then enter the `node` registry
-password and a read-only Forgejo `read:package` token at the hidden prompts.
-The command checks the node login, rotates the publisher, restarts Zot once
-and checks the new login. A failed login restores both files from the
-printed root-only NAS directory and restarts Zot again.
+CI issues `forgejo-<project>` read/create/update on `apps/<project>` only.
+A missing htpasswd entry or missing `<project>_registry_password` causes a
+fresh password. CI checks both file hashes, pauses the credential watcher,
+swaps both files and restarts Zot once for the batch. A failed login restores
+both files and restarts Zot before any secret write. Root-only rollback copies
+remain in `/persist/zot/application-provision-*` on nas-01.
 
-The command preserves homelab's `registry_htpasswd_file` event and image
-filters, then sets `<project>_registry_password`, `registry_read_password`
-and `supply_read_password` to push only with no image filters. Rerun after
-a partial Woodpecker failure before deploying or releasing. Each run rotates
-the password. Use this for node releases with `node_test` disabled.
+All three application secrets allow only `push` with empty image filters.
+Each run refreshes `registry_read_password` and `supply_read_password` from
+homelab. When both publisher records exist CI retains them. Woodpecker
+returns metadata only, so a release tests the stored password. If a partial
+update leaves a stale publisher secret, remove that secret before retrying
+with fresh validation. Resolve unexpected policy drift through the registry
+platform operation first.
 
 ### Node test suites
 

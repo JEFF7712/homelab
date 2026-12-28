@@ -527,9 +527,9 @@ Forgejo-to-Woodpecker delivery path shows up (Forgejo does not retry).
 It repairs either case once per commit: when Woodpecker has no active
 pipeline for the head and no manual one has run, it starts a manual
 pipeline on the branch, whose validation-v2 posts the missing status, and
-passes. It authenticates with the `woodpecker_token` secret (cron events
-only, kept by `CRON_ONLY` in `scripts/ci/prepare_platform.py`), a copy of the homelab-agent Woodpecker token, which has push but not
-admin permission; after regenerating that token, update the secret. A ref
+passes. It authenticates with `woodpecker_token`, a copy of the
+homelab-agent Woodpecker token with push access to homelab. After
+regenerating that token, update the secret. A ref
 it cannot redeliver still fails the run with the reason.
 Branch protection applies: no direct pushes to main; merges require the
 green validation-v2 status. The external Obsidian publisher no longer writes
@@ -602,11 +602,19 @@ lists, and `tests/test_prepare_platform.py` pins the deliberate grants:
 
 | Secret | Events | Why |
 | --- | --- | --- |
+| `woodpecker_token` | `cron`, `deployment` | `webhook-watchdog` redelivers missed events. `application-provision` uses homelab-agent to activate private repositories and set their release secrets. |
 | `supply_read_password` | `cron`, `deployment` | read-only supply token; the weekly `uwagent-grades-refresh` downloads its npm cache (granted live 2026-11-17, approved by the operator) |
 | `madgrades_token` | `cron`, `deployment` | `uwagent-grades-refresh` |
 | `forgejo_publish_token` | `cron`, `deployment` | scheduled publishers, including `uwagent-grades-refresh` |
 
-Application repositories' secrets are not derived. In rupan-dev
+The previous cron-only `woodpecker_token` needs the deployment event on
+the running platform before `application-provision` can consume it. The
+catalog and recovery bundle generator do not patch existing live secrets.
+Both operations naming the token can receive it on deployment. No push
+or pull request event is granted.
+
+[Node application provisioning](application-ci.md#provision-a-node-application-publisher)
+sets push-only repository secrets separately from homelab's event lists. In rupan-dev
 (Woodpecker repo 4) and uwagent (repo 36), `supply_read_password` allows `push`,
 `pull_request` and `manual`, which their node test steps need
 ([application CI](application-ci.md)); restore that list by hand after a
@@ -617,7 +625,7 @@ approved): `github_token` lost `push` (`sync-to-github` moved from main pushes
 to `maintenance` on 2026-10-18), `service_release_ssh_key` lost `cron` (its
 publish operations are never scheduled) and `ntfy_token` gained `deployment`
 (so `fleet-reboot`, `vip-dataplane-watch` and `switches-drift-nightly` can run
-by hand). `woodpecker_token` stays `cron` only through `CRON_ONLY`. The
+by hand). The
 unused `attic_token` was deleted with the 2026-11-17 Attic decommission.
 
 ### Pipeline retention

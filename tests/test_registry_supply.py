@@ -1258,7 +1258,7 @@ class AuthConsistencyTest(unittest.TestCase):
         granted = [
             (repository, policy["actions"])
             for repository, entry in repositories.items()
-            for policy in entry["policies"]
+            for policy in entry.get("policies", [])
             if "forgejo-residue" in policy["users"]
         ]
         self.assertEqual(granted, [("apps/residue", ["read", "create", "update"])])

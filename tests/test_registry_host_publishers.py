@@ -95,10 +95,20 @@ def run(hosts: Hosts, authenticates: bool = True) -> tuple[str, Any]:
 
 class ProvisionHostPublishersTest(unittest.TestCase):
     def test_every_release_is_builder_held(self) -> None:
-        self.assertEqual(
-            host_identities(), {release.identity for release in RELEASES.values()}
+        self.assertTrue(
+            {release.identity for release in RELEASES.values()} <= host_identities()
         )
         self.assertIn("publisher-spotify-matrix", host_identities())
+
+    def test_platform_retains_live_application_logins(self) -> None:
+        self.assertEqual(
+            merge(
+                "node:x\nforgejo-residue:old\n",
+                "node:y\nforgejo-residue:new\n",
+                host_identities(),
+            ),
+            "node:x\nforgejo-residue:new\n",
+        )
 
     def test_missing_credential_is_issued_swapped_and_installed(self) -> None:
         hosts = Hosts([SONG.identity])
@@ -108,6 +118,7 @@ class ProvisionHostPublishersTest(unittest.TestCase):
         staged = next(
             call for call in hosts.calls if call[1].endswith("/htpasswd") and call[2]
         )
+        assert staged[2] is not None
         self.assertEqual(
             staged[2].decode().splitlines(),
             [*LIVE_USERS.decode().splitlines(), f"{SONG.identity}:$2y$new"],
@@ -118,6 +129,7 @@ class ProvisionHostPublishersTest(unittest.TestCase):
             f"-o service-release -g service-release /dev/stdin {host_credential(SONG)}",
             install[1],
         )
+        assert install[2] is not None
         document = json.loads(install[2])
         user, password = (
             base64.b64decode(document["auths"]["registry.rupan.dev"]["auth"])
@@ -148,6 +160,7 @@ class ProvisionHostPublishersTest(unittest.TestCase):
         staged = next(
             call for call in hosts.calls if call[1].endswith("/htpasswd") and call[2]
         )
+        assert staged[2] is not None
         self.assertEqual(staged[2].decode().count(SONG.identity + ":"), 1)
         self.assertIn(f"{SONG.identity}:$2y$new", staged[2].decode())
 

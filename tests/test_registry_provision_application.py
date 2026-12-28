@@ -4,6 +4,7 @@ import contextlib
 import copy
 import io
 import json
+import os
 import shlex
 import subprocess
 import tempfile
@@ -12,13 +13,20 @@ from pathlib import Path
 from typing import Any
 from unittest.mock import patch
 
+import yaml
+
+from scripts.ci import policy
+from scripts.registry import application_enrollment as enrollment
 from scripts.registry import provision_application as app
 
 REPO = "/api/repos/77"
 NAME = "JEFF7712/biotech-media"
 USER = "forgejo-residue"
-NODE, PACKAGE, ADMIN = "fake-reader", "fake-package", "fake-admin"
+NODE, PACKAGE, TOKEN = "fake-reader", "fake-package", "fake-agent"
+OWNER, READER = "fake-owner", "fake-source"
 ORIGINAL = b"node:fake-hash\nmaintenance:other-hash\n"
+PUBLISHER = "residue_registry_password"
+COLLABORATOR = f"/repos/{NAME}/collaborators/homelab-agent"
 
 
 class ApplicationTest(unittest.TestCase):
@@ -33,62 +41,125 @@ class ApplicationTest(unittest.TestCase):
         live = copy.deepcopy(self.desired)
         del live["repositories"]["apps/residue"]
         self.policy.write_text(json.dumps(live))
-        self.api: dict[str, Any] = {
-            "/api/user": {"admin": True},
-            app.PLATFORM: {"full_name": app.REPOSITORY_NAME},
-            app.HTPASSWD: {
-                "repo_id": 1,
-                "name": "registry_htpasswd_file",
-                "events": ["deployment", "cron"],
-                "images": ["trusted"],
-            },
-            REPO: {"id": 77, "full_name": NAME, "active": True},
-            REPO + "/secrets": [],
+        self.repo: dict[str, Any] = {"id": 41, "full_name": NAME, "private": True}
+        self.wp: dict[str, Any] = {
+            "id": 77,
+            "full_name": NAME,
+            "forge_remote_id": "41",
+            "active": False,
+            "private": True,
+            "visibility": "private",
         }
-        self.fail_key = ""
-        self.wrong_events = False
+        self.direct: str | None = None
+        self.grants: list[str] = []
+        self.fail_activation = False
+        self.fail_grant = False
+        self.no_enrollment = False
+        self.fail_removal = 0
+        self.ignore_delete = False
+        self.api: dict[str, Any] = {}
         self.writes: list[tuple[str, str]] = []
         self.commands: list[str] = []
         self.output = io.StringIO()
         self.enterContext(contextlib.redirect_stdout(self.output))
         self.enterContext(contextlib.redirect_stderr(self.output))
-        self.enterContext(patch.object(app, "token", return_value=ADMIN))
-        self.enterContext(patch.object(app, "request", self.request))
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                {
+                    "FORGEJO_SOURCE_READ_TOKEN": READER,
+                    "NIX_SSHOPTS": "-o StrictHostKeyChecking=yes",
+                    "WOODPECKER_TOKEN": TOKEN,
+                    "REGISTRY_READ_PASSWORD": NODE,
+                    "SUPPLY_READ_PASSWORD": PACKAGE,
+                },
+            )
+        )
+        self.enterContext(patch.object(enrollment, "forge", self.forge))
         self.enterContext(
             patch.object(
-                app.publisher,
-                "remote",
-                lambda cmd: (self.root / Path(cmd).name).read_bytes(),
+                enrollment.oplock, "held", return_value=contextlib.nullcontext()
+            )
+        )
+        self.mint = self.enterContext(
+            patch.object(enrollment.forgejo_provision, "mint", return_value=OWNER)
+        )
+        self.revoke = self.enterContext(
+            patch.object(enrollment.forgejo_provision, "owner_token")
+        )
+        for module in (app, enrollment):
+            self.enterContext(patch.object(module, "request", self.request))
+        self.enterContext(
+            patch.object(
+                app, "read_remote", lambda name: (self.root / name).read_bytes()
             )
         )
         self.login = self.enterContext(
             patch.object(app.Registry, "request", return_value=(200, {}, b""))
         )
         self.enterContext(patch.object(app.time, "sleep"))
-        self.enterContext(
+        self.generate = self.enterContext(
             patch.object(
                 app.secrets, "token_urlsafe", side_effect=["fake-first", "fake-next"]
             )
         )
-        self.confirm = self.enterContext(patch("builtins.input", return_value=NAME))
-        self.prompt = self.enterContext(
-            patch.object(app.getpass, "getpass", side_effect=[NODE, PACKAGE] * 2)
-        )
 
-        # Exercise the real staging, checksums, renames, rollback and stdin
-        # handshake in a temporary directory. Only htpasswd and bash run locally.
+        # Run the real staging, checksums, renames and rollback in a temporary
+        # directory. The only local executables are htpasswd and the shell fixture.
         popen = subprocess.Popen
 
         def local(argv: list[str], **kwargs: Any) -> subprocess.Popen:
             self.commands.extend(argv)
             if argv[0] == "htpasswd":
                 return popen(argv, **kwargs)
-            self.assertEqual(argv[:3], ["ssh", "-T", app.publisher.REGISTRY_HOST])
+            self.assertEqual(
+                argv[:-1],
+                [
+                    "ssh",
+                    "-o",
+                    "StrictHostKeyChecking=yes",
+                    "-T",
+                    app.publisher.REGISTRY_HOST,
+                ],
+            )
             script = shlex.split(argv[-1])[-1].split("\n", 1)[1]
             fake = 'systemctl() { echo "$*" >> calls; }\n'
             return popen(["bash", "-c", fake + script], cwd=self.root, **kwargs)
 
         self.enterContext(patch.object(app.subprocess, "Popen", local))
+
+    def forge(
+        self,
+        auth: str,
+        method: str,
+        path: str,
+        permission: str | None = None,
+        *,
+        absent: bool = False,
+    ) -> Any:
+        if path == f"/repos/{NAME}" and method == "GET":
+            self.assertIn(auth, (OWNER, READER))
+            return self.repo
+        self.assertEqual(auth, OWNER)
+        if path == COLLABORATOR + "/permission":
+            return {"permission": self.direct or "write"}
+        self.assertEqual(path, COLLABORATOR)
+        if method == "GET":
+            return True if self.direct else None
+        if method == "DELETE":
+            self.grants.append("delete")
+            if self.fail_removal:
+                self.fail_removal -= 1
+                raise RuntimeError(OWNER)
+            if not self.ignore_delete:
+                self.direct = None
+        else:
+            self.assertEqual(method, "PUT")
+            assert permission
+            self.grants.append(permission)
+            self.direct = permission
+            if permission == "admin" and self.fail_grant:
+                raise RuntimeError(OWNER)
 
     def request(
         self,
@@ -99,14 +170,29 @@ class ApplicationTest(unittest.TestCase):
         *,
         missing_ok: bool = False,
     ) -> Any:
-        self.assertEqual(auth, ADMIN)
+        self.assertEqual(auth, TOKEN)
+        if path == "/api/user":
+            return {"login": "homelab-agent"}
+        if path == "/api/repos/lookup/" + NAME:
+            if self.no_enrollment and not self.wp["active"]:
+                return None
+            return self.wp
+        if path == "/api/repos?forge_remote_id=41":
+            self.assertEqual(self.direct, "admin")
+            self.assertEqual(method, "POST")
+            if self.fail_activation:
+                raise RuntimeError(TOKEN)
+            self.wp["active"] = True
+            return self.wp
+        self.assertNotEqual(self.direct, "admin")
+        self.assertTrue(self.wp["active"])
+        self.assertTrue(path.startswith(REPO + "/secrets"))
         if method == "GET":
+            if path == REPO + "/secrets":
+                return list(self.api)
             if missing_ok and path not in self.api:
                 return None
-            return self.api[path]
-        if body["name"] == self.fail_key:
-            raise RuntimeError(str(body) + auth)
-        self.writes.append((method, path))
+            return {**self.api[path], "value": ""}
         if method == "POST":
             self.assertEqual(path, REPO + "/secrets")
             path += "/" + body["name"]
@@ -114,15 +200,16 @@ class ApplicationTest(unittest.TestCase):
         else:
             self.assertEqual(method, "PATCH")
             self.assertIn(path, self.api)
-        self.api[path] = dict(body, repo_id=int(path.split("/")[3]))
-        if self.wrong_events and path.startswith(REPO):
-            self.api[path]["events"] = ["push", "pull_request"]
+        self.writes.append((method, body["name"]))
+        self.api[path] = dict(body, repo_id=77)
 
     def assert_private(self, error: str = "") -> None:
         for secret in (
             NODE,
             PACKAGE,
-            ADMIN,
+            TOKEN,
+            READER,
+            OWNER,
             "fake-first",
             "fake-next",
             "fake-hash",
@@ -132,27 +219,199 @@ class ApplicationTest(unittest.TestCase):
                 secret, self.output.getvalue() + str(self.commands) + error
             )
 
-    def test_scope_requires_exact_writer_without_other_grants(self) -> None:
-        self.assertEqual(app.scope(self.desired, "residue"), USER)
-        self.assertEqual(app.scope(self.desired, "pulse-site"), "forgejo-pulse-site")
-        for project in ("unknown", "song-timeline", "residue/other"):
-            with self.assertRaises(app.ProvisionError):
-                app.scope(self.desired, project)
+    def test_activation_then_rerun_only_refreshes_readers(self) -> None:
+        self.no_enrollment = True
+        prior = self.policy.read_bytes()
+        app.main()
+        self.assertEqual(self.grants, ["admin", "delete"])
+        self.assertIsNone(self.direct)
+        self.assertIn(NAME, self.output.getvalue())
+        self.assertIn("77", self.output.getvalue())
+        self.assertEqual(
+            self.writes,
+            [
+                ("POST", key)
+                for key in (PUBLISHER, "registry_read_password", "supply_read_password")
+            ],
+        )
+        for key, value in (
+            (PUBLISHER, "fake-first"),
+            ("registry_read_password", NODE),
+            ("supply_read_password", PACKAGE),
+        ):
+            secret = self.api[f"{REPO}/secrets/{key}"]
+            self.assertEqual(secret["events"], ["push"])
+            self.assertEqual(secret["images"], [])
+            self.assertEqual(secret["value"], value)
+        self.assertEqual(json.loads(self.policy.read_bytes()), self.desired)
+        self.assertTrue(self.users.read_bytes().startswith(ORIGINAL))
+        self.assertEqual(self.users.read_text().count(USER + ":"), 1)
+        (backup,) = self.root.glob("application-provision-*")
+        self.assertEqual((backup / "htpasswd").read_bytes(), ORIGINAL)
+        self.assertEqual((backup / "access-control.json").read_bytes(), prior)
+        self.assertEqual(backup.stat().st_mode & 0o777, 0o700)
+        before = self.users.read_bytes()
+        self.writes.clear()
+        app.main()
+        self.assertEqual(
+            self.writes,
+            [("PATCH", "registry_read_password"), ("PATCH", "supply_read_password")],
+        )
+        self.mint.assert_called_once()
+        self.revoke.assert_called_once_with("revoke")
+        self.generate.assert_called_once()
+        self.assertEqual(self.users.read_bytes(), before)
+        self.assertEqual((self.root / "calls").read_text().count("restart zot"), 1)
+        self.assert_private()
+
+    def test_two_publishers_share_one_restart(self) -> None:
+        second = app.Application("other", "JEFF7712/other")
+        first = app.declarations()[0]
+        with (
+            patch.dict(
+                enrollment.RESERVED_FORGEJO_FIRST_PARTY, {"apps/other": second.source}
+            ),
+            patch.object(app, "declarations", return_value=[first, second]),
+            patch.object(app, "enroll", return_value={first: 77, second: 78}),
+            patch.object(app, "secret_names", return_value=set()),
+            patch.object(app, "save_secret") as save,
+        ):
+            app.main()
+        self.assertEqual(save.call_count, 6)
+        self.assertEqual(self.login.call_count, 3)
+        self.assertIn("forgejo-other:", self.users.read_text())
+        self.assertIn(USER + ":", self.users.read_text())
+        self.assertEqual((self.root / "calls").read_text().count("restart zot"), 1)
+        self.assert_private()
+
+    def test_missing_entry_rotates_existing_secret_and_keeps_direct_write(self) -> None:
+        self.direct = "write"
+        self.api[f"{REPO}/secrets/{PUBLISHER}"] = {
+            "repo_id": 77,
+            "name": PUBLISHER,
+            "events": ["push"],
+            "images": [],
+        }
+        app.main()
+        self.assertEqual(self.grants, ["admin", "write"])
+        self.assertEqual(self.direct, "write")
+        self.assertIn(("PATCH", PUBLISHER), self.writes)
+
+    def test_admin_grant_with_lost_response_still_restores_access(self) -> None:
+        self.fail_grant = True
+        with self.assertRaisesRegex(SystemExit, "Activation failed") as caught:
+            app.main()
+        self.assertEqual(self.grants, ["admin", "delete"])
+        self.assertIsNone(self.direct)
+        self.revoke.assert_called_once_with("revoke")
+        self.assertFalse(self.commands or self.writes)
+        self.assert_private(str(caught.exception))
+
+    def test_persistent_removal_error_never_claims_success(self) -> None:
+        self.fail_removal = 2
+        with self.assertRaisesRegex(SystemExit, "CRITICAL.*admin removal") as caught:
+            app.main()
+        self.assertEqual(self.grants, ["admin", "delete", "delete"])
+        self.revoke.assert_called_once_with("revoke")
+        self.assertFalse(self.commands or self.writes)
+        self.assert_private(str(caught.exception))
+
+    def test_owner_revocation_error_is_redacted_and_fatal(self) -> None:
+        self.revoke.side_effect = SystemExit(OWNER)
+        with self.assertRaisesRegex(SystemExit, "revocation failed") as caught:
+            app.main()
+        self.assertIsNone(self.direct)
+        self.assertFalse(self.commands or self.writes)
+        self.assert_private(str(caught.exception))
+
+    def test_secret_api_cannot_echo_secret_or_widen_events(self) -> None:
+        with patch.object(app, "request", side_effect=RuntimeError(TOKEN + NODE)):
+            with self.assertRaisesRegex(app.ProvisionError, "metadata") as caught:
+                app.save_secret(TOKEN, 77, "registry_read_password", NODE, create=False)
+            self.assert_private(str(caught.exception))
+        wrong = {
+            "name": PUBLISHER,
+            "repo_id": 77,
+            "events": ["push", "pull_request"],
+            "images": [],
+        }
+        with (
+            patch.object(app, "request", side_effect=[None, wrong]),
+            self.assertRaisesRegex(app.ProvisionError, "metadata"),
+        ):
+            app.save_secret(TOKEN, 77, PUBLISHER, "fake-first", create=True)
+
+    def test_activation_error_unwinds_admin_and_token(self) -> None:
+        self.fail_activation = True
+        with self.assertRaisesRegex(SystemExit, "Activation failed") as caught:
+            app.main()
+        self.assertEqual(self.grants, ["admin", "delete"])
+        self.assertIsNone(self.direct)
+        self.revoke.assert_called_once_with("revoke")
+        self.assertFalse(self.commands or self.writes)
+        self.assert_private(str(caught.exception))
+
+    def test_removal_api_error_retries_verifies_and_fails_loudly(self) -> None:
+        self.fail_removal = 1
+        with self.assertRaisesRegex(SystemExit, "Admin removal API failed") as caught:
+            app.main()
+        self.assertEqual(self.grants, ["admin", "delete", "delete"])
+        self.assertIsNone(self.direct)
+        self.revoke.assert_called_once_with("revoke")
+        self.assertFalse(self.commands or self.writes)
+        self.assert_private(str(caught.exception))
+
+    def test_silent_removal_failure_is_critical(self) -> None:
+        self.ignore_delete = True
+        with self.assertRaisesRegex(SystemExit, "CRITICAL.*admin removal"):
+            app.main()
+        self.revoke.assert_called_once_with("revoke")
+        self.assertFalse(self.commands or self.writes)
+
+    def test_undeclared_public_unknown_and_conflicting_sources_refused(self) -> None:
+        with self.assertRaisesRegex(app.ProvisionError, "undeclared"):
+            enrollment.activate(TOKEN, app.Application("other", NAME), 41)
+        for name in (
+            "JEFF7712/missing",
+            "other/biotech-media",
+            "JEFF7712/homelab",
+            "JEFF7712/../homelab",
+        ):
+            with (
+                patch.dict(
+                    enrollment.RESERVED_FORGEJO_FIRST_PARTY, {"apps/residue": name}
+                ),
+                self.assertRaises(SystemExit),
+            ):
+                app.main()
+        for record, changes in [
+            (self.repo, {"private": False}),
+            (self.repo, {"full_name": "other/repo"}),
+            (self.wp, {"forge_remote_id": "22"}),
+            (self.wp, {"id": 1}),
+            (self.wp, {"visibility": "public"}),
+        ]:
+            with patch.dict(record, changes), self.assertRaises(SystemExit):
+                app.main()
+        self.mint.assert_not_called()
+        self.assertFalse(self.commands or self.writes or self.grants)
+
+    def test_scope_rejects_missing_extra_and_administrative_access(self) -> None:
         for change in ("admin", "other", "delete", "missing"):
-            policy = copy.deepcopy(self.desired)
-            writer = policy["repositories"]["apps/residue"]["policies"][1]
+            desired = copy.deepcopy(self.desired)
+            writer = desired["repositories"]["apps/residue"]["policies"][1]
             if change == "admin":
-                policy["adminPolicy"]["users"].append(USER)
+                desired["adminPolicy"]["users"].append(USER)
             elif change == "other":
-                policy["repositories"]["apps/**"]["policies"].append(writer)
+                desired["repositories"]["apps/**"]["policies"].append(writer)
             elif change == "delete":
                 writer["actions"].append("delete")
             else:
                 writer["actions"].remove("update")
             with self.subTest(change=change), self.assertRaises(app.ProvisionError):
-                app.scope(policy, "residue")
+                app.scope(desired, "residue")
 
-    def test_declines_drift_even_in_target_or_admin(self) -> None:
+    def test_drift_stops_before_activation(self) -> None:
         for target in ("apps/residue", "upstream/**", "adminPolicy"):
             live = copy.deepcopy(self.desired)
             rule = (
@@ -162,72 +421,17 @@ class ApplicationTest(unittest.TestCase):
             )
             rule["users"].append("unexpected")
             self.policy.write_text(json.dumps(live))
-            with (
-                self.subTest(target=target),
-                self.assertRaisesRegex(app.ProvisionError, "declined"),
-            ):
-                app.provision("residue", 77)
-            self.assertIn(target, self.output.getvalue())
-            self.assertIn("unexpected", self.output.getvalue())
-        self.assertFalse(self.commands or self.writes)
-        self.prompt.assert_not_called()
+            with self.assertRaises(SystemExit) as caught:
+                app.main()
+            self.assertIn(target, str(caught.exception))
+        self.mint.assert_not_called()
+        self.assertFalse(self.commands or self.writes or self.grants)
 
-    def test_create_then_rotate_once_per_run(self) -> None:
-        for method, password in (("POST", "fake-first"), ("PATCH", "fake-next")):
-            old = self.users.read_bytes(), self.policy.read_bytes()
-            self.writes.clear()
-            app.provision("residue", 77)
-            self.assertEqual(self.writes[0], ("PATCH", app.HTPASSWD))
-            self.assertEqual([verb for verb, _ in self.writes[1:]], [method] * 3)
-            meta = self.api[app.HTPASSWD]
-            self.assertEqual(meta["events"], ["deployment", "cron"])
-            self.assertEqual(meta["images"], ["trusted"])
-            self.assertEqual(self.users.read_text(), meta["value"])
-            self.assertTrue(self.users.read_bytes().startswith(ORIGINAL))
-            self.assertEqual(self.users.read_text().count(USER + ":"), 1)
-            self.assertEqual(json.loads(self.policy.read_bytes()), self.desired)
-            for name, value in (
-                ("residue_registry_password", password),
-                ("registry_read_password", NODE),
-                ("supply_read_password", PACKAGE),
-            ):
-                secret = self.api[REPO + "/secrets/" + name]
-                self.assertEqual(secret["value"], value)
-                self.assertEqual(secret["events"], ["push"])
-                self.assertEqual(secret["images"], [])
-            backup = max(self.root.glob("application-provision-*"))
-            self.assertIn(backup.name, self.output.getvalue())
-            self.assertEqual((backup / "htpasswd").read_bytes(), old[0])
-            self.assertEqual((backup / "access-control.json").read_bytes(), old[1])
-            self.assertEqual(backup.stat().st_mode & 0o777, 0o700)
-            for path in (self.users, self.policy):
-                self.assertEqual(path.stat().st_mode & 0o777, 0o600)
-            self.assert_private()
-        self.assertEqual(self.confirm.call_count, 2)
-        self.assertEqual((self.root / "calls").read_text().count("restart zot"), 2)
-        self.assertIn(NAME, self.output.getvalue())
-
-    def test_no_writes_on_bad_input_or_inactive_repository(self) -> None:
-        self.api[REPO]["active"] = False
-        with self.assertRaisesRegex(app.ProvisionError, "Activate"):
-            app.provision("residue", 77)
-        self.api[REPO]["active"] = True
-        self.prompt.side_effect = [NODE, "", NODE, PACKAGE]
-        with self.assertRaisesRegex(app.ProvisionError, "required"):
-            app.provision("residue", 77)
-        self.login.side_effect = RuntimeError(NODE)
-        with self.assertRaisesRegex(app.ProvisionError, "node password") as caught:
-            app.provision("residue", 77)
-        self.assertFalse(self.writes or self.commands)
-        self.assert_private(str(caught.exception))
-
-    def test_verification_failure_restores_both_files_before_any_secret_write(
-        self,
-    ) -> None:
+    def test_failed_login_restores_both_files_before_any_secret_write(self) -> None:
         old = self.policy.read_bytes()
         self.login.side_effect = [(200, {}, b"")] + [RuntimeError("fake-first")] * 30
-        with self.assertRaisesRegex(app.ProvisionError, "Restored") as caught:
-            app.provision("residue", 77)
+        with self.assertRaisesRegex(SystemExit, "Restored") as caught:
+            app.main()
         self.assertEqual(self.users.read_bytes(), ORIGINAL)
         self.assertEqual(self.policy.read_bytes(), old)
         self.assertEqual(self.writes, [])
@@ -241,56 +445,62 @@ class ApplicationTest(unittest.TestCase):
             old = self.users.read_bytes(), self.policy.read_bytes()
             path.write_bytes(b"concurrent")
             with self.assertRaisesRegex(app.ProvisionError, "concurrent"):
-                app.install(old, (b"users", b"policy"), USER, "fake-first")
+                app.install(old, (b"users", b"policy"), {USER: "fake-first"})
             self.assertEqual(path.read_bytes(), b"concurrent")
         self.assertNotIn("restart", (self.root / "calls").read_text())
         self.login.assert_not_called()
 
-    def test_read_access_and_confirmation_required_even_for_empty_repo(self) -> None:
-        self.api[REPO + "/secrets"] = None
-        with self.assertRaisesRegex(app.ProvisionError, "list"):
-            app.provision("residue", 77)
-        self.api[REPO + "/secrets"] = []
-        self.confirm.return_value = "wrong/repository"
-        with self.assertRaisesRegex(app.ProvisionError, "confirmation"):
-            app.provision("residue", 77)
-        self.prompt.assert_not_called()
-        self.assertFalse(self.commands or self.writes)
 
-    def test_retry_after_partial_update_redacts_errors_and_fills_missing_secrets(
-        self,
-    ) -> None:
-        self.fail_key = "registry_read_password"
-        with self.assertRaisesRegex(app.ProvisionError, self.fail_key) as caught:
-            app.provision("residue", 77)
-        self.assert_private(str(caught.exception))
-        self.fail_key = ""
-        self.writes.clear()
-        app.provision("residue", 77)
-        self.assertEqual(
-            [verb for verb, _ in self.writes], ["PATCH", "PATCH", "POST", "POST"]
-        )
-        self.assertEqual(
-            self.api[REPO + "/secrets/residue_registry_password"]["value"], "fake-next"
-        )
-
-    def test_rejects_broader_events_on_readback(self) -> None:
-        self.wrong_events = True
-        with self.assertRaisesRegex(app.ProvisionError, "residue_registry_password"):
-            app.provision("residue", 77)
-        self.assertEqual(len(self.writes), 2)
-
-    def test_protects_homelab_and_enrolled_node_test_repositories(self) -> None:
-        with self.assertRaises(app.ProvisionError):
-            app.provision("residue", 1)
-        self.api[REPO]["full_name"] = "JEFF7712/homelab"
-        with self.assertRaises(app.ProvisionError):
-            app.provision("residue", 77)
-        self.api["/api/repos/4"] = {
-            "id": 4,
-            "full_name": "JEFF7712/rupan-dev",
-            "active": True,
+class CatalogTest(unittest.TestCase):
+    def test_agent_deployment_renders_with_only_required_secrets(self) -> None:
+        catalog = json.loads((app.ROOT / "config/ci/operations.json").read_text())
+        target = "application-provision"
+        op = catalog[target]
+        self.assertTrue(op["agent"] and op["mutation"])
+        self.assertFalse(op["automatic"])
+        self.assertEqual(op["group"], "registry-platform")
+        self.assertFalse(any(target in ops for ops in policy.SCHEDULES.values()))
+        sha = "a" * 40
+        pipeline = {
+            "event": "deployment",
+            "commit": sha,
+            "ref": "refs/heads/main",
+            "author": "homelab-agent",
+            "deploy_to": target,
         }
-        with self.assertRaisesRegex(app.ProvisionError, "node_test"):
-            app.provision("rupan-dev", 4)
-        self.assertFalse(self.commands or self.writes)
+        parent = {
+            **pipeline,
+            "event": "push",
+            "status": "success",
+            "number": 42,
+            "finished": 100,
+            "workflows": [{"name": policy.VALIDATION, "state": "success"}],
+        }
+        result = policy.configuration(
+            {
+                "repo": {"id": 1, "owner": "JEFF7712", "name": "homelab"},
+                "pipeline": pipeline,
+            },
+            catalog,
+            parent,
+            sha,
+            now=110,
+            authority_changes=[],
+        )
+        workflow = yaml.safe_load(result["configs"][0]["data"])
+        assert isinstance(workflow, dict)
+        self.assertEqual(workflow["labels"]["tier"], "deploy")
+        env = workflow["steps"][0]["environment"]
+        self.assertEqual(
+            {v["from_secret"] for v in env.values() if isinstance(v, dict)},
+            {
+                "registry_read_password",
+                "supply_read_password",
+                "woodpecker_token",
+                "hosts_known",
+                "fleet_deploy_ssh_key",
+                "state_deploy_password",
+                "state_ca_file",
+                "forgejo_source_read_token",
+            },
+        )

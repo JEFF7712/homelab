@@ -9,11 +9,13 @@ End-to-end path for a stateless site: producer image -> local registry -> Flux m
 
 ## Phase 1: producer publishes to the local registry
 
-First-party images live at `registry.rupan.dev/apps/<project>` and roll out without a manual pin. For a new producer:
+First-party images live at `registry.rupan.dev/apps/<project>`. For a new private Forgejo node release with `node_test` disabled:
 
-1. On `nas-01`: add the `publisher-<project>` htpasswd entry to `/persist/zot/htpasswd`, regenerate access-control from the lock (`just registry-access-control`), restart zot. A policy entry without a credential is inert, so add both together at cutover.
-2. In the producer repo: store the plaintext as its protected `REGISTRY_PASSWORD` secret. Producer builds once on a private runner, authenticates as `publisher-<project>`, pushes only to its own `apps/<project>`, and emits the destination digest plus source commit.
-3. Confirm the first push landed, then put its digest in `site.yaml` and render. A zero placeholder digest (as `sovereign` carries pre-launch) must never deploy as-is.
+1. Declare the private repository in `config/forgejo/organization.json`. Add `"apps/<project>": "JEFF7712/<repo>"` to `RESERVED_FORGEJO_FIRST_PARTY` in `scripts/registry/core.py`. Keep the entry for future platform deploys. Ship and deploy `forgejo-provision` first.
+2. Request `just ship --resume <main-sha> --deploy application-provision` after the CI catalog and token event grant are live. CI activates the private source, restores team or direct write access, and provisions the scoped `forgejo-<project>` login and three push secrets. See [application CI](../../docs/runbooks/application-ci.md#provision-a-node-application-publisher) for retries.
+3. Use the printed Woodpecker repository ID to enroll the node release in `config/ci/applications.json`. Prepare retained supply and deploy the policy before the default-branch release push. Confirm the first digest landed, then put that digest in `site.yaml` and render. Never deploy a placeholder digest.
+
+For legacy `publisher-<project>` producers follow [local registry operations](../../docs/runbooks/local-registry.md#rotating-a-publisher-credential).
 
 There is no producer checkout for some legacy sites (`cr-demo`, `ism`): those keep their exact current releases via lock import, not producer pushes. Producer changes themselves belong in the source repo under separate authorization.
 
@@ -63,7 +65,7 @@ Publish a Forgejo PR, pass Woodpecker validation, and merge through main protect
 - Handwritten website kustomizations accept only apiVersion, kind and resources. Put ConfigMaps in explicit sibling manifests.
 
 - Tunnel parity includes hostname, service and path. Preserve ingress order when adding path-scoped rules.
-- Promotion is verification-only and never mirrors content; only `publisher-<project>` can write its destination. Candidates the producer has not published are skipped, not queued.
+- Promotion is verification-only and never mirrors content; the scoped publisher writes its destination. Candidates the producer has not published are skipped, not queued.
 - `registry-promote-first-party` needs the Woodpecker maintenance cron and repository-scoped `FORGEJO_PUBLISH_TOKEN`; promotion creates a review PR and cannot write protected main.
 - Never trigger manual registry jobs (`registry_lock_import`, `cloudflare_apply`, retention) from a push; a repository push authorizes nothing by itself.
 
