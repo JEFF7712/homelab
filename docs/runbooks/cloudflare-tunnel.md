@@ -111,7 +111,8 @@ Cloudflare Access public bypass configured.
 66. `auth.rupan.dev -> http://authentik.identity:80` (Authentik identity provider)
 67. `atuin.rupan.dev -> http://atuin.atuin:80` (Atuin shell-history sync, added 2026-12-24; Access app `Bypass - Atuin` because the CLI cannot complete an Access login; registration closed, country-restricted. See [atuin](atuin.md))
 68. `scrutiny.rupan.dev -> http://scrutiny.cloudflare:8080` (Scrutiny drive health on homelab-01, added 2026-12-24; owner-only wildcard Access. See [scrutiny](scrutiny.md))
-69. `http_status:404`
+69. `residue.rupan.dev -> http://residue-svc.residue:80`
+70. `http_status:404`
 
 
 Removed 2026-09-15 (v72):

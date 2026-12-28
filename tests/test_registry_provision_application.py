@@ -35,9 +35,15 @@ class ApplicationTest(unittest.TestCase):
         self.users = self.root / "htpasswd"
         self.policy = self.root / "access-control.json"
         self.users.write_bytes(ORIGINAL)
-        self.desired = app.render_access_control(
-            app.load_lock(app.ROOT / "registry/images.lock.json")
-        )
+        # Start before the first release: a published image records its own grant.
+        lock = app.load_lock(app.ROOT / "registry/images.lock.json")
+        lock["images"] = [
+            image
+            for image in lock["images"]
+            if image["destination_repository"] != "apps/residue"
+        ]
+        self.enterContext(patch.object(app, "load_lock", return_value=lock))
+        self.desired = app.render_access_control(lock)
         live = copy.deepcopy(self.desired)
         del live["repositories"]["apps/residue"]
         self.policy.write_text(json.dumps(live))

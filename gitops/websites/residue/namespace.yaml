@@ -1,0 +1,7 @@
+# Generated from site.yaml by scripts/websites/render.py. Edit site.yaml.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: residue
+  labels:
+    pod-security.kubernetes.io/enforce: restricted

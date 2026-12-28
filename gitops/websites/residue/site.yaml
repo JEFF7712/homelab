@@ -1,0 +1,5 @@
+profile: static
+image: registry.rupan.dev/apps/residue@sha256:86f3073b6171810cc64f399969bb7718ed8265f4ed1c31f31ab62d7718cea057
+memory:
+  request: 32Mi
+  limit: 128Mi

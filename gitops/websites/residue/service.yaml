@@ -1,0 +1,15 @@
+# Generated from site.yaml by scripts/websites/render.py. Edit site.yaml.
+apiVersion: v1
+kind: Service
+metadata:
+  name: residue-svc
+  namespace: residue
+spec:
+  type: ClusterIP
+  selector:
+    app: residue-web
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: http

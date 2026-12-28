@@ -86,3 +86,7 @@ spec:
       kind: Deployment
       name: website-deploy
       namespace: music-studio
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: website-deploy
+      namespace: residue

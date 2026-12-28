@@ -132,6 +132,46 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/websites/residue/deployment.yaml:24"
+      ],
+      "destination_repository": "apps/residue",
+      "destination_tags": [
+        "0.0.1000003",
+        "retention-deployed-86f3073b6171810c"
+      ],
+      "digest": "sha256:86f3073b6171810cc64f399969bb7718ed8265f4ed1c31f31ab62d7718cea057",
+      "id": "first-party-apps-residue",
+      "kind": "first-party",
+      "media_type": "application/vnd.oci.image.manifest.v1+json",
+      "platforms": [],
+      "producer": {
+        "local_publisher": "forgejo-residue",
+        "location": "forgejo:JEFF7712/biotech-media",
+        "owner": "JEFF7712",
+        "pipeline_status": "verified-woodpecker-release"
+      },
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:86f3073b6171810cc64f399969bb7718ed8265f4ed1c31f31ab62d7718cea057",
+        "reference": "registry.rupan.dev/apps/residue:0.0.1000003@sha256:86f3073b6171810cc64f399969bb7718ed8265f4ed1c31f31ab62d7718cea057",
+        "registry": "registry.rupan.dev",
+        "repository": "apps/residue",
+        "tag": "0.0.1000003"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "gitops/media/song-timeline.yaml:55"
       ],
       "destination_repository": "apps/song-timeline",
