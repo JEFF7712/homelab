@@ -152,6 +152,6 @@ data:
         service: http://atuin.atuin:80
       - hostname: scrutiny.rupan.dev
         service: http://scrutiny.cloudflare:8080
-      - hostname: residue.rupan.dev
+      - hostname: unfolded.rupan.dev
         service: http://residue-svc.residue:80
       - service: http_status:404

@@ -136,10 +136,10 @@
       ],
       "destination_repository": "apps/residue",
       "destination_tags": [
-        "0.0.1000019",
-        "retention-deployed-fb2dc7a8cb943498"
+        "0.0.1000026",
+        "retention-deployed-97556efcfad63dc8"
       ],
-      "digest": "sha256:fb2dc7a8cb9434987220e68e4479e4035c12ea5e22db8c6cab1f861f392b1e66",
+      "digest": "sha256:97556efcfad63dc82c30d59abd1a26216914a164ae8605c2fb98039a64877971",
       "id": "first-party-apps-residue",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -159,11 +159,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:fb2dc7a8cb9434987220e68e4479e4035c12ea5e22db8c6cab1f861f392b1e66",
-        "reference": "registry.rupan.dev/apps/residue:0.0.1000019@sha256:fb2dc7a8cb9434987220e68e4479e4035c12ea5e22db8c6cab1f861f392b1e66",
+        "digest": "sha256:97556efcfad63dc82c30d59abd1a26216914a164ae8605c2fb98039a64877971",
+        "reference": "registry.rupan.dev/apps/residue:0.0.1000026@sha256:97556efcfad63dc82c30d59abd1a26216914a164ae8605c2fb98039a64877971",
         "registry": "registry.rupan.dev",
         "repository": "apps/residue",
-        "tag": "0.0.1000019"
+        "tag": "0.0.1000026"
       }
     },
     {
@@ -1011,10 +1011,10 @@
       ],
       "destination_repository": "apps/rupan-dev",
       "destination_tags": [
-        "0.0.1000226",
-        "retention-deployed-8230d79336654cb1"
+        "0.0.1000234",
+        "retention-deployed-4d4d045bbc646560"
       ],
-      "digest": "sha256:8230d79336654cb16b5a32221d8b7ee010b67a6e4309842ad0073031814d05e4",
+      "digest": "sha256:4d4d045bbc6465609ca9d1dce9f3349f1e53eb312aec91d367589474d7e67632",
       "id": "first-party-jeff7712-rupan-dev-157d71f1966e",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -1034,11 +1034,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:8230d79336654cb16b5a32221d8b7ee010b67a6e4309842ad0073031814d05e4",
-        "reference": "registry.rupan.dev/apps/rupan-dev:0.0.1000226@sha256:8230d79336654cb16b5a32221d8b7ee010b67a6e4309842ad0073031814d05e4",
+        "digest": "sha256:4d4d045bbc6465609ca9d1dce9f3349f1e53eb312aec91d367589474d7e67632",
+        "reference": "registry.rupan.dev/apps/rupan-dev:0.0.1000234@sha256:4d4d045bbc6465609ca9d1dce9f3349f1e53eb312aec91d367589474d7e67632",
         "registry": "registry.rupan.dev",
         "repository": "apps/rupan-dev",
-        "tag": "0.0.1000226"
+        "tag": "0.0.1000234"
       }
     },
     {
@@ -8233,11 +8233,11 @@
       ],
       "destination_repository": "upstream/lscr.io/linuxserver/prowlarr",
       "destination_tags": [
-        "2.7.0.5723-ls168",
-        "retention-deployed-6660787a99b2e582"
+        "3.2.1.5871-ls174",
+        "retention-deployed-e89b1e7cabe90c17"
       ],
-      "digest": "sha256:6660787a99b2e58203539583663c973b48979fc00ff2cb78dc0ea17429e1f6ef",
-      "id": "upstream-linuxserver-prowlarr-865a6c7d4d31",
+      "digest": "sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f",
+      "id": "upstream-linuxserver-prowlarr-df8f2e51697c",
       "kind": "upstream",
       "media_type": "application/vnd.oci.image.index.v1+json",
       "platforms": [
@@ -8255,11 +8255,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:6660787a99b2e58203539583663c973b48979fc00ff2cb78dc0ea17429e1f6ef",
-        "reference": "lscr.io/linuxserver/prowlarr:2.7.0.5723-ls168@sha256:6660787a99b2e58203539583663c973b48979fc00ff2cb78dc0ea17429e1f6ef",
+        "digest": "sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f",
+        "reference": "lscr.io/linuxserver/prowlarr:3.2.1.5871-ls174@sha256:e89b1e7cabe90c1764742170febaaf01bb8feb2e59c1bbcdb76a3db20fd33c3f",
         "registry": "lscr.io",
         "repository": "linuxserver/prowlarr",
-        "tag": "2.7.0.5723-ls168"
+        "tag": "3.2.1.5871-ls174"
       }
     },
     {
