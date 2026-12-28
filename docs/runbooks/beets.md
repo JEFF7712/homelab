@@ -102,7 +102,8 @@ The artwork store (14 GB of image files) stays on that claim, mounted at
 **Backups.** Navidrome writes a consistent copy of the database to `db-backups/`
 on the NFS claim at 01:30 and keeps three. The nightly external backup then
 copies that claim, artwork included, to restic from the `backup-nightly`
-snapshot. To write one now:
+snapshot. `NavidromeBackupStale` fires when none has completed for two days.
+To write one now:
 
 ```sh
 kubectl -n media exec deploy/navidrome -c navidrome -- /app/navidrome backup create
@@ -111,6 +112,8 @@ kubectl -n media exec deploy/navidrome -c navidrome -- /app/navidrome backup cre
 To restore, scale the Deployment to 0, put the backup at
 `/persist/navidrome/navidrome.db` on homelab-05 (owner 1000:1000), remove any
 `navidrome.db-wal` and `navidrome.db-shm` beside it, and scale back to 1.
+Navidrome refuses to start without `navidrome.db`, so a lost disk cannot come
+back as an empty library.
 
 The NFS claim also holds the database as it was at the move
 (`navidrome.db`) and before 0.66.0 (`navidrome.db.pre-0660-20261227`, with the

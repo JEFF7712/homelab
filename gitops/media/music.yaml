@@ -35,51 +35,14 @@ spec:
       nodeSelector:
         kubernetes.io/hostname: homelab-05
       initContainers:
-        # One-time copy from the NFS claim, while Recreate keeps the old pod
-        # stopped so the database and its WAL are consistent. Navidrome starts
-        # only on a verified copy. The NFS originals remain as the rollback
-        # copy. Replace with the database guard once the move is verified.
-        - name: migrate-data
-          image: registry.rupan.dev/upstream/docker.io/library/python@sha256:c6ead215bfd31f1e433d968853b7a769989117115b728874824e6c0a27cb96fc  # yamllint disable-line rule:line-length
+        # Navidrome creates a new, empty library when navidrome.db is missing.
+        # Restore a backup instead (docs/runbooks/beets.md).
+        - name: require-database
+          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5  # yamllint disable-line rule:line-length
           command:
-            - python3
+            - sh
             - -c
-            - |
-              import hashlib, os, shutil, sqlite3, sys
-              from pathlib import Path
-              OLD, NEW = Path("/old"), Path("/new")
-              marker, database = NEW / ".migrated-from-nfs", NEW / "navidrome.db"
-              if marker.exists():
-                  if not database.is_file() or database.stat().st_size == 0:
-                      sys.exit("migrated volume has no database")
-                  sys.exit(0)
-              def digest(path):
-                  with path.open("rb") as handle:
-                      return hashlib.file_digest(handle, "sha256").hexdigest()
-              for suffix in ("-wal", "-shm", ""):
-                  Path(f"{database}{suffix}").unlink(missing_ok=True)
-              for suffix in ("", "-wal"):
-                  source, target = Path(f"{OLD}/navidrome.db{suffix}"), Path(f"{database}{suffix}")
-                  if suffix and not source.exists():
-                      continue
-                  shutil.copyfile(source, target)
-                  if digest(source) != digest(target):
-                      sys.exit(f"{source.name} differs after the copy")
-                  print("copied", source.name, target.stat().st_size, flush=True)
-              # Mount point for the NFS artwork folder.
-              (NEW / "artwork").mkdir(exist_ok=True)
-              shutil.copytree(OLD / "plugins", NEW / "plugins", dirs_exist_ok=True)
-              connection = sqlite3.connect(database)
-              result = connection.execute("PRAGMA integrity_check").fetchall()
-              if result != [("ok",)]:
-                  sys.exit(f"integrity_check: {result[:5]}")
-              for table in ("media_file", "album", "artist", "playlist_tracks", "annotation", "user"):
-                  print(table, connection.execute(f"SELECT count(*) FROM {table}").fetchone()[0])
-              connection.close()
-              if os.stat(database).st_uid != 1000:
-                  sys.exit("database is not owned by uid 1000")
-              marker.touch()
-              print("migrated", flush=True)
+            - '[ -s /data/navidrome.db ] || { echo "navidrome.db is missing or empty; restore a backup"; exit 1; }'
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -88,16 +51,8 @@ spec:
             runAsGroup: 1000
           volumeMounts:
             - name: data
-              mountPath: /new
-            - name: nfs-data
-              mountPath: /old
+              mountPath: /data
               readOnly: true
-          resources:
-            requests:
-              cpu: 10m
-              memory: 64Mi
-            limits:
-              memory: 512Mi
       containers:
         - name: navidrome
           image: registry.rupan.dev/upstream/docker.io/deluan/navidrome@sha256:3df0fca81d2b81d3ccff31ab654dff091f87925aaf88ff1724fc4a6baed2e04f  # yamllint disable-line rule:line-length
