@@ -326,7 +326,7 @@ were preserved; this cleanup did not change who can reach a hostname.
 | `Bypass - Arcade controller` | `arcade.rupan.dev` |
 | `Bypass - Music Assistant` | `ma.rupan.dev` |
 | `Bypass - Flux webhook` | `flux-wh-33b0c8004348.rupan.dev` |
-| `Bypass - Websites and automation` | `demo.rupan.dev`, `ntfy.rupan.dev`, `nix-agent.rupan.dev`, `photo.rupan.dev`, `majorfinder.rupan.dev`, `www.rupan.dev`, `rupan.dev` |
+| `Bypass - Websites and automation` | `demo.rupan.dev`, `ntfy.rupan.dev`, `nix-agent.rupan.dev`, `photo.rupan.dev`, `majorfinder.rupan.dev`, `residue.rupan.dev`, `www.rupan.dev`, `rupan.dev` |
 | `Bypass - Home Assistant` | `ha.rupan.dev` |
 | `Bypass - Notes and project sites` | `rupanism.rupan.dev`, `ism.rupan.dev`, `notes.rupan.dev`, `pulse.rupan.dev`, `spatia.rupan.dev` |
 | `Bypass - Photos, files and dashboards` | `books.rupan.dev`, `grafana.rupan.dev`, `photos.rupan.dev`, `media.rupan.dev`, `jellyfin.rupan.dev`, `audiobooks.rupan.dev` |
