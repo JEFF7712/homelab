@@ -1011,10 +1011,10 @@
       ],
       "destination_repository": "apps/rupan-dev",
       "destination_tags": [
-        "0.0.1000188",
-        "retention-deployed-e4656f341ca643d0"
+        "0.0.1000192",
+        "retention-deployed-0f4ad362bb2a53e2"
       ],
-      "digest": "sha256:e4656f341ca643d061c646d7d4218649cc868074a0c66b285dd73d9c976ee333",
+      "digest": "sha256:0f4ad362bb2a53e247de02d87febd6827d328241ae40507d021cdd9a94212d7c",
       "id": "first-party-jeff7712-rupan-dev-157d71f1966e",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -1034,11 +1034,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:e4656f341ca643d061c646d7d4218649cc868074a0c66b285dd73d9c976ee333",
-        "reference": "registry.rupan.dev/apps/rupan-dev:0.0.1000188@sha256:e4656f341ca643d061c646d7d4218649cc868074a0c66b285dd73d9c976ee333",
+        "digest": "sha256:0f4ad362bb2a53e247de02d87febd6827d328241ae40507d021cdd9a94212d7c",
+        "reference": "registry.rupan.dev/apps/rupan-dev:0.0.1000192@sha256:0f4ad362bb2a53e247de02d87febd6827d328241ae40507d021cdd9a94212d7c",
         "registry": "registry.rupan.dev",
         "repository": "apps/rupan-dev",
-        "tag": "0.0.1000188"
+        "tag": "0.0.1000192"
       }
     },
     {
