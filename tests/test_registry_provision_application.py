@@ -75,6 +75,18 @@ class ApplicationTest(unittest.TestCase):
             )
         )
         self.enterContext(patch.object(enrollment, "forge", self.forge))
+        # Enrolled applications hold their real Woodpecker IDs, which differ from
+        # the fixture's, so start every test before the source is enrolled.
+        catalog = [
+            entry
+            for entry in enrollment.load_catalog(
+                app.ROOT / "config/ci/applications.json"
+            )
+            if entry.repository != NAME
+        ]
+        self.enterContext(
+            patch.object(enrollment, "load_catalog", return_value=catalog)
+        )
         self.enterContext(
             patch.object(
                 enrollment.oplock, "held", return_value=contextlib.nullcontext()
