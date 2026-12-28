@@ -11,7 +11,7 @@ account. Passwords are never printed.
 
 The registry_htpasswd_file Woodpecker secret does not learn these entries, so
 deploy-registry-platform runs `merge` to keep the live entries of builder-held
-identities in place of whatever the secret holds for them.
+identities and application-provision logins in place of whatever the secret holds for them.
 """
 
 from __future__ import annotations
@@ -28,6 +28,7 @@ import time
 from typing import Any
 
 from scripts.ci.service_release import RELEASES, Release, host_credential
+from scripts.registry.core import RESERVED_FORGEJO_FIRST_PARTY
 from scripts.registry.provision_publisher import (
     auth_file,
     publisher_identity,
@@ -41,7 +42,9 @@ BUILDER_ACCOUNT = "service-release"
 
 
 def host_identities() -> set[str]:
-    return {release.identity for release in RELEASES.values()}
+    return {release.identity for release in RELEASES.values()} | {
+        "forgejo-" + name.removeprefix("apps/") for name in RESERVED_FORGEJO_FIRST_PARTY
+    }
 
 
 def merge(secret: str, live: str, identities: set[str]) -> str:

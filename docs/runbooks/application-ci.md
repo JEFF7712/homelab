@@ -101,6 +101,40 @@ Run the application and homelab policy tests in the pinned environment:
 nix develop ./flake -c python -m unittest tests.test_application_ci tests.test_forgejo_ci
 ```
 
+### Provision a node application publisher
+
+For a private node release with `node_test` disabled, declare the private
+repository in `config/forgejo/organization.json` and map its registry path
+to its full Forgejo name in `RESERVED_FORGEJO_FIRST_PARTY` in
+`scripts/registry/core.py`. For example, `apps/residue` maps to
+`JEFF7712/biotech-media`. Keep this mapping after the first release.
+It controls provisioning and preservation of the live login on platform deploys.
+
+After `forgejo-provision` creates the repository, the agent requests
+`just ship --resume <main-sha> --deploy application-provision`. This explicit
+deployment needs the current CI operation catalog and the
+[Woodpecker deployment event grant](ci-pipelines.md#secret-events).
+It checks all declarations and rejects unrelated Zot policy drift before
+activation. For an inactive repository it temporarily grants
+[repository admin](forgejo-organization.md#woodpecker-activation) to
+`homelab-agent` for webhook setup. Use the printed numeric Woodpecker ID
+when enrolling the source in `config/ci/applications.json`.
+
+CI issues `forgejo-<project>` read/create/update on `apps/<project>` only.
+A missing htpasswd entry or missing `<project>_registry_password` causes a
+fresh password. CI checks both file hashes, pauses the credential watcher,
+swaps both files and restarts Zot once for the batch. A failed login restores
+both files and restarts Zot before any secret write. Root-only rollback copies
+remain in `/persist/zot/application-provision-*` on nas-01.
+
+All three application secrets allow only `push` with empty image filters.
+Each run refreshes `registry_read_password` and `supply_read_password` from
+homelab. When both publisher records exist CI retains them. Woodpecker
+returns metadata only, so a release tests the stored password. If a partial
+update leaves a stale publisher secret, remove that secret before retrying
+with fresh validation. Resolve unexpected policy drift through the registry
+platform operation first.
+
 ### Node test suites
 
 A node release can set `"node_test": true` in `config/ci/applications.json`
@@ -166,9 +200,6 @@ repository when it passes. That run opens a PR moving only first-party digests,
 waits for the required checks and merges it, and Flux rolls it out. The schedule
 also runs hourly, for a release the policy lost track of across a restart
 (`journalctl -u woodpecker-policy` on homelab-04 names each release it promoted).
-
-Create or rotate a publisher login with `just registry-provision-publisher
-<repository>` from an operator machine (`scripts/registry/provision_publisher.py`).
 
 The source cutover passed live acceptance on 2026-10-08. Darkbit source PR 1
 passed authenticated checkout and application validation and merged under

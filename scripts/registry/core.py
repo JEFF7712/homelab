@@ -32,7 +32,8 @@ DEFAULT_REGISTRY = "registry.rupan.dev"
 RESERVED_FIRST_PARTY = ("apps/song-timeline", "apps/reel-renderer")
 # The same for applications that Woodpecker releases from their own Forgejo
 # repository, which log in as forgejo-<project> instead.
-RESERVED_FORGEJO_FIRST_PARTY = ("apps/residue",)
+# application-provision also uses this map as its exclusive source allowlist.
+RESERVED_FORGEJO_FIRST_PARTY = {"apps/residue": "JEFF7712/biotech-media"}
 # projectctl-pull, the registry login of the development projects' CI, reads the
 # clone plugin plus every image their contracts run.
 PROJECTCTL_PULL_REPOSITORIES = frozenset(
