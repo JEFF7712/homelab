@@ -2140,9 +2140,9 @@
         },
         {
           "package": "residue-supply",
-          "version": "0",
+          "version": "1",
           "filename": "npm-cache.tar.gz",
-          "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "sha256": "sha256:5662e47e811a9f52b0333854e471e401fda31dcb5e95935d7a9cfa7edf53f1a0",
           "kind": "file",
           "dest": "/inputs/npm-cache.tar.gz"
         },
