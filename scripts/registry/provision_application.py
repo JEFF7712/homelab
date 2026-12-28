@@ -195,7 +195,9 @@ def save_secret(auth: str, repo_id: int, key: str, value: str, *, create: bool) 
 
 def secret_names(auth: str, repo_id: int, publisher_key: str) -> set[str]:
     path = f"/api/repos/{repo_id}/secrets"
-    if not isinstance(request("GET", path, auth), list):
+    # Woodpecker answers null, not [], for a repository without secrets.
+    listed = request("GET", path, auth)
+    if listed is not None and not isinstance(listed, list):
         raise ProvisionError(f"Cannot list secrets for Woodpecker repository {repo_id}")
     existing: set[str] = set()
     for key in (publisher_key, "registry_read_password", "supply_read_password"):
