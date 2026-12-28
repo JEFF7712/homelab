@@ -30,6 +30,9 @@ DEFAULT_REGISTRY = "registry.rupan.dev"
 # First-party repositories granted to their scoped publisher before their
 # first lock record exists (scripts/ci/service_release.py song-timeline).
 RESERVED_FIRST_PARTY = ("apps/song-timeline", "apps/reel-renderer")
+# The same for applications that Woodpecker releases from their own Forgejo
+# repository, which log in as forgejo-<project> instead.
+RESERVED_FORGEJO_FIRST_PARTY = ("apps/residue",)
 # projectctl-pull, the registry login of the development projects' CI, reads the
 # clone plugin plus every image their contracts run.
 PROJECTCTL_PULL_REPOSITORIES = frozenset(
@@ -2861,14 +2864,17 @@ def render_access_control(lock: Mapping[str, Any]) -> dict[str, Any]:
     # First-party repositories whose first image is published by a protected
     # operation rather than by hand: the grant must exist before any lock
     # record does. Each gets the same scoped publisher a record would grant.
-    for repository in RESERVED_FIRST_PARTY:
+    for repository, prefix in [
+        *((name, "publisher") for name in RESERVED_FIRST_PARTY),
+        *((name, "forgejo") for name in RESERVED_FORGEJO_FIRST_PARTY),
+    ]:
         repositories.setdefault(
             repository,
             {
                 "policies": [
                     {"users": ["node"], "actions": read},
                     {
-                        "users": [f"publisher-{repository.removeprefix('apps/')}"],
+                        "users": [f"{prefix}-{repository.removeprefix('apps/')}"],
                         "actions": write,
                     },
                 ],
