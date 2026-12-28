@@ -1,122 +1,185 @@
 // timeline: 3174244996c9c22eca294e41c99b984be4e7afa3994d58e0e906bf37e88c8bd4
-// concept: A trip in two halves: the ASTROWORLD cover's gold head and blue sky with sweeps through the whole room, a deep blue haze for the break, then black at the beat switch and red to the end. The 808 slides along the counter, the bars flash on the backbeat, Travis's melody is drawn across the bars, and the room goes black for half a beat before each big arrival.
+// concept: Two rides in a theme park at night: a roller coaster whose train flies along the track on every kick, through a corkscrew, a golden mouth that opens with the voice and a drop tower for the lone 808, the room changing colour with every bass note; then black, and a red mosh pit where white walls slam together, faster and faster.
 title("STARGAZING");
-// A trip in two halves. Instruments first: the kick punches the counter and
-// dining strip, the snare slaps the bars, hats spark on the windows, the 808
-// glows and slides along the counter at its pitch, the synths and guitar draw
-// their notes along the window and dining rails, the piano drops single
-// stars, and Travis is a narrow band on the bars that climbs with his
-// falsetto. The first half takes the ASTROWORLD cover's two colours, the
-// golden head and the blue sky, a section at a time; the break sinks into a
-// deep blue haze; after the beat switch the room turns red and stays red,
-// brightest in the last chorus. White is kept for hits.
-// The room goes black for half a beat before each big arrival: the first
-// drums, the bass drop in the break, the beat switch and the last chorus.
+// A theme park at night, in two rides.
+// Before the beat switch: a roller coaster under the stars.
+//   the ride    the song's signature: a track rolls across the eight bars and
+//               every kick shoves the train along it. It is a valley, a
+//               corkscrew, a track hanging upside down, a drop tower
+//   808         the colour and the light of the whole room, note by note
+//   snare       lightning on every second bar and the windows
+//   voice       opens the golden mouth of the park gate, or lights the stars
+// Then black, and after the switch the room is red and never leaves it:
+//   kick        two walls of white run into each other and burst red
+//   arpeggio    climbs a staircase across the bars, a step a note
+//   the ride    returns in red, and the walls close faster and faster
+//   voice       the same mouth, now red, with teeth
+// A red room is saved for the switch. Composed in linear light.
 
-// Palettes: the cover's gold and blue (the song document's shades), then red.
-const ember = gradient("#05527b", "#209be1", "#bc8713");
-const amber = gradient("#64470d", "#bc8713", "#fbbf4e");
-const trip = gradient("#05527b", "#209be1", "#bc8713", "#fbbf4e");
-const lagoon = gradient("#05527b", "#209be1", "#96d3fe");
-const haze = gradient("#021a45", "#05527b", "#209be1");
-const crimson = gradient("#7a000e", "#e0102a", "#ff6a50");
-const blaze = gradient("#c4001c", "#ff3b3b", "#ffc9c0");
+const led = (c) => pow(clamp(c), 1 / 2.8);
+const ICE = [0.8, 0.9, 1];
+const INDIGO = [0.05, 0.02, 1];
+const VIOLET = [0.4, 0, 1];
+const TEAL = [0, 0.55, 0.6];
+const MAG = [1, 0, 0.55];
+const GOLD = [1, 0.32, 0.02];
+const RED = [1, 0, 0.01];
+const EMBER = [1, 0.07, 0];
+const slot = () => round((centre("bars").x - x) / 0.26 + 3.5);
+const far = () => abs(slot() - 3.5);
+const bx = () => (slot() - 3.5) * 0.26;
+const couch = () => on("bars");
+const rails = () => on("windows", "dining");
+const low = () => on("counter");
+const vo = () => env("voice.punch");
+const kA = () => since("boom");
+const cA = () => since("crack");
+const bass = () => env("low.level");
 
-// Pitch signals span MIDI 24..96; map an instrument's own range onto a fixture.
-const pitchAt = (pitch, lo, hi) => clamp(((env(pitch) * 72 + 24) - lo) / (hi - lo));
+// THE ROOM is the bass: one colour for each note of its two-bar loop.
+const tone = () => {
+  const n0 = floor(env("low.note") * 6);
+  return n0 < 1 ? INDIGO : n0 < 2 ? VIOLET : n0 < 3 ? MAG : TEAL;
+};
+const room = (col, level, wall = 0.05) => (rails() + low()) * col * level + couch() * col * level * wall;
+const bassRoom = (level) => room(tone(), level * (0.12 + 0.88 * bass()) * (0.7 + 0.3 * exp(-6 * kA())), 0.06);
+const lightning = (level) => (on("windows") * 0.7 + couch() * step(0.5, mod(slot() + count("crack"), 2))) * ICE * exp(-13 * cA()) * level;
+const windows1 = (level) => on("windows") * ICE * exp(-13 * cA()) * level;
+const spark = (level) => rails() * step(0.9, hash(floor(u * 24), count("tick"))) * ICE * exp(-22 * since("tick")) * level;
 
-// The rig.
-const kick = (col, level) => punch(col, "kick", 6) * on("counter", "dining") * level;
-// The snare and clap land on beats 3 and 7 of every eight-beat bar, so the
-// bars follow the beat grid: the band-split snare detector fires all over the
-// bar in this song (65 hits on 13 positions in one verse).
-// Seconds since the last backbeat (a bar is about 3.2 s).
-const back = () => fract(bph * 2 - 0.5) * 1.6;
-const snare = (col, level) => {
-  const a = back();
-  const sweep = bell((1 - u - a * 8) / 0.35);
-  return (col + WHITE * 0.5 * sweep) * exp(-12 * a) * (0.4 + 0.6 * sweep) * on("bars") * level;
+// THE RIDE. Kicks shove it forward; it never stands still between them.
+const ride = () => (count("boom") + 1 - exp(-6 * kA())) * 0.085 + beat * 0.035;
+const hill = (mid, amp) => mid + amp * (0.72 * sin(TAU * (slot() / 9 - ride())) + 0.28 * sin(TAU * (slot() / 4.5 - ride() * 2)));
+// The snare lights the whole structure under the track, in white.
+const snare1 = () => mix(ICE, tone(), 0.25) * 1.6 * exp(-11 * cA());
+const track = (h, col, level = 1) => couch() * (col * step(u, h) * max(0.1 + 0.6 * pow(clamp(u / max(0.1, h)), 2.5), snare1()) + mix(col, ICE, 0.3) * bell((u - h) / 0.045)) * level;
+const redTrack = (h, level) => couch() * (RED * step(u, h) * max(0.03 + 0.35 * pow(clamp(u / max(0.1, h)), 2.5), 1.5 * exp(-9 * cA())) + EMBER * 1.4 * bell((u - h) / 0.06)) * level;
+const hung = (h, col, level = 1) => couch() * (col * step(h, u) * max(0.1 + 0.6 * pow(clamp((1 - u) / max(0.1, 1 - h)), 2.5), snare1()) + mix(col, ICE, 0.3) * bell((u - h) / 0.045)) * level;
+const screw = (a, b, level = 1) => {
+  const p = TAU * (slot() / 8 - ride());
+  const h1 = 0.5 + 0.44 * sin(p);
+  const h2 = 0.5 - 0.44 * sin(p);
+  return couch() * (a * bell((u - h1) / 0.1) * (0.6 + 0.4 * cos(p)) + b * bell((u - h2) / 0.1) * (0.6 - 0.4 * cos(p)) + (tone() * 0.14 + ICE * 0.42 * exp(-11 * cA())) * step(min(h1, h2), u) * step(u, max(h1, h2))) * 1.5 * level;
 };
-// The backbeat fires the bars one after another, left to right.
-const snareRun = (col, level) => {
-  const a = back() - ((centre("bars").x - x) / 0.26 + 3.5) * 0.02;
-  return col * (a < 0 ? 0 : exp(-8 * a)) * on("bars") * level;
-};
-// A ring spreading from the bars on each backbeat.
-const snareRing = (pal, level) => {
-  const a = back();
-  return pal(clamp(a)) * bell((dist(centre("bars")) - a * 4) / 0.3) * exp(-0.8 * a) * level;
-};
-const hats = (level) => sparkle(WHITE, "hat", 0.06, 14) * on("windows") * level;
-// The 808: a long glow on the counter that swells with the bass and sits at its pitch.
-const eight = (pal, lo, hi, level) => {
-  const at = pitchAt("bass.pitch", lo, hi);
-  return pal(0.2 + 0.6 * at) * env("bass") * (0.35 + bell((u - at) / 0.22)) * on("counter") * 1.3 * level;
-};
-// Synth and guitar notes drawn at their pitch along the rails, with tails.
-const synths = (pal, level) => {
-  const at = pitchAt("other.pitch", 48, 84);
-  return trail(pal(at) * bell((u - at) / 0.06) * (0.3 * env("other") + strength("other_note") * exp(-6 * since("other_note"))), 0, 0.82) * on("windows", "dining") * 1.4 * level;
-};
-const guitar = (pal, level) => {
-  const at = pitchAt("guitar.pitch", 58, 96);
-  return trail(pal(1 - 0.4 * at) * bell((u - at) / 0.05) * strength("guitar_note") * exp(-3 * since("guitar_note")), 0, 0.88) * on("windows") * 1.6 * level;
-};
-// The piano: each note a star somewhere in the room that fades slowly.
-const piano = (col, level) => {
-  const k = count("piano_note");
-  const star = bell(dist(centre("room") + [mix(-2.5, 2.5, hash(k, 1)), mix(-0.6, 0.6, hash(k, 2)), mix(-1.8, 1.8, hash(k, 3))]) / 0.35);
-  return col * star * strength("piano_note") * exp(-1.2 * since("piano_note")) * 1.5 * level;
-};
-// Travis on the bars: his last second and a half of melody drawn across
-// them, newest on the right, stretched over his range in the section.
-const travis = (col, level, lo = 50, hi = 74) => contour(col, "vocals.pitch", lo, hi) * level;
-// A slow psychedelic swirl underneath, so the room is never empty.
-const swirl = (pal, level) => pal(wave(fbm([rx * 2 + t * 0.04, ry * 2, rz * 2 - t * 0.03], 3) * 1.6 + cb / 32)) * level;
+// The train: every kick sends it down the track, white, across the whole wall.
+const carAt = () => 24 * kA() - 0.6;
+const cart = (h, level = 1) => couch() * ICE * bell((slot() - carAt()) / 0.8) * bell((u - h - 0.03) / 0.13) * 2.2 * level;
+const glowBehind = (col, level) => couch() * col * bell((slot() - carAt()) / 2.2) * level;
+const strand = () => 0.5 + 0.44 * sin(TAU * (slot() / 8 - ride()));
+// The gate's train, running round the ceiling when the couch is taken.
+const train = (col, level) => rails() * col * pow(1 - fract(u * 1.5 + ride() * 2), 5) * level;
 
-const rig = (pal, level, lo = 50, hi = 74) => kick(pal(0.1), level) + snare(pal(1), level) + hats(0.7 * level) + eight(pal, 26, 44, level) + synths(pal, level) + guitar(pal, level) + travis(pal(0.65), level, lo, hi);
+// TRAVIS. The gate of the park: a golden mouth.
+const mouth = (inner, rim, level = 1) => {
+  const o = 0.1 + 0.9 * vo();
+  const d = length([bx() / 0.78, (u - 0.46) / (0.54 * o), 0]);
+  return couch() * (inner * step(d, 1) * (0.15 + 0.85 * smoothstep(0.1, 1, d)) * vo() + rim * bell((d - 1) / 0.16) * (0.35 + 0.65 * vo())) * level;
+};
+const stars = (amount, col, level) => {
+  const c = floor(u * 15);
+  const h = hash(slot(), c, 3);
+  return couch() * step(1 - 0.42 * amount, h) * mix(col, ICE, 0.28) * (0.55 + 0.45 * sin(TAU * (t * 0.9 + h * 40))) * level;
+};
+const shooter = (level) => {
+  const at = 14 * fract(cb / 8) - 1;
+  const behind = at - slot();
+  return couch() * mix(ICE, TEAL, clamp(behind / 3)) * step(0, behind) * exp(-0.8 * behind) * bell((u - 0.95 + 0.085 * slot()) / 0.07) * level * 1.6;
+};
 
-// S1: the synth alone.
-clip(sec(0), 8, swirl(ember, 0.18) + synths(ember, 1), { fade: [6, 0], name: "Intro" });
-// S2: the beat creeps in; black for half a beat before the drums and bass land.
-clip(8, 15.5, swirl(ember, 0.2) + synths(ember, 1) + hats(0.5), { name: "Creeping in" });
-clip(15.5, 16, BLACK, { blend: "replace", name: "Dark" });
-clip(16, 40, swirl(ember, 0.22) + slam(ember(0.6), 0, 2) * 0.5 + rig(ember, 0.9), { name: "Drums in" });
-// S3-S6: the first half, a new warm palette for each section.
-clip(40, 80, swirl(amber, 0.18) + rig(amber, 0.95, 51, 67), { name: "Verse: amber" });
-clip(80, 144, swirl(trip, 0.16) + rig(trip, 0.9) + piano(WHITE, 0.6), { name: "Chorus: gold and blue" });
-clip(144, 192, swirl(lagoon, 0.18) + rig(lagoon, 0.95, 53, 64), { name: "Verse: lagoon" });
-clip(192, 288, swirl(trip, 0.16) + rig(trip, 0.9) + snareRing(trip, 0.4), { name: "Chorus: ripples" });
-// S7: the break. The drums fall away into a deep blue haze; piano stars, the falsetto high.
-clip(288, 328, aurora(haze, 0.08, 0.6) * 0.45 + swirl(haze, 0.15) + lighthouse(haze(1), centre("room"), 32, 0.07) * 0.3 + synths(haze, 0.9) + guitar(haze, 1) + piano(hex("#cfe8ff"), 1) + travis(haze(0.8), 1.1, 53, 76) + kick(haze(0.1), 0.6) + hats(0.4), { name: "Break: haze" });
-// Surge into the bass drop: a build, black, then the 808 hits.
-clip(328, 335.5, aurora(haze, 0.12, 0.6) * 0.45 + synths(haze, 1) + travis(haze(0.8), 1.1, 53, 76) + gather(hex("#96d3fe"), centre("bars"), 3) * 0.8, { name: "Surge" });
-clip(328, 335.5, buildup(WHITE, "beat", 0.2, 0.6) * on("bars"), { blend: "add" });
-clip(335.5, 336, BLACK, { blend: "replace", name: "Dark" });
-// S8: the 808 under the falsetto, a slow tide across the room.
-clip(336, 392, swirl(haze, 0.15) + slam(haze(0.7), 0.2, 2) * 0.5 + eight(haze, 24, 44, 1.1) + synths(haze, 1) + guitar(haze, 1) + piano(hex("#cfe8ff"), 1) + travis(haze(0.8), 1.1, 57, 77) + sweep(haze, ACROSS, 16, 0.3) * 0.3 * env("bass"), { name: "Break: 808 tide" });
-// S9: the beat switch. The voice drops out, the new beat's bass creeps in
-// under the break's deep blue; black for half a beat, then the drums slam
-// and the room turns red with the drop.
-clip(392, 399.5, haze(0.2) * 0.15 + eight(haze, 24, 40, 1) + synths(haze, 0.8) + wipe(haze(0.5), ACROSS) * 0.3, { name: "The switch" });
-clip(399.5, 400, BLACK, { blend: "replace", name: "Dark" });
-clip(400, 456, swirl(crimson, 0.2) + slam(WHITE * 0.6, 0, 3) + rig(crimson, 1, 51, 58) + snareRun(crimson(1), 0.6), { name: "New beat: crimson" });
-// S10: the second verse, crimson with red snares.
-clip(456, 552, swirl(crimson, 0.15) + rig(crimson, 0.9, 51, 58) + snare(blaze(0.2), 0.8) + lighthouse(crimson(0.8), centre("room"), 16, 0.05) * 0.35, { name: "Verse: red" });
-// Build into the last chorus, black, then the peak in red.
-clip(552, 559.5, swirl(crimson, 0.18) + rig(crimson, 1, 51, 58), { name: "Build" });
-clip(552, 559.5, buildup(WHITE, "beat", 0.3, 0.8) * on("bars", "windows"), { blend: "add" });
-clip(559.5, 560, BLACK, { blend: "replace", name: "Dark" });
-clip(560, 648, swirl(blaze, 0.35) + slam(WHITE * 0.6, 0, 2.5) + rig(blaze, 1.4, 52, 60) + burst(blaze, centre("bars"), 5, 2) * exp(-2 * since("bar")) * 0.4 + piano(WHITE, 0.8), { name: "Last chorus: blaze" });
-// S12: the last bars, red fading out.
-clip(648, END, swirl(crimson, 0.2) + rig(crimson, 0.8, 53, 72) + aurora(crimson, 0.08, 0.6) * 0.3, { fade: [0, 10], name: "Out" });
+// Every arrival: pulled into one point, then nothing.
+const left = () => cl - cb;
+const sucked = (scene) => {
+  const g = 1 - smoothstep(3, 0.95, left());
+  return left() < 0.8 ? BLACK : scene * (couch() * step(far(), 0.6 + 3.4 * g) * step(abs(u - 0.5), 0.03 + 0.5 * g) + (rails() + low()) * g);
+};
+const flash = () => couch() * ICE * 1.1 * exp(-5 * ct);
 
-// Sweeps through the whole room, kept for arrivals: each a single band
-// passing through every fixture over one bar.
-clip(80, 88, pass(trip(0.9), ACROSS, 0.15), { blend: "add", name: "Sweep: chorus" });
-clip(192, 200, pass(trip(1), DEPTH, 0.15), { blend: "add", name: "Sweep: chorus two" });
-clip(336, 344, burst(haze, centre("counter"), 3, 1.2) * 0.8, { blend: "add", name: "Bass drop burst" });
-clip(400, 408, pass(crimson(1), UP, 0.12) * 1.2, { blend: "add", name: "Sweep: new beat" });
-clip(456, 464, pass(crimson(0.9), DEPTH, 0.15), { blend: "add", name: "Sweep: verse" });
-clip(560, 568, pass(blaze(1), ACROSS, 0.15) * 1.2, { blend: "add", name: "Sweep: last chorus" });
-clip(616, 624, pass(blaze(0.8), DEPTH, 0.15), { blend: "add", name: "Sweep: last chorus, half" });
+// ---- The gate opens.
+clip(sec(0), 0, led(stars(0.25, INDIGO, 0.5 * cp) + room(INDIGO, 0.07 * cp)), { name: "Stars" });
+const lift = () => clamp(0.05 + 0.9 * (floor(cb) + smoothstep(0, 0.25, fract(cb))) / 15 * (slot() + 1) / 8);
+clip(0, 16, led(sucked(stars(0.3, INDIGO, 0.35) * step(lift(), u) + track(lift(), INDIGO, 0.55) + room(INDIGO, 0.06 + 0.22 * cp * exp(-3 * fract(cb))))), { name: "The chain lift, click by click" });
+// ---- Over the top.
+clip(16, 48, led(max(flash(), bassRoom(1.1) + track(hill(0.5, 0.46), tone(), 0.9) + cart(hill(0.5, 0.46)) + glowBehind(tone(), 0.5) + windows1(0.75) + spark(0.5))), { name: "Over the top: the ride" });
+clip(48, 80, led(bassRoom(0.75) + track(hill(0.26, 0.24), tone(), 0.8) + cart(hill(0.26, 0.24), 0.9) + stars(vo(), INDIGO, 1.1 * vo()) * step(0.55, u) + windows1(0.45) + spark(0.35)), { name: "Rollin', got me stargazing" });
+clip(80, 96, led(bassRoom(0.9) + mouth(EMBER * 0.6, GOLD, 1.2) + train(tone(), 0.8) + windows1(0.35)), { name: "The golden mouth" });
+clip(96, 128, led(bassRoom(1.1) + screw(TEAL, MAG, 0.85) + cart(strand()) + cart(1 - strand()) + windows1(0.6) + spark(0.5)), { name: "Corkscrew" });
+clip(128, 144, led(bassRoom(0.9) + mouth(EMBER * 0.6, GOLD, 1.2) + train(tone(), 0.8) + windows1(0.35)), { name: "The golden mouth again" });
+clip(144, 192, led(bassRoom(0.75) + hung(hill(0.74, 0.24), tone(), 0.8) + cart(hill(0.74, 0.24) - 0.06, 0.9) + stars(vo(), INDIGO, 1.1 * vo()) * step(u, 0.45) + windows1(0.45) + spark(0.35)), { name: "Upside down" });
+clip(192, 224, led(max(flash(), bassRoom(1.1) + track(hill(0.5, 0.46), tone(), 0.95) + cart(hill(0.5, 0.46), 1.1) + glowBehind(tone(), 0.6) + windows1(0.7) + spark(0.5))), { name: "Second time round" });
+clip(224, 240, led(bassRoom(1) + mouth(EMBER * 0.6, GOLD, 1.25) + train(tone(), 0.8) + windows1(0.35)), { name: "The mouth, wide" });
+clip(240, 288, led(bassRoom(1.2) + screw(TEAL, MAG, 0.9) + cart(strand(), 1.1) + cart(1 - strand(), 1.1) + windows1(0.65) + spark(0.6)), { name: "Double corkscrew" });
+// ---- The ride hangs at the top.
+clip(288, 304, led(bassRoom(0.7) + track(hill(0.3, 0.22), tone(), 0.8 - 0.5 * cp) + stars(0.6, INDIGO, 0.6) * step(0.6, u) + windows1(0.4)), { name: "In the night-time" });
+clip(304, 328, led(room(INDIGO, 0.2 + 0.35 * env("synth.punch")) + stars(0.25 + 0.75 * env("synth.punch"), INDIGO, 0.9) + shooter(1)), { name: "Hanging under the stars" });
+clip(328, 336, led(sucked(room(INDIGO, 0.15 + 0.2 * cp) + couch() * mix(INDIGO, VIOLET, u) * step(u, 0.1 + cp) * 0.4 + couch() * ICE * bell((u - 0.1 - cp) / 0.05) * 0.5)), { name: "The tower climbs" });
+// ---- Drop tower: only the 808. The whole wall falls with every note.
+const fallen = () => 1.05 - 1.02 * pow(clamp(since("low") / 1.5), 1.6);
+clip(336, 384, led(max(flash(), room(tone(), 0.12 + 1.2 * exp(-1.4 * since("low"))) + couch() * (tone() * step(u, fallen()) * 0.8 + mix(tone(), ICE, 0.35) * bell((u - fallen()) / 0.05) * 0.8) + stars(vo(), VIOLET, 0.9 * vo()) * step(fallen() + 0.08, u))), { name: "Drop tower" });
+clip(384, 392, led(room(INDIGO, 0.12 * (1 - cp)) + stars(0.35 * (1 - cp), INDIGO, 0.6)), { name: "Stars go out" });
+clip(392, 400, led(left() < 1 ? BLACK : couch() * INDIGO * step(far(), 0.6) * bell((u - 0.5) / 0.08) * 0.7 * (1 - 0.5 * cp)), { name: "One left" });
+
+// ==== THE SWITCH.
+const thump = () => since("low");
+// The room itself belongs to the 808.
+const redRoom = (level) => room(RED, level * (0.1 + 0.9 * exp(-3.6 * thump())), 0.05);
+// The wall of death: from the edges, meeting in the middle.
+const wallA = () => mod(beat, 4) * 0.4;
+const gapNow = () => 4 * pow(1 - clamp(wallA() / 0.4), 1.5);
+// Bar by bar: side against side, then floor against ceiling.
+const apart = () => (mod(floor(beat / 4 + 0.01), 2) < 1 ? far() : abs(u - 0.5) * 8);
+const clash = (level) => {
+  const d = apart();
+  const after = max(0, wallA() - 0.4);
+  return couch() * (ICE * bell((d - gapNow()) / 0.6) * step(wallA(), 0.42) + RED * step(gapNow(), d + 0.4) * exp(-6 * after) + ICE * exp(-10 * after) * step(0.4, wallA()) * step(d, 1.6)) * level;
+};
+// And the kicks between two slams throw a column from one side to the other.
+const shove = (level) => {
+  const side = mod(count("boom"), 2) * 2 - 1;
+  const at = 3.5 + side * 3.6 * (1 - 2 * exp(-9 * kA()));
+  return couch() * (RED * bell((slot() - at) / 2) * (0.12 + 1.1 * exp(-4 * kA())) + ICE * bell((slot() - at) / 0.7) * exp(-10 * kA()) * 0.8) * level;
+};
+// Twice as often for the end.
+const slams = (level, every) => {
+  const s1 = mod(beat, every) * 0.4;
+  const d = mod(floor(beat / every + 0.01), 2) < 1 ? far() : abs(u - 0.5) * 8;
+  const g1 = 4 * pow(1 - clamp(s1 / 0.14), 1.5);
+  const after = max(0, s1 - 0.14);
+  return couch() * (ICE * bell((d - g1) / 0.7) * step(s1, 0.16) + RED * step(g1, d + 0.4) * (0.1 + 0.9 * exp(-4 * after)) + ICE * exp(-10 * after) * step(0.14, s1) * step(d, 1.6)) * level;
+};
+const pit = (level) => clash(level) + shove(level) * step(0.56, wallA());
+// The arpeggio climbs a staircase: every note is the next step, up the wall
+// and down again, with the last few still glowing behind it.
+const stepAt = (k) => {
+  const n1 = mod(count("arp") - k, 14);
+  const at = n1 < 7.5 ? n1 : 14 - n1;
+  const h1 = 0.14 + at * 0.12;
+  return step(abs(slot() - at), 0.4) * (0.45 * step(u, h1) + 0.9 * bell((u - h1) / 0.09));
+};
+const stairs = (level) => couch() * (max(stepAt(0) * mix(EMBER * 1.4, ICE, 0.75 * exp(-14 * since("arp"))), max(stepAt(1) * EMBER * 0.8, max(stepAt(2) * RED * 0.6, stepAt(3) * RED * 0.3))) + RED * 0.2 * exp(-5 * kA())) * level;
+const chorus1 = (level) => on("dining") * EMBER * 1.4 * vo() * level;
+// The mouth again: the voice opens it, the kick lights it, the snare bares
+// its teeth.
+const jaws = (level) => {
+  const open1 = 0.4 * vo() - 0.04;
+  const tooth = 0.16 * mod(slot(), 2) - 0.035 * far();
+  return couch() * step(open1 + tooth, abs(u - 0.5)) * (RED * (0.1 + 1.2 * exp(-5 * kA())) + ICE * 1.1 * exp(-10 * cA())) * level + couch() * EMBER * 1.3 * bell((abs(u - 0.5) - open1 - tooth) / 0.05) * (0.12 + vo()) * level;
+};
+clip(400, 432, led(max(flash(), redRoom(1.3) + pit(1.2) + spark(0.4))), { name: "The switch: walls of white" });
+clip(432, 464, led(redRoom(1.3) + stairs(1.2) + lightning(0.75)), { name: "The staircase" });
+clip(464, 496, led(redRoom(0.9) + jaws(1.1) + spark(0.35)), { name: "Teeth" });
+clip(496, 512, led(redRoom(1) + shove(1.2) + windows1(0.6) + spark(0.35)), { name: "Side to side" });
+clip(512, 528, led(redRoom(1.1) + stairs(1.2) + lightning(0.6)), { name: "The staircase, with the verse" });
+clip(528, 544, led(redRoom(1) + shove(1.2) + windows1(0.6) + spark(0.35)), { name: "The pit shoves" });
+clip(544, 560, led(sucked(redRoom(0.7) + shove(0.9) + couch() * RED * step(gapNow(), apart() + 0.4) * exp(-3 * max(0, wallA() - 0.4)) * 0.8)), { name: "It ain't a mosh pit" });
+clip(560, 592, led(max(flash(), redRoom(1.4) + pit(1.3) + chorus1(1) + spark(0.6))), { name: "Last part: the pit" });
+clip(592, 608, led(redRoom(1.4) + redTrack(hill(0.5, 0.46), 1.2) + cart(hill(0.5, 0.46), 1.2) + glowBehind(RED, 1.1) + chorus1(1) + windows1(0.8)), { name: "The ride comes back red" });
+const redScrew = (level) => {
+  const p = TAU * (slot() / 8 - ride());
+  return couch() * (EMBER * 1.3 * bell((u - 0.5 - 0.44 * sin(p)) / 0.1) + RED * 1.5 * bell((u - 0.5 + 0.44 * sin(p)) / 0.1) + ICE * exp(-11 * cA()) * 0.45 * step(abs(u - 0.5), abs(0.44 * sin(p)))) * level;
+};
+clip(608, 624, led(redRoom(1.4) + redScrew(1.1) + cart(strand(), 1.1) + cart(1 - strand(), 1.1) + chorus1(1) + windows1(0.8)), { name: "The corkscrew, red" });
+// Each eight beats closes twice as often: 4, 2, 1.
+clip(624, 632, led(redRoom(1.4) + pit(1.3) + chorus1(1) + windows1(0.8)), { name: "Astronomical" });
+clip(632, 640, led(redRoom(1.5) + slams(1.35, 2) + chorus1(1) + windows1(1) + spark(0.7)), { name: "Astronomical: twice as fast" });
+clip(640, 648, led(redRoom(1.5) + slams(1.5, 1) + redScrew(0.8) + rails() * RED * exp(-5 * fract(beat + 0.02)) + spark(1)), { name: "Astronomical: every beat" });
+clip(648, END, led(redRoom(1.1 * (1 - cp)) + redTrack(hill(0.4 * (1 - 0.7 * cp), 0.36 * (1 - cp)), 1 - 0.7 * cp) + cart(hill(0.4 * (1 - 0.7 * cp), 0.36 * (1 - cp)), 0.9 * (1 - cp)) + windows1(0.5 * (1 - cp))), { fade: [0, 3], name: "The ride runs out" });
