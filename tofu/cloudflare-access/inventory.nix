@@ -401,6 +401,10 @@
         }
         {
           type = "public";
+          uri = "residue.rupan.dev";
+        }
+        {
+          type = "public";
           uri = "www.rupan.dev";
         }
         {
