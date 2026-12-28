@@ -2115,6 +2115,84 @@
       "node_runtime": "node",
       "node_seeds": [],
       "node_test": true
+    },
+    {
+      "id": "residue",
+      "repository": "JEFF7712/biotech-media",
+      "woodpecker_repository_id": 37,
+      "default_branch": "main",
+      "validator": "node-service-v1",
+      "validation_image": "registry.rupan.dev/upstream/docker.io/library/python@sha256:c6ead215bfd31f1e433d968853b7a769989117115b728874824e6c0a27cb96fc",
+      "release_base_image": "registry.rupan.dev/upstream/docker.io/nginxinc/nginx-unprivileged@sha256:0c79d56aee561a1d81c63f00eee5fb5fe29279560cdc55e91425133104c7fbe6",
+      "artifact_repository": "apps/residue",
+      "deployment_path": "gitops/websites/residue",
+      "state": "stateless",
+      "release_kind": "node",
+      "release_files": [],
+      "release_supply": [
+        {
+          "package": "node-toolchain",
+          "version": "1",
+          "filename": "node.tar.gz",
+          "sha256": "sha256:6e1db87ef58b8819e5d5402eff1536491b18edd8eb7bee5ef7897876e88dc5ff",
+          "kind": "file",
+          "dest": "/inputs/node.tar.gz"
+        },
+        {
+          "package": "residue-supply",
+          "version": "0",
+          "filename": "npm-cache.tar.gz",
+          "sha256": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "kind": "file",
+          "dest": "/inputs/npm-cache.tar.gz"
+        },
+        {
+          "package": "node-toolchain",
+          "version": "1",
+          "filename": "node-musl.tar.gz",
+          "sha256": "sha256:3d63405fc65a0d2d2976c1f0bc2fd27bb0bd07212469e705aac3f03ae5ab4c9c",
+          "kind": "file",
+          "dest": "/inputs/node-musl.tar.gz"
+        },
+        {
+          "package": "node-toolchain",
+          "version": "1",
+          "filename": "node-libs.tar.gz",
+          "sha256": "sha256:dd42455a10b33193c827cf8c76f6b117af8bf2f7d34b36c098a48d0a98521fa1",
+          "kind": "file",
+          "dest": "/inputs/node-libs.tar.gz"
+        }
+      ],
+      "release_scripts": [],
+      "release_python": "",
+      "release_uid": 101,
+      "release_gid": 101,
+      "release_user": "101:101",
+      "release_entrypoint": [],
+      "release_env": {
+        "ASTRO_TELEMETRY_DISABLED": "1"
+      },
+      "release_workdir": "",
+      "node_manager": "npm",
+      "node_dir": "site",
+      "node_build": [
+        "npm",
+        "run",
+        "build"
+      ],
+      "node_outputs": [
+        [
+          "site/dist",
+          "/usr/share/nginx/html"
+        ],
+        [
+          "site/nginx.conf",
+          "/etc/nginx/conf.d/default.conf"
+        ]
+      ],
+      "node_runtime": "static",
+      "node_seeds": [],
+      "node_test": false
     }
   ]
 }
