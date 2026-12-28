@@ -21,7 +21,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: web
-          image: registry.rupan.dev/apps/residue@sha256:86f3073b6171810cc64f399969bb7718ed8265f4ed1c31f31ab62d7718cea057
+          image: registry.rupan.dev/apps/residue@sha256:75b309f75080e817b5ef54ad554cecf39ddc831574c6af772321fa1ad30c6521
           imagePullPolicy: IfNotPresent
           ports:
             - name: http
