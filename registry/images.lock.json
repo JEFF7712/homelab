@@ -136,10 +136,10 @@
       ],
       "destination_repository": "apps/residue",
       "destination_tags": [
-        "0.0.1000006",
-        "retention-deployed-eca05ab74fbe9d73"
+        "0.0.1000017",
+        "retention-deployed-40449773e7a4345a"
       ],
-      "digest": "sha256:eca05ab74fbe9d73bbed742af589ebf9ace3fc65239a4852338fd277f934b9e9",
+      "digest": "sha256:40449773e7a4345a1c3f72248c238353adc3abd6ae65f92e103bd20c5d522906",
       "id": "first-party-apps-residue",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -159,11 +159,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:eca05ab74fbe9d73bbed742af589ebf9ace3fc65239a4852338fd277f934b9e9",
-        "reference": "registry.rupan.dev/apps/residue:0.0.1000006@sha256:eca05ab74fbe9d73bbed742af589ebf9ace3fc65239a4852338fd277f934b9e9",
+        "digest": "sha256:40449773e7a4345a1c3f72248c238353adc3abd6ae65f92e103bd20c5d522906",
+        "reference": "registry.rupan.dev/apps/residue:0.0.1000017@sha256:40449773e7a4345a1c3f72248c238353adc3abd6ae65f92e103bd20c5d522906",
         "registry": "registry.rupan.dev",
         "repository": "apps/residue",
-        "tag": "0.0.1000006"
+        "tag": "0.0.1000017"
       }
     },
     {
@@ -1011,10 +1011,10 @@
       ],
       "destination_repository": "apps/rupan-dev",
       "destination_tags": [
-        "0.0.1000222",
-        "retention-deployed-00de1f7389ef74a5"
+        "0.0.1000226",
+        "retention-deployed-8230d79336654cb1"
       ],
-      "digest": "sha256:00de1f7389ef74a544a174981e460cad02ec46f5ecb0dab850238e7c6dc13abb",
+      "digest": "sha256:8230d79336654cb16b5a32221d8b7ee010b67a6e4309842ad0073031814d05e4",
       "id": "first-party-jeff7712-rupan-dev-157d71f1966e",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -1034,11 +1034,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:00de1f7389ef74a544a174981e460cad02ec46f5ecb0dab850238e7c6dc13abb",
-        "reference": "registry.rupan.dev/apps/rupan-dev:0.0.1000222@sha256:00de1f7389ef74a544a174981e460cad02ec46f5ecb0dab850238e7c6dc13abb",
+        "digest": "sha256:8230d79336654cb16b5a32221d8b7ee010b67a6e4309842ad0073031814d05e4",
+        "reference": "registry.rupan.dev/apps/rupan-dev:0.0.1000226@sha256:8230d79336654cb16b5a32221d8b7ee010b67a6e4309842ad0073031814d05e4",
         "registry": "registry.rupan.dev",
         "repository": "apps/rupan-dev",
-        "tag": "0.0.1000222"
+        "tag": "0.0.1000226"
       }
     },
     {
