@@ -38,7 +38,7 @@ add a guessed enrollment record or run `workspace-provision` against its disks.
 
 The domain keeps UUID `a73b5b41-f1b1-5719-a045-94a0fd2cce92`, 2 vCPUs, 10 GiB RAM,
 the 100 percent whole-domain CPU limit, and the existing bridge, tap, MAC and
-address. Its single fresh 96 GiB disk is
+address. Its single 256 GiB disk is
 `/persist/agent-workspaces/rupan/disks/nixos.qcow2`. SSH remains
 `developer@172.31.10.2` through `homelab-04`. The guest has no shared laptop
 filesystem, and its image carries no provider or infrastructure credentials.
@@ -79,7 +79,7 @@ Installation is a Rupan-only authorized replacement:
 1. Build `.#nixosConfigurations.vm.config.system.build.qcow2` in
    `nixos-config`; validate the compact 8 GiB image and copy `nixos.qcow2` to the
    disk path above, owned by `qemu-libvirtd:agent-workspace-storage` with mode
-   `0660`. Expand only that installed copy with `qemu-img resize` to `96G`
+   `0660`. Expand only that installed copy with `qemu-img resize` to `256G`
    before boot. NixOS grows the root partition and filesystem on first boot.
    Refuse an occupied destination unless its destruction is explicitly authorized.
 2. Record Sam's inactive XML, domain UUID, and QEMU PID, and Akshath's service
@@ -99,6 +99,16 @@ Installation is a Rupan-only authorized replacement:
 
 Running agent processes survive laptop disconnects while the guest stays on.
 They do not survive a VM reboot; conversation files survive and can be resumed.
+
+## Rupan's disk expansion
+
+On homelab-04, `agent-rupan-disk.service` uses libvirt to grow the running
+96 GiB disk to 256 GiB after checking the domain and disk identity. Reverting
+the service leaves the expanded disk intact. In the guest, verify the new
+capacity with `lsblk`, then run `sudo growpart /dev/vda 1` (from cloud-utils)
+if the partition is still smaller and `sudo resize2fs /dev/vda1` to grow
+ext4 online. Verify with `df -h /`. If interrupted, resume from the first
+incomplete step. Never shrink the image to roll back.
 
 ## Disk discard
 

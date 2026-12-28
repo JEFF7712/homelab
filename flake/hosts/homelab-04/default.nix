@@ -171,6 +171,40 @@ in
     enable = true;
     aggregateMemoryMaxMiB = 14336;
   };
+  systemd.services.agent-rupan-disk = {
+    description = "Grow the live agent-rupan system disk to 256 GiB";
+    wantedBy = [ "multi-user.target" ];
+    requires = [ "agent-workspace-domains.service" ];
+    after = [ "agent-workspace-domains.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    path = [
+      config.virtualisation.libvirtd.package
+      pkgs.gawk
+    ];
+    script = ''
+      set -euo pipefail
+      export LC_ALL=C
+      uuid=a73b5b41-f1b1-5719-a045-94a0fd2cce92
+      disk=/persist/agent-workspaces/rupan/disks/nixos.qcow2
+      target=$((256 * 1024**3))
+      test "$(virsh domuuid agent-rupan)" = "$uuid"
+      test "$(virsh domstate "$uuid")" = running
+      test "$(virsh domblklist "$uuid" | awk '$1 == "vda" {print $2}')" = "$disk"
+      capacity() {
+        virsh domblkinfo "$uuid" "$disk" | awk '$1 == "Capacity:" {print $2}'
+      }
+      current=$(capacity)
+      if [ "$current" -ge "$target" ]; then
+        exit 0
+      fi
+      test "$current" -eq $((96 * 1024**3))
+      virsh blockresize "$uuid" "$disk" "$((target / 1024))"
+      test "$(capacity)" -eq "$target"
+    '';
+  };
   homelab.agentWorkspaceBackup.enable = true;
   services.agent-workspace-network = {
     enable = true;
