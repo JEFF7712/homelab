@@ -401,7 +401,7 @@
         }
         {
           type = "public";
-          uri = "residue.rupan.dev";
+          uri = "unfolded.rupan.dev";
         }
         {
           type = "public";
