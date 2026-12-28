@@ -28,6 +28,10 @@
   },
   "units": ["repo.code", "repo.issues", "repo.pulls", "repo.releases"],
   "repositories": {
+    "biotech-media": {
+      "private": true,
+      "default_branch": "main"
+    },
     "canvas-mcp": {
       "private": false,
       "default_branch": "main",

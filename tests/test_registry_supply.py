@@ -1253,6 +1253,16 @@ class AuthConsistencyTest(unittest.TestCase):
         self.assertIn("node", users)
         self.assertIn("publisher-demo", users)
 
+    def test_reserved_forgejo_publisher_writes_only_its_own_repository(self) -> None:
+        repositories = render_access_control(valid_lock(manifest()))["repositories"]
+        granted = [
+            (repository, policy["actions"])
+            for repository, entry in repositories.items()
+            for policy in entry.get("policies", [])
+            if "forgejo-residue" in policy["users"]
+        ]
+        self.assertEqual(granted, [("apps/residue", ["read", "create", "update"])])
+
     def test_htpasswd_user_without_auth_file_is_not_an_error(self) -> None:
         report = check_auth_consistency(
             f"maintenance:{self._hash('pw')}\nnode:{self._hash('pw')}\n",
