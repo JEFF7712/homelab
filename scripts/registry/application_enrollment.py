@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import json
-import os
 import re
 import urllib.error
 import urllib.request
@@ -99,13 +98,15 @@ def private_id(auth: str, app: Application) -> int:
     return live["id"]
 
 
-def lookup(auth: str, app: Application, remote: int) -> int | None:
+def lookup(auth: str, app: Application, remote: int | None = None) -> int | None:
+    # Without a Forgejo ID, trust only the name and visibility Woodpecker holds.
+    # The CI source token reads homelab alone and must not be widened for this.
     repo = request("GET", f"/api/repos/lookup/{app.source}", auth, missing_ok=True)
     if repo is None:
         return None
     if (
         repo.get("full_name") != app.source
-        or str(repo.get("forge_remote_id")) != str(remote)
+        or (remote is not None and str(repo.get("forge_remote_id")) != str(remote))
         or repo.get("private") is not True
         or repo.get("visibility") != "private"
         or type(repo.get("id")) is not int
@@ -152,7 +153,7 @@ def restore(owner: str, path: str, direct: bool) -> None:
         )
 
 
-def activate(auth: str, app: Application, remote: int) -> None:
+def activate(auth: str, app: Application) -> int:
     if app not in declarations():
         raise ProvisionError("Refusing undeclared application")
     path = f"/repos/{app.source}/collaborators/{AGENT}"
@@ -165,8 +166,8 @@ def activate(auth: str, app: Application, remote: int) -> None:
     with oplock.held("forgejo-organization", "application-provision", log=lock_status):
         try:
             owner = forgejo_provision.mint()
-            if private_id(owner, app) != remote:
-                raise ProvisionError(f"{app.source} changed during activation")
+            remote = private_id(owner, app)
+            lookup(auth, app, remote)  # refuse a stale record before any grant
             check_write(owner, path)
             direct = forge(owner, "GET", path, absent=True) is not None
             try:
@@ -189,6 +190,7 @@ def activate(auth: str, app: Application, remote: int) -> None:
     print(
         f"{app.source} activation requested, {AGENT} write access restored and owner token revoked"
     )
+    return remote
 
 
 def enroll(auth: str, apps: list[Application]) -> dict[Application, int]:
@@ -217,17 +219,16 @@ def enroll(auth: str, apps: list[Application]) -> dict[Application, int]:
             elif repo_id is not None and entry.woodpecker_repository_id == repo_id:
                 raise ProvisionError(f"Woodpecker ID conflict for {app.source}")
 
-    pending = {}
+    pending: dict[Application, int | None] = {}
     for app in apps:
-        remote = private_id(os.environ["FORGEJO_SOURCE_READ_TOKEN"], app)
-        repo_id = lookup(auth, app, remote)
+        repo_id = lookup(auth, app)
         validate(app, repo_id)
-        pending[app] = remote, repo_id
+        pending[app] = repo_id
 
     active: dict[Application, int] = {}
-    for app, (remote, repo_id) in pending.items():
+    for app, repo_id in pending.items():
         if repo_id is None:
-            activate(auth, app, remote)
+            remote = activate(auth, app)
             repo_id = lookup(auth, app, remote)
             if repo_id is None:
                 raise ProvisionError(f"{app.source} is still inactive")
