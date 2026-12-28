@@ -1,78 +1,131 @@
 // timeline: 0ce22f211c2dd45c40a2844dd826ed94da9daf2ba24879d0273240a4648a72ff
-// concept: Instruments first with a new texture every section: the guitar riff drawn at its pitch, kick, snare, bass and a smooth voice band; then a hard black beat switch and a blue flood into the night of aurora, tide and orbiting lights.
+// concept: One day and one night on eight strings: every guitar strum rakes across the bars and they bulge and ring; the voice is a sun that rises blue, burns, and sets orange; after the beat switch the keys light windows in a dark city, the voice is a moon, the 808 a tide, and the strings come back in gold.
 title("Nights");
-// Instruments first. Part one: every guitar strum launches a light along the
-// window and dining rails, the kick punches the counter, the snare slaps the
-// bars, hats spark on the windows, the bass glows along the counter and the
-// voice is a narrow band on the bars that follows its pitch. When the drums
-// double the room gets busier; when they drop out only bass, guitar and voice
-// remain. Part two after the beat switch: the synth breathes on the window
-// wall, the heavy bass rolls across the counter and dining, light drums.
-// Background only: gold day turning to sunset, then indigo night; every
-// bar-long stop blinks the room out.
+// One day and one night, played on a guitar and then on a piano.
+//   guitar      the song's signature: the eight bars are eight strings. Every
+//               strum rakes across them, down, then up, and each string bulges
+//               and rings out
+//   voice       the sun, swelling with every word: it rises, it sets, and after
+//               the switch it is a moon. While the strings have the wall it
+//               warms the dining side instead
+//   kick, snare pump the room's colour; the snare cracks along the windows
+//   stops       the room goes out with the band
+//   keys        after the switch: windows lighting up in a dark city
+//   808         a tide from the floor. At the very end the strings return
+// Blue noon, green afternoon, orange sunset, violet dusk; then deep night.
+// Composed in linear light.
 
-const day = gradient("#2a1406", "#c8661e", "#ffb347", "#fff1c9");
-const strums = cyclic("#ffd27a", "#ffffff", "#ffb347", "#ffe8b0");
-const dusk = gradient("#12061f", "#5a1a3a", "#c2412b", "#ff8a3d");
-const night = gradient("#020414", "#0d1b4a", "#1f3f8a", "#4fd1a5");
-const synth = cyclic("#2f6bff", "#4fd1a5", "#7f5cff");
-const amber = hex("#ffb05a");
-const ice = hex("#9cc8ff");
-const green = hex("#5cf2a2");
+const led = (c) => pow(clamp(c), 1 / 2.8);
+const ICE = [0.8, 0.9, 1];
+const SKY = [0, 0.2, 1];
+const GREEN = [0, 1, 0.22];
+const SUN = [1, 0.3, 0.02];
+const ORANGE = [1, 0.12, 0];
+const ROSE = [1, 0, 0.3];
+const VIOLET = [0.35, 0, 1];
+const DEEP = [0.03, 0.03, 1];
+const LAMP = [1, 0.3, 0.02];
+const MOON = [0.16, 0.45, 1];
+const slot = () => round((centre("bars").x - x) / 0.26 + 3.5);
+const far = () => abs(slot() - 3.5);
+const bx = () => (slot() - 3.5) * 0.26;
+const couch = () => on("bars");
+const rails = () => on("windows", "dining");
+const low = () => on("counter");
+const vo = () => env("voice.punch");
+const kA = () => since("boom");
+const cA = () => since("crack");
 
-// Pitch signals span MIDI 24..96; map an instrument's own range onto a fixture.
-const pitchAt = (pitch, lo, hi) => clamp(((env(pitch) * 72 + 24) - lo) / (hi - lo));
-// A melodic line: every note lights a mark at its pitch along the fixture,
-// fading as the next ones arrive, so the riff's shape is drawn in light.
-const line = (pal, pitch, event, lo, hi, width) => {
-  const at = pitchAt(pitch, lo, hi);
-  return pal(at) * bell((u - at) / width) * strength(event) * exp(-4 * since(event));
+const room = (col, level, wall = 0.05) => (rails() + low()) * col * level + couch() * col * level * wall;
+const pump = (base1 = 0.35) => base1 + (1 - base1) * exp(-4 * kA());
+const crackle = (level) => on("windows") * ICE * exp(-13 * cA()) * level;
+// The band stops dead for a beat; so does the room.
+const halt = (b) => step(b, beat) * step(beat, b + 1);
+const playing = () => 1 - clamp(halt(77) + halt(139) + halt(181) + halt(213) + halt(245) + halt(632));
+
+// THE STRINGS.
+const way = () => mod(count("strum"), 2);
+const lag = () => since("strum") - (way() < 1 ? slot() : 7 - slot()) * 0.02;
+const ring = () => (lag() < 0 ? 0 : exp(-3.6 * lag()));
+const strings = (edge, fill1, level = 1) => {
+  // The note sets where on the string it was fretted, the strum how far it swings.
+  const at = mix(0.36, 0.64, env("strum.pos"));
+  const w = (0.5 - abs(at - 0.5)) * (0.55 + 0.45 * strength("strum")) * ring() * (0.8 + 0.2 * cos(lag() * 55));
+  return couch() * step(0.015, w) * (edge * bell((abs(u - at) - w) / 0.045) * (0.35 + 0.65 * ring()) + fill1 * step(abs(u - at), w) * (0.12 + 0.95 * ring() * ring())) * level;
 };
-// Dim background light from the window wall; never brighter than the rig.
-const glow = (pal, level) => pal(0.35 + 0.3 * fbm([rx * 3 + t * 0.03, ry * 2, rz * 3], 3)) * (1 - 0.7 * rz) * level;
-// The setting sun: light from the window wall sinking as height falls.
-const sun_ = (pal, level, height) => pal(clamp(0.3 + 0.5 * fbm([rx * 4, ry * 3, rz * 4 + t * 0.03], 3))) * (1 - 0.7 * rz) * smoothstep(height + 0.25, height - 0.35, ry) * level;
-// The bass tide: a broad crest crossing the room every two bars.
-const tide = (level) => night(0.8) * bell((rx - (fract(bar / 2) * 1.6 - 0.3)) / 0.22) * (0.4 + env("bass")) * level;
-// The stops blink the room out for their beat.
-const blink = () => WHITE * (1 - 0.94 * step(since("stop"), 0.36));
-// Part one's rig, at a given drum intensity.
-// The guitar riff (C4 to C6) drawn note by note along the window wall.
-const guitar = (level) => trail(line(strums, "guitar.pitch", "guitar_note", 40, 86, 0.05), 0, 0.82) * 1.6 * level;
-const drums = (pal, level) => punch(pal(0.85), "kick", 8) * on("counter") * 1.3 * level + punch(pal(0.6), "kick", 8) * on("dining") * 0.6 * level;
-const snare = (col, level) => slap(col, "snare", 12) * on("bars") * level;
-const hats = (level) => sparkle(WHITE, "hat", 0.06, 14) * level;
-// The bass line (C1 to D2) by pitch along the counter, glowing with its loudness.
-const bass = (pal, level) => (line(pal, "bass.pitch", "bass_note", 22, 40, 0.12) + bassline(pal, "bass", "bass_note", 0.25) * 0.3) * on("counter") * level;
-// Frank's last second and a half of melody drawn across the bars, newest
-// on the right, over his range (higher in the day half, lower at night).
-const singer = (col, level, lo = 52, hi = 70) => contour(col, "vocals.pitch", lo, hi) * level;
+const strumRoom = (col, level) => rails() * col * bell((u - (way() < 1 ? 1 : 0) - (way() < 1 ? -1 : 1) * since("strum") * 3) / 0.2) * level;
+// A second way to play them: a light runs up every string as the strum reaches
+// it, bounces at the top, and leaves the string glowing.
+const plucks = (head, tail, level = 1) => {
+  const p = lag() * 2.4;
+  const at = p < 1 ? p : 2 - p;
+  return couch() * step(0, lag()) * (head * bell((u - at) / 0.1) * exp(-1.6 * lag()) + tail * step(u, p) * exp(-4 * lag()) * 0.7) * (0.6 + 0.4 * strength("strum")) * level;
+};
+// Single notes of the fast guitar: a pick climbing one string after another.
+const picked = (a, b, level = 1) => {
+  // Its pitch chooses the string, so the line it plays is drawn across the wall.
+  const n1 = floor(env("lead.pos") * 7.99);
+  const d = abs(slot() - n1);
+  const s1 = since("lead");
+  return couch() * (mix(a, ICE, 0.35 * exp(-26 * s1)) * step(d, 0.4) * exp(-2.5 * s1) + b * bell((d - 1 - 6 * s1) / 0.8) * exp(-5 * s1) * 0.8) * level;
+};
 
-// Rigs for the day and the night.
-const day1 = (level) => guitar(1) * on("windows", "dining") + drums(day, level) + snare(amber, 0.8 * level) + bass(day, 0.9) + singer(amber, 1);
-const night1 = (level) => env("remainder") * synth(fract(bar / 8) + 0.2 * rx) * 0.6 * on("windows", "dining") + (line(night, "bass.pitch", "bass_note", 26, 40, 0.15) * 1.4 + bassline(night, "bass", "bass_note", 0.3) * 0.8) * on("counter", "dining") + drums(night, 0.9 * level) + snare(green, 0.6 * level) + singer(ice, 1, 45, 60);
+// THE SUN.
+const disc = (h, r) => smoothstep(r + 0.035, r - 0.035, length([bx(), u - h, 0]));
+const sun = (h, size, col, level = 1) => couch() * col * disc(h, size * (0.62 + 0.38 * vo())) * (0.3 + 0.7 * vo()) * level;
+const rays = (h, size, col, level = 1) => couch() * col * bell((length([bx(), u - h, 0]) - size - 0.14 - 0.5 * since("strum")) / 0.07) * exp(-3.5 * since("strum")) * level;
 
-// Part one: day. Each section adds its own texture to the instrument rig.
-clip(sec(0), 38, glow(day, 0.18) + guitar(1) * on("windows", "dining") + singer(amber, 0.6), { fade: [6, 0], name: "Guitar alone" });
-clip(38, 142, glow(day, 0.18) + day1(1) + sweep(day, ACROSS, 16, 0.25) * 0.25, { name: "Verses: warm sweep" });
-clip(142, 206, glow(day, 0.2) + day1(1) + ripple(day, "snare", centre("bars"), 4, 0.3) * 0.6, { name: "Chorus: snare ripples" });
-clip(206, 270, glow(day, 0.2) + day1(1) + lighthouse(amber, centre("room"), 16, 0.06) * 0.5, { name: "Hook: turning beam" });
-clip(270, 334, glow(day, 0.22) + day1(0.85) + hats(0.8) * on("windows") + stripes(strums, ACROSS, 10, 1) * (0.6 + 0.4 * exp(-6 * since("hat"))) * 0.25, { name: "Double time: racing stripes" });
-clip(334, 374, glow(dusk, 0.25) + day1(1.3) + burst(day, centre("bars"), 5, 2) * 0.5 + singer(WHITE, 0.4), { name: "Peak: downbeat bursts" });
-clip(334, 374, burst(day, centre("bars"), 5, 2) * exp(-3 * since("bar")), { blend: "add" });
-clip(374, 430, glow(day, 0.2) + day1(1) + hats(0.6) * on("windows") + twinkle(cyclic("#ffffff", "#fff1c9"), 0.08, 0.8) * 0.5, { name: "Bridge: white stars" });
-clip(430, 502, drift(day, 0.08, 1.4, 0.16) + guitar(1.1) * on("windows", "dining") + bass(day, 1.1) + singer(WHITE, 1.1) + trail(line(cyclic("#fff1c9", "#ffd27a"), "piano.pitch", "piano_note", 55, 90, 0.06), 0, 0.85) * on("counter"), { name: "No drums: drift and piano" });
-clip(sec(0), 502, blink(), { blend: "multiply", name: "Stops" });
-// The sun sets while the guitar plays on.
-clip(502, 556, sun_(dusk, mix(0.6, 0.15, cp), mix(1.1, 0.1, cp)) + trail(line(cyclic("#ff8a3d", "#c2412b", "#ffd27a"), "guitar.pitch", "guitar_note", 40, 86, 0.05), 0, 0.82) * 1.6 * on("windows", "dining") + drums(dusk, 0.5), { name: "Sunset" });
-// The switch: black, then the synths flood the room blue from the bars.
-clip(556, 558, BLACK, { blend: "replace", name: "The switch" });
-clip(558, 590, night(0.55) * 0.6 + burst(gradient("#ffffff", "#7fb8ff", "#1f3f8a"), centre("bars"), 6, 0.8) * 1.4 + env("remainder") * synth(fract(bar / 8) + 0.2 * rx) * 0.5 * on("windows", "dining"), { name: "Blue flood" });
-// Part two: night.
-clip(590, 632, glow(night, 0.25) + aurora(night, 0.08, 0.7) * 0.6 * (0.4 + env("remainder")) + night1(0.6) + trail(line(cyclic("#cfe8ff", "#5cf2a2"), "piano.pitch", "piano_note", 60, 84, 0.06), 0, 0.85) * on("dining"), { name: "Night: aurora" });
-clip(632, 638, gather(green, centre("bars"), 3) * 1.4, { blend: "add", name: "Hold" });
-clip(638, 718, glow(night, 0.22) + night1(1) + tide(1) * 0.6 + ripple(night, "kick", centre("counter"), 5, 0.3) * 0.5, { name: "Bass drop: tide" });
-clip(638, 644, burst(night, centre("bars"), 4, 1) * 1.3, { blend: "add" });
-clip(718, 758, glow(night, 0.25) + night1(1) + orbit(cyclic("#5cf2a2", "#7fb8ff"), centre("room"), 4, 8, 0.04) * 0.7, { name: "Chorus: orbiting lights" });
-clip(758, 822, glow(night, 0.2) + night1(0.8) + lighthouse(ice, centre("room"), 12, 0.05) * 0.5, { name: "Chorus: cyan beam" });
-clip(822, END, glow(night, 0.15) + singer(ice, 0.9, 45, 60), { fade: [0, 4], name: "Last word" });
+// While the strings have the wall, the voice warms the dining side.
+const warm = (level) => on("dining") * SUN * vo() * level;
+
+const left = () => cl - cb;
+const sucked = (scene) => {
+  const g = 1 - smoothstep(3, 0.95, left());
+  return left() < 0.8 ? BLACK : scene * (couch() * step(far(), 0.6 + 3.4 * g) * step(abs(u - 0.5), 0.03 + 0.5 * g) + (rails() + low()) * g);
+};
+const flash = (col = ICE, level = 1.1) => couch() * col * level * exp(-5 * ct);
+
+// ---- Day.
+clip(0, 38, led(sucked(room(SKY, mix(0.05, 0.3, cp)) + strings(mix(SKY, ICE, 0.45), SKY, mix(0.6, 0.9, cp)))), { name: "Guitar alone" });
+clip(38, 86, led(playing() * (max(flash(mix(SKY, ICE, 0.25), 0.9), room(SKY, 1.1 * pump()) + strings(mix(SKY, ICE, 0.45), SKY, 1.2) + warm(1.2) + crackle(0.6)))), { name: "The band: blue morning" });
+clip(86, 142, led(playing() * (room(SKY, 0.8 * pump()) + sun(mix(0.1, 0.5, cp), 0.42, SUN, 1.3) + rays(mix(0.1, 0.5, cp), 0.42, SKY, 1.1) + crackle(0.5))), { name: "Sunrise: the voice" });
+clip(142, 150, led(sucked(playing() * (room(SKY, 0.4) + strings(mix(SKY, ICE, 0.45), SKY, 0.6)))), { name: "Hold" });
+clip(150, 206, led(playing() * (max(flash(), room(GREEN, 1.15 * pump()) + strings(mix(GREEN, ICE, 0.35), GREEN, 1.25) + warm(1.2) + crackle(0.7)))), { name: "Chorus: green" });
+clip(206, 270, led(playing() * (room(SKY, 0.95 * pump()) + plucks(mix(GREEN, ICE, 0.25), GREEN, 1.4) + warm(1.3) + crackle(0.5))), { name: "Afternoon: light up the strings" });
+// ---- The sun's going down.
+clip(270, 334, led(sucked(room(mix(ORANGE, ROSE, 0.85 * cp), mix(0.75, 1, cp) * pump(0.45)) + sun(mix(0.6, 0.02, smoothstep(0.1, 1, cp)), mix(0.48, 0.66, cp), mix(SUN, ORANGE, 0.8 * cp), 1.4) + strings(ROSE, ROSE, 1.1) * (1 - disc(mix(0.6, 0.02, smoothstep(0.1, 1, cp)), mix(0.52, 0.7, cp))) + crackle(0.5))), { name: "The sun's going down" });
+clip(334, 374, led(max(flash(mix(SUN, ICE, 0.2), 1.1), room(ROSE, 1.2 * pump()) + strings(SUN, ORANGE, 1.5) + warm(1.2) + crackle(0.7))), { name: "Chorus: the last light" });
+clip(374, 430, led(room(DEEP, 0.95 * pump()) + strings(mix(SKY, ICE, 0.2), SKY, 1) * (1 - disc(0.5, 0.52)) + sun(0.5, 0.48, ROSE, 1.3) + crackle(0.4)), { name: "Dusk" });
+const swell = () => env("low.level");
+clip(430, 470, led(sucked(room(DEEP, 0.12 + 0.55 * swell()) + couch() * DEEP * step(u, 0.1 + 0.5 * swell()) * 0.5 + couch() * ROSE * bell((u - 0.5 - 0.35 * vo() * sin(TAU * (slot() / 6 - cb / 8))) / 0.08) * vo() * 1.3 + strumRoom(ROSE, 0.8))), { name: "All my night" });
+// ---- The guitar runs away.
+clip(470, 502, led(sucked(room(DEEP, 0.7 * pump()) + picked(mix(SKY, ICE, 0.12), VIOLET, 1.1) + warm(1) + crackle(0.6))), { name: "The guitar runs" });
+// The peak of the day: every note strikes from both ends of the wall, every
+// kick fills it, and the whole room burns.
+const blaze1 = (level) => {
+  const n1 = floor(env("lead.pos") * 3.99);
+  const s1 = since("lead");
+  return couch() * (mix([1, 0.2, 0], ICE, 0.3 * exp(-26 * s1)) * step(abs(far() - 0.5 - n1), 0.4) * exp(-3.5 * s1) + ROSE * exp(-4.5 * kA()) * 0.9) * level;
+};
+clip(502, 550, led(max(flash(), room(mod(floor(cb / 8), 2) < 1 ? ROSE : VIOLET, 1.4 * pump(0.3)) + blaze1(mix(0.85, 1.05, cp)) + rails() * SUN * exp(-9 * since("lead")) * 0.4 + crackle(0.8))), { name: "Every string at once" });
+clip(550, 558, led(sucked(room(ORANGE, 0.4 * (1 - cp)) + picked(SUN, ROSE, 1 - 0.6 * cp))), { name: "Out" });
+
+// ==== NIGHT.
+// The city: eight buildings, six floors. Each key lights a few windows, which
+// go out slowly.
+const floorN = () => floor(u * 6);
+const pane = () => smoothstep(0.12, 0.2, fract(u * 6)) * smoothstep(0.88, 0.8, fract(u * 6));
+const litBy = (k) => step(0.86, hash(slot(), floorN(), count("keys") - k)) * (k < 1 ? 0.25 + 1.1 * exp(-2.5 * since("keys")) : 0.42 / (k + 0.4) * exp(-0.5 * since("keys")));
+const city = (level) => couch() * pane() * LAMP * min(1.1, sum(4, (k) => litBy(k))) * level;
+const moon = (level) => couch() * MOON * disc(0.58, 0.46 * (0.6 + 0.4 * vo())) * (0.15 + 0.85 * vo()) * level;
+const deep1 = (level) => room(DEEP, level * (0.55 + 0.45 * exp(-3 * kA())), 0.08);
+// The 808: water up the wall and through the room, then back.
+const wave1 = (reach) => reach * swell() * (0.8 + 0.12 * sin(TAU * (slot() / 6 - cb / 6)));
+const tide = (reach, col, level = 1) => couch() * (col * step(u, wave1(reach)) * 0.7 + mix(col, ICE, 0.3) * bell((u - wave1(reach)) / 0.05) * smoothstep(0.05, 0.2, swell())) * level;
+clip(558, 590, led(deep1(0.4) + city(1)), { fade: [2, 0], name: "The switch: lights in the city" });
+clip(590, 630, led(deep1(0.45) + city(0.7) + moon(1)), { name: "The moon speaks" });
+clip(630, 638, led(sucked(playing() * (deep1(0.3) + city(0.8)))), { name: "Hold your breath" });
+clip(638, 718, led(max(flash(), room(DEEP, 0.15 + 1.1 * swell(), 0) + tide(0.75, DEEP, 1.2) + city(0.9) * step(wave1(0.75) + 0.04, u) + low() * MOON * exp(-6 * kA()) + crackle(0.5))), { name: "The tide" });
+clip(718, 758, led(room(VIOLET, 0.12 + 1.1 * swell(), 0.12) + couch() * MOON * disc(0.5, 0.75 * (0.45 + 0.55 * vo())) * (0.12 + 0.95 * vo()) + on("windows") * LAMP * 1.4 * step(0.6, hash(floor(u * 7), count("keys"))) * exp(-1.6 * since("keys")) + low() * MOON * exp(-6 * kA()) + crackle(0.5)), { name: "Full moon" });
+clip(758, 822, led(max(flash(LAMP, 0.9), room(mix(VIOLET, DEEP, step(0.5, mod(floor(cb / 8), 2))), 0.2 + 1.15 * swell(), 0.1) + tide(0.3, DEEP, 1) + strings(LAMP, LAMP, 1.15) * step(wave1(0.3) + 0.04, u) + on("dining") * LAMP * vo() * 1.3 + low() * MOON * exp(-6 * kA()) + crackle(0.6))), { name: "The strings come back at night" });
+clip(822, END, led(deep1(0.25 * (1 - cp)) + city(1 - cp)), { fade: [0, 3], name: "Every night" });
