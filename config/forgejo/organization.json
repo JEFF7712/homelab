@@ -30,7 +30,8 @@
   "repositories": {
     "biotech-media": {
       "private": true,
-      "default_branch": "main"
+      "default_branch": "main",
+      "github_mirror": "JEFF7712/biotech-media"
     },
     "canvas-mcp": {
       "private": false,

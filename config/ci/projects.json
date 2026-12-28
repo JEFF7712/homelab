@@ -111,6 +111,23 @@
       "github_mirror": true
     },
     {
+      "name": "biotech-media",
+      "github_repo": "JEFF7712/biotech-media",
+      "forgejo_repo": "JEFF7712/biotech-media",
+      "visibility": "private",
+      "state": "already-primary",
+      "is_fork": false,
+      "is_archived": false,
+      "default_branch": "main",
+      "local_path": null,
+      "ci": {
+        "kind": "none",
+        "tier": "none"
+      },
+      "woodpecker_repository_id": 37,
+      "github_mirror": true
+    },
+    {
       "name": "bookshelf",
       "github_repo": "JEFF7712/bookshelf",
       "forgejo_repo": "JEFF7712/bookshelf",
