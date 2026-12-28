@@ -136,10 +136,10 @@
       ],
       "destination_repository": "apps/residue",
       "destination_tags": [
-        "0.0.1000026",
-        "retention-deployed-97556efcfad63dc8"
+        "0.0.1000038",
+        "retention-deployed-34e5394ba1703b69"
       ],
-      "digest": "sha256:97556efcfad63dc82c30d59abd1a26216914a164ae8605c2fb98039a64877971",
+      "digest": "sha256:34e5394ba1703b691510b20dbb3a9e7052ab8ea68f6340086cc33d523eeadb50",
       "id": "first-party-apps-residue",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -159,11 +159,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:97556efcfad63dc82c30d59abd1a26216914a164ae8605c2fb98039a64877971",
-        "reference": "registry.rupan.dev/apps/residue:0.0.1000026@sha256:97556efcfad63dc82c30d59abd1a26216914a164ae8605c2fb98039a64877971",
+        "digest": "sha256:34e5394ba1703b691510b20dbb3a9e7052ab8ea68f6340086cc33d523eeadb50",
+        "reference": "registry.rupan.dev/apps/residue:0.0.1000038@sha256:34e5394ba1703b691510b20dbb3a9e7052ab8ea68f6340086cc33d523eeadb50",
         "registry": "registry.rupan.dev",
         "repository": "apps/residue",
-        "tag": "0.0.1000026"
+        "tag": "0.0.1000038"
       }
     },
     {
