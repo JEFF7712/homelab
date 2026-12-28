@@ -111,7 +111,7 @@ Cloudflare Access public bypass configured.
 66. `auth.rupan.dev -> http://authentik.identity:80` (Authentik identity provider)
 67. `atuin.rupan.dev -> http://atuin.atuin:80` (Atuin shell-history sync, added 2026-12-24; Access app `Bypass - Atuin` because the CLI cannot complete an Access login; registration closed, country-restricted. See [atuin](atuin.md))
 68. `scrutiny.rupan.dev -> http://scrutiny.cloudflare:8080` (Scrutiny drive health on homelab-01, added 2026-12-24; owner-only wildcard Access. See [scrutiny](scrutiny.md))
-69. `residue.rupan.dev -> http://residue-svc.residue:80`
+69. `unfolded.rupan.dev -> http://residue-svc.residue:80`
 70. `http_status:404`
 
 
@@ -326,7 +326,7 @@ were preserved; this cleanup did not change who can reach a hostname.
 | `Bypass - Arcade controller` | `arcade.rupan.dev` |
 | `Bypass - Music Assistant` | `ma.rupan.dev` |
 | `Bypass - Flux webhook` | `flux-wh-33b0c8004348.rupan.dev` |
-| `Bypass - Websites and automation` | `demo.rupan.dev`, `ntfy.rupan.dev`, `nix-agent.rupan.dev`, `photo.rupan.dev`, `majorfinder.rupan.dev`, `residue.rupan.dev`, `www.rupan.dev`, `rupan.dev` |
+| `Bypass - Websites and automation` | `demo.rupan.dev`, `ntfy.rupan.dev`, `nix-agent.rupan.dev`, `photo.rupan.dev`, `majorfinder.rupan.dev`, `unfolded.rupan.dev`, `www.rupan.dev`, `rupan.dev` |
 | `Bypass - Home Assistant` | `ha.rupan.dev` |
 | `Bypass - Notes and project sites` | `rupanism.rupan.dev`, `ism.rupan.dev`, `notes.rupan.dev`, `pulse.rupan.dev`, `spatia.rupan.dev` |
 | `Bypass - Photos, files and dashboards` | `books.rupan.dev`, `grafana.rupan.dev`, `photos.rupan.dev`, `media.rupan.dev`, `jellyfin.rupan.dev`, `audiobooks.rupan.dev` |
