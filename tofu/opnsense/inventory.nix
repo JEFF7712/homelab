@@ -132,6 +132,13 @@
         mac = "74:56:3c:71:b0:04";
         network = "clients";
       };
+      sams_pc_wifi = {
+        description = "Sam's gaming PC (pop-os) Wi-Fi";
+        hostname = "pop-os";
+        address = "10.0.20.210";
+        mac = "64:49:7d:1a:bb:48";
+        network = "clients";
+      };
     };
     aliases = {
       spotify_matrix_senders = {
@@ -268,6 +275,15 @@
         description = "Rupan's laptop admin device on clients VLAN";
         enabled = true;
         devices = [ "laptop_nixos" ];
+      };
+      sams_pc_addresses = {
+        type = "host";
+        description = "Sam's gaming PC, a planned GPU pool node";
+        enabled = true;
+        devices = [
+          "sams_pc"
+          "sams_pc_wifi"
+        ];
       };
       moonlight_clients = {
         type = "host";
@@ -976,6 +992,30 @@
           destination = {
             net = config.homelab.networks.clients.cidr;
             port = "sunshine_ports";
+          };
+        };
+      };
+      infrastructure-allow-sams-pc-ssh = {
+        description = "Allow the agent VM (masqueraded by homelab-04) to SSH to Sam's PC";
+        enabled = true;
+        sequence = 326;
+        interface = {
+          interface = [ "opt3" ];
+        };
+        filter = {
+          action = "pass";
+          direction = "in";
+          ip_protocol = "inet";
+          protocol = "TCP";
+          quick = true;
+          log = false;
+          source = {
+            net = "${fleetInventory.hosts.homelab-04.address}/32";
+            port = "";
+          };
+          destination = {
+            net = "sams_pc_addresses";
+            port = "22";
           };
         };
       };
