@@ -188,6 +188,15 @@ class NasStorageTest(unittest.TestCase):
             )
             self.assertNotIn("10.0.30.0/24", clients)
         self.assertNotIn("/tank/backups", exports)
+        # Sam administers these two addresses: no other data, and no root.
+        guest = {"10.0.20.135", "10.0.20.210"}
+        self.assertEqual(
+            {path for path, clients in exports.items() if guest & set(clients)},
+            {"/tank/gpu-pool"},
+        )
+        self.assertEqual(set(exports["/tank/gpu-pool"]), nodes | guest)
+        for options in exports["/tank/gpu-pool"].values():
+            self.assertIn("root_squash", options)
         management = exports["/tank/media"]["10.0.10.0/24"]
         self.assertIn("ro", management)
         self.assertIn("root_squash", management)

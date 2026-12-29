@@ -1049,6 +1049,30 @@
           };
         };
       };
+      clients-allow-sams-pc-gpu-pool-nfs = {
+        description = "Allow Sam's PC to mount the GPU pool share";
+        enabled = true;
+        sequence = 203;
+        interface = {
+          interface = [ "opt1" ];
+        };
+        filter = {
+          action = "pass";
+          direction = "in";
+          ip_protocol = "inet";
+          protocol = "TCP";
+          quick = true;
+          log = false;
+          source = {
+            net = "sams_pc_addresses";
+            port = "";
+          };
+          destination = {
+            net = "${fleetInventory.hosts.nas-01.address}/32";
+            port = "2049";
+          };
+        };
+      };
       infrastructure-allow-sams-pc-vxlan = {
         description = "Allow pod traffic from the cluster to Sam's PC";
         enabled = true;
