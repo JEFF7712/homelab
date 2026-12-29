@@ -15,10 +15,12 @@ Your Jobs:
 
 Your GPU (Linux with Docker, the NVIDIA driver and its container toolkit):
   gpu-pool lend [options]               share it (see lend --help)
-  gpu-pool pause                        stop pool Jobs now, take no new ones
+  gpu-pool pause [--minutes N]          stop now, optionally resume later
+  gpu-pool drain                        finish current work, take no new Jobs
   gpu-pool resume
   gpu-pool machine                      what your machine is doing
-  gpu-pool unlend                       remove everything lend installed
+  gpu-pool upgrade                      upgrade a drained helper, keep its settings
+  gpu-pool unlend [--name NAME]         uninstall or retry remote removal
 
 One file, Python 3.9 or later, no dependencies.
 """
@@ -47,7 +49,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import urlencode
 
-VERSION = "1"
+VERSION = "2"
 DEFAULT_URL = "https://gpu.rupan.dev"
 CHUNK = 16 * 1024**2
 GIB = 1024**3
@@ -466,6 +468,41 @@ def pod_upload() -> int:
             return 0
 
 
+def boot_seconds() -> float:
+    # Include suspend time on Linux so an old lease cannot revive on wake.
+    if hasattr(time, "CLOCK_BOOTTIME"):
+        return time.clock_gettime(time.CLOCK_BOOTTIME)
+    return time.monotonic()
+
+
+def pod_lease() -> None:
+    """Serve a permission signal to kubelet without sharing the job token."""
+    from http.server import BaseHTTPRequestHandler, HTTPServer
+
+    api, _, _ = job_from_environment()
+    expires = 0.0
+
+    class Probe(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response_only(200 if boot_seconds() < expires else 503)
+            self.end_headers()
+
+    def renew() -> None:
+        nonlocal expires
+        while True:
+            sent = boot_seconds()
+            try:
+                lease = api.call("POST", "lease", timeout=5)
+                expires = sent + min(90, lease["seconds"])
+            except (Failure, ValueError, KeyError):
+                pass
+            time.sleep(2 if expires - sent < 10 else 8)
+
+    with HTTPServer(("0.0.0.0", 17881), Probe) as server:
+        threading.Thread(target=renew, daemon=True).start()
+        server.serve_forever()
+
+
 # --- lending: the service on a friend's PC. Everything a Job may do is decided
 # here, not by the hub: which registries, how much memory, which networks.
 
@@ -662,6 +699,9 @@ class Attempt(threading.Thread):
         self.id = str(spec["id"])
         self.number = int(spec["attempt"])
         self.stopping = threading.Event()
+        self.lease_until = 0.0
+        self.running_until = 0.0
+        self.completed = threading.Event()
         self.why = ""
         self.files = Api(helper.api.url, str(spec["token"]))
         self.work = STATE / "work" / self.id
@@ -683,7 +723,27 @@ class Attempt(threading.Thread):
             **extra,
         )
 
+    def watchdog(self) -> None:
+        # This loop is independent of long HTTP requests and disk scans.
+        while not self.completed.wait(1):
+            if boot_seconds() >= self.lease_until:
+                self.stop("lost contact with the hub")
+            expired = self.running_until and boot_seconds() >= self.running_until
+            if self.stopping.is_set() or expired:
+                try:
+                    docker(
+                        "stop",
+                        "-t",
+                        str(GRACE_SECONDS),
+                        self.container,
+                        timeout=45,
+                        check=False,
+                    )
+                except (OSError, subprocess.SubprocessError) as error:
+                    print(f"stopping {self.id}: {error}", file=sys.stderr, flush=True)
+
     def run(self) -> None:
+        threading.Thread(target=self.watchdog, daemon=True).start()
         result: dict[str, Any] = {"interrupted": True}
         try:
             result = self.work_through()
@@ -692,6 +752,7 @@ class Attempt(threading.Thread):
         except Exception as error:  # noqa: BLE001 - the hub must hear about it
             result = {"start_failed": True, "reason": repr(error)}
         finally:
+            self.completed.set()
             with contextlib.suppress(Exception):
                 docker("rm", "-f", "-v", self.container, check=False)
             shutil.rmtree(self.work, ignore_errors=True)
@@ -715,11 +776,17 @@ class Attempt(threading.Thread):
         self.pull(spec["image"])
         if self.stopping.is_set():
             return {"interrupted": True, "reason": self.why}
+        if boot_seconds() >= self.lease_until:
+            return {"interrupted": True, "reason": "lease expired before launch"}
         docker(*command)
+        self.running_until = boot_seconds() + float(spec["max_hours"]) * 3600
         self.tell("running", {})
         logs = threading.Thread(target=self.send_log, daemon=True)
         logs.start()
-        problem = self.watch(time.monotonic() + float(spec["max_hours"]) * 3600)
+        problem = self.watch(self.running_until)
+        if not problem and boot_seconds() >= self.running_until:
+            problem = "ran longer than its max hours"
+        self.completed.set()
         code = int(docker("inspect", "-f", "{{.State.ExitCode}}", self.container))
         oom = docker("inspect", "-f", "{{.State.OOMKilled}}", self.container)
         logs.join(30)
@@ -768,7 +835,7 @@ class Attempt(threading.Thread):
                 break
             now = time.monotonic()
             problem = ""
-            if now > deadline:
+            if boot_seconds() >= deadline:
                 problem = "ran longer than its max hours"
             elif now - measured > 30:
                 measured = now
@@ -829,6 +896,23 @@ class Attempt(threading.Thread):
             return offset or 0
 
 
+def lending_hours(value: str) -> tuple[int, int]:
+    if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d-(?:[01]\d|2[0-3]):[0-5]\d", value):
+        raise argparse.ArgumentTypeError("use HH:MM-HH:MM in local time")
+    start, end = (int(part[:2]) * 60 + int(part[3:]) for part in value.split("-"))
+    if start == end:
+        raise argparse.ArgumentTypeError("the start and end must differ")
+    return start, end
+
+
+def available(hours: tuple[int, int] | None, now: time.struct_time) -> bool:
+    if not hours:
+        return True
+    start, end = hours
+    minute = now.tm_hour * 60 + now.tm_min
+    return start <= minute < end if start < end else minute >= start or minute < end
+
+
 class Helper:
     def __init__(self) -> None:
         self.config = json.loads(HELPER_CONFIG.read_text())
@@ -871,15 +955,24 @@ class Helper:
             game = game_running()
             if game:
                 last_game = now
-            if (STATE / "paused").exists():
+            paused = STATE / "paused"
+            try:
+                until = float(paused.read_text() or "inf")
+            except FileNotFoundError:
+                until = 0
+            except ValueError:
+                until = float("inf")
+            if until > time.time():
                 reason = "paused by its owner"
+            elif not available(self.config.get("hours"), time.localtime()):
+                reason = "outside lending hours"
             elif game:
                 reason = "its owner is gaming"
             elif now - last_game < RESUME_AFTER_SECONDS:
                 reason = "its owner just stopped gaming"
             else:
                 reason = ""
-            self.paused = reason
+            self.paused = reason or ("draining" if (STATE / "drain").exists() else "")
             with self.lock:
                 attempt = self.attempt
             if reason and attempt:
@@ -887,7 +980,7 @@ class Helper:
             line = reason or (
                 f"running {attempt.id} for {attempt.spec['owner']} ({attempt.spec['image']})"
                 if attempt
-                else "ready for Jobs"
+                else self.paused or "ready for Jobs"
             )
             (STATE / "current").write_text(line + "\n")
             self.ending.wait(3)
@@ -925,6 +1018,7 @@ class Helper:
                 if attempt
                 else [],
             }
+            sent = boot_seconds()
             try:
                 orders = self.api.call(
                     "POST", "machine/poll", body, query={"wait": 10}, timeout=40
@@ -932,19 +1026,29 @@ class Helper:
                 delay = 1.0
             except HubError as error:
                 print(f"hub: {error}", flush=True)
+                if attempt and error.status in (401, 403, 410, 426):
+                    attempt.stop("machine authorization ended")
                 self.ending.wait(delay)
                 delay = min(60.0, delay * 2)
                 continue
-            self.obey(orders)
+            deadline = sent + min(90, orders.get("lease_seconds", 0))
+            if attempt and boot_seconds() < attempt.lease_until:
+                attempt.lease_until = deadline
+            self.obey(orders, deadline)
 
-    def obey(self, orders: dict[str, Any]) -> None:
+    def obey(self, orders: dict[str, Any], deadline: float) -> None:
         with self.lock:
             attempt = self.attempt
         for order in orders.get("stop", []):
             if attempt and order["id"] == attempt.id:
                 attempt.stop(str(order.get("reason", "")))
         for spec in orders.get("start", []):
-            if attempt or self.paused or self.ending.is_set():
+            if (
+                attempt
+                or self.paused
+                or self.ending.is_set()
+                or boot_seconds() >= deadline
+            ):
                 break
             if not re.fullmatch(r"[a-z]{8}", str(spec.get("id"))):
                 continue
@@ -955,6 +1059,7 @@ class Helper:
             ):
                 continue
             attempt = Attempt(self, spec)
+            attempt.lease_until = deadline
             with self.lock:
                 self.attempt = attempt
             print(f"{attempt.id}: for {spec['owner']}: {spec['image']}", flush=True)
@@ -995,7 +1100,7 @@ def sudo_self(action: str, data: str | None = None) -> None:
         raise Failure("that did not work; see above")
 
 
-def find_gpu() -> tuple[str, str, int]:
+def find_gpu(index: int = 0) -> tuple[str, str, int]:
     try:
         line = subprocess.run(
             [
@@ -1006,7 +1111,7 @@ def find_gpu() -> tuple[str, str, int]:
             capture_output=True,
             text=True,
             check=True,
-        ).stdout.splitlines()[0]
+        ).stdout.splitlines()[index]
     except (OSError, subprocess.CalledProcessError, IndexError):
         raise Failure("nvidia-smi does not work; install or fix the driver") from None
     uuid, name, memory = (part.strip() for part in line.split(","))
@@ -1038,8 +1143,23 @@ def lend(api: Api, argv: list[str]) -> None:
     parser.add_argument(
         "--accept", metavar="NAMES", help="only these people, separated by commas"
     )
+    parser.add_argument(
+        "--hours",
+        type=lending_hours,
+        metavar="HH:MM-HH:MM",
+        help="local lending hours, including overnight",
+    )
+    parser.add_argument("--gpu", type=int, default=0, help="GPU index from nvidia-smi")
     args = parser.parse_args(argv)
-    uuid, gpu, gib = find_gpu()
+    if (
+        args.gpu < 0
+        or not 0.25 <= args.memory <= total
+        or not 0.25 <= args.cpus <= cores
+    ):
+        parser.error(
+            "choose an available GPU and positive resources within this PC's limits"
+        )
+    uuid, gpu, gib = find_gpu(args.gpu)
     owner = api.call("GET", "status")["me"]["name"]
     accepts = None
     if args.accept is not None:
@@ -1047,20 +1167,31 @@ def lend(api: Api, argv: list[str]) -> None:
     print(f"{gpu}, {gib} GB, as {args.name}: up to {args.memory:g} GB of RAM and")
     print(f"{args.cpus:g} CPUs, for {', '.join(accepts) if accepts else 'everyone'}")
     sudo_self("_check")
-    machine = api.call(
-        "POST", "machines", {"name": args.name, "gpu": gpu, "gpu_gib": gib}
-    )
     config = {
         "url": api.url,
-        "key": machine["key"],
         "name": args.name,
         "owner": owner,
         "gpu_uuid": uuid,
+        "hours": args.hours,
         "memory_gib": args.memory,
         "cpus": args.cpus,
         "accepts": accepts,
     }
-    sudo_self("_install", json.dumps(config))
+    if STATE.exists():
+        sudo_self("_upgrade", json.dumps(config))
+        return
+    machine = api.call(
+        "POST", "machines", {"name": args.name, "gpu": gpu, "gpu_gib": gib}
+    )
+    config["key"] = machine["key"]
+    try:
+        sudo_self("_install", json.dumps(config))
+    except Failure:
+        print(
+            f"registration exists; retry gpu-pool unlend --name {args.name}",
+            file=sys.stderr,
+        )
+        raise
     print("Lending. `gpu-pool pause` whenever you want the GPU to yourself; Steam")
     print("games pause it by themselves. `gpu-pool machine` shows what runs.")
 
@@ -1083,26 +1214,66 @@ def check_host() -> None:
     confine_network()
 
 
-def install() -> None:
+def replace_file(path: Path, data: bytes, mode: int) -> None:
+    with tempfile.NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+        try:
+            temp.write(data)
+            temp.flush()
+            os.fchmod(temp.fileno(), mode)
+            os.fsync(temp.fileno())
+            os.replace(temp.name, path)
+        finally:
+            Path(temp.name).unlink(missing_ok=True)
+
+
+def install(upgrade: bool = False) -> None:
     config = json.load(sys.stdin)
+    if upgrade:
+        if not HELPER_CONFIG.exists():
+            raise Failure("no helper is installed")
+        if (
+            not (STATE / "drain").exists()
+            or not (STATE / "current").exists()
+            or (STATE / "current").read_text().strip() != "draining"
+        ):
+            raise Failure(
+                "run gpu-pool drain and wait until gpu-pool machine reports draining"
+            )
+        old = json.loads(HELPER_CONFIG.read_text())
+        if config and any(
+            old[key] != config[key] for key in ("name", "url", "owner", "gpu_uuid")
+        ):
+            raise Failure("unlend before changing the hub, machine, owner or GPU")
+        config = {**old, **config}
     source = Path(__file__).resolve()
-    if source != INSTALLED:
-        shutil.copyfile(source, INSTALLED)
-    INSTALLED.chmod(0o755)
     HELPER_CONFIG.parent.mkdir(mode=0o700, exist_ok=True)
-    with os.fdopen(
-        os.open(HELPER_CONFIG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w"
-    ) as file:
-        json.dump(config, file)
     STATE.mkdir(mode=0o755, exist_ok=True)
-    UNIT.write_text(UNIT_TEXT)
-    subprocess.run(["systemctl", "daemon-reload"], check=True)
-    subprocess.run(["systemctl", "enable", "-q", UNIT.name], check=True)
-    subprocess.run(["systemctl", "restart", UNIT.name], check=True)
+    files = {
+        INSTALLED: (source.read_bytes(), 0o755),
+        HELPER_CONFIG: (json.dumps(config).encode(), 0o600),
+        UNIT: (UNIT_TEXT.encode(), 0o644),
+    }
+    previous = {path: path.read_bytes() for path in files if path.exists()}
+    try:
+        for path, (data, mode) in files.items():
+            replace_file(path, data, mode)
+        subprocess.run(["systemctl", "daemon-reload"], check=True)
+        subprocess.run(["systemctl", "enable", "-q", UNIT.name], check=True)
+        subprocess.run(["systemctl", "restart", UNIT.name], check=True)
+        subprocess.run(["systemctl", "is-active", "-q", UNIT.name], check=True)
+    except (OSError, subprocess.CalledProcessError):
+        if upgrade:
+            for path, data in previous.items():
+                replace_file(path, data, files[path][1])
+            subprocess.run(["systemctl", "daemon-reload"], check=False)
+            subprocess.run(["systemctl", "restart", UNIT.name], check=False)
+        raise
+    if upgrade:
+        print("upgraded; use gpu-pool resume to accept Jobs")
 
 
 def uninstall() -> None:
-    subprocess.run(["systemctl", "disable", "--now", UNIT.name], check=False)
+    subprocess.run(["systemctl", "disable", "--now", UNIT.name], check=True)
     with contextlib.suppress(FileNotFoundError, ValueError):
         for image in json.loads((STATE / "images.json").read_text()):
             docker("image", "rm", image, check=False)
@@ -1130,16 +1301,22 @@ def machine_name() -> str:
     return json.loads(result.stdout)["name"]
 
 
-def pause(on: bool) -> None:
+def pause(on: bool, minutes: int | None = None, drain: bool = False) -> None:
     if not STATE.exists():
         raise Failure("this machine is not lending")
     if os.geteuid():
-        return sudo_self("_pause" if on else "_resume")
-    if on:
-        (STATE / "paused").touch()
+        return sudo_self("_pause" if on else "_resume", json.dumps([minutes, drain]))
+    if drain:
+        (STATE / "drain").touch()
+        print("draining; use resume to accept Jobs again")
+    elif on:
+        (STATE / "paused").write_text(
+            str(time.time() + minutes * 60) if minutes else ""
+        )
         print("paused; a running Job gets 30 seconds to save")
     else:
         (STATE / "paused").unlink(missing_ok=True)
+        (STATE / "drain").unlink(missing_ok=True)
         print("resuming; a running game still keeps Jobs away")
     return None
 
@@ -1148,12 +1325,14 @@ def pause(on: bool) -> None:
 
 HIDDEN = {
     "_fetch": pod_fetch,
+    "_lease": pod_lease,
     "_upload": pod_upload,
     "_helper": lambda: Helper().serve(),
     "_check": check_host,
     "_install": install,
+    "_upgrade": lambda: install(upgrade=True),
     "_uninstall": uninstall,
-    "_pause": lambda: pause(True),
+    "_pause": lambda: pause(True, *json.load(sys.stdin)),
     "_resume": lambda: pause(False),
 }
 
@@ -1168,7 +1347,12 @@ def main(argv: list[str]) -> int:
     )
     commands = parser.add_subparsers(dest="action", required=True, metavar="COMMAND")
     commands.add_parser("login").add_argument("--url", default=DEFAULT_URL)
-    for action in ("status", "pause", "resume", "machine", "unlend", "run", "lend"):
+    commands.add_parser("upgrade")
+    commands.add_parser("pause").add_argument("--minutes", type=int)
+    commands.add_parser("unlend").add_argument(
+        "--name", help="retry remote removal after uninstall"
+    )
+    for action in ("status", "drain", "resume", "machine", "run", "lend"):
         commands.add_parser(action)
     for action in ("wait", "logs", "cancel"):
         commands.add_parser(action).add_argument("job")
@@ -1190,8 +1374,15 @@ def main(argv: list[str]) -> int:
     if args.action == "login":
         login(args.url)
         return 0
-    if args.action in ("pause", "resume"):
-        pause(args.action == "pause")
+    if args.action in ("pause", "resume", "drain"):
+        minutes = getattr(args, "minutes", None)
+        if minutes is not None and not 1 <= minutes <= 525600:
+            parser.error("choose 1 to 525600 minutes")
+        pause(args.action != "resume", minutes, args.action == "drain")
+        return 0
+    if args.action == "upgrade":
+        sudo_self("_check")
+        sudo_self("_upgrade", "{}")
         return 0
     if args.action == "machine":
         if not STATE.exists():
@@ -1228,11 +1419,20 @@ def main(argv: list[str]) -> int:
         remote = safe_path(args.remote).as_posix()
         api.call("DELETE", "files", query={"path": remote})
     elif args.action == "unlend":
-        name = machine_name()
-        sudo_self("_uninstall")
-        with contextlib.suppress(HubError):
+        name = args.name or machine_name()
+        if not re.fullmatch("[a-z][a-z0-9-]{1,23}", name):
+            raise Failure("invalid machine name")
+        if not args.name:
+            sudo_self("_uninstall")
+            print("local helper uninstalled")
+        try:
             api.call("DELETE", f"machines/{name}")
-        print("removed")
+        except HubError as error:
+            if error.status != 404:
+                raise Failure(
+                    f"remote removal failed: {error}; retry gpu-pool unlend --name {name}"
+                ) from error
+        print(f"{name} removed from the hub")
     return 0
 
 

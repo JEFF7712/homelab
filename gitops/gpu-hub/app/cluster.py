@@ -8,6 +8,8 @@ LLM server, can evict one, and the hub then queues the Job again.
 
 from __future__ import annotations
 
+import datetime
+import http.client
 import json
 import os
 import ssl
@@ -31,6 +33,8 @@ CLASSES = ("gpu-low", "gpu-normal", "gpu-high")
 # The value of each class (gitops/platform/gpu-priorities.yaml).
 CLASS_VALUES = (-100, -50, -10)
 POLL_SECONDS = 5
+LEASE_PORT = 17881
+RUN_TIMEOUT = "ran longer than its max hours"
 START_SECONDS = 15 * 60
 UNSCHEDULABLE_SECONDS = 90
 GIB = 1024**3
@@ -136,6 +140,14 @@ def pod_manifest(row: Any, spec: dict[str, Any]) -> dict[str, Any]:
         "name": "job",
         "image": spec["image"],
         "workingDir": "/work",
+        # Probe the trusted sidecar. Kubelet terminates the main container
+        # locally on loss of permission, even when the API is unreachable.
+        "livenessProbe": {
+            "httpGet": {"path": "/lease", "port": LEASE_PORT},
+            "periodSeconds": 3,
+            "failureThreshold": 2,
+            "terminationGracePeriodSeconds": 30,
+        },
         # A literal $(NAME) in someone's command must stay as it is.
         "env": [
             {"name": name, "value": value.replace("$(", "$$(")}
@@ -170,7 +182,10 @@ def pod_manifest(row: Any, spec: dict[str, Any]) -> dict[str, Any]:
                 {"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}
             ],
             "runtimeClassName": "nvidia",
-            "activeDeadlineSeconds": int(spec["max_hours"] * 3600) + 600,
+            # Hard backstop. The lease timer starts when the workload runs.
+            "activeDeadlineSeconds": START_SECONDS
+            + int(spec["max_hours"] * 3600)
+            + 120,
             # The Job's 30 seconds to save, then the upload of what it saved.
             "terminationGracePeriodSeconds": 120,
             "automountServiceAccountToken": False,
@@ -184,6 +199,17 @@ def pod_manifest(row: Any, spec: dict[str, Any]) -> dict[str, Any]:
             },
             "initContainers": [
                 {**helper, "name": "fetch", "command": [*command, "_fetch"]},
+                {
+                    **helper,
+                    "name": "lease",
+                    "command": [*command, "_lease"],
+                    "restartPolicy": "Always",
+                    "startupProbe": {
+                        "httpGet": {"path": "/lease", "port": LEASE_PORT},
+                        "periodSeconds": 2,
+                        "failureThreshold": 30,
+                    },
+                },
                 # Runs beside the Job and ends after it.
                 {
                     **helper,
@@ -234,17 +260,16 @@ class Cluster:
     def __init__(self, hub: Hub, api: Any = None) -> None:
         self.hub = hub
         self.api = api or Kubernetes()
-        self.started = time.time()
         self.followers: dict[str, threading.Thread] = {}
         self.pods = f"/api/v1/namespaces/{NAMESPACE}/pods"
 
     def run(self) -> None:
         while True:
-            try:
-                self.report_nodes()
-                self.reconcile()
-            except (OSError, ValueError, KeyError) as error:
-                print(f"cluster: {error!r}", file=sys.stderr, flush=True)
+            for task in (self.report_nodes, self.reconcile):
+                try:
+                    task()
+                except Exception as error:  # noqa: BLE001 - keep the other loop alive
+                    print(f"{task.__name__}: {error!r}", file=sys.stderr, flush=True)
             time.sleep(POLL_SECONDS)
 
     def report_nodes(self) -> None:
@@ -252,19 +277,18 @@ class Cluster:
             name = row["name"]
             try:
                 node = self.api.call("GET", f"/api/v1/nodes/{name}")
-            except urllib.error.HTTPError as error:
-                if error.code != 404:
-                    raise
+                query = urlencode({"fieldSelector": f"spec.nodeName={name}"})
+                pods = self.api.call("GET", f"/api/v1/pods?{query}")["items"]
+                report = node_report(node, pods)
+            except (OSError, ValueError, KeyError, http.client.HTTPException) as error:
+                print(f"node {name}: {error!r}", file=sys.stderr, flush=True)
                 continue
-            query = urlencode({"fieldSelector": f"spec.nodeName={name}"})
-            pods = self.api.call("GET", f"/api/v1/pods?{query}")["items"]
-            report = node_report(node, pods)
             if not report["online"]:
                 continue
             with self.hub.change() as db:
                 db.execute(
                     "update machines set last_seen=?, paused=?, memory_gib=?, "
-                    "outside=? where name=?",
+                    "outside=? where name=? and kind='cluster'",
                     (
                         self.hub.clock(),
                         report["paused"],
@@ -281,16 +305,25 @@ class Cluster:
             for pod in self.api.call("GET", f"{self.pods}?{selector}")["items"]
         }
         wanted = set()
+        healthy = True
         for row in self.hub.all(
             "select jobs.* from jobs join machines on machines.name=jobs.machine "
             "where state in ('starting', 'running') and kind='cluster'"
         ):
             name = pod_name(row)
             wanted.add(name)
-            self.step(row, name, pods.get(name))
+            try:
+                self.step(row, name, pods.get(name))
+            except (OSError, KeyError, ValueError, http.client.HTTPException) as error:
+                healthy = False
+                print(f"pod {name}: {error!r}", file=sys.stderr, flush=True)
         for name, pod in pods.items():
             if name not in wanted:
                 self.delete(pod)
+        for name in set(self.followers) - wanted:
+            self.followers.pop(name)
+        if healthy:
+            self.hub.last_reconcile = time.monotonic()
 
     def step(self, row: Any, name: str, pod: dict[str, Any] | None) -> None:
         job, attempt = row["id"], row["attempt"]
@@ -301,15 +334,28 @@ class Cluster:
                 self.create(row)
             return
         status = pod["status"]
-        if row["stopping"]:
-            self.delete(pod)
         states = {
             item["name"]: item.get("state", {})
             for item in status.get("containerStatuses") or []
         }
         main = states.get("job", {})
+        # Once started let the liveness probe grant the application 30s to
+        # exit. Deleting the whole pod would consume the uploader's grace.
+        if row["stopping"] and "running" not in main and "terminated" not in main:
+            self.delete(pod)
         if "running" in main or "terminated" in main:
             self.hub.running(job, attempt)
+            if row["running_at"] is None:
+                started = main.get("running", main.get("terminated", {})).get(
+                    "startedAt"
+                )
+                if started:
+                    stamp = datetime.datetime.fromisoformat(started).timestamp()
+                    with self.hub.change() as db:
+                        db.execute(
+                            "update jobs set running_at=min(running_at,?) where id=? and attempt=?",
+                            (stamp, job, attempt),
+                        )
             self.follow(job, name)
         if status.get("phase") in ("Succeeded", "Failed"):
             follower = self.followers.pop(name, None)
@@ -317,7 +363,7 @@ class Cluster:
                 follower.join(20)
             self.finish(row, status, main.get("terminated"))
             self.delete(pod)
-        elif not main.get("running") and not row["stopping"]:
+        elif "running" not in main and "terminated" not in main and not row["stopping"]:
             self.check_start(row, status, pod)
 
     def finish(self, row: Any, status: dict[str, Any], ended: Any) -> None:
@@ -326,8 +372,18 @@ class Cluster:
             for item in status.get("conditions") or []
         )
         reason = (ended or {}).get("reason", "") or status.get("reason", "")
-        if status.get("reason") == "DeadlineExceeded":
-            reason = "ran longer than its max hours"
+        code = (ended or {}).get("exitCode")
+        timed_out = (
+            status.get("reason") == "DeadlineExceeded" or row["reason"] == RUN_TIMEOUT
+        )
+        if ended and ended.get("startedAt") and ended.get("finishedAt"):
+            runtime = datetime.datetime.fromisoformat(
+                ended["finishedAt"]
+            ) - datetime.datetime.fromisoformat(ended["startedAt"])
+            timed_out = runtime.total_seconds() > row["max_hours"] * 3600
+        if timed_out:
+            reason = RUN_TIMEOUT
+            code = 124
         elif reason == "OOMKilled":
             reason = "needed more memory than it asked for"
         elif reason in ("Completed", "Error"):
@@ -335,11 +391,11 @@ class Cluster:
         self.hub.finish(
             row["id"],
             row["attempt"],
-            (ended or {}).get("exitCode"),
-            interrupted=disrupted,
+            code,
+            interrupted=disrupted and not timed_out,
             reason=reason,
             # The inputs could not be fetched.
-            start_failed=ended is None and not disrupted,
+            start_failed=ended is None and not disrupted and not timed_out,
         )
 
     def check_start(self, row: Any, status: dict[str, Any], pod: Any) -> None:
@@ -362,8 +418,8 @@ class Cluster:
             reason = "took too long to start"
         else:
             return
-        self.hub.finish(row["id"], row["attempt"], None, False, reason, True)
         self.delete(pod)
+        self.hub.finish(row["id"], row["attempt"], None, False, reason, True)
 
     def create(self, row: Any) -> None:
         try:
@@ -377,6 +433,8 @@ class Cluster:
                 self.hub.finish(
                     row["id"], row["attempt"], None, False, "the cluster refused it"
                 )
+            else:
+                raise
 
     def delete(self, pod: dict[str, Any]) -> None:
         if pod["metadata"].get("deletionTimestamp"):
@@ -388,21 +446,51 @@ class Cluster:
                 raise
 
     def follow(self, job: str, name: str) -> None:
-        if name in self.followers:
+        if name in self.followers and self.followers[name].is_alive():
             return
         thread = threading.Thread(target=self._follow, args=(job, name), daemon=True)
         self.followers[name] = thread
         thread.start()
 
     def _follow(self, job: str, name: str) -> None:
-        # After a restart of the hub, continue instead of repeating the log.
-        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(self.started))
-        query = urlencode({"container": "job", "follow": "true", "sinceTime": since})
+        # Request timestamped records. Kubernetes accepts sinceTime with
+        # second precision. Replay that second and discard earlier records.
+        cursor = "log:" + name
+        saved = self.hub.one("select value from meta where key=?", cursor)
+        stamp, count = json.loads(saved["value"]) if saved else ("", 0)
+        options = {"container": "job", "follow": "true", "timestamps": "true"}
+        if stamp:
+            options["sinceTime"] = stamp[:19] + "Z"
+        seen = 0
+        previous = ""
         try:
             with self.api.open(
-                "GET", f"{self.pods}/{name}/log?{query}", timeout=86400
+                "GET", f"{self.pods}/{name}/log?{urlencode(options)}", timeout=60
             ) as response:
-                while data := response.read1(65536):
-                    self.hub.write_log(job, None, data)
-        except OSError as error:
+                while line := response.readline(65536):
+                    first, _, data = line.partition(b" ")
+                    # Long lines continue without a timestamp.
+                    if first[4:5] == b"-" and first.endswith(b"Z"):
+                        current = first.decode("ascii")
+                        seen = seen + 1 if current == previous else 1
+                        previous = current
+                    else:
+                        current = previous
+                        seen += 1
+                        data = line
+                    if (current, seen) <= (stamp, count):
+                        continue
+                    with self.hub.change() as db:
+                        active = self.hub.one(
+                            "select * from jobs where id=? and state in ('starting','running')",
+                            job,
+                        )
+                        if not active or pod_name(active) != name:
+                            return
+                        self.hub.write_log(job, None, data)
+                        db.execute(
+                            "insert or replace into meta values (?,?)",
+                            (cursor, json.dumps([current, seen])),
+                        )
+        except (OSError, http.client.HTTPException) as error:
             print(f"log of {job}: {error!r}", file=sys.stderr, flush=True)

@@ -56,8 +56,15 @@ class HubCase(unittest.TestCase):
         return machine
 
     def poll(self, machine: cli.Api, jobs=(), **extra) -> dict:
-        body = {"memory_gib": 12, "jobs": list(jobs), **extra}
+        body = {"memory_gib": 12, "version": cli.VERSION, "jobs": list(jobs), **extra}
         return machine.call("POST", "machine/poll", body, query={"wait": 0})
+
+    def advance_running(self, machine: cli.Api, spec: dict, seconds: int) -> None:
+        while seconds:
+            step = min(seconds, 60)
+            self.now += step
+            self.poll(machine, [{"id": spec["id"], "attempt": spec["attempt"]}])
+            seconds -= step
 
     def submit(self, api: cli.Api, **extra) -> str:
         return api.call("POST", "jobs", {"image": IMAGE, **extra})["id"]
@@ -263,14 +270,14 @@ class LifecycleTests(HubCase):
 
         self.submit(self.alex)
         spec = self.start(machine)
-        self.now += 3600
+        self.advance_running(machine, spec, 3600)
         self.assertEqual(totals("sam"), (0, 12))
         self.finish(machine, spec, exit_code=0)
         self.assertEqual(totals("alex"), (12, 0))
         self.poll(machine)
         self.submit(self.sam)
         own = self.start(machine)
-        self.now += 1800
+        self.advance_running(machine, own, 1800)
         self.finish(machine, own, exit_code=0)
         self.assertEqual(totals("sam"), (6, 12))
         self.now += 7 * 86400
@@ -288,7 +295,7 @@ class LifecycleTests(HubCase):
         )
         self.now += 60
         self.poll(machine, [{"id": job, "attempt": 1}])
-        self.now += 3540
+        self.advance_running(machine, spec, 3540)
         self.finish(machine, spec, exit_code=0)
         part = self.alex.call("GET", f"jobs/{job}/log")
         self.assertEqual((part["text"], part["state"]), ("hello", "done"))

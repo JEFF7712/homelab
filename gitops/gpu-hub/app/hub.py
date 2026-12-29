@@ -53,7 +53,11 @@ MAX_KEYS = 20
 MAX_HOURS = 24
 # A helper polls at least every 20 seconds.
 OFFLINE_AFTER = 90
+# Workers stop locally after 90 seconds without a renewal. Reassignment
+# allows ample time for termination and the last checkpoint.
 LOST_AFTER = 300
+WORKER_VERSION = "2"
+RUN_TIMEOUT = "ran longer than its max hours"
 # For a helper to take a Job it was given.
 TAKE_SECONDS = 120
 INVITE_SECONDS = 7 * 86400
@@ -385,10 +389,17 @@ class Hub:
             row = self.one("select owner, kind from machines where name=?", name)
             if row and (row["owner"] != owner or row["kind"] != "helper"):
                 raise Refused(HTTPStatus.CONFLICT, "that machine name is taken")
+            if row and self.one(
+                "select 1 from jobs where machine=? and state in ('starting','running')",
+                name,
+            ):
+                raise Refused(
+                    HTTPStatus.CONFLICT, "drain this machine before replacing it"
+                )
             db.execute(
                 "insert into machines (name, owner, kind, key_hash, gpu, gpu_gib, "
                 "created) values (?, ?, 'helper', ?, ?, ?, ?) on conflict (name) do "
-                "update set key_hash=excluded.key_hash, gpu=excluded.gpu, "
+                "update set key_hash=excluded.key_hash, gpu=excluded.gpu, last_seen=0, "
                 "gpu_gib=excluded.gpu_gib",
                 (
                     name,
@@ -428,12 +439,19 @@ class Hub:
             self._remove_machine(db, name)
 
     def _remove_machine(self, db: sqlite3.Connection, name: str) -> None:
-        for job in self.all(
-            "select * from jobs where machine=? and state in ('starting', 'running')",
+        # Revoke credentials immediately, but keep the old heartbeat and
+        # holder until its local watchdog has had time to stop the workload.
+        if self.one(
+            "select 1 from jobs where machine=? and state in ('starting','running')",
             name,
         ):
-            self._end(db, job, None, True, f"{name} left the pool")
-        db.execute("delete from machines where name=?", (name,))
+            db.execute(
+                "update machines set kind='retiring',key_hash=null,paused='removed' "
+                "where name=?",
+                (name,),
+            )
+        else:
+            db.execute("delete from machines where name=?", (name,))
 
     # --- jobs
 
@@ -825,7 +843,6 @@ class Hub:
                 now - LOST_AFTER,
             ):
                 self._end(db, row, None, True, f"lost contact with {row['machine']}")
-            machines = self.machines(now)
             db.execute(
                 "update jobs set state='failed',finished=?,reason='dependency failed or missing' where state='queued' and id in (select o.job from job_options o left join jobs d on d.id=o.depends where o.depends is not null and (d.state in ('failed','canceled') or d.id is null))",
                 (now,),
@@ -833,6 +850,12 @@ class Hub:
             db.execute(
                 "update job_options set depends=null where depends in (select id from jobs where state='done')"
             )
+            db.execute(
+                "delete from machines where kind='retiring' and not exists "
+                "(select 1 from jobs where jobs.machine=machines.name "
+                "and state in ('starting','running'))"
+            )
+            machines = self.machines(now)
             people = self.people()
             jobs = [
                 scheduler.Job(
@@ -916,6 +939,11 @@ class Hub:
                 (self.clock() - 10 * scheduler.HALF_LIFE_SECONDS,),
             )
             db.execute("delete from invites where expires<?", (self.clock(),))
+            db.execute(
+                "delete from meta where key like 'log:gpu-run-hub-%' and not exists "
+                "(select 1 from jobs where key='log:gpu-run-hub-'||id||'-'||attempt "
+                "and state in ('starting','running'))"
+            )
         # Uploads that were never finished.
         for part in (self.data / "parts").glob("*"):
             with contextlib.suppress(FileNotFoundError):
@@ -938,11 +966,40 @@ class Hub:
         if not hmac.compare_digest(token, self.job_token(job, int(attempt))):
             return None
         return self.one(
-            "select * from jobs where id=? and attempt=? and state in "
-            "('starting', 'running')",
+            "select jobs.* from jobs join machines on machines.name=jobs.machine "
+            "where id=? and attempt=? and state in ('starting', 'running') "
+            "and kind!='retiring' and last_seen>?",
             job,
             int(attempt),
+            self.clock() - LOST_AFTER,
         )
+
+    def lease(self, token: str) -> dict[str, Any]:
+        """Kubelet's local probe checks this permission via the pod watchdog."""
+        with self.change() as db:
+            row = self.token_job(token)
+            if not row or row["stopping"]:
+                return {"seconds": 0}
+            # A reachable hub could still have lost contact with Kubernetes.
+            # Never grant a full lease near the assignment's expiry.
+            node = self.one(
+                "select last_seen from machines where name=?", row["machine"]
+            )
+            seconds = min(
+                OFFLINE_AFTER, max(0, node["last_seen"] + OFFLINE_AFTER - self.clock())
+            )
+            if not seconds:
+                return {"seconds": 0}
+            if row["running_at"] is not None:
+                seconds = min(
+                    seconds,
+                    max(0, row["running_at"] + row["max_hours"] * 3600 - self.clock()),
+                )
+                if seconds == 0:
+                    db.execute(
+                        "update jobs set reason=? where id=?", (RUN_TIMEOUT, row["id"])
+                    )
+            return {"seconds": seconds}
 
     def spec(self, row: Any) -> dict[str, Any]:
         return {
@@ -965,7 +1022,13 @@ class Hub:
             "token": self.job_token(row["id"], row["attempt"]),
         }
 
-    def poll(self, machine: str, body: dict[str, Any], wait: float) -> dict[str, Any]:
+    def poll(
+        self, machine: str, body: dict[str, Any], wait: float, key_hash: str
+    ) -> dict[str, Any]:
+        if body.get("version") != WORKER_VERSION:
+            raise Refused(
+                HTTPStatus.UPGRADE_REQUIRED, "download the new gpu-pool and rerun lend"
+            )
         reported = {
             (str(item.get("id")), item.get("attempt"))
             for item in body.get("jobs", [])
@@ -973,6 +1036,13 @@ class Hub:
         }
         accepts = body.get("accepts")
         with self.change() as db:
+            old = self.one(
+                "select last_seen from machines where name=? and key_hash=?",
+                machine,
+                key_hash,
+            )
+            if old is None:
+                raise Refused(HTTPStatus.GONE, "machine removed")
             db.execute(
                 "update machines set last_seen=?, paused=?, memory_gib=?, accepts=?, "
                 "version=? where name=?",
@@ -993,6 +1063,9 @@ class Hub:
                 "('starting', 'running')",
                 machine,
             ):
+                if old["last_seen"] <= self.clock() - LOST_AFTER:
+                    self._end(db, row, None, True, f"lost contact with {machine}")
+                    continue
                 if (row["id"], row["attempt"]) in reported:
                     continue
                 if row["state"] == "running":
@@ -1006,7 +1079,14 @@ class Hub:
         deadline = time.monotonic() + wait
         with self.wake:
             while True:
+                if not self.one(
+                    "select 1 from machines where name=? and key_hash=?",
+                    machine,
+                    key_hash,
+                ):
+                    raise Refused(HTTPStatus.GONE, "machine removed")
                 answer = self._orders(machine, reported)
+                answer["lease_seconds"] = OFFLINE_AFTER
                 left = deadline - time.monotonic()
                 if answer["start"] or answer["stop"] or left <= 0:
                     return answer
@@ -1531,10 +1611,16 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                         raise bad("you cannot remove yourself")
                     hub.remove_person(name)
                     return self.json({"ok": True})
+                case ("POST", "lease"):
+                    return self.json(hub.lease(self.credential("gj_")))
                 case ("POST", "machine", "poll"):
                     machine = self.need_machine()
                     wait = min(20.0, float(query.get("wait", "20")))
-                    return self.json(hub.poll(machine["name"], self.object(), wait))
+                    return self.json(
+                        hub.poll(
+                            machine["name"], self.object(), wait, machine["key_hash"]
+                        )
+                    )
                 case ("POST", "machine", "jobs", job, action):
                     return self.report(self.need_machine(), job, action, query)
             raise Refused(HTTPStatus.NOT_FOUND, "not found")
@@ -1572,7 +1658,7 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                 machine["name"],
                 int(attempt) if attempt.isdecimal() else -1,
             )
-            if not row:
+            if not row or machine["last_seen"] <= hub.clock() - LOST_AFTER:
                 raise Refused(HTTPStatus.GONE, "that attempt is over")
             if action == "log":
                 offset = query.get("offset", "")
