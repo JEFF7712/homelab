@@ -243,6 +243,17 @@ in
         address = fleetInventory.hosts.adguard-netbird-01.address;
         ports = [ 2201 ];
       }
+      {
+        # Sam's gaming PC, wired then Wi-Fi: the `homelab` account that sets it
+        # up as a GPU pool node. Reservations and the router rule are in
+        # tofu/opnsense/inventory.nix.
+        address = "10.0.20.135";
+        ports = [ 22 ];
+      }
+      {
+        address = "10.0.20.210";
+        ports = [ 22 ];
+      }
     ]
     ++
       map
