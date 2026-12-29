@@ -30,9 +30,11 @@ from __future__ import annotations
 import argparse
 import contextlib
 import getpass
+import hashlib
 import json
 import os
 import re
+import secrets
 import shutil
 import signal
 import socket
@@ -147,8 +149,14 @@ def local_files(folder: Path) -> Iterator[tuple[str, Any, os.stat_result]]:
 
     A Job may rearrange its folder while a helper with more rights uploads it,
     so names are resolved from open directories, not from paths."""
+
+    def scan_failed(error: OSError) -> None:
+        raise error
+
+    if not stat.S_ISDIR(folder.lstat().st_mode):
+        raise Failure("output is not a directory")
     if not hasattr(os, "fwalk"):
-        for parent, _, names in os.walk(folder):
+        for parent, _, names in os.walk(folder, onerror=scan_failed):
             for name in names:
                 path = Path(parent) / name
                 if path.is_file() and not path.is_symlink():
@@ -156,12 +164,11 @@ def local_files(folder: Path) -> Iterator[tuple[str, Any, os.stat_result]]:
                     yield relative, lambda path=path: path.open("rb"), path.stat()
         return
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
-    for parent, _, names, handle in os.fwalk(folder, follow_symlinks=False):
+    for parent, _, names, handle in os.fwalk(
+        folder, follow_symlinks=False, onerror=scan_failed
+    ):
         for name in names:
-            try:
-                status = os.stat(name, dir_fd=handle, follow_symlinks=False)
-            except OSError:
-                continue
+            status = os.stat(name, dir_fd=handle, follow_symlinks=False)
             if stat.S_ISREG(status.st_mode):
                 relative = (Path(parent) / name).relative_to(folder).as_posix()
 
@@ -171,60 +178,69 @@ def local_files(folder: Path) -> Iterator[tuple[str, Any, os.stat_result]]:
                 yield relative, opener, status
 
 
-def upload_file(api: Api, opener: Any, remote: str) -> bool:
-    """False if the file changed or vanished meanwhile; the next round has it."""
-    try:
-        file = opener()
-    except OSError:
-        return False
-    with file:
-        status = os.fstat(file.fileno())
-        if not stat.S_ISREG(status.st_mode):
-            return False
-        offset = 0
-        while True:
-            wanted = min(CHUNK, status.st_size - offset)
-            data = file.read(wanted)
-            if len(data) < wanted:
-                return False
-            query = {
-                "path": remote,
-                "offset": offset,
-                "total": status.st_size,
-                "mtime": status.st_mtime,
-                "mode": status.st_mode & 0o777,
-            }
-            api.call(
-                "PUT", "files/content", query=query, data=data, timeout=300, attempts=5
-            )
-            offset += len(data)
-            if offset >= status.st_size:
-                return True
+def checksum(file: Any) -> str:
+    digest = hashlib.sha256()
+    while data := file.read(1024**2):
+        digest.update(data)
+    return digest.hexdigest()
 
 
-def same(item: dict[str, Any], status: os.stat_result) -> bool:
-    return (
-        item["size"] == status.st_size and abs(item["mtime"] - status.st_mtime) < 0.01
-    )
+def upload_file(
+    api: Api, file: Any, remote: str, status: os.stat_result, sha: str
+) -> None:
+    file.seek(0)
+    offset = 0
+    upload = secrets.token_hex(16)
+    while True:
+        wanted = min(CHUNK, status.st_size - offset)
+        data = file.read(wanted)
+        if len(data) != wanted:
+            raise Failure(f"{remote} changed during upload")
+        query = {
+            "path": remote,
+            "offset": offset,
+            "total": status.st_size,
+            "mtime": status.st_mtime,
+            "mode": status.st_mode & 0o777,
+            "sha256": sha,
+            "upload": upload,
+        }
+        api.call(
+            "PUT", "files/content", query=query, data=data, timeout=300, attempts=5
+        )
+        offset += len(data)
+        if offset >= status.st_size:
+            return
 
 
-def upload_tree(api: Api, folder: Path, remote: str, mirror: bool = False) -> int:
-    """Upload what differs; `mirror` also deletes what is gone here."""
+def upload_tree(
+    api: Api, folder: Path, remote: str, mirror: bool = False, final: bool = False
+) -> int:
     listed = api.call("GET", "files", query={"path": remote}, attempts=5)
     known = {item["path"]: item for item in listed}
     count = 0
-    present = set()
+    manifest = {}
     for relative, opener, status in local_files(folder):
-        name = f"{remote}/{relative}"
-        present.add(name)
-        if name in known and same(known[name], status):
-            continue
-        # Half-written checkpoints; the finished one has its real name.
         if mirror and relative.endswith((".tmp", ".part")):
             continue
-        count += upload_file(api, opener, name)
-    if mirror:
-        for name in known.keys() - present:
+        name = f"{remote}/{relative}"
+        with opener() as file:
+            before = os.fstat(file.fileno())
+            if not stat.S_ISREG(before.st_mode) or not os.path.samestat(before, status):
+                raise Failure(f"{relative} changed during scan")
+            sha = checksum(file)
+            if known.get(name, {}).get("sha256") != sha or known[name]["mode"] != (
+                0o600 | (before.st_mode & 0o155)
+            ):
+                upload_file(api, file, name, before, sha)
+                count += 1
+            if os.fstat(file.fileno()).st_ctime_ns != before.st_ctime_ns:
+                raise Failure(f"{relative} changed during upload")
+            manifest[name] = sha
+    if mirror and api.key.startswith("gj_"):
+        api.call("POST", "checkpoint", {"files": manifest, "final": final}, attempts=5)
+    elif mirror:
+        for name in known.keys() - manifest.keys():
             api.call("DELETE", "files", query={"path": name}, attempts=5)
     return count
 
@@ -240,8 +256,17 @@ def download_tree(api: Api, remote: str, folder: Path, strip: str = "") -> int:
                 else PurePosixPath(name.name)
             )
         target = folder / name
-        if target.is_file() and same(item, target.stat()):
-            continue
+        if (
+            target.is_file()
+            and not target.is_symlink()
+            and target.stat().st_size == item["size"]
+        ):
+            with target.open("rb") as existing:
+                if (
+                    checksum(existing) == item.get("sha256")
+                    and (target.stat().st_mode & 0o777) == item["mode"]
+                ):
+                    continue
         target.parent.mkdir(parents=True, exist_ok=True)
         for attempt in range(5):
             file = None
@@ -255,8 +280,11 @@ def download_tree(api: Api, remote: str, folder: Path, strip: str = "") -> int:
                     ) as response,
                 ):
                     shutil.copyfileobj(response, file, 1024**2)
-                if os.path.getsize(file.name) < item["size"]:
+                if os.path.getsize(file.name) != item["size"]:
                     raise HubError(0, f"{name}: download was cut short")
+                with open(file.name, "rb") as received:
+                    if checksum(received) != item["sha256"]:
+                        raise HubError(409, f"{name}: download checksum mismatch")
                 os.chmod(file.name, 0o600 | (item["mode"] & 0o155))
                 os.utime(file.name, (item["mtime"], item["mtime"]))
                 os.replace(file.name, target)
@@ -445,7 +473,8 @@ def fetch_inputs(api: Api, job: str, inputs: list[str], work: Path) -> None:
     folder = work / "jobs" / job
     folder.mkdir(parents=True, exist_ok=True)
     for name in [*inputs, f"jobs/{job}"]:
-        download_tree(api, name, work)
+        if not download_tree(api, name, work) and name in inputs:
+            raise Failure(f"missing or empty input: {name}")
 
 
 def pod_fetch() -> int:
@@ -461,9 +490,13 @@ def pod_upload() -> int:
     while True:
         last = ending.wait(60)
         try:
-            upload_tree(api, work / "jobs" / job, f"jobs/{job}", mirror=True)
+            upload_tree(
+                api, work / "jobs" / job, f"jobs/{job}", mirror=True, final=last
+            )
         except (Failure, OSError) as error:
             print(f"upload: {error}", file=sys.stderr, flush=True)
+            if last:
+                return 1
         if last:
             return 0
 
@@ -790,12 +823,16 @@ class Attempt(threading.Thread):
         code = int(docker("inspect", "-f", "{{.State.ExitCode}}", self.container))
         oom = docker("inspect", "-f", "{{.State.OOMKilled}}", self.container)
         logs.join(30)
-        upload_tree(
-            self.files,
-            self.work / "work/jobs" / self.id,
-            f"jobs/{self.id}",
-            mirror=True,
-        )
+        try:
+            upload_tree(
+                self.files,
+                self.work / "work/jobs" / self.id,
+                f"jobs/{self.id}",
+                mirror=True,
+                final=True,
+            )
+        except (Failure, OSError) as error:
+            return {"exit_code": code or 1, "reason": f"results incomplete: {error}"}
         if self.stopping.is_set():
             return {"interrupted": True, "reason": self.why}
         if oom == "true":

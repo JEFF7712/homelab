@@ -36,6 +36,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import monitor
 import scheduler
+from artifacts import MANIFEST_LIMIT, Artifacts, Refused, bad, clean_path
 
 DATA = Path(os.environ.get("DATA", "/data"))
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "https://gpu.rupan.dev")
@@ -123,16 +124,6 @@ create table if not exists usage (
 """
 
 
-class Refused(Exception):
-    def __init__(self, status: HTTPStatus, message: str) -> None:
-        super().__init__(message)
-        self.status = status
-
-
-def bad(message: str) -> Refused:
-    return Refused(HTTPStatus.BAD_REQUEST, message)
-
-
 def digest(value: str) -> str:
     return hashlib.sha256(value.encode()).hexdigest()
 
@@ -147,21 +138,6 @@ def public_image(value: str) -> str:
             raise bad(f"images come from {', '.join(sorted(REGISTRIES))} only")
         return value
     return f"docker.io/{value}" if slash else f"docker.io/library/{value}"
-
-
-def clean_path(value: str) -> PurePosixPath:
-    """A path inside a person's folder. The hub alone writes there and never
-    creates links, so checking the text is enough."""
-    path = PurePosixPath(value)
-    if (
-        path.is_absolute()
-        or ".." in path.parts
-        or len(value) > 1000
-        or any(ord(character) < 32 for character in value)
-        or any(len(part.encode()) > 200 for part in path.parts)
-    ):
-        raise bad(f"bad path {value[:80]!r}")
-    return path
 
 
 def number(body: dict[str, Any], key: str, default: float, low: float, high: float):
@@ -190,9 +166,10 @@ class Hub:
             "insert or ignore into meta values ('secret', ?)", (secrets.token_hex(32),)
         )
         self.secret = self.one("select value from meta where key='secret'")["value"]
-        self.sizes: dict[str, int] = {}
         self.last_schedule = time.monotonic()
         self.last_reconcile: float | None = None
+        self.artifacts = Artifacts(self)
+        self.transfers = threading.BoundedSemaphore(4)
 
     # --- database
 
@@ -536,6 +513,7 @@ class Hub:
             if transaction is not None
             else self.change()
         ) as db:
+            self.artifacts.check_inputs(person["name"], job, paths, submit=True)
             waiting = self.one(
                 "select count(*) as n from jobs where owner=? and state='queued'",
                 person["name"],
@@ -750,6 +728,14 @@ class Hub:
             )
             if not row:
                 return
+            if (
+                exit_code == 0
+                and not interrupted
+                and not row["stopping"]
+                and not self.artifacts.final(row)
+            ):
+                exit_code = 1
+                reason = "results incomplete: final upload was not verified"
             if start_failed and row["start_failures"] + 1 < START_ATTEMPTS:
                 avoid = json.loads(row["avoid"])
                 avoid[row["machine"]] = self.clock() + AVOID_SECONDS
@@ -944,7 +930,8 @@ class Hub:
                 "(select 1 from jobs where key='log:gpu-run-hub-'||id||'-'||attempt "
                 "and state in ('starting','running'))"
             )
-        # Uploads that were never finished.
+        self.artifacts.collect()
+        # Legacy uploads that were never finished.
         for part in (self.data / "parts").glob("*"):
             with contextlib.suppress(FileNotFoundError):
                 if part.stat().st_mtime < time.time() - 86400:
@@ -1136,101 +1123,26 @@ class Hub:
                         file.write(b"\n[log limit reached]\n")
             return size + len(data)
 
-    def home(self, person: str) -> Path:
-        return self.data / "files" / person
-
     def used(self, person: str) -> int:
-        if person not in self.sizes:
-            home = self.home(person)
-            self.sizes[person] = sum(
-                (Path(folder) / name).stat().st_size
-                for folder, _, names in os.walk(home)
-                for name in names
-            )
-        return self.sizes[person]
+        return self.artifacts.usage(person)[0]
 
     def list_files(self, person: str, path: str) -> list[dict[str, Any]]:
-        home = self.home(person)
-        target = home / clean_path(path)
-        if target.is_file():
-            found = [target]
-        else:
-            found = [
-                Path(folder) / name
-                for folder, _, names in os.walk(target)
-                for name in names
-            ]
-        result = []
-        for item in found:
-            with contextlib.suppress(FileNotFoundError):
-                status = item.stat()
-                result.append(
-                    {
-                        "path": item.relative_to(home).as_posix(),
-                        "size": status.st_size,
-                        "mtime": status.st_mtime,
-                        "mode": status.st_mode & 0o777,
-                    }
-                )
-        return sorted(result, key=lambda item: item["path"])
+        return self.artifacts.listing(person, path)
 
     def write_file(
-        self, person: str, path: str, query: dict[str, str], data: bytes
+        self,
+        person: str,
+        path: str,
+        query: dict[str, str],
+        data: bytes,
+        token: str = "",
     ) -> None:
-        """One chunk of an upload. The file appears when the last one arrives."""
-        relative = clean_path(path)
-        if not relative.parts:
-            raise bad("name a file")
-        try:
-            offset, total = int(query.get("offset", 0)), int(query["total"])
-            mtime, mode = float(query.get("mtime", 0)), int(query.get("mode", "420"))
-        except (KeyError, ValueError) as error:
-            raise bad("offset, total, mtime and mode must be numbers") from error
-        if offset < 0 or total < 0 or offset + len(data) > total:
-            raise bad("chunk outside the file")
-        target = self.home(person) / relative
-        old = target.stat().st_size if target.is_file() else 0
-        with self.lock:
-            people = [row["name"] for row in self.all("select name from people")]
-            if self.used(person) - old + total > PERSON_QUOTA:
-                raise Refused(
-                    HTTPStatus.INSUFFICIENT_STORAGE,
-                    f"over your {PERSON_QUOTA // GIB} GB; delete files with rm",
-                )
-            if sum(self.used(name) for name in people) - old + total > TOTAL_QUOTA:
-                raise Refused(HTTPStatus.INSUFFICIENT_STORAGE, "the hub is full")
-        parts = self.data / "parts"
-        parts.mkdir(exist_ok=True)
-        upload = f"{person}/{relative}/{total}/{mtime}/{query.get('upload', '')}"
-        part = parts / digest(upload)
-        with part.open("r+b" if offset and part.exists() else "wb") as file:
-            if offset and file.seek(0, os.SEEK_END) < offset:
-                raise Refused(HTTPStatus.CONFLICT, "missing an earlier chunk")
-            file.seek(offset)
-            file.write(data)
-        if offset + len(data) < total:
-            return
-        os.utime(part, (mtime, mtime))
-        part.chmod(0o600 | (mode & 0o155))
-        with self.lock:
-            try:
-                target.parent.mkdir(parents=True, exist_ok=True)
-                part.replace(target)
-            except OSError as error:
-                raise bad(f"{relative} clashes with an existing file") from error
-            self.sizes[person] = self.used(person) - old + total
+        self.artifacts.write(
+            person, path, query, data, token, PERSON_QUOTA, TOTAL_QUOTA
+        )
 
     def delete_files(self, person: str, path: str) -> None:
-        relative = clean_path(path)
-        if not relative.parts:
-            raise bad("name a file or folder")
-        target = self.home(person) / relative
-        with self.lock:
-            if target.is_dir():
-                shutil.rmtree(target)
-            else:
-                target.unlink(missing_ok=True)
-            self.sizes.pop(person, None)
+        self.artifacts.remove(person, path)
 
     # --- what the website and `status` show
 
@@ -1440,9 +1352,9 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                 )
             return self.rfile.read(int(length))
 
-        def object(self) -> dict[str, Any]:
+        def object(self, limit: int = JSON_LIMIT) -> dict[str, Any]:
             try:
-                value = json.loads(self.body(JSON_LIMIT) or b"{}")
+                value = json.loads(self.body(limit) or b"{}")
             except ValueError as error:
                 raise bad("request is not JSON") from error
             if not isinstance(value, dict):
@@ -1570,6 +1482,21 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                     return self.json({"ok": True})
                 case ("GET", "jobs", job, "log"):
                     return self.log(hub.job(self.need_person(), job), query)
+                case ("POST", "checkpoint"):
+                    token = self.credential("gj_")
+                    if not token or not hub.token_job(token):
+                        raise self.refuse_key()
+                    with hub.transfers:
+                        hub.artifacts.publish(token, self.object(MANIFEST_LIMIT))
+                    return self.json({"ok": True})
+                case ("GET" | "POST", "jobs", job, "checkpoints"):
+                    row = hub.job(self.need_person(), job)
+                    if (
+                        method == "POST"
+                        and self.object().get("generation") != "previous"
+                    ):
+                        raise bad("select the previous checkpoint")
+                    return self.json(hub.artifacts.checkpoints(row, method == "POST"))
                 case (_, "files") | (_, "files", "content"):
                     return self.files(method, parts[-1] == "content", query)
                 case ("POST", "machines"):
@@ -1685,6 +1612,7 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
         def files(self, method: str, content: bool, query: dict[str, str]) -> None:
             path = query.get("path", "")
             token = self.credential("gj_")
+            input_job = None
             if token:
                 # A machine running someone's Job sees that Job's inputs and
                 # folder, and writes only the folder.
@@ -1694,6 +1622,8 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                 person = row["owner"]
                 folder = PurePosixPath("jobs", row["id"])
                 target = clean_path(path)
+                if target != folder:
+                    input_job = row
                 readable = [folder, *map(PurePosixPath, json.loads(row["inputs"]))]
                 allowed = [folder] if method != "GET" else readable
                 if not any(target.is_relative_to(item) for item in allowed):
@@ -1704,22 +1634,41 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                 person = actor["name"]
             match (method, content):
                 case ("GET", False):
-                    return self.json(hub.list_files(person, path))
+                    with hub.lock:
+                        if input_job is not None:
+                            hub.artifacts.check_inputs(
+                                person, input_job["id"], json.loads(input_job["inputs"])
+                            )
+                        files = hub.list_files(person, path)
+                    return self.json(files)
                 case ("GET", True):
-                    return self.send_file(hub.home(person) / clean_path(path))
+                    with hub.lock:
+                        item = hub.one(
+                            "select blob from entries where person=? and path=? and generation=''",
+                            person,
+                            str(clean_path(path)),
+                        )
+                        if not item:
+                            raise Refused(HTTPStatus.NOT_FOUND, "no such file")
+                        file = (hub.data / item["blob"]).open("rb")
+                    return self.send_file(file)
                 case ("PUT", True):
-                    hub.write_file(person, path, query, self.body(CHUNK_LIMIT))
+                    with hub.transfers:
+                        hub.write_file(
+                            person, path, query, self.body(CHUNK_LIMIT), token
+                        )
                 case ("DELETE", False):
+                    if token:
+                        raise Refused(
+                            HTTPStatus.FORBIDDEN,
+                            "publish a checkpoint to remove results",
+                        )
                     hub.delete_files(person, path)
                 case _:
                     raise Refused(HTTPStatus.METHOD_NOT_ALLOWED, "not supported")
             self.json({"ok": True})
 
-        def send_file(self, path: Path) -> None:
-            try:
-                file = path.open("rb")
-            except (FileNotFoundError, IsADirectoryError, NotADirectoryError) as error:
-                raise Refused(HTTPStatus.NOT_FOUND, "no such file") from error
+        def send_file(self, file: Any) -> None:
             with file:
                 self.send_response(200)
                 size = os.fstat(file.fileno()).st_size

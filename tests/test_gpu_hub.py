@@ -169,6 +169,120 @@ class AccessTests(HubCase):
 
 
 class FileTests(HubCase):
+    def test_results_require_a_verified_manifest(self) -> None:
+        machine = self.lend(self.sam, "sam-pc")
+        job = self.submit(self.alex)
+        token = cli.Api(self.url, self.start(machine)["token"])
+        self.refused(
+            409,
+            token,
+            "POST",
+            "checkpoint",
+            {"files": {f"jobs/{job}/lost": "bad"}, "final": True},
+        )
+        self.hub.finish(job, 1, 0)
+        row = self.alex.call("GET", f"jobs/{job}")
+        self.assertEqual(row["state"], "failed")
+        self.assertIn("incomplete", row["reason"])
+
+    def test_checkpoints_are_atomic_and_reversible(self) -> None:
+        machine = self.lend(self.sam, "sam-pc")
+        job = self.submit(self.alex)
+        token = cli.Api(self.url, self.start(machine)["token"])
+        folder = self.root / "output"
+        folder.mkdir()
+        remote = f"jobs/{job}"
+        path = folder / "model"
+        path.write_bytes(b"old")
+        original = path.stat().st_mtime_ns
+        cli.upload_tree(token, folder, remote, mirror=True)
+        path.write_bytes(b"new")
+        os.utime(path, ns=(original, original))
+        self.write(token, remote + "/model", b"unfinished")
+        query = {"path": remote + "/model"}
+        with self.alex.open("GET", "files/content", query) as response:
+            self.assertEqual(response.read(), b"old")
+        self.assertEqual(
+            cli.upload_tree(token, folder, remote, mirror=True, final=True), 1
+        )
+        self.refused(
+            410, token, "PUT", "files/content", query={**query, "total": 1}, data=b"x"
+        )
+        self.refused(
+            409, self.alex, "POST", remote + "/checkpoints", {"generation": "previous"}
+        )
+        self.hub.finish(job, 1, 0)
+        self.assertEqual(self.state(self.alex, job), "done")
+        snapshots = self.alex.call("GET", remote + "/checkpoints")
+        self.assertEqual([item["final"] for item in snapshots], [True, False])
+        self.hub.artifacts.collect()
+        with self.alex.open("GET", "files/content", query) as response:
+            self.assertEqual(response.read(), b"new")
+        self.alex.call("POST", remote + "/checkpoints", {"generation": "previous"})
+        with self.alex.open("GET", "files/content", query) as response:
+            self.assertEqual(response.read(), b"old")
+
+    def test_input_version_is_checked(self) -> None:
+        self.refused(
+            400, self.alex, "POST", "jobs", {"image": IMAGE, "inputs": ["missing"]}
+        )
+        machine = self.lend(self.sam, "sam-pc")
+        self.write(self.alex, "code/x", b"1")
+        self.submit(self.alex, inputs=["code"])
+        token = cli.Api(self.url, self.start(machine)["token"])
+        self.write(self.alex, "code/x", b"2")
+        self.refused(409, token, "GET", "files", query={"path": "code"})
+
+    def test_quota_reservations_survive_restarts_and_expire(self) -> None:
+        with mock.patch.object(hub_module, "TOTAL_QUOTA", 8):
+            self.alex.call(
+                "PUT", "files/content", query={"path": "a", "total": 8}, data=b"123"
+            )
+            again = hub_module.Hub(self.root / "data", clock=lambda: self.now)
+            self.addCleanup(again.db.close)
+            self.assertEqual(again.used("alex"), 8)
+            self.refused(
+                507,
+                self.sam,
+                "PUT",
+                "files/content",
+                query={"path": "b", "total": 1},
+                data=b"x",
+            )
+            self.now += 86401
+            self.hub.tidy()
+            self.assertEqual(self.hub.used("alex"), 0)
+            self.write(self.sam, "b")
+
+    def test_legacy_files_remain_readable_after_restart(self) -> None:
+        old = self.root / "legacy"
+        folder = old / "files" / "alex"
+        folder.mkdir(parents=True)
+        (folder / "data").write_bytes(b"contents")
+        for _ in range(2):
+            server = hub_module.Hub(old)
+            self.addCleanup(server.db.close)
+            self.assertEqual(server.list_files("alex", "data")[0]["size"], 8)
+            self.assertEqual(server.used("alex"), 8)
+
+    def test_failed_final_pod_upload_is_an_error(self) -> None:
+        ending = threading.Event()
+        ending.set()
+        with (
+            mock.patch.object(
+                cli,
+                "job_from_environment",
+                return_value=(self.alex, "bcdfghjk", self.root),
+            ),
+            mock.patch.object(cli.signal, "signal"),
+            mock.patch.object(cli.threading, "Event", return_value=ending),
+            mock.patch.object(
+                cli, "upload_tree", side_effect=cli.HubError(507, "quota")
+            ),
+            contextlib.redirect_stderr(io.StringIO()),
+        ):
+            self.assertEqual(cli.pod_upload(), 1)
+
     def test_download_tempfile_failure_preserves_original_error(self) -> None:
         self.write(self.alex, "test.txt")
         with (
@@ -254,6 +368,10 @@ class FileTests(HubCase):
 
 class LifecycleTests(HubCase):
     def finish(self, machine: cli.Api, spec: dict, **body) -> None:
+        if body.get("exit_code") == 0 and self.hub.token_job(spec["token"]):
+            cli.Api(self.url, spec["token"]).call(
+                "POST", "checkpoint", {"files": {}, "final": True}
+            )
         machine.call(
             "POST",
             f"machine/jobs/{spec['id']}/finish",
