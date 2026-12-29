@@ -417,6 +417,13 @@ class DeployFleetTest(unittest.TestCase):
         self.assertFalse(ready)
         self.assertIn("Node homelab-02 is NotReady", msg)
 
+    def test_verify_k3s_nodes_ready_ignores_guest_node(self) -> None:
+        nodes = {f"homelab-0{i}": "True" for i in range(1, 6)}
+        ready, _ = verify_k3s_nodes_ready(
+            runner=k3s_nodes_runner({**nodes, "sam-pc": "False"})
+        )
+        self.assertTrue(ready)
+
     def test_verify_k3s_nodes_ready_missing_node(self) -> None:
         ready, msg = verify_k3s_nodes_ready(
             runner=k3s_nodes_runner({"homelab-01": "True", "homelab-02": "True"})

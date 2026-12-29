@@ -31,6 +31,10 @@ def configured_targets(root: Path) -> dict[str, Any]:
     }
 
 
+# Sam's PC is off or paused whenever Sam wants it to be.
+GUEST_NODE = "sam-pc"
+
+
 def cluster_observation(name: str, output: str) -> dict[str, Any]:
     """Judge resource health independently of a successful API request."""
     try:
@@ -43,6 +47,9 @@ def cluster_observation(name: str, output: str) -> dict[str, Any]:
         issues = []
         for item in items:
             metadata = item["metadata"]
+            node = item.get("spec", {}).get("nodeName")
+            if GUEST_NODE in (node, metadata["name"]):
+                continue
             status = item.get("status", {})
             conditions = status.get("conditions", [])
             identity = "/".join(

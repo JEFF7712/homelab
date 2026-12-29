@@ -15,6 +15,9 @@ let
     load-balancers
     guest-iot
     ;
+  # Sam's PC, a GPU node outside the fleet (docs/runbooks/sams-pc.md): its
+  # reservations in tofu/opnsense/inventory.nix.
+  guestNodes = "10.0.20.135, 10.0.20.210";
   auditPolicy = {
     apiVersion = "audit.k8s.io/v1";
     kind = "Policy";
@@ -183,13 +186,16 @@ in
           ip saddr ${management.cidr} tcp dport 22 accept
           ip saddr ${management.cidr} tcp dport 6443 accept
           ip saddr ${infrastructure.cidr} tcp dport { 22, 179, 2379, 2380, 5001, 6443, 6444, 9100, 10250, 4240 } accept
-          ip saddr ${infrastructure.cidr} udp dport 8472 accept
+          ip saddr { ${infrastructure.cidr}, ${guestNodes} } udp dport 8472 accept
           ip saddr 10.42.0.0/16 tcp dport { 6443, 9100, 10250 } accept
           ip saddr { ${clients.cidr}, ${infrastructure.cidr}, ${load-balancers.cidr}, 10.42.0.0/16 } tcp dport { 8123, 21063 } accept
           ip saddr { ${management.cidr}, ${clients.cidr}, ${infrastructure.cidr}, ${load-balancers.cidr}, ${guest-iot.cidr}, 10.42.0.0/16 } tcp dport 8888 accept
           ip saddr ${infrastructure.cidr} udp dport 5353 accept
           ip saddr ${clients.cidr} udp dport 4002 accept
           ip6 saddr { fd42:20::/64, fd42:30::/64 } udp dport { 5353, 5540 } accept
+        ''
+        + lib.optionalString (cfg.role == "server") ''
+          ip saddr { ${guestNodes} } tcp dport 6443 accept
         ''
         # etcd metrics (plain HTTP, --etcd-expose-metrics) for Prometheus only.
         # Its TSDB is a local PV pinned to homelab-05
