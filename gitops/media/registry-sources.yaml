@@ -57,4 +57,4 @@ items:
   - image: docker.io/library/alpine:3.25.1@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
   # Audiobook pilot applications
   - image: ghcr.io/advplyr/audiobookshelf:2.39.0@sha256:2a75a62a6f03133ec03a9464f925269fb97c9ccc2d044a469641d79297cf10ed  # yamllint disable-line rule:line-length
-  - image: ghcr.io/vavallee/bindery:v1.58.0@sha256:9a8f4744afb360dc1702db8fba144fde5251b045eb216e4588cad94ed608f6ca  # yamllint disable-line rule:line-length
+  - image: ghcr.io/vavallee/bindery:v1.58.1@sha256:4384e85ff62ed4ffe7bb76b0e2401e61c7915d7d00db4b2bacc60de84754b359  # yamllint disable-line rule:line-length
