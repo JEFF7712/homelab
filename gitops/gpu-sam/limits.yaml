@@ -1,0 +1,55 @@
+# Sam's share of the GPU pool: two GPU pods running or waiting at once. The Job
+# controller keeps retrying a further Job until one of them ends, so it queues.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: gpu-share
+  namespace: gpu-sam
+spec:
+  hard:
+    requests.nvidia.com/gpu: "2"
+    requests.cpu: "8"
+    requests.memory: 48Gi
+    limits.ephemeral-storage: 120Gi
+    count/jobs.batch: "50"
+---
+# Without this a Job could name a class that preempts the lab's own services.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: no-elevated-priority
+  namespace: gpu-sam
+spec:
+  hard:
+    pods: "0"
+  scopeSelector:
+    matchExpressions:
+      - scopeName: PriorityClass
+        operator: In
+        values:
+          - homelab-critical
+          - system-cluster-critical
+          - system-node-critical
+---
+# Memory limit must equal its request: a Job cannot overcommit a node that
+# runs other services. Ephemeral storage covers /tmp and the container's disk.
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: job-defaults
+  namespace: gpu-sam
+spec:
+  limits:
+    - type: Container
+      default:
+        cpu: "2"
+        memory: 2Gi
+        ephemeral-storage: 20Gi
+      defaultRequest:
+        cpu: 250m
+        memory: 2Gi
+        ephemeral-storage: 1Gi
+      max:
+        ephemeral-storage: 50Gi
+      maxLimitRequestRatio:
+        memory: "1"
