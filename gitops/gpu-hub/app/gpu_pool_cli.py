@@ -242,6 +242,7 @@ def download_tree(api: Api, remote: str, folder: Path, strip: str = "") -> int:
             continue
         target.parent.mkdir(parents=True, exist_ok=True)
         for attempt in range(5):
+            file = None
             try:
                 with (
                     tempfile.NamedTemporaryFile(
@@ -259,8 +260,9 @@ def download_tree(api: Api, remote: str, folder: Path, strip: str = "") -> int:
                 os.replace(file.name, target)
                 break
             except (OSError, HubError) as error:
-                with contextlib.suppress(OSError):
-                    os.unlink(file.name)
+                if file is not None:
+                    with contextlib.suppress(OSError):
+                        os.unlink(file.name)
                 if attempt == 4 or 400 <= getattr(error, "status", 0) < 500:
                     raise
                 time.sleep(2**attempt)

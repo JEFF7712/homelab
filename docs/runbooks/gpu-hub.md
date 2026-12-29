@@ -39,6 +39,15 @@ curl -X PATCH -H "Authorization: Bearer $KEY" https://gpu.rupan.dev/api/people/N
   can interrupt. More run on idle cards only and give way.
 - `can_high`: may use `--priority high`.
 
+## Dashboard
+
+Overview refreshes every five seconds. Free VRAM sums the free cards, though
+each job must fit one card. The two leaderboards use raw GB-hours for running
+attempts and attempts that ended in the last seven days, including interrupted
+work. Each attempt counts in full. Usage includes work on your own machines.
+Lending only counts work for someone else. Machine owners can earn credit
+before they sign in. Only authenticated members can see the rankings.
+
 ## Fairness
 
 Balance is GB-hours (card size times hours) used on others' machines divided by

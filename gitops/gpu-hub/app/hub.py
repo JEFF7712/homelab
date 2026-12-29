@@ -647,8 +647,7 @@ class Hub:
             for row in self.all("select * from people where disabled=0")
         ]
 
-    def balances(self) -> dict[str, float]:
-        now = self.clock()
+    def usage(self, now: float) -> list[scheduler.Usage]:
         usage = [
             scheduler.Usage(row["person"], row["lender"], row["gb_hours"], row["ended"])
             for row in self.all(
@@ -669,7 +668,11 @@ class Hub:
                 "machines.name=jobs.machine where state='running'"
             )
         ]
-        return scheduler.balances(self.people(), usage, now)
+        return usage
+
+    def balances(self) -> dict[str, float]:
+        now = self.clock()
+        return scheduler.balances(self.people(), self.usage(now), now)
 
     def tidy(self) -> None:
         old = self.clock() - KEEP_JOBS_SECONDS
@@ -922,7 +925,18 @@ class Hub:
 
     def status(self, person: Any) -> dict[str, Any]:
         now = self.clock()
-        balance = self.balances()
+        usage = self.usage(now)
+        balance = scheduler.balances(self.people(), usage, now)
+        used: dict[str, float] = {}
+        contributed: dict[str, float] = {}
+        for item in usage:
+            if item.ended <= now - 7 * 86400:
+                continue
+            used[item.person] = used.get(item.person, 0) + item.gb_hours
+            if item.person != item.lender:
+                contributed[item.lender] = (
+                    contributed.get(item.lender, 0) + item.gb_hours
+                )
         lent = {
             row["name"]
             for row in self.all(
@@ -1018,7 +1032,13 @@ class Hub:
             }
             for row in self.all("select * from people where disabled=0 order by name")
         ]
-        return {"me": me, "machines": machines, "jobs": jobs, "people": people}
+        return {
+            "me": me,
+            "machines": machines,
+            "jobs": jobs,
+            "people": people,
+            "week": {"used": used, "lent": contributed},
+        }
 
 
 class Throttle:

@@ -67,19 +67,56 @@ function button(label, action) {
   return node;
 }
 
-function renderMachines(data) {
-  const owners = new Map(data.jobs.map((job) => [job.id, job.owner]));
-  $("machines").replaceChildren(...data.machines.map((machine) => {
-    const card = element("div", null, "card");
-    card.append(element("strong", machine.name));
-    card.append(element("div", `${machine.gpu}, ${machine.gpu_gib} GB`));
-    const state = machine.job ? `running a Job for ${owners.get(machine.job)}` : machine.state;
-    card.append(element("div", state, "state " + (machine.job ? "running" : machine.state.split(" ")[0])));
-    card.append(element("div", machine.mine ? "yours" : machine.owner + "'s", "soft"));
-    return card;
-  }));
-  if (!data.machines.length) $("machines").append(element("p", "No machines yet.", "soft"));
+function renderRanking(id, totals) {
+  const ranking = Object.entries(totals)
+    .filter(([, value]) => value > 0)
+    .sort(([a, x], [b, y]) => y - x || a.localeCompare(b));
+  const rows = ranking.map(([name, hours], index) => {
+    const row = element("div", null, "rank");
+    const track = element("div", null, "track");
+    const fill = element("i");
+    fill.style.width = (100 * hours / ranking[0][1]) + "%";
+    track.append(fill);
+    row.append(element("small", String(index + 1).padStart(2, "0")), element("span", name),
+      track, element("b", hours < 0.01 ? "<0.01" : hours.toLocaleString(undefined, { maximumFractionDigits: 2 })));
+    return row;
+  });
+  $(id).replaceChildren(...rows);
+  if (!rows.length) $(id).append(element("p", id === "used" ? "No GPU time recorded yet." : "No compute lent yet.", "soft"));
 }
+
+function renderOverview(data) {
+  const available = data.machines.filter((machine) => machine.state === "free");
+  const memory = available.reduce((sum, machine) => sum + machine.gpu_gib, 0);
+  $("free").replaceChildren(String(available.length), element("small", " / " + data.machines.length));
+  $("vram").replaceChildren(String(memory), element("small", " GB"));
+  for (const state of ["running", "queued"]) {
+    $(state).textContent = data.jobs.filter((job) => job.state === state).length;
+  }
+  renderRanking("used", data.week.used);
+  renderRanking("lent", data.week.lent);
+  const owners = new Map(data.jobs.map((job) => [job.id, job.owner]));
+  $("machines").replaceChildren(data.machines.length
+    ? table(["Machine", "Status", "GPU", "VRAM", "Owner", "Running for"], data.machines.map((machine) => [
+      machine.name, element("span", machine.state, "state " + machine.state.split(" ")[0]),
+      machine.gpu, machine.gpu_gib + " GB", machine.owner, owners.get(machine.job) || "—",
+    ]))
+    : element("p", "No machines registered yet.", "empty soft"));
+}
+
+function selectPage(page) {
+  document.querySelectorAll("nav button").forEach((button) => {
+    const selected = button.dataset.page === page;
+    show(button.dataset.page, selected);
+    if (selected) button.setAttribute("aria-current", "page");
+    else button.removeAttribute("aria-current");
+  });
+}
+
+document.querySelectorAll("nav button").forEach((button) => {
+  button.addEventListener("click", () => selectPage(button.dataset.page));
+});
+$("close-log").addEventListener("click", () => { openLog = null; show("log", false); });
 
 function renderJobs(data) {
   const rows = data.jobs.map((job) => {
@@ -96,7 +133,7 @@ function renderJobs(data) {
   });
   $("jobs").replaceChildren(rows.length
     ? table(["Job", "", "Owner", "State", "Priority", "Machine", "Since", "Note"], rows)
-    : element("p", "Nothing is queued or running.", "soft"));
+    : element("p", "Nothing is queued or running.", "empty soft"));
 }
 
 function renderPeople(data) {
@@ -138,17 +175,24 @@ async function readLog() {
 }
 
 async function refresh() {
-  if (!key) { show("login", $("join").hidden); show("pool", false); return; }
+  if (!key || !$("join").hidden) { show("entry", true); show("login", $("join").hidden); show("pool", false); return; }
   try {
+    const session = key;
     const data = await api("GET", "status");
+    if (key !== session) return;
+    show("entry", false); show("nav", true);
+    $("live").textContent = "Live · " + new Date().toLocaleTimeString([], { hour12: false });
+    $("live").classList.remove("stale");
     $("who").textContent = data.me.name;
     show("login", false); show("pool", true); show("logout", true);
     // Rebuilding a button under the pointer would swallow the click.
     if (!document.activeElement?.closest?.("#jobs, #people, #keys")) { renderJobs(data); renderPeople(data); renderKeys(data); }
-    renderMachines(data);
+    renderOverview(data);
     await readLog();
     fail();
   } catch (error) {
+    $("live").textContent = "Disconnected";
+    $("live").classList.add("stale");
     if (error.status === 401) { logout(); fail("That key is unknown or was replaced."); } else fail(error.message);
   }
 }
@@ -156,7 +200,10 @@ async function refresh() {
 function logout() {
   key = ""; openLog = null; localStorage.removeItem(store);
   $("who").textContent = "";
-  ["pool", "logout", "welcome", "log", "agent-key", "invite-link"].forEach((id) => show(id, false));
+  selectPage("overview");
+  show("entry", true);
+  ["new-key", "agent-key", "invite-link", "log-text"].forEach((id) => $(id).textContent = "");
+  ["nav", "pool", "logout", "welcome", "log", "agent-key", "invite-link"].forEach((id) => show(id, false));
   show("login", true);
 }
 

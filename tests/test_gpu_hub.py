@@ -162,6 +162,17 @@ class AccessTests(HubCase):
 
 
 class FileTests(HubCase):
+    def test_download_tempfile_failure_preserves_original_error(self) -> None:
+        self.write(self.alex, "test.txt")
+        with (
+            mock.patch.object(
+                cli.tempfile, "NamedTemporaryFile", side_effect=OSError("disk full")
+            ),
+            mock.patch.object(cli.time, "sleep"),
+            self.assertRaisesRegex(OSError, "disk full"),
+        ):
+            cli.download_tree(self.alex, "test.txt", self.root, "test.txt")
+
     def test_folders_are_private_and_contained(self) -> None:
         self.write(self.alex, "a/b.txt", b"alex")
         self.assertEqual(self.sam.call("GET", "files"), [])
@@ -242,6 +253,28 @@ class LifecycleTests(HubCase):
             body,
             query={"attempt": spec["attempt"]},
         )
+
+    def test_leaderboard_counts_running_and_finished_attempts_once(self) -> None:
+        machine = self.lend(self.sam, "sam-pc")
+
+        def totals(name: str) -> tuple[float, float]:
+            week = self.alex.call("GET", "status")["week"]
+            return week["used"].get(name, 0), week["lent"].get(name, 0)
+
+        self.submit(self.alex)
+        spec = self.start(machine)
+        self.now += 3600
+        self.assertEqual(totals("sam"), (0, 12))
+        self.finish(machine, spec, exit_code=0)
+        self.assertEqual(totals("alex"), (12, 0))
+        self.poll(machine)
+        self.submit(self.sam)
+        own = self.start(machine)
+        self.now += 1800
+        self.finish(machine, own, exit_code=0)
+        self.assertEqual(totals("sam"), (6, 12))
+        self.now += 7 * 86400
+        self.assertEqual(totals("sam"), (0, 0))
 
     def test_run_to_the_end_and_charge_the_borrower(self) -> None:
         machine = self.lend(self.sam, "sam-pc")
