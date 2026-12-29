@@ -53,6 +53,8 @@ MAX_HOURS = 24
 # A helper polls at least every 20 seconds.
 OFFLINE_AFTER = 90
 LOST_AFTER = 300
+# For a helper to take a Job it was given.
+TAKE_SECONDS = 120
 INVITE_SECONDS = 7 * 86400
 KEEP_JOBS_SECONDS = 30 * 86400
 START_ATTEMPTS = 3
@@ -751,12 +753,22 @@ class Hub:
                     machine,
                 ),
             )
+            paused = str(body.get("paused", ""))[:80]
             for row in self.all(
-                "select * from jobs where machine=? and state='running'", machine
+                "select * from jobs where machine=? and state in "
+                "('starting', 'running')",
+                machine,
             ):
-                # The PC restarted or its helper crashed.
-                if (row["id"], row["attempt"]) not in reported:
+                if (row["id"], row["attempt"]) in reported:
+                    continue
+                if row["state"] == "running":
+                    # The PC restarted or its helper crashed.
                     self._end(db, row, None, True, f"{machine} restarted")
+                elif paused:
+                    # Paused between the hub's decision and this poll.
+                    self._end(db, row, None, True, paused)
+                elif row["assigned"] < self.clock() - TAKE_SECONDS:
+                    self._end(db, row, None, True, f"{machine} did not take it")
         deadline = time.monotonic() + wait
         with self.wake:
             while True:

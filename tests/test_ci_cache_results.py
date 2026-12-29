@@ -133,7 +133,7 @@ class CacheResultsTest(unittest.TestCase):
                 f"#!{sys.executable}\n"
                 "import sys\n"
                 "assert sys.argv[1:4] == ['--query', '--requisites', '--include-outputs']\n"
-                "assert len(sys.argv[4:]) == 25\n"
+                "assert len(sys.argv[4:]) == 26\n"
                 "print('/nix/store/build-input')\n"
             )
             niks3 = directory / "niks3"
@@ -159,7 +159,7 @@ class CacheResultsTest(unittest.TestCase):
             receipt = directory / "pushed"
             environment = dict(os.environ)
             environment.pop("HOMELAB_CACHE_BUILDER", None)
-            built = {f"/nix/store/system{i}" for i in range(25)} | {
+            built = {f"/nix/store/system{i}" for i in range(26)} | {
                 "/nix/store/source",
                 "/nix/store/build-input",
             }

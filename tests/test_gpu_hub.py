@@ -306,6 +306,26 @@ class LifecycleTests(HubCase):
         self.now += hub_module.OFFLINE_AFTER + 1
         self.assertIn("offline", note())
 
+    def test_a_job_given_to_a_pc_that_just_paused_goes_back(self) -> None:
+        machine = self.lend(self.sam, "sam-pc")
+        job = self.submit(self.alex)
+        self.hub.schedule()
+        self.assertEqual(self.state(self.alex, job), "starting")
+        self.poll(machine, paused="its owner is gaming")
+        self.assertEqual(self.state(self.alex, job), "queued")
+        self.hub.schedule()
+        self.assertEqual(self.state(self.alex, job), "queued")
+
+    def test_a_job_nobody_takes_goes_back(self) -> None:
+        machine = self.lend(self.sam, "sam-pc")
+        job = self.submit(self.alex)
+        self.hub.schedule()
+        self.poll(machine)
+        self.assertEqual(self.state(self.alex, job), "starting")
+        self.now += hub_module.TAKE_SECONDS + 1
+        self.poll(machine)
+        self.assertEqual(self.state(self.alex, job), "queued")
+
     def test_cancel(self) -> None:
         machine = self.lend(self.sam, "sam-pc")
         job = self.submit(self.alex)
