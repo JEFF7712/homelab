@@ -37,6 +37,7 @@ POLL_SECONDS = 3
 RESUME_AFTER_SECONDS = 300
 # Longer than the 30 seconds a Job gets (GRACE_SECONDS in scripts/gpu_run.py).
 EVICTION_SECONDS = 45
+SWEEP_SECONDS = 60
 PAUSED_TAINT = "homelab.rupan.dev/paused"
 
 
@@ -141,7 +142,7 @@ def guard() -> None:
     applied: bool | None = None
     shown: str | None = None
     last_game = float("-inf")
-    paused_at = 0.0
+    sweep_at = 0.0
     while True:
         now = time.monotonic()
         game = game_running()
@@ -153,13 +154,15 @@ def guard() -> None:
             CURRENT.write_text(reason)
             print(reason or "accepting Jobs", flush=True)
             if paused and not shown:
-                paused_at = now
+                sweep_at = now + EVICTION_SECONDS
             shown = reason
         if applied != paused and attempt(tell_cluster, paused):
             applied = paused
-        # Every round: a Job may have been on its way when the pause began.
-        if paused and (applied is not True or now - paused_at > EVICTION_SECONDS):
+        # The eviction normally empties the node; asking containerd is slow, so
+        # look for stragglers only now and then.
+        if paused and (applied is not True or now >= sweep_at):
             attempt(stop_jobs)
+            sweep_at = now + SWEEP_SECONDS
         time.sleep(POLL_SECONDS)
 
 
