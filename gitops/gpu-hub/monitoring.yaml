@@ -23,7 +23,9 @@ spec:
     - name: gpu-pool
       rules:
         - alert: GpuHubStalled
-          expr: absent(gpu_pool_scheduler_age_seconds) or gpu_pool_scheduler_age_seconds > 30 or gpu_pool_reconcile_age_seconds > 120
+          expr: >-
+            absent(gpu_pool_scheduler_age_seconds) or gpu_pool_scheduler_age_seconds > 30
+            or gpu_pool_reconcile_age_seconds > 120
           for: 2m
           labels:
             severity: critical
