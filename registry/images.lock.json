@@ -10835,11 +10835,11 @@
       ],
       "destination_repository": "upstream/ghcr.io/vavallee/bindery",
       "destination_tags": [
-        "retention-deployed-6f07142bec247e27",
-        "v1.57.0"
+        "retention-deployed-4384e85ff62ed4ff",
+        "v1.58.1"
       ],
-      "digest": "sha256:6f07142bec247e27bcbfb764e3f10068f13ba80a879791e3119550e062fd247a",
-      "id": "upstream-vavallee-bindery-21d52620424a",
+      "digest": "sha256:4384e85ff62ed4ffe7bb76b0e2401e61c7915d7d00db4b2bacc60de84754b359",
+      "id": "upstream-vavallee-bindery-cd03c2bcee2e",
       "kind": "upstream",
       "media_type": "application/vnd.oci.image.index.v1+json",
       "platforms": [
@@ -10857,11 +10857,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:6f07142bec247e27bcbfb764e3f10068f13ba80a879791e3119550e062fd247a",
-        "reference": "ghcr.io/vavallee/bindery:v1.57.0@sha256:6f07142bec247e27bcbfb764e3f10068f13ba80a879791e3119550e062fd247a",
+        "digest": "sha256:4384e85ff62ed4ffe7bb76b0e2401e61c7915d7d00db4b2bacc60de84754b359",
+        "reference": "ghcr.io/vavallee/bindery:v1.58.1@sha256:4384e85ff62ed4ffe7bb76b0e2401e61c7915d7d00db4b2bacc60de84754b359",
         "registry": "ghcr.io",
         "repository": "vavallee/bindery",
-        "tag": "v1.57.0"
+        "tag": "v1.58.1"
       }
     },
     {
