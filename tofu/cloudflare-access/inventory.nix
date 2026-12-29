@@ -351,6 +351,31 @@
       ];
       type = "self_hosted";
     };
+    # Friends' command-line tools and helper services cannot complete an Access
+    # login; the hub checks a personal key on every request
+    # (docs/runbooks/gpu-hub.md).
+    bypass_gpu_hub = {
+      app_launcher_visible = false;
+      auto_redirect_to_identity = false;
+      destinations = [
+        {
+          type = "public";
+          uri = "gpu.rupan.dev";
+        }
+      ];
+      domain = "gpu.rupan.dev";
+      enable_binding_cookie = false;
+      http_only_cookie_attribute = true;
+      name = "Bypass - GPU hub";
+      options_preflight_bypass = false;
+      policies = [
+        {
+          id = "\${cloudflare_zero_trust_access_policy.bypass.id}";
+          precedence = 1;
+        }
+      ];
+      type = "self_hosted";
+    };
     # Bitwarden clients cannot complete an Access login; Vaultwarden's own
     # login and two-step login gate the vault (docs/runbooks/vaultwarden.md).
     bypass_vaultwarden = {

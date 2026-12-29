@@ -1,0 +1,97 @@
+# https://gpu.rupan.dev (docs/runbooks/gpu-hub.md).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gpu-hub
+  namespace: gpu-hub
+spec:
+  replicas: 1
+  # One scheduler and one writer.
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: gpu-hub
+  template:
+    metadata:
+      labels:
+        app: gpu-hub
+    spec:
+      serviceAccountName: gpu-hub
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: hub
+          image: registry.rupan.dev/upstream/docker.io/library/python@sha256:be8ccd085666c34273c9dc5607c9842f8b2e3116128aae45148ce164c07ce09d  # yamllint disable-line rule:line-length
+          command: ["python", "-u", "/app/hub.py", "serve"]
+          env:
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            # The same image as this container.
+            - name: HELPER_IMAGE
+              value: registry.rupan.dev/upstream/docker.io/library/python@sha256:be8ccd085666c34273c9dc5607c9842f8b2e3116128aae45148ce164c07ce09d  # yamllint disable-line rule:line-length
+            # The cluster's GPU nodes and whose they are.
+            - name: CLUSTER_MACHINES
+              value: |
+                [
+                  {"name": "homelab-04", "owner": "rupan", "gpu": "T1000", "gpu_gib": 4},
+                  {"name": "homelab-05", "owner": "rupan", "gpu": "T600", "gpu_gib": 4},
+                  {"name": "sam-pc", "owner": "sam", "gpu": "RTX 4070", "gpu_gib": 12}
+                ]
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 10
+            failureThreshold: 5
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 25m
+              memory: 96Mi
+            limits:
+              memory: 768Mi
+          volumeMounts:
+            - name: code
+              mountPath: /app
+              readOnly: true
+            - name: data
+              mountPath: /data
+      volumes:
+        - name: code
+          configMap:
+            name: gpu-hub-code
+        - name: data
+          persistentVolumeClaim:
+            claimName: data
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gpu-hub
+  namespace: gpu-hub
+spec:
+  selector:
+    app: gpu-hub
+  ports:
+    - port: 8080
+      targetPort: http

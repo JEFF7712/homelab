@@ -85,6 +85,7 @@ evidence from that time, not permanent health or capacity guarantees.
 - [Shared inference server](runbooks/inference.md)
 - [GPU jobs](runbooks/gpu-jobs.md)
 - [Sam's PC as a GPU node](runbooks/sams-pc.md)
+- [GPU hub (friends' pool)](runbooks/gpu-hub.md)
 - [GPU reel renders](runbooks/reels.md)
 - [Web analytics (Umami)](runbooks/analytics.md)
 - [Vaultwarden password manager](runbooks/vaultwarden.md)

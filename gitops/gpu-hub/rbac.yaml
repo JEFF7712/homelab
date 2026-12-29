@@ -1,0 +1,60 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: gpu-hub
+  namespace: gpu-hub
+---
+# Job pods in this namespace, and nothing else to change anywhere.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gpu-hub
+  namespace: gpu-hub
+rules:
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [create, delete, get, list]
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gpu-hub
+  namespace: gpu-hub
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gpu-hub
+subjects:
+  - kind: ServiceAccount
+    name: gpu-hub
+    namespace: gpu-hub
+---
+# Which GPUs and how much memory other work holds on the GPU nodes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: gpu-hub
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    resourceNames: [homelab-04, homelab-05, sam-pc]
+    verbs: [get]
+  - apiGroups: [""]
+    resources: [pods]
+    verbs: [list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: gpu-hub
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: gpu-hub
+subjects:
+  - kind: ServiceAccount
+    name: gpu-hub
+    namespace: gpu-hub

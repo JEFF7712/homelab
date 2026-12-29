@@ -466,6 +466,9 @@
               ;
           }
         );
+        checks.gpu-pool-helper = vmCheck (
+          import ./tests/gpu-pool-helper.nix { pkgs = nixpkgs.legacyPackages.${system}; }
+        );
         checks.niks3-cache-service = vmCheck (
           import ./tests/niks3-cache.nix {
             inherit

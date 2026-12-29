@@ -1,0 +1,1248 @@
+#!/usr/bin/env python3
+"""Use the shared GPU pool, and lend it your GPU.
+
+Your Jobs:
+  gpu-pool login                        save the key from your invite
+  gpu-pool status                       machines, queue and everyone's balance
+  gpu-pool put LOCAL_DIR FOLDER         upload a directory's contents
+  gpu-pool run [options] IMAGE -- CMD   queue a Job (see run --help)
+  gpu-pool wait JOB                     follow a Job, exit with its status
+  gpu-pool logs JOB                     output so far
+  gpu-pool cancel JOB
+  gpu-pool get FOLDER LOCAL_DIR         download; a Job's results are jobs/JOB
+  gpu-pool ls [FOLDER]
+  gpu-pool rm PATH
+
+Your GPU (Linux with Docker, the NVIDIA driver and its container toolkit):
+  gpu-pool lend [options]               share it (see lend --help)
+  gpu-pool pause                        stop pool Jobs now, take no new ones
+  gpu-pool resume
+  gpu-pool machine                      what your machine is doing
+  gpu-pool unlend                       remove everything lend installed
+
+One file, Python 3.9 or later, no dependencies.
+"""
+
+from __future__ import annotations
+
+import argparse
+import contextlib
+import getpass
+import json
+import os
+import re
+import shutil
+import signal
+import socket
+import stat
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.request
+from collections.abc import Iterator
+from pathlib import Path, PurePosixPath
+from typing import Any
+from urllib.parse import urlencode
+
+VERSION = "1"
+DEFAULT_URL = "https://gpu.rupan.dev"
+CHUNK = 16 * 1024**2
+GIB = 1024**3
+
+
+def config_folder() -> Path:
+    base = os.environ.get("XDG_CONFIG_HOME") or os.path.expanduser("~/.config")
+    return Path(base) / "gpu-pool"
+
+
+class Failure(Exception):
+    """A problem to print, not to trace."""
+
+
+class HubError(Failure):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+class Api:
+    def __init__(self, url: str, key: str) -> None:
+        self.url = url.rstrip("/")
+        self.key = key
+
+    def open(
+        self,
+        method: str,
+        path: str,
+        query: dict[str, Any] | None = None,
+        data: bytes | None = None,
+        timeout: float = 60,
+    ) -> Any:
+        address = f"{self.url}/api/{path}" + (f"?{urlencode(query)}" if query else "")
+        request = urllib.request.Request(
+            address,
+            data=data,
+            method=method,
+            # Cloudflare turns away Python's default agent.
+            headers={
+                "Authorization": f"Bearer {self.key}",
+                "User-Agent": f"gpu-pool/{VERSION}",
+                "Content-Type": "application/octet-stream",
+            },
+        )
+        try:
+            return urllib.request.urlopen(request, timeout=timeout)
+        except urllib.error.HTTPError as error:
+            text = error.read(2000).decode(errors="replace")
+            with contextlib.suppress(ValueError, KeyError, TypeError):
+                text = json.loads(text)["error"]
+            raise HubError(error.code, text or str(error)) from None
+        except OSError as error:
+            raise HubError(0, f"cannot reach {self.url}: {error}") from None
+
+    def call(
+        self,
+        method: str,
+        path: str,
+        body: Any = None,
+        query: dict[str, Any] | None = None,
+        data: bytes | None = None,
+        timeout: float = 60,
+        attempts: int = 1,
+    ) -> Any:
+        if body is not None:
+            data = json.dumps(body).encode()
+        for attempt in range(attempts):
+            try:
+                with self.open(method, path, query, data, timeout) as response:
+                    return json.load(response)
+            except HubError as error:
+                if attempt + 1 == attempts or 400 <= error.status < 500:
+                    raise
+                time.sleep(min(30, 2**attempt))
+            except (OSError, ValueError) as error:
+                if attempt + 1 == attempts:
+                    raise HubError(0, f"bad answer from the hub: {error}") from None
+                time.sleep(min(30, 2**attempt))
+        raise AssertionError("unreachable")
+
+
+# --- files
+
+
+def safe_path(value: str) -> PurePosixPath:
+    path = PurePosixPath(value)
+    if path.is_absolute() or ".." in path.parts or not path.parts:
+        raise Failure(f"unsafe path {value!r}")
+    return path
+
+
+def local_files(folder: Path) -> Iterator[tuple[str, Any, os.stat_result]]:
+    """Regular files as (relative name, opener, status), never through a link.
+
+    A Job may rearrange its folder while a helper with more rights uploads it,
+    so names are resolved from open directories, not from paths."""
+    if not hasattr(os, "fwalk"):
+        for parent, _, names in os.walk(folder):
+            for name in names:
+                path = Path(parent) / name
+                if path.is_file() and not path.is_symlink():
+                    relative = path.relative_to(folder).as_posix()
+                    yield relative, lambda path=path: path.open("rb"), path.stat()
+        return
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    for parent, _, names, handle in os.fwalk(folder, follow_symlinks=False):
+        for name in names:
+            try:
+                status = os.stat(name, dir_fd=handle, follow_symlinks=False)
+            except OSError:
+                continue
+            if stat.S_ISREG(status.st_mode):
+                relative = (Path(parent) / name).relative_to(folder).as_posix()
+
+                def opener(name: str = name, handle: int = handle) -> Any:
+                    return os.fdopen(os.open(name, flags, dir_fd=handle), "rb")
+
+                yield relative, opener, status
+
+
+def upload_file(api: Api, opener: Any, remote: str) -> bool:
+    """False if the file changed or vanished meanwhile; the next round has it."""
+    try:
+        file = opener()
+    except OSError:
+        return False
+    with file:
+        status = os.fstat(file.fileno())
+        if not stat.S_ISREG(status.st_mode):
+            return False
+        offset = 0
+        while True:
+            wanted = min(CHUNK, status.st_size - offset)
+            data = file.read(wanted)
+            if len(data) < wanted:
+                return False
+            query = {
+                "path": remote,
+                "offset": offset,
+                "total": status.st_size,
+                "mtime": status.st_mtime,
+                "mode": status.st_mode & 0o777,
+            }
+            api.call(
+                "PUT", "files/content", query=query, data=data, timeout=300, attempts=5
+            )
+            offset += len(data)
+            if offset >= status.st_size:
+                return True
+
+
+def same(item: dict[str, Any], status: os.stat_result) -> bool:
+    return (
+        item["size"] == status.st_size and abs(item["mtime"] - status.st_mtime) < 0.01
+    )
+
+
+def upload_tree(api: Api, folder: Path, remote: str, mirror: bool = False) -> int:
+    """Upload what differs; `mirror` also deletes what is gone here."""
+    listed = api.call("GET", "files", query={"path": remote}, attempts=5)
+    known = {item["path"]: item for item in listed}
+    count = 0
+    present = set()
+    for relative, opener, status in local_files(folder):
+        name = f"{remote}/{relative}"
+        present.add(name)
+        if name in known and same(known[name], status):
+            continue
+        # Half-written checkpoints; the finished one has its real name.
+        if mirror and relative.endswith((".tmp", ".part")):
+            continue
+        count += upload_file(api, opener, name)
+    if mirror:
+        for name in known.keys() - present:
+            api.call("DELETE", "files", query={"path": name}, attempts=5)
+    return count
+
+
+def download_tree(api: Api, remote: str, folder: Path, strip: str = "") -> int:
+    count = 0
+    for item in api.call("GET", "files", query={"path": remote}, attempts=5):
+        name = safe_path(item["path"])
+        if strip:
+            name = (
+                name.relative_to(strip)
+                if name != PurePosixPath(strip)
+                else PurePosixPath(name.name)
+            )
+        target = folder / name
+        if target.is_file() and same(item, target.stat()):
+            continue
+        target.parent.mkdir(parents=True, exist_ok=True)
+        for attempt in range(5):
+            file = None
+            try:
+                with (
+                    tempfile.NamedTemporaryFile(
+                        dir=target.parent, delete=False
+                    ) as file,
+                    api.open(
+                        "GET", "files/content", {"path": item["path"]}, timeout=300
+                    ) as response,
+                ):
+                    shutil.copyfileobj(response, file, 1024**2)
+                if os.path.getsize(file.name) < item["size"]:
+                    raise HubError(0, f"{name}: download was cut short")
+                os.chmod(file.name, 0o600 | (item["mode"] & 0o155))
+                os.utime(file.name, (item["mtime"], item["mtime"]))
+                os.replace(file.name, target)
+                break
+            except (OSError, HubError) as error:
+                if file is not None:
+                    with contextlib.suppress(OSError):
+                        os.unlink(file.name)
+                if attempt == 4 or 400 <= getattr(error, "status", 0) < 500:
+                    raise
+                time.sleep(2**attempt)
+        count += 1
+    return count
+
+
+# --- Jobs
+
+
+def saved_api() -> Api:
+    key = os.environ.get("GPU_POOL_KEY")
+    try:
+        config = json.loads((config_folder() / "config.json").read_text())
+    except (FileNotFoundError, ValueError):
+        config = {}
+    key = key or config.get("key")
+    if not key:
+        raise Failure("no key yet: run `gpu-pool login`")
+    return Api(os.environ.get("GPU_POOL_URL") or config.get("url", DEFAULT_URL), key)
+
+
+def login(url: str) -> None:
+    key = (
+        getpass.getpass("Key from your invite: ")
+        if sys.stdin.isatty()
+        else sys.stdin.readline()
+    ).strip()
+    name = Api(url, key).call("GET", "status")["me"]["name"]
+    config_folder().mkdir(parents=True, exist_ok=True, mode=0o700)
+    path = config_folder() / "config.json"
+    path.unlink(missing_ok=True)
+    with os.fdopen(os.open(path, os.O_WRONLY | os.O_CREAT, 0o600), "w") as file:
+        json.dump({"url": url, "key": key}, file)
+    print(f"logged in as {name}")
+
+
+def table(rows: list[list[Any]]) -> None:
+    widths = [max(len(str(row[i])) for row in rows) for i in range(len(rows[0]))]
+    for row in rows:
+        cells = (str(cell).ljust(width) for cell, width in zip(row, widths))
+        print("  " + "  ".join(cells).rstrip())
+
+
+def show_status(api: Api) -> None:
+    data = api.call("GET", "status")
+    jobs = {job["id"]: job for job in data["jobs"]}
+    print("Machines")
+    table(
+        [["name", "owner", "GPU", "GB", "state", "job"]]
+        + [
+            [
+                item["name"],
+                item["owner"],
+                item["gpu"],
+                item["gpu_gib"],
+                item["state"],
+                f"{item['job']} ({jobs[item['job']]['owner']})" if item["job"] else "",
+            ]
+            for item in data["machines"]
+        ]
+    )
+    queue = [job for job in data["jobs"] if job["mine"] or not job["finished"]]
+    print("Jobs")
+    if queue:
+        table(
+            [["id", "owner", "state", "priority", "machine", "note"]]
+            + [
+                [
+                    job["id"],
+                    job["owner"],
+                    job["state"],
+                    job["priority"],
+                    job["machine"] or "",
+                    job.get("reason", ""),
+                ]
+                for job in queue
+            ]
+        )
+    print("Balance (GB-hours used on others' GPUs, less lent; lowest goes first)")
+    table([[item["name"], item["balance"]] for item in data["people"]])
+
+
+def follow(api: Api, job: str) -> int:
+    offset, shown = 0, ""
+    while True:
+        part = api.call("GET", f"jobs/{job}/log", query={"offset": offset}, attempts=8)
+        sys.stdout.write(part["text"])
+        sys.stdout.flush()
+        more = part["offset"] > offset
+        offset = part["offset"]
+        note = f"{part['state']}" + (
+            f" on {part['machine']}" if part["machine"] else ""
+        )
+        if part["reason"]:
+            note += f": {part['reason']}"
+        if note != shown:
+            print(f"[{note}]", file=sys.stderr)
+            shown = note
+        if part["state"] in ("done", "failed", "canceled") and not more:
+            return 0 if part["state"] == "done" else part["exit_code"] or 1
+        if not more:
+            time.sleep(2)
+
+
+def pair(value: str) -> tuple[str, str]:
+    name, found, rest = value.partition("=")
+    if not (name and found):
+        raise argparse.ArgumentTypeError(f"expected NAME=VALUE, got {value!r}")
+    return name, rest
+
+
+def run(api: Api, argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="gpu-pool run")
+    parser.add_argument(
+        "--gpu-memory", type=int, default=0, metavar="GB", help="smallest card to use"
+    )
+    parser.add_argument("--memory", type=float, default=2, metavar="GB", help="RAM")
+    parser.add_argument("--cpus", type=float, default=2)
+    parser.add_argument(
+        "--priority",
+        choices=("low", "normal", "high"),
+        default="normal",
+        help="a higher one interrupts a lower one, which starts again later",
+    )
+    parser.add_argument("--max-hours", type=float, default=6, help="per start")
+    parser.add_argument(
+        "--input",
+        action="append",
+        default=[],
+        metavar="FOLDER",
+        help="uploaded folder the Job reads at /work/FOLDER (repeatable)",
+    )
+    parser.add_argument(
+        "--env", action="append", default=[], type=pair, metavar="NAME=VALUE"
+    )
+    parser.add_argument("--detach", action="store_true", help="submit and return")
+    parser.add_argument("image")
+    parser.add_argument("command", nargs=argparse.REMAINDER)
+    args = parser.parse_args(argv)
+    command = args.command[1:] if args.command[:1] == ["--"] else args.command
+    job = api.call(
+        "POST",
+        "jobs",
+        {
+            "image": args.image,
+            "command": command,
+            "env": dict(args.env),
+            "inputs": args.input,
+            "gpu_gib": args.gpu_memory,
+            "memory_gib": args.memory,
+            "cpus": args.cpus,
+            "priority": args.priority,
+            "max_hours": args.max_hours,
+        },
+    )["id"]
+    print(f"submitted {job}", file=sys.stderr)
+    if args.detach:
+        print(job)
+        return 0
+    try:
+        return follow(api, job)
+    except KeyboardInterrupt:
+        print(f"\n{job} continues; `gpu-pool wait {job}`", file=sys.stderr)
+        return 130
+
+
+# --- inside a cluster pod: fetch inputs before a Job, upload its folder beside it
+
+
+def job_from_environment() -> tuple[Api, str, Path]:
+    job = os.environ["JOB_ID"]
+    api = Api(os.environ["GPU_POOL_URL"], os.environ["JOB_TOKEN"])
+    return api, job, Path("/work")
+
+
+def fetch_inputs(api: Api, job: str, inputs: list[str], work: Path) -> None:
+    folder = work / "jobs" / job
+    folder.mkdir(parents=True, exist_ok=True)
+    for name in [*inputs, f"jobs/{job}"]:
+        download_tree(api, name, work)
+
+
+def pod_fetch() -> int:
+    api, job, work = job_from_environment()
+    fetch_inputs(api, job, json.loads(os.environ["JOB_INPUTS"]), work)
+    return 0
+
+
+def pod_upload() -> int:
+    api, job, work = job_from_environment()
+    ending = threading.Event()
+    signal.signal(signal.SIGTERM, lambda *_: ending.set())
+    while True:
+        last = ending.wait(60)
+        try:
+            upload_tree(api, work / "jobs" / job, f"jobs/{job}", mirror=True)
+        except (Failure, OSError) as error:
+            print(f"upload: {error}", file=sys.stderr, flush=True)
+        if last:
+            return 0
+
+
+# --- lending: the service on a friend's PC. Everything a Job may do is decided
+# here, not by the hub: which registries, how much memory, which networks.
+
+INSTALLED = Path("/usr/local/bin/gpu-pool")
+HELPER_CONFIG = Path("/etc/gpu-pool/helper.json")
+STATE = Path("/var/lib/gpu-pool")
+UNIT = Path("/etc/systemd/system/gpu-pool-helper.service")
+NETWORK = "gpu-pool"
+BRIDGE = "gpupool0"
+SUBNET = "10.213.77.0/24"
+DNS = ("1.1.1.1", "8.8.8.8")
+PRIVATE_NETWORKS = (
+    "0.0.0.0/8",
+    "10.0.0.0/8",
+    "100.64.0.0/10",
+    "127.0.0.0/8",
+    "169.254.0.0/16",
+    "172.16.0.0/12",
+    "192.0.0.0/24",
+    "192.168.0.0/16",
+    "198.18.0.0/15",
+    "224.0.0.0/3",
+)
+IMAGE = re.compile(
+    r"(docker\.io|ghcr\.io|quay\.io|nvcr\.io)/[a-z0-9][A-Za-z0-9._/:@-]*"
+)
+# Not a user of this machine, so a Job shares nothing with anyone here.
+JOB_USER = 61077
+GRACE_SECONDS = 30
+RESUME_AFTER_SECONDS = 300
+JOB_DISK_LIMIT = 50 * GIB
+KEEP_FREE = 20 * GIB
+IMAGE_LIMIT = 60 * GIB
+
+
+def docker(*args: str, timeout: float = 120, check: bool = True) -> str:
+    result = subprocess.run(
+        ["docker", *args],
+        capture_output=True,
+        text=True,
+        timeout=timeout,
+        check=False,
+    )
+    if check and result.returncode:
+        raise Failure(f"docker {args[0]}: {result.stderr.strip()[-300:]}")
+    return result.stdout.strip()
+
+
+def iptables(*args: str, check: bool = True) -> bool:
+    result = subprocess.run(
+        ["iptables", "-w", *args], capture_output=True, text=True, check=False
+    )
+    if check and result.returncode:
+        raise Failure(f"iptables: {result.stderr.strip()[-300:]}")
+    return result.returncode == 0
+
+
+def confine_network() -> None:
+    """Jobs reach public HTTPS and two public resolvers; not this machine, not
+    its home network. Repeated before every Job, since Docker or a firewall tool
+    may have reset the rules."""
+    if not docker("network", "ls", "-q", "-f", f"name=^{NETWORK}$"):
+        docker(
+            "network",
+            "create",
+            "--driver=bridge",
+            f"--subnet={SUBNET}",
+            f"--opt=com.docker.network.bridge.name={BRIDGE}",
+            "--opt=com.docker.network.bridge.enable_icc=false",
+            NETWORK,
+        )
+    if not iptables("-nL", "DOCKER-USER", check=False):
+        raise Failure("Docker is not using iptables, so Jobs cannot be confined")
+    rules = ["-m conntrack --ctstate ESTABLISHED,RELATED -j RETURN"]
+    rules += [f"-d {network} -j DROP" for network in PRIVATE_NETWORKS]
+    rules += [
+        f"-d {server} -p {protocol} --dport 53 -j RETURN"
+        for server in DNS
+        for protocol in ("udp", "tcp")
+    ]
+    rules += ["-p tcp --dport 443 -j RETURN", "-j DROP"]
+    lines = ["*filter", ":GPU-POOL - [0:0]"]
+    lines += [f"-A GPU-POOL {rule}" for rule in rules]
+    # Replaces the whole chain in one step.
+    result = subprocess.run(
+        ["iptables-restore", "-w", "--noflush"],
+        input="\n".join([*lines, "COMMIT", ""]),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode:
+        raise Failure(f"iptables-restore: {result.stderr.strip()[-300:]}")
+    for chain, target in (("DOCKER-USER", "GPU-POOL"), ("INPUT", "DROP")):
+        rule = ["-i", BRIDGE, "-j", target]
+        # First in the chain, ahead of anything that accepts.
+        iptables("-I", chain, "1", *rule)
+        while doubled(chain, rule):
+            iptables("-D", chain, "2")
+
+
+def doubled(chain: str, rule: list[str]) -> bool:
+    listing = subprocess.run(
+        ["iptables", "-w", "-S", chain], capture_output=True, text=True, check=True
+    ).stdout.splitlines()
+    return listing[2:3] == [f"-A {chain} {' '.join(rule)}"]
+
+
+def game_running(proc: Path = Path("/proc")) -> bool:
+    """Steam starts every game, native or Proton, under this wrapper."""
+    for cmdline in proc.glob("[0-9]*/cmdline"):
+        try:
+            if b"SteamLaunch" in cmdline.read_bytes().split(b"\0"):
+                return True
+        except OSError:
+            continue
+    return False
+
+
+def tree_size(folder: Path) -> int:
+    total = 0
+    for parent, _, names in os.walk(folder):
+        for name in names:
+            with contextlib.suppress(OSError):
+                total += os.lstat(os.path.join(parent, name)).st_size
+    return total
+
+
+def own(folder: Path) -> None:
+    for parent, folders, names in os.walk(folder):
+        for name in [".", *folders, *names]:
+            os.chown(
+                os.path.join(parent, name), JOB_USER, JOB_USER, follow_symlinks=False
+            )
+
+
+def container_command(
+    spec: dict[str, Any], config: dict[str, Any], work: Path
+) -> list[str]:
+    """The only way a Job starts here. The spec comes from someone else."""
+    if not IMAGE.fullmatch(spec["image"]):
+        raise Failure("image is not from an allowed registry")
+    memory = float(spec["memory_gib"])
+    if memory > config["memory_gib"]:
+        raise Failure("wants more memory than this machine lends")
+    cpus = min(float(spec["cpus"]), float(config["cpus"]))
+    environment = {
+        "HOME": "/tmp",
+        "NVIDIA_DRIVER_CAPABILITIES": "compute,utility",
+        **{str(key): str(value) for key, value in spec["env"].items()},
+        "JOB_ID": spec["id"],
+        "JOB_DIR": f"/work/jobs/{spec['id']}",
+    }
+    command = [str(word) for word in spec["command"]]
+    entry = [f"--entrypoint={command[0]}"] if command else []
+    return [
+        "run",
+        "--detach",
+        f"--name=gpu-pool-{spec['id']}",
+        "--label=gpu-pool=job",
+        "--pull=never",
+        f"--gpus=device={config['gpu_uuid']}",
+        f"--user={JOB_USER}:{JOB_USER}",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--read-only",
+        f"--memory={int(memory * 1024)}m",
+        f"--memory-swap={int(memory * 1024)}m",
+        f"--cpus={cpus}",
+        "--pids-limit=4096",
+        "--shm-size=1g",
+        f"--network={NETWORK}",
+        *(f"--dns={server}" for server in DNS),
+        "--sysctl=net.ipv6.conf.all.disable_ipv6=1",
+        "--log-opt=max-size=30m",
+        "--log-driver=json-file",
+        f"--volume={work}/work:/work",
+        f"--volume={work}/tmp:/tmp",
+        "--workdir=/work",
+        *(f"--env={name}={value}" for name, value in environment.items()),
+        *entry,
+        spec["image"],
+        *command[1:],
+    ]
+
+
+class Attempt(threading.Thread):
+    """One Job on this machine, from download to final upload."""
+
+    def __init__(self, helper: Helper, spec: dict[str, Any]) -> None:
+        super().__init__(daemon=True)
+        self.helper = helper
+        self.spec = spec
+        self.id = str(spec["id"])
+        self.number = int(spec["attempt"])
+        self.stopping = threading.Event()
+        self.why = ""
+        self.files = Api(helper.api.url, str(spec["token"]))
+        self.work = STATE / "work" / self.id
+        self.container = f"gpu-pool-{self.id}"
+
+    def stop(self, why: str) -> None:
+        if not self.stopping.is_set():
+            self.why = why
+            print(f"{self.id}: stopping: {why}", flush=True)
+            self.stopping.set()
+
+    def tell(self, action: str, body: Any = None, **extra: Any) -> Any:
+        return self.helper.api.call(
+            "POST",
+            f"machine/jobs/{self.id}/{action}",
+            body,
+            query={"attempt": self.number},
+            attempts=10,
+            **extra,
+        )
+
+    def run(self) -> None:
+        result: dict[str, Any] = {"interrupted": True}
+        try:
+            result = self.work_through()
+        except (Failure, OSError, subprocess.SubprocessError) as error:
+            result = {"start_failed": True, "reason": str(error)}
+        except Exception as error:  # noqa: BLE001 - the hub must hear about it
+            result = {"start_failed": True, "reason": repr(error)}
+        finally:
+            with contextlib.suppress(Exception):
+                docker("rm", "-f", "-v", self.container, check=False)
+            shutil.rmtree(self.work, ignore_errors=True)
+        if self.stopping.is_set() and "exit_code" not in result:
+            result = {"interrupted": True, "reason": self.why}
+        print(f"{self.id}: {result}", flush=True)
+        with contextlib.suppress(Failure):
+            self.tell("finish", result)
+        self.helper.done(self)
+
+    def work_through(self) -> dict[str, Any]:
+        spec, config = self.spec, self.helper.config
+        shutil.rmtree(self.work, ignore_errors=True)
+        for name in ("work", "tmp"):
+            (self.work / name).mkdir(parents=True)
+        os.chmod(self.work, 0o711)
+        command = container_command(spec, config, self.work)
+        confine_network()
+        fetch_inputs(self.files, self.id, spec["inputs"], self.work / "work")
+        own(self.work)
+        self.pull(spec["image"])
+        if self.stopping.is_set():
+            return {"interrupted": True, "reason": self.why}
+        docker(*command)
+        self.tell("running", {})
+        logs = threading.Thread(target=self.send_log, daemon=True)
+        logs.start()
+        problem = self.watch(time.monotonic() + float(spec["max_hours"]) * 3600)
+        code = int(docker("inspect", "-f", "{{.State.ExitCode}}", self.container))
+        oom = docker("inspect", "-f", "{{.State.OOMKilled}}", self.container)
+        logs.join(30)
+        upload_tree(
+            self.files,
+            self.work / "work/jobs" / self.id,
+            f"jobs/{self.id}",
+            mirror=True,
+        )
+        if self.stopping.is_set():
+            return {"interrupted": True, "reason": self.why}
+        if oom == "true":
+            problem = "needed more memory than it asked for"
+        return {"exit_code": code or int(bool(problem)), "reason": problem}
+
+    def pull(self, image: str) -> None:
+        if docker("image", "inspect", "-f", "{{.Id}}", image, check=False):
+            return
+        if shutil.disk_usage(STATE).free < KEEP_FREE:
+            raise Failure("this machine is low on disk space")
+        process = subprocess.Popen(
+            ["docker", "pull", "-q", image],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        while process.poll() is None:
+            if self.stopping.wait(1):
+                process.terminate()
+                process.wait()
+                return
+        if process.returncode:
+            assert process.stderr is not None
+            raise Failure(f"image: {process.stderr.read().strip()[-250:]}")
+        self.helper.remember_image(image)
+
+    def watch(self, deadline: float) -> str:
+        """Wait for the end, uploading progress each minute. Returns what the
+        Job did wrong, if it had to be stopped for it."""
+        folder = self.work / "work/jobs" / self.id
+        uploaded = measured = time.monotonic()
+        uploading: threading.Thread | None = None
+        while True:
+            state = docker("inspect", "-f", "{{.State.Running}}", self.container)
+            if state != "true":
+                break
+            now = time.monotonic()
+            problem = ""
+            if now > deadline:
+                problem = "ran longer than its max hours"
+            elif now - measured > 30:
+                measured = now
+                if tree_size(self.work) > JOB_DISK_LIMIT:
+                    problem = f"wrote more than {JOB_DISK_LIMIT // GIB} GB"
+                elif shutil.disk_usage(STATE).free < KEEP_FREE / 2:
+                    self.stop("the machine ran low on disk space")
+            if problem or self.stopping.is_set():
+                docker("stop", "-t", str(GRACE_SECONDS), self.container, timeout=90)
+                if uploading:
+                    uploading.join(600)
+                return problem
+            if now - uploaded > 60 and not (uploading and uploading.is_alive()):
+                uploaded = now
+                uploading = threading.Thread(
+                    target=self.save, args=(folder,), daemon=True
+                )
+                uploading.start()
+            self.stopping.wait(1)
+        if uploading:
+            uploading.join(600)
+        return ""
+
+    def save(self, folder: Path) -> None:
+        try:
+            upload_tree(self.files, folder, f"jobs/{self.id}", mirror=True)
+        except (Failure, OSError) as error:
+            print(f"{self.id}: progress not saved: {error}", flush=True)
+
+    def send_log(self) -> None:
+        size = self.log_chunk(b"", None)
+        process = subprocess.Popen(
+            ["docker", "logs", "-f", self.container],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+        )
+        assert process.stdout is not None
+        while True:
+            data = process.stdout.read1(256 * 1024)  # type: ignore[attr-defined]
+            if not data:
+                return
+            size = self.log_chunk(data, size)
+            time.sleep(1)
+
+    def log_chunk(self, data: bytes, offset: int | None) -> int:
+        query: dict[str, Any] = {"attempt": self.number}
+        if offset is not None:
+            query["offset"] = offset
+        try:
+            return self.helper.api.call(
+                "POST",
+                f"machine/jobs/{self.id}/log",
+                query=query,
+                data=data,
+                attempts=5,
+            )["size"]
+        except Failure:
+            return offset or 0
+
+
+class Helper:
+    def __init__(self) -> None:
+        self.config = json.loads(HELPER_CONFIG.read_text())
+        self.api = Api(self.config["url"], self.config["key"])
+        self.lock = threading.Lock()
+        self.attempt: Attempt | None = None
+        self.paused = "starting"
+        self.ending = threading.Event()
+
+    def done(self, attempt: Attempt) -> None:
+        with self.lock:
+            if self.attempt is attempt:
+                self.attempt = None
+
+    def remember_image(self, image: str) -> None:
+        """Remove the oldest images we pulled once they use too much disk."""
+        path = STATE / "images.json"
+        try:
+            images = json.loads(path.read_text())
+        except (FileNotFoundError, ValueError):
+            images = []
+        images = [item for item in images if item != image] + [image]
+        while len(images) > 1:
+            sizes = [
+                int(
+                    docker("image", "inspect", "-f", "{{.Size}}", item, check=False)
+                    or 0
+                )
+                for item in images
+            ]
+            if sum(sizes) <= IMAGE_LIMIT:
+                break
+            docker("image", "rm", images.pop(0), check=False)
+        path.write_text(json.dumps(images))
+
+    def watch_owner(self) -> None:
+        last_game = float("-inf")
+        while not self.ending.is_set():
+            now = time.monotonic()
+            game = game_running()
+            if game:
+                last_game = now
+            if (STATE / "paused").exists():
+                reason = "paused by its owner"
+            elif game:
+                reason = "its owner is gaming"
+            elif now - last_game < RESUME_AFTER_SECONDS:
+                reason = "its owner just stopped gaming"
+            else:
+                reason = ""
+            self.paused = reason
+            with self.lock:
+                attempt = self.attempt
+            if reason and attempt:
+                attempt.stop(reason)
+            line = reason or (
+                f"running {attempt.id} for {attempt.spec['owner']} ({attempt.spec['image']})"
+                if attempt
+                else "ready for Jobs"
+            )
+            (STATE / "current").write_text(line + "\n")
+            self.ending.wait(3)
+
+    def serve(self) -> None:
+        for sub in ("work",):
+            (STATE / sub).mkdir(parents=True, exist_ok=True)
+        leftovers = docker("ps", "-aq", "-f", "label=gpu-pool=job", check=False).split()
+        if leftovers:
+            docker("rm", "-f", "-v", *leftovers, check=False)
+        for folder in (STATE / "work").iterdir():
+            shutil.rmtree(folder, ignore_errors=True)
+        signal.signal(signal.SIGTERM, lambda *_: self.ending.set())
+        threading.Thread(target=self.watch_owner, daemon=True).start()
+        poller = threading.Thread(target=self.poll_forever, daemon=True)
+        poller.start()
+        self.ending.wait()
+        with self.lock:
+            attempt = self.attempt
+        if attempt:
+            attempt.stop("the machine is shutting down")
+            attempt.join(100)
+
+    def poll_forever(self) -> None:
+        delay = 1.0
+        while not self.ending.is_set():
+            with self.lock:
+                attempt = self.attempt
+            body = {
+                "version": VERSION,
+                "paused": self.paused,
+                "accepts": self.config.get("accepts"),
+                "memory_gib": self.config["memory_gib"],
+                "jobs": [{"id": attempt.id, "attempt": attempt.number}]
+                if attempt
+                else [],
+            }
+            try:
+                orders = self.api.call(
+                    "POST", "machine/poll", body, query={"wait": 10}, timeout=40
+                )
+                delay = 1.0
+            except HubError as error:
+                print(f"hub: {error}", flush=True)
+                self.ending.wait(delay)
+                delay = min(60.0, delay * 2)
+                continue
+            self.obey(orders)
+
+    def obey(self, orders: dict[str, Any]) -> None:
+        with self.lock:
+            attempt = self.attempt
+        for order in orders.get("stop", []):
+            if attempt and order["id"] == attempt.id:
+                attempt.stop(str(order.get("reason", "")))
+        for spec in orders.get("start", []):
+            if attempt or self.paused or self.ending.is_set():
+                break
+            if not re.fullmatch(r"[a-z]{8}", str(spec.get("id"))):
+                continue
+            accepts = self.config.get("accepts")
+            if accepts is not None and spec["owner"] not in (
+                *accepts,
+                self.config["owner"],
+            ):
+                continue
+            attempt = Attempt(self, spec)
+            with self.lock:
+                self.attempt = attempt
+            print(f"{attempt.id}: for {spec['owner']}: {spec['image']}", flush=True)
+            attempt.start()
+        if orders.get("stop") and not orders.get("start"):
+            # The Job is winding down; do not spin on the same order.
+            self.ending.wait(2)
+
+
+UNIT_TEXT = """[Unit]
+Description=Run GPU pool Jobs for friends
+After=docker.service network-online.target
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+ExecStart=/usr/bin/env python3 -u /usr/local/bin/gpu-pool _helper
+Environment=HOME=/root
+Restart=always
+RestartSec=5
+# Saving a Job's work at shutdown.
+TimeoutStopSec=120
+KillMode=mixed
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+
+def sudo_self(action: str, data: str | None = None) -> None:
+    result = subprocess.run(
+        ["sudo", sys.executable, os.path.abspath(__file__), action],
+        input=data,
+        text=True,
+        check=False,
+    )
+    if result.returncode:
+        raise Failure("that did not work; see above")
+
+
+def find_gpu() -> tuple[str, str, int]:
+    try:
+        line = subprocess.run(
+            [
+                "nvidia-smi",
+                "--query-gpu=uuid,name,memory.total",
+                "--format=csv,noheader,nounits",
+            ],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout.splitlines()[0]
+    except (OSError, subprocess.CalledProcessError, IndexError):
+        raise Failure("nvidia-smi does not work; install or fix the driver") from None
+    uuid, name, memory = (part.strip() for part in line.split(","))
+    return uuid, name.replace("NVIDIA ", ""), round(int(memory) / 1024)
+
+
+def lend(api: Api, argv: list[str]) -> None:
+    if not sys.platform.startswith("linux") or not shutil.which("systemctl"):
+        raise Failure("lending needs Linux with systemd for now")
+    total = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / GIB
+    cores = os.cpu_count() or 2
+    host = re.sub(r"[^a-z0-9]+", "-", socket.gethostname().lower()).strip("-")
+    parser = argparse.ArgumentParser(
+        prog="gpu-pool lend",
+        description="Runs friends' Jobs in containers that cannot reach your files "
+        "or your home network. Your own Jobs always come first here. The people "
+        "running the pool could still misuse a GPU driver bug, so join only a "
+        "pool of people you trust.",
+    )
+    parser.add_argument("--name", default=host[:24], help=f"default {host[:24]}")
+    parser.add_argument(
+        "--memory",
+        type=float,
+        default=round(total / 2),
+        metavar="GB",
+        help="RAM to lend",
+    )
+    parser.add_argument("--cpus", type=float, default=max(1, cores // 2))
+    parser.add_argument(
+        "--accept", metavar="NAMES", help="only these people, separated by commas"
+    )
+    args = parser.parse_args(argv)
+    uuid, gpu, gib = find_gpu()
+    owner = api.call("GET", "status")["me"]["name"]
+    accepts = None
+    if args.accept is not None:
+        accepts = [name.strip() for name in args.accept.split(",") if name.strip()]
+    print(f"{gpu}, {gib} GB, as {args.name}: up to {args.memory:g} GB of RAM and")
+    print(f"{args.cpus:g} CPUs, for {', '.join(accepts) if accepts else 'everyone'}")
+    sudo_self("_check")
+    machine = api.call(
+        "POST", "machines", {"name": args.name, "gpu": gpu, "gpu_gib": gib}
+    )
+    config = {
+        "url": api.url,
+        "key": machine["key"],
+        "name": args.name,
+        "owner": owner,
+        "gpu_uuid": uuid,
+        "memory_gib": args.memory,
+        "cpus": args.cpus,
+        "accepts": accepts,
+    }
+    sudo_self("_install", json.dumps(config))
+    print("Lending. `gpu-pool pause` whenever you want the GPU to yourself; Steam")
+    print("games pause it by themselves. `gpu-pool machine` shows what runs.")
+
+
+def check_host() -> None:
+    """As root, before anything is registered or installed."""
+    for tool in ("docker", "iptables"):
+        if not shutil.which(tool):
+            raise Failure(f"{tool} is not installed")
+    docker("info")
+    if "nvidia" not in docker("info", "-f", "{{json .Runtimes}}") and not list(
+        Path("/etc/cdi").glob("*")
+    ):
+        raise Failure(
+            "Docker cannot use the GPU: install nvidia-container-toolkit, run "
+            "`sudo nvidia-ctk runtime configure --runtime=docker` and restart Docker"
+        )
+    if "rootless" in docker("info", "-f", "{{.SecurityOptions}}"):
+        raise Failure("rootless Docker is not supported")
+    confine_network()
+
+
+def install() -> None:
+    config = json.load(sys.stdin)
+    source = Path(__file__).resolve()
+    if source != INSTALLED:
+        shutil.copyfile(source, INSTALLED)
+    INSTALLED.chmod(0o755)
+    HELPER_CONFIG.parent.mkdir(mode=0o700, exist_ok=True)
+    with os.fdopen(
+        os.open(HELPER_CONFIG, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600), "w"
+    ) as file:
+        json.dump(config, file)
+    STATE.mkdir(mode=0o755, exist_ok=True)
+    UNIT.write_text(UNIT_TEXT)
+    subprocess.run(["systemctl", "daemon-reload"], check=True)
+    subprocess.run(["systemctl", "enable", "-q", UNIT.name], check=True)
+    subprocess.run(["systemctl", "restart", UNIT.name], check=True)
+
+
+def uninstall() -> None:
+    subprocess.run(["systemctl", "disable", "--now", UNIT.name], check=False)
+    with contextlib.suppress(FileNotFoundError, ValueError):
+        for image in json.loads((STATE / "images.json").read_text()):
+            docker("image", "rm", image, check=False)
+    docker("network", "rm", NETWORK, check=False)
+    iptables("-D", "DOCKER-USER", "-i", BRIDGE, "-j", "GPU-POOL", check=False)
+    iptables("-D", "INPUT", "-i", BRIDGE, "-j", "DROP", check=False)
+    iptables("-F", "GPU-POOL", check=False)
+    iptables("-X", "GPU-POOL", check=False)
+    UNIT.unlink(missing_ok=True)
+    subprocess.run(["systemctl", "daemon-reload"], check=False)
+    shutil.rmtree(STATE, ignore_errors=True)
+    shutil.rmtree(HELPER_CONFIG.parent, ignore_errors=True)
+    INSTALLED.unlink(missing_ok=True)
+
+
+def machine_name() -> str:
+    result = subprocess.run(
+        ["sudo", "cat", str(HELPER_CONFIG)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if result.returncode:
+        raise Failure("this machine is not lending")
+    return json.loads(result.stdout)["name"]
+
+
+def pause(on: bool) -> None:
+    if not STATE.exists():
+        raise Failure("this machine is not lending")
+    if os.geteuid():
+        return sudo_self("_pause" if on else "_resume")
+    if on:
+        (STATE / "paused").touch()
+        print("paused; a running Job gets 30 seconds to save")
+    else:
+        (STATE / "paused").unlink(missing_ok=True)
+        print("resuming; a running game still keeps Jobs away")
+    return None
+
+
+# --- command line
+
+HIDDEN = {
+    "_fetch": pod_fetch,
+    "_upload": pod_upload,
+    "_helper": lambda: Helper().serve(),
+    "_check": check_host,
+    "_install": install,
+    "_uninstall": uninstall,
+    "_pause": lambda: pause(True),
+    "_resume": lambda: pause(False),
+}
+
+
+def main(argv: list[str]) -> int:
+    if argv[:1] and argv[0] in HIDDEN:
+        return HIDDEN[argv[0]]() or 0  # type: ignore[operator]
+    parser = argparse.ArgumentParser(
+        prog="gpu-pool",
+        description=__doc__,
+        formatter_class=argparse.RawDescriptionHelpFormatter,
+    )
+    commands = parser.add_subparsers(dest="action", required=True, metavar="COMMAND")
+    commands.add_parser("login").add_argument("--url", default=DEFAULT_URL)
+    for action in ("status", "pause", "resume", "machine", "unlend", "run", "lend"):
+        commands.add_parser(action)
+    for action in ("wait", "logs", "cancel"):
+        commands.add_parser(action).add_argument("job")
+    put = commands.add_parser("put")
+    put.add_argument("local", type=Path)
+    put.add_argument("remote")
+    get = commands.add_parser("get")
+    get.add_argument("remote")
+    get.add_argument("local", type=Path)
+    commands.add_parser("ls").add_argument("remote", nargs="?", default="")
+    commands.add_parser("rm").add_argument("remote")
+    # Their options are parsed later, so that "--" survives.
+    if argv[:1] == ["run"]:
+        return run(saved_api(), argv[1:])
+    if argv[:1] == ["lend"]:
+        lend(Api("", "") if "--help" in argv or "-h" in argv else saved_api(), argv[1:])
+        return 0
+    args = parser.parse_args(argv)
+    if args.action == "login":
+        login(args.url)
+        return 0
+    if args.action in ("pause", "resume"):
+        pause(args.action == "pause")
+        return 0
+    if args.action == "machine":
+        if not STATE.exists():
+            raise Failure("this machine is not lending")
+        print((STATE / "current").read_text().strip())
+        return 0
+    api = saved_api()
+    if args.action == "status":
+        show_status(api)
+    elif args.action == "wait":
+        return follow(api, args.job)
+    elif args.action == "logs":
+        offset = 0
+        while True:
+            part = api.call("GET", f"jobs/{args.job}/log", query={"offset": offset})
+            if part["offset"] == offset:
+                break
+            sys.stdout.write(part["text"])
+            offset = part["offset"]
+    elif args.action == "cancel":
+        api.call("DELETE", f"jobs/{args.job}")
+    elif args.action == "put":
+        if not args.local.is_dir():
+            raise Failure(f"{args.local} is not a directory")
+        remote = safe_path(args.remote).as_posix()
+        print(f"uploaded {upload_tree(api, args.local, remote)} file(s)")
+    elif args.action == "get":
+        remote = safe_path(args.remote).as_posix()
+        print(f"downloaded {download_tree(api, remote, args.local, remote)} file(s)")
+    elif args.action == "ls":
+        for item in api.call("GET", "files", query={"path": args.remote}):
+            print(f"{item['size']:>14,}  {item['path']}")
+    elif args.action == "rm":
+        remote = safe_path(args.remote).as_posix()
+        api.call("DELETE", "files", query={"path": remote})
+    elif args.action == "unlend":
+        name = machine_name()
+        sudo_self("_uninstall")
+        with contextlib.suppress(HubError):
+            api.call("DELETE", f"machines/{name}")
+        print("removed")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        raise SystemExit(main(sys.argv[1:]))
+    except Failure as failure:
+        print(f"gpu-pool: {failure}", file=sys.stderr)
+        raise SystemExit(1) from None
+    except KeyboardInterrupt:
+        raise SystemExit(130) from None
+    except BrokenPipeError:
+        raise SystemExit(0) from None

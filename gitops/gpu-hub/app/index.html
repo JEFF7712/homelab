@@ -1,0 +1,226 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>GPU pool</title>
+<style>
+:root { --blue:#254aff; --ink:#14171f; --muted:#5d6879; --line:#dce0e8; --paper:#f7f8fa; --mono:ui-monospace,"Liberation Mono",monospace }
+* { box-sizing:border-box }
+[hidden] { display:none!important }
+body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.5 Arial,Helvetica,sans-serif; font-variant-numeric:tabular-nums }
+header { background:white; border-bottom:1px solid var(--line) }
+main,.bar { width:min(1120px,92%); margin:auto }
+main { padding:42px 0 80px }
+.bar,.line,nav,form,.brand { display:flex; align-items:center; gap:14px }
+.bar { min-height:68px }
+.brand { gap:9px; font-size:20px; font-weight:bold; letter-spacing:-.8px; margin-right:28px }
+.brand svg { width:30px }
+nav { align-self:stretch }
+nav button { border:0; border-bottom:2px solid transparent; color:var(--muted); padding:0 8px; height:100% }
+nav button[aria-current] { color:var(--blue); border-color:currentColor }
+#who { margin-left:auto; font:14px var(--mono); overflow-wrap:anywhere }
+.line { justify-content:space-between }
+h1,h2,h3,p { margin:0 }
+h1 { font-size:clamp(32px,4vw,44px); font-weight:600; letter-spacing:-.055em; line-height:1.1 }
+h2 { font-size:22px; letter-spacing:-.04em; margin-bottom:14px }
+h3 { font-size:16px; letter-spacing:-.02em }
+.line h2 { margin:0 }
+section { margin-top:34px }
+p { max-width:70ch; margin:10px 0 16px }
+.soft,small,.micro,th { color:var(--muted) }
+.micro,th,label { font:600 11px/1.5 var(--mono); letter-spacing:.08em; text-transform:uppercase }
+#live:before,.state:before { content:""; display:inline-block; width:7px; height:7px; background:currentColor; margin-right:8px; vertical-align:1px }
+#live:before,.free,.done { color:#08794f }
+#live.stale:before,.failed,.error { color:#b12f19 }
+.running,.busy,a { color:var(--blue) }
+.paused,.queued,.starting { color:#965205 }
+.offline,.canceled { color:var(--muted) }
+button,input { border:1px solid #cdd3df; font:inherit; border-radius:0; background:white; color:inherit; padding:10px 14px; min-width:0 }
+button { font-size:14px; font-weight:500; cursor:pointer }
+button:hover { background:#edf1ff; color:var(--blue) }
+button:disabled { opacity:.6 }
+button.main { background:var(--blue); border-color:var(--blue); color:white; padding:12px 18px }
+button.main:hover { background:#1635c3 }
+:focus-visible { outline:2px solid var(--blue); outline-offset:2px }
+#logout,td button { font-size:13px; padding:6px 10px }
+form { flex-wrap:wrap; margin:18px 0 }
+pre { background:#151925; color:#f0f4ff; padding:18px; font:14px/1.7 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; max-height:44vh; overflow:auto }
+.error,#welcome { padding:16px; background:white; border-left:3px solid currentColor; margin:0 0 20px; overflow-wrap:anywhere }
+#entry { max-width:960px; margin:clamp(20px,9vh,110px) auto 0; display:grid; grid-template-columns:1fr 1fr; border:1px solid var(--line); background:white }
+.art { display:grid; place-items:center; background:var(--blue); color:white; overflow:hidden }
+.art svg { width:100%; height:100%; max-height:490px }
+.access { margin:0; padding:clamp(28px,5vw,66px); align-self:center; min-width:0 }
+.access h1 { margin:18px 0 14px }
+.access form { display:grid; gap:10px; margin:30px 0 14px }
+.access button { display:flex; justify-content:space-between; margin-top:6px }
+.metrics,.boards,.scroll,.empty { border:1px solid var(--line); background:white }
+.metrics,.boards { display:grid; grid-template-columns:repeat(4,1fr); margin-top:22px }
+.metrics>div,.boards>div { padding:22px 24px; min-width:0 }
+.metrics>div+div,.boards>div+div { border-left:1px solid var(--line) }
+.metrics strong { display:block; margin-top:8px; font-size:36px; letter-spacing:-.05em; line-height:1.2 }
+.metrics div:first-child strong { color:var(--blue) }
+.metrics small { font-size:18px; font-weight:400; letter-spacing:0 }
+.boards { grid-template-columns:1fr 1fr; margin-top:14px }
+.rank { display:grid; grid-template-columns:24px minmax(68px,1fr) 1.6fr 74px; align-items:center; gap:10px; font:14px var(--mono); margin-top:18px }
+.rank span { overflow-wrap:anywhere }
+.rank b { text-align:right; font-weight:500 }
+.track { height:9px; background:#eef0f5 }
+.track i { display:block; height:100%; background:var(--blue) }
+#lent i { background:#139571 }
+.boards p { margin:20px 0 0 }
+.caption { font-size:13px; margin:10px 0; max-width:none }
+.scroll { overflow:auto }
+table { width:100%; border-collapse:collapse; text-align:left; white-space:nowrap; font-size:14px }
+th,td { padding:13px 18px; border-bottom:1px solid var(--line) }
+th { background:#f1f3f7 }
+tr:last-child td { border:0 }
+td:first-child { font-family:var(--mono); font-weight:bold }
+.empty { padding:26px; max-width:none; text-align:center }
+@media(max-width:760px){
+  .bar { flex-wrap:wrap; gap:10px; padding:12px 0 }
+  .brand { margin:0 }
+  nav { order:3; width:100%; height:40px; margin-bottom:-12px }
+  main { padding-top:28px }
+  #entry,.boards { grid-template-columns:1fr }
+  .art { height:158px }
+  .art svg { height:180px }
+  .metrics { grid-template-columns:1fr 1fr }
+  .metrics>div,.boards>div { padding:16px }
+  .metrics>div:nth-child(3),.boards>div+div { border-left:0 }
+  .metrics>div:nth-child(n+3),.boards>div+div { border-top:1px solid var(--line) }
+  .metrics strong { font-size:28px }
+  .rank { gap:6px; grid-template-columns:20px 1fr 1fr 60px }
+  th,td { padding:11px }
+  #live { max-width:100px; text-align:right }
+  form input { width:100% }
+}
+</style>
+</head>
+<body>
+<header><div class="bar">
+  <div class="brand"><svg viewBox="0 0 32 32" fill="#254aff" aria-hidden="true"><path d="M0 9 16 1 32 9 16 17ZM0 16 5 13.5 16 19 27 13.5 32 16 16 24ZM0 23 5 20.5 16 26 27 20.5 32 23 16 31Z"/></svg>GPU Pool</div>
+  <nav id="nav" hidden>
+    <button data-page="overview" aria-current="page">Overview</button>
+    <button data-page="members">Members</button>
+    <button data-page="setup">Setup &amp; keys</button>
+  </nav>
+  <span id="who"></span><button id="logout" hidden>Log out</button>
+</div></header>
+<main>
+  <p id="error" class="error" role="alert" hidden></p>
+  <div id="entry" hidden>
+    <div class="art">
+      <svg viewBox="0 0 440 440" aria-hidden="true" fill="none" stroke="white">
+        <defs>
+          <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle fill="white" stroke="none" opacity=".35" cx="8" cy="8" r="1"/></pattern>
+          <pattern id="vents" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 0V6" stroke-width="2"/></pattern>
+          <g id="chip" fill="#254aff" stroke-width="1.5">
+            <path d="M70 198 220 123 370 198V220L220 295 70 220Z"/>
+            <path d="M70 198 220 273 370 198M220 273V295"/>
+            <path d="M80 209 210 274V284L80 219Z" fill="url(#vents)" stroke="none"/>
+            <path d="M334 224 357 212" stroke-width="4"/>
+            <path d="M130 198 220 153 310 198 220 243Z"/>
+            <path d="M152 198 220 164 288 198 220 232Z" fill="white"/>
+          </g>
+        </defs>
+        <rect width="440" height="440" fill="url(#dots)" stroke="none"/>
+        <path d="M70 94V351M370 94V351M220 30V409M0 110 440 330M0 330 440 110" stroke-dasharray="4 5" opacity=".7"/>
+        <use href="#chip" y="86"/><use href="#chip" y="10"/><use href="#chip" y="-66"/>
+      </svg>
+    </div>
+    <section class="access" id="join" hidden>
+      <span class="micro">Member invitation</span>
+      <h1>Join the pool</h1>
+      <p>Run jobs on shared GPUs or lend your own when it’s idle. This one-time invite creates your personal key.</p>
+      <button id="accept" class="main">Accept and show my key</button>
+    </section>
+    <section class="access" id="login" hidden>
+      <span class="micro">Member access</span>
+      <h1>Sign in</h1>
+      <p class="soft">Run jobs, lend your GPU and see who’s using the pool.</p>
+      <form id="login-form">
+        <label for="key">Personal key</label>
+        <input id="key" type="password" autocomplete="current-password" placeholder="Enter your key" required>
+        <button class="main">Sign in <span aria-hidden="true">→</span></button>
+      </form>
+      <small>Need a key? Ask a pool admin for an invite.</small>
+    </section>
+  </div>
+  <section id="welcome" hidden>
+    <h2>Your key</h2>
+    <p>Save it in your password manager. It won't be shown again.</p>
+    <pre id="new-key"></pre>
+  </section>
+
+  <div id="pool" hidden>
+    <div id="overview">
+      <div class="line"><h1>Pool overview</h1><span class="micro" id="live"></span></div>
+      <div class="metrics">
+        <div><span class="micro">Free GPUs</span><strong id="free"></strong></div>
+        <div><span class="micro">Free VRAM</span><strong id="vram"></strong></div>
+        <div><span class="micro">Running jobs</span><strong id="running"></strong></div>
+        <div><span class="micro">Queued jobs</span><strong id="queued"></strong></div>
+      </div>
+      <section>
+        <div class="line"><h2>Leaderboard</h2><span class="micro">Last 7 days</span></div>
+        <div class="boards">
+          <div><div class="line"><h3>Compute used</h3><span class="micro">GB-hours</span></div><div id="used"></div></div>
+          <div><div class="line"><h3>Compute lent</h3><span class="micro">GB-hours</span></div><div id="lent"></div></div>
+        </div>
+        <p class="caption soft">One hour on a 12 GB card counts as 12 GB-hours. Usage includes your own jobs. Lending counts only work for others.</p>
+      </section>
+      <section><h2>Machines</h2><div id="machines"></div></section>
+      <section><h2>Jobs</h2><div id="jobs"></div></section>
+      <section id="log" hidden>
+        <div class="line"><h2 id="log-title"></h2><button id="close-log">Close log</button></div>
+        <pre id="log-text"></pre>
+      </section>
+    </div>
+    <div id="members" hidden>
+      <h1>Members</h1>
+    <section>
+      <h2>Balance</h2>
+      <p class="soft">GPU time used on other people's machines, less the time your own machine worked for others, in GB-hours. When jobs wait, the lowest number goes first. It fades over a few weeks.</p>
+      <div id="people"></div>
+    </section>
+    <section id="admin" hidden>
+      <h2>Invite someone</h2>
+      <form id="invite-form">
+        <label for="invite-name">Name</label>
+        <input id="invite-name" pattern="[a-z][a-z0-9\-]{1,23}" title="2-24 lowercase letters, digits and dashes" autocapitalize="none" autocomplete="off" required>
+        <button class="main">Make a link</button>
+      </form>
+      <p class="soft">Send the link to that person only. It works once, for a week. Inviting someone again replaces their key.</p>
+      <pre id="invite-link" hidden></pre>
+    </section>
+    </div>
+    <div id="setup" hidden>
+      <h1>Setup &amp; keys</h1>
+    <section id="keys-section">
+      <h2>Keys for your agents</h2>
+      <p class="soft">Give each AI agent or extra computer its own key, so you can revoke one alone. They can submit jobs as you, but can't invite people or make keys.</p>
+      <div id="keys"></div>
+      <form id="key-form">
+        <label for="key-label">Name</label>
+        <input id="key-label" maxlength="40" placeholder="laptop agent" autocomplete="off" required>
+        <button class="main">Make a key</button>
+      </form>
+      <pre id="agent-key" hidden></pre>
+    </section>
+    <section>
+      <h2>Set up</h2>
+      <p>Install the tool on Linux, or in WSL on Windows, and log in with your key:</p>
+      <pre id="setup-install"></pre>
+      <p>Point your AI agent at <a href="/agents.md">the instructions for agents</a> to have it submit jobs.</p>
+      <p>To lend your GPU, on Linux with Docker and the NVIDIA container toolkit:</p>
+      <pre>gpu-pool lend</pre>
+      <p class="soft">Jobs run in containers that can't see your files or reach your home network. <code>gpu-pool pause</code> stops them within 30 seconds, and Steam games pause the pool by themselves.</p>
+    </section>
+    </div>
+  </div>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: gpu-hub
+resources:
+  - namespace.yaml
+  - storage.yaml
+  - workload.yaml
+  - rbac.yaml
+  - limits.yaml
+  - network-policy.yaml
+configMapGenerator:
+  - name: gpu-hub-code
+    files:
+      - app/hub.py
+      - app/scheduler.py
+      - app/cluster.py
+      - app/gpu_pool_cli.py
+      - app/index.html
+      - app/app.js
+      - app/agents.md
+  # Mounted by the pods the hub creates, which name it literally.
+  - name: gpu-hub-helper
+    files:
+      - app/gpu_pool_cli.py
+    options:
+      disableNameSuffixHash: true
