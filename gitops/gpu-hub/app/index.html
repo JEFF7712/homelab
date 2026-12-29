@@ -4,13 +4,30 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
+<meta name="color-scheme" content="light dark">
 <title>GPU pool</title>
 <style>
-:root { --blue:#254aff; --ink:#14171f; --muted:#5d6879; --line:#dce0e8; --paper:#f7f8fa; --mono:ui-monospace,"Liberation Mono",monospace }
+:root {
+  color-scheme:light;
+  --mono:ui-monospace,"Liberation Mono",monospace;
+  --paper:#f7f8fa; --surface:white; --heading:#f1f3f7; --code:#151925;
+  --ink:#14171f; --muted:#5d6879; --line:#dce0e8; --control:#cdd3df;
+  --blue:#254aff; --action:#254aff; --action-hover:#1635c3; --hover:#edf1ff; --art:#254aff;
+  --success:#08794f; --error:#b12f19; --warning:#965205; --track:#eef0f5; --lent:#139571;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    color-scheme:dark;
+    --paper:#0e1117; --surface:#171c25; --heading:#202733; --code:#090c12;
+    --ink:#f0f3fa; --muted:#abb7cb; --line:#303949; --control:#596880;
+    --blue:#8baaff; --action:#3659e8; --action-hover:#2545cb; --hover:#243351; --art:#1a3290;
+    --success:#61d8ae; --error:#ff9588; --warning:#ffc375; --track:#303d53; --lent:#4ac69e;
+  }
+}
 * { box-sizing:border-box }
 [hidden] { display:none!important }
 body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.5 Arial,Helvetica,sans-serif; font-variant-numeric:tabular-nums }
-header { background:white; border-bottom:1px solid var(--line) }
+header { background:var(--surface); border-bottom:1px solid var(--line) }
 main,.bar { width:min(1120px,92%); margin:auto }
 main { padding:42px 0 80px }
 .bar,.line,nav,form,.brand { display:flex; align-items:center; gap:14px }
@@ -32,30 +49,30 @@ p { max-width:70ch; margin:10px 0 16px }
 .soft,small,.micro,th { color:var(--muted) }
 .micro,th,label { font:600 11px/1.5 var(--mono); letter-spacing:.08em; text-transform:uppercase }
 #live:before,.state:before { content:""; display:inline-block; width:7px; height:7px; background:currentColor; margin-right:8px; vertical-align:1px }
-#live:before,.free,.done { color:#08794f }
-#live.stale:before,.failed,.error { color:#b12f19 }
+#live:before,.free,.done { color:var(--success) }
+#live.stale:before,.failed,.error { color:var(--error) }
 .running,.busy,a { color:var(--blue) }
-.paused,.queued,.starting { color:#965205 }
+.paused,.queued,.starting { color:var(--warning) }
 .offline,.canceled { color:var(--muted) }
-button,input { border:1px solid #cdd3df; font:inherit; border-radius:0; background:white; color:inherit; padding:10px 14px; min-width:0 }
+button,input { border:1px solid var(--control); font:inherit; border-radius:0; background:var(--surface); color:inherit; padding:10px 14px; min-width:0 }
 button { font-size:14px; font-weight:500; cursor:pointer }
-button:hover { background:#edf1ff; color:var(--blue) }
+button:hover { background:var(--hover); color:var(--blue) }
 button:disabled { opacity:.6 }
-button.main { background:var(--blue); border-color:var(--blue); color:white; padding:12px 18px }
-button.main:hover { background:#1635c3 }
+button.main { background:var(--action); border-color:var(--action); color:white; padding:12px 18px }
+button.main:hover { background:var(--action-hover) }
 :focus-visible { outline:2px solid var(--blue); outline-offset:2px }
 #logout,td button { font-size:13px; padding:6px 10px }
 form { flex-wrap:wrap; margin:18px 0 }
-pre { background:#151925; color:#f0f4ff; padding:18px; font:14px/1.7 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; max-height:44vh; overflow:auto }
-.error,#welcome { padding:16px; background:white; border-left:3px solid currentColor; margin:0 0 20px; overflow-wrap:anywhere }
-#entry { max-width:960px; margin:clamp(20px,9vh,110px) auto 0; display:grid; grid-template-columns:1fr 1fr; border:1px solid var(--line); background:white }
-.art { display:grid; place-items:center; background:var(--blue); color:white; overflow:hidden }
+pre { background:var(--code); color:#f0f4ff; padding:18px; font:14px/1.7 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; max-height:44vh; overflow:auto }
+.error,#welcome { padding:16px; background:var(--surface); border-left:3px solid currentColor; margin:0 0 20px; overflow-wrap:anywhere }
+#entry { max-width:960px; margin:clamp(20px,9vh,110px) auto 0; display:grid; grid-template-columns:1fr 1fr; border:1px solid var(--line); background:var(--surface) }
+.art { display:grid; place-items:center; background:var(--art); color:white; overflow:hidden }
 .art svg { width:100%; height:100%; max-height:490px }
 .access { margin:0; padding:clamp(28px,5vw,66px); align-self:center; min-width:0 }
 .access h1 { margin:18px 0 14px }
 .access form { display:grid; gap:10px; margin:30px 0 14px }
 .access button { display:flex; justify-content:space-between; margin-top:6px }
-.metrics,.boards,.scroll,.empty { border:1px solid var(--line); background:white }
+.metrics,.boards,.scroll,.empty { border:1px solid var(--line); background:var(--surface) }
 .metrics,.boards { display:grid; grid-template-columns:repeat(4,1fr); margin-top:22px }
 .metrics>div,.boards>div { padding:22px 24px; min-width:0 }
 .metrics>div+div,.boards>div+div { border-left:1px solid var(--line) }
@@ -66,15 +83,15 @@ pre { background:#151925; color:#f0f4ff; padding:18px; font:14px/1.7 var(--mono)
 .rank { display:grid; grid-template-columns:24px minmax(68px,1fr) 1.6fr 74px; align-items:center; gap:10px; font:14px var(--mono); margin-top:18px }
 .rank span { overflow-wrap:anywhere }
 .rank b { text-align:right; font-weight:500 }
-.track { height:9px; background:#eef0f5 }
+.track { height:9px; background:var(--track) }
 .track i { display:block; height:100%; background:var(--blue) }
-#lent i { background:#139571 }
+#lent i { background:var(--lent) }
 .boards p { margin:20px 0 0 }
 .caption { font-size:13px; margin:10px 0; max-width:none }
 .scroll { overflow:auto }
 table { width:100%; border-collapse:collapse; text-align:left; white-space:nowrap; font-size:14px }
 th,td { padding:13px 18px; border-bottom:1px solid var(--line) }
-th { background:#f1f3f7 }
+th { background:var(--heading) }
 tr:last-child td { border:0 }
 td:first-child { font-family:var(--mono); font-weight:bold }
 .empty { padding:26px; max-width:none; text-align:center }
@@ -100,7 +117,7 @@ td:first-child { font-family:var(--mono); font-weight:bold }
 </head>
 <body>
 <header><div class="bar">
-  <div class="brand"><svg viewBox="0 0 32 32" fill="#254aff" aria-hidden="true"><path d="M0 9 16 1 32 9 16 17ZM0 16 5 13.5 16 19 27 13.5 32 16 16 24ZM0 23 5 20.5 16 26 27 20.5 32 23 16 31Z"/></svg>GPU Pool</div>
+  <div class="brand"><svg viewBox="0 0 32 32" fill="var(--blue)" aria-hidden="true"><path d="M0 9 16 1 32 9 16 17ZM0 16 5 13.5 16 19 27 13.5 32 16 16 24ZM0 23 5 20.5 16 26 27 20.5 32 23 16 31Z"/></svg>GPU Pool</div>
   <nav id="nav" hidden>
     <button data-page="overview" aria-current="page">Overview</button>
     <button data-page="members">Members</button>
@@ -116,7 +133,7 @@ td:first-child { font-family:var(--mono); font-weight:bold }
         <defs>
           <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle fill="white" stroke="none" opacity=".35" cx="8" cy="8" r="1"/></pattern>
           <pattern id="vents" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 0V6" stroke-width="2"/></pattern>
-          <g id="chip" fill="#254aff" stroke-width="1.5">
+          <g id="chip" fill="var(--art)" stroke-width="1.5">
             <path d="M70 198 220 123 370 198V220L220 295 70 220Z"/>
             <path d="M70 198 220 273 370 198M220 273V295"/>
             <path d="M80 209 210 274V284L80 219Z" fill="url(#vents)" stroke="none"/>
