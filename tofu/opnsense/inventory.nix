@@ -998,7 +998,7 @@
       infrastructure-allow-sams-pc-ssh = {
         description = "Allow the agent VM (masqueraded by homelab-04) to SSH to Sam's PC";
         enabled = true;
-        sequence = 326;
+        sequence = 304;
         interface = {
           interface = [ "opt3" ];
         };
