@@ -216,6 +216,8 @@ def upload_file(
 def upload_tree(
     api: Api, folder: Path, remote: str, mirror: bool = False, final: bool = False
 ) -> int:
+    if final:
+        api.call("POST", "checkpoint", {"begin": True}, attempts=5)
     listed = api.call("GET", "files", query={"path": remote}, attempts=5)
     known = {item["path"]: item for item in listed}
     count = 0
@@ -387,6 +389,8 @@ def follow(api: Api, job: str) -> int:
         note = f"{part['state']}" + (
             f" on {part['machine']}" if part["machine"] else ""
         )
+        if part.get("delivery") == "uploading":
+            note += " (uploading results)"
         if part["reason"]:
             note += f": {part['reason']}"
         if note != shown:

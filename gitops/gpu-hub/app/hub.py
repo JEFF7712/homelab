@@ -1194,6 +1194,7 @@ class Hub:
             )
             if not job["mine"] and row["finished"]:
                 continue
+            job["delivery"] = self.artifacts.delivery(row)
             # A lender may know what runs on their PC; others only that it does.
             if job["mine"] or (row["machine"] in lent and not person["agent"]):
                 job["image"] = row["image"]
@@ -1476,7 +1477,10 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                 case ("GET", "jobs", job):
                     row = hub.job(self.need_person(), job)
                     keys = set(row.keys()) - {"avoid", "command", "env", "inputs"}
-                    return self.json({key: row[key] for key in keys})
+                    return self.json(
+                        {key: row[key] for key in keys}
+                        | {"delivery": hub.artifacts.delivery(row)}
+                    )
                 case ("DELETE", "jobs", job):
                     hub.cancel(self.need_person(), job)
                     return self.json({"ok": True})
@@ -1568,6 +1572,7 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                     "offset": int(offset) + len(data),
                     "state": row["state"],
                     "exit_code": row["exit_code"],
+                    "delivery": hub.artifacts.delivery(row),
                     "reason": hub.waiting_note(row),
                     "machine": row["machine"],
                     "attempt": row["attempt"],

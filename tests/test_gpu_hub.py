@@ -184,6 +184,59 @@ class FileTests(HubCase):
         row = self.alex.call("GET", f"jobs/{job}")
         self.assertEqual(row["state"], "failed")
         self.assertIn("incomplete", row["reason"])
+        self.assertEqual(row["delivery"], "incomplete")
+
+    def test_final_receipts_survive_a_hub_restart(self) -> None:
+        machine = self.lend(self.sam, "sam-pc")
+        job = self.submit(self.alex)
+        token = cli.Api(self.url, self.start(machine)["token"])
+        token.call("POST", "checkpoint", {"begin": True})
+        self.assertEqual(self.alex.call("GET", f"jobs/{job}")["delivery"], "uploading")
+        for _ in range(2):
+            token.call("POST", "checkpoint", {"final": True, "files": {}})
+        again = hub_module.Hub(self.root / "data", clock=lambda: self.now)
+        self.addCleanup(again.db.close)
+        again.finish(job, 1, 0)
+        row = self.alex.call("GET", f"jobs/{job}")
+        self.assertEqual((row["state"], row["delivery"]), ("done", "verified"))
+
+    def test_concurrent_reservations_cannot_overcommit(self) -> None:
+        start = threading.Barrier(2)
+        results = []
+
+        def upload(path: str) -> None:
+            start.wait()
+            try:
+                self.alex.call(
+                    "PUT", "files/content", query={"path": path, "total": 6}, data=b"a"
+                )
+                results.append(200)
+            except cli.HubError as error:
+                results.append(error.status)
+
+        with mock.patch.object(hub_module, "PERSON_QUOTA", 10):
+            threads = [
+                threading.Thread(target=upload, args=(path,)) for path in ["a", "b"]
+            ]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+        self.assertCountEqual(results, [200, 507])
+        self.assertEqual(self.hub.used("alex"), 6)
+
+    def test_bad_checksum_does_not_replace_a_file(self) -> None:
+        self.write(self.alex, "model", b"original")
+        self.refused(
+            409,
+            self.alex,
+            "PUT",
+            "files/content",
+            query={"path": "model", "total": 1, "sha256": "bad"},
+            data=b"x",
+        )
+        with self.alex.open("GET", "files/content", {"path": "model"}) as response:
+            self.assertEqual(response.read(), b"original")
 
     def test_checkpoints_are_atomic_and_reversible(self) -> None:
         machine = self.lend(self.sam, "sam-pc")

@@ -30,6 +30,8 @@ create index if not exists artifact_blobs on entries(blob);
 create table if not exists uploads (
  person text, path text, generation text, upload text, blob text, size integer,
  updated real, primary key(person,generation,path));
+create table if not exists deliveries (
+ job text, attempt integer, started real, verified real, primary key(job,attempt));
 create table if not exists checkpoints (
  job text, generation text, attempt integer, created real, final integer,
  files integer, bytes integer, manifest text, primary key(job,generation));
@@ -125,6 +127,11 @@ class Artifacts:
             )
             db.execute(
                 "delete from input_versions where job not in (select id from jobs)"
+            )
+            db.execute("delete from deliveries where job not in (select id from jobs)")
+            db.execute("delete from checkpoints where job not in (select id from jobs)")
+            db.execute(
+                "delete from entries where generation='previous' and substr(path,6,8) not in (select id from jobs)"
             )
             for row in h.all(
                 "select blob from garbage where blob not in (select blob from entries)"
@@ -354,16 +361,42 @@ class Artifacts:
                     part.unlink(missing_ok=True)
                 raise
 
+    def delivery(self, row: Any) -> str:
+        receipt = self.hub.one(
+            "select verified from deliveries where job=? and attempt=?",
+            row["id"],
+            row["attempt"],
+        )
+        if receipt and receipt["verified"] is not None:
+            return "verified"
+        if row["state"] in ("starting", "running"):
+            return "uploading" if receipt else ""
+        return (
+            "incomplete"
+            if receipt or row["reason"].startswith("results incomplete")
+            else ""
+        )
+
     def final(self, row: Any) -> bool:
         return bool(
             self.hub.one(
-                "select 1 from checkpoints where job=? and generation='' and attempt=? and final=1",
+                "select 1 from deliveries where job=? and attempt=? and verified is not null",
                 row["id"],
                 row["attempt"],
             )
         )
 
     def publish(self, token: str, body: dict[str, Any]) -> None:
+        if body.get("begin") is True:
+            with self.hub.change() as db:
+                row = self.hub.token_job(token)
+                if not row:
+                    raise Refused(HTTPStatus.GONE, "attempt closed")
+                db.execute(
+                    "insert or ignore into deliveries values (?,?,?,null)",
+                    (row["id"], row["attempt"], self.hub.clock()),
+                )
+            return
         files = body.get("files")
         if not isinstance(files, dict) or not all(
             isinstance(x, str) for x in files.values()
@@ -379,6 +412,8 @@ class Artifacts:
             job, person = row["id"], row["owner"]
             folder = f"jobs/{job}"
             bounds = (person, *prefix(folder))
+            if not final and self.delivery(row):
+                raise Refused(HTTPStatus.CONFLICT, "final upload in progress")
             current = h.one(
                 "select * from checkpoints where job=? and generation=''", job
             )
@@ -431,6 +466,11 @@ class Artifacts:
                 "delete from entries where person=? and generation=?",
                 (person, stage(row)),
             )
+            if final:
+                db.execute(
+                    "insert into deliveries values (?,?,?,?) on conflict(job,attempt) do update set verified=excluded.verified",
+                    (job, row["attempt"], h.clock(), h.clock()),
+                )
             db.execute(
                 "insert or replace into checkpoints values (?,'',?,?,?,?,?,?)",
                 (
