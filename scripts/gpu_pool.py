@@ -12,7 +12,7 @@ kubectl.
   gpu_pool.py rm REMOTE_PATH               delete files
 
 Remote paths are relative to /work, which every Job mounts and which outlives
-it. GPU_POOL_NAMESPACE selects another namespace that has the same inbox. See
+it. $JOB_DIR is a folder there that a Job finds again if it is interrupted. GPU_POOL_NAMESPACE selects another namespace that has the same inbox. See
 docs/runbooks/gpu-jobs.md.
 """
 
@@ -61,6 +61,7 @@ def gpu_lines(nodes: list[dict[str, Any]], pods: list[dict[str, Any]]) -> list[s
         )
         holders = [
             f"{pod['metadata']['namespace']}/{pod['metadata']['name']}"
+            f" ({pod['spec'].get('priorityClassName', 'service')})"
             for pod in pods
             if pod["spec"].get("nodeName") == name
             and pod["status"].get("phase") not in ("Succeeded", "Failed")
@@ -72,7 +73,9 @@ def gpu_lines(nodes: list[dict[str, Any]], pods: list[dict[str, Any]]) -> list[s
             state = "paused"
         else:
             state = "busy" if len(holders) >= total else "free"
-        lines.append("  ".join([name, state, *holders]))
+        labels = node["metadata"].get("labels", {})
+        memory = labels.get(gpu_run.GPU_MEMORY_LABEL, gpu_run.SMALL_GPU_GIB)
+        lines.append("  ".join([name, f"{memory} GB", state, *holders]))
     return lines
 
 
@@ -106,10 +109,16 @@ def show_status(namespace: str) -> int:
     jobs = items("jobs", "-n", namespace)
     for job in sorted(jobs, key=lambda job: job["metadata"]["creationTimestamp"]):
         meta = job["metadata"]
-        image = job["spec"]["template"]["spec"]["containers"][0]["image"]
-        print(
-            f"  {meta['name']}  {job_state(job)}  {meta['creationTimestamp']}  {image}"
+        spec = job["spec"]["template"]["spec"]
+        priority = spec.get("priorityClassName", "").removeprefix("gpu-")
+        columns = (
+            meta["name"],
+            job_state(job),
+            priority,
+            meta["creationTimestamp"],
+            spec["containers"][0]["image"],
         )
+        print("  " + "  ".join(columns))
     return 0
 
 
@@ -131,9 +140,15 @@ def main(argv: list[str] | None = None) -> int:
     namespace = os.environ.get("GPU_POOL_NAMESPACE", "gpu-sam")
     if argv[:1] == ["run"]:
         # Before argparse, which would swallow the "--" ahead of the command.
-        return gpu_run.main(
-            ["--namespace", namespace, "--pvc", "pool:/work", *argv[1:]]
-        )
+        name = gpu_run.new_name()
+        if argv[1:2] not in (["-h"], ["--help"]):
+            made = subprocess.run(
+                inbox(namespace, "mkdir", "-p", f"/work/jobs/{name}"), check=False
+            )
+            if made.returncode:
+                return made.returncode
+        shared = ["--namespace", namespace, "--pvc", "pool:/work", "--name", name]
+        return gpu_run.main([*shared, *argv[1:]])
     parser = argparse.ArgumentParser(
         prog="gpu_pool.py",
         description=__doc__,

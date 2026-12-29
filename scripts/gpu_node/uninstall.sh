@@ -23,7 +23,7 @@ sed -i '/# homelab-gpu$/d' /etc/fstab
 rmdir /var/lib/kubelet /var/lib/rancher /var/lib/homelab-gpu
 rm -f /home/freeze/Storage/homelab-gpu-pool.img /usr/local/bin/k3s /usr/local/bin/gpu-pool \
   /etc/systemd/system/homelab-gpu-{node,guard}.service /etc/NetworkManager/conf.d/homelab-gpu.conf \
-  /etc/rancher/k3s/{config,registries}.yaml /etc/cni/net.d/05-cilium.conflist \
+  /etc/systemd/logind.conf.d/99-kubelet.conf /etc/rancher/k3s/{config,registries}.yaml /etc/cni/net.d/05-cilium.conflist \
   /etc/apt/sources.list.d/homelab-nvidia-container-toolkit.list \
   /usr/share/keyrings/homelab-nvidia-container-toolkit.gpg
 rm -rf /etc/homelab-gpu /var/lib/homelab-gpu-guard

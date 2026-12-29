@@ -6,10 +6,10 @@
   gpu-pool status
 
 `gpu-pool guard` is the service. It also pauses by itself while a Steam game
-runs and resumes a few minutes after the last one closes. A pause cordons the
-node, so new Jobs go elsewhere, and stops the Job containers. Stopping needs
-only this machine: it works when the cluster is unreachable. Standard library
-only; installed by scripts/gpu_node/install.sh, see docs/runbooks/sams-pc.md.
+runs and resumes a few minutes after the last one closes. A pause cordons and
+taints the node: Jobs get 30 seconds to save, then go back in the queue. If the
+cluster is unreachable or a Job overstays, its container is stopped here, which
+fails the Job. Standard library only; installed by scripts/gpu_node/install.sh, see docs/runbooks/sams-pc.md.
 """
 
 from __future__ import annotations
@@ -35,6 +35,9 @@ NODE_URL = "https://127.0.0.1:6444/api/v1/nodes/sam-pc"
 SYSTEM_NAMESPACES = {"kube-system"}
 POLL_SECONDS = 3
 RESUME_AFTER_SECONDS = 300
+# Longer than the 30 seconds a Job gets (GRACE_SECONDS in scripts/gpu_run.py).
+EVICTION_SECONDS = 45
+PAUSED_TAINT = "homelab.rupan.dev/paused"
 
 
 def game_running(proc: Path = Path("/proc")) -> bool:
@@ -78,25 +81,51 @@ def crictl(*args: str) -> str:
     ).stdout
 
 
+def running_jobs() -> list[str]:
+    if not CONTAINERD.exists():
+        return []
+    return job_containers(json.loads(crictl("ps", "-o", "json")))
+
+
 def stop_jobs() -> None:
-    running = job_containers(json.loads(crictl("ps", "-o", "json")))
+    running = running_jobs()
     if running:
         print(f"stopping {len(running)} Job container(s)", flush=True)
         crictl("stop", "--timeout", "5", *running)
 
 
-def cordon(paused: bool) -> None:
+def node_patch(node: dict[str, Any], paused: bool) -> dict[str, Any]:
+    """Taints are one list, so send all of them, bound to the version read."""
+    taints = [
+        taint
+        for taint in node["spec"].get("taints") or []
+        if taint["key"] != PAUSED_TAINT
+    ]
+    if paused:
+        taints.append({"key": PAUSED_TAINT, "effect": "NoExecute"})
+    return {
+        "metadata": {"resourceVersion": node["metadata"]["resourceVersion"]},
+        "spec": {"unschedulable": paused, "taints": taints},
+    }
+
+
+def node_request(method: str, body: dict[str, Any] | None = None) -> dict[str, Any]:
     request = urllib.request.Request(
         NODE_URL,
-        method="PATCH",
-        data=json.dumps({"spec": {"unschedulable": paused}}).encode(),
+        method=method,
+        data=None if body is None else json.dumps(body).encode(),
         headers={
             "Authorization": f"Bearer {TOKEN.read_text().strip()}",
             "Content-Type": "application/merge-patch+json",
         },
     )
     context = ssl.create_default_context(cafile=str(CA))
-    urllib.request.urlopen(request, timeout=5, context=context).close()
+    with urllib.request.urlopen(request, timeout=5, context=context) as response:
+        return json.load(response)
+
+
+def tell_cluster(paused: bool) -> None:
+    node_request("PATCH", node_patch(node_request("GET"), paused))
 
 
 def attempt(action: Any, *args: Any) -> bool:
@@ -112,22 +141,36 @@ def guard() -> None:
     applied: bool | None = None
     shown: str | None = None
     last_game = float("-inf")
+    paused_at = 0.0
     while True:
+        now = time.monotonic()
         game = game_running()
         if game:
-            last_game = time.monotonic()
-        reason = pause_reason(MANUAL.exists(), game, time.monotonic() - last_game)
+            last_game = now
+        reason = pause_reason(MANUAL.exists(), game, now - last_game)
         paused = bool(reason)
         if reason != shown:
             CURRENT.write_text(reason)
             print(reason or "accepting Jobs", flush=True)
+            if paused and not shown:
+                paused_at = now
             shown = reason
-        if paused and CONTAINERD.exists():
-            # Every round: a Job may have been on its way when the pause began.
-            attempt(stop_jobs)
-        if applied != paused and attempt(cordon, paused):
+        if applied != paused and attempt(tell_cluster, paused):
             applied = paused
+        # Every round: a Job may have been on its way when the pause began.
+        if paused and (applied is not True or now - paused_at > EVICTION_SECONDS):
+            attempt(stop_jobs)
         time.sleep(POLL_SECONDS)
+
+
+def wait_until_stopped() -> None:
+    deadline = time.monotonic() + EVICTION_SECONDS + 15
+    while time.monotonic() < deadline:
+        time.sleep(1)
+        if not running_jobs():
+            print("paused; `gpu-pool resume` accepts Jobs again")
+            return
+    print("a Job is still running; see `journalctl -u homelab-gpu-guard`")
 
 
 def main(argv: list[str]) -> int:
@@ -147,8 +190,10 @@ def main(argv: list[str]) -> int:
         guard()
     elif action == "pause":
         MANUAL.touch()
-        attempt(stop_jobs)
-        print("paused; `gpu-pool resume` accepts Jobs again")
+        print("pausing; a running Job has 30 seconds to save", flush=True)
+        # Let the guard act first: a Job may only just have started.
+        time.sleep(POLL_SECONDS)
+        attempt(wait_until_stopped)
     else:
         MANUAL.unlink(missing_ok=True)
         print("resuming; a running game still keeps Jobs away")

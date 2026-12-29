@@ -72,7 +72,7 @@ the scene, so Remotion `--concurrency` above 1 is worth trying.
 
 The command also gets `REEL_JOB_ID` and `REEL_JOB_DIR`, plus the image's
 `REEL_BROWSER` and `REEL_GL`. A pod stopped by SIGTERM writes no marker: when
-a song-timeline worker preempts a render, or a node drains, the Job's pod
+a higher-priority Job preempts a render, or a node drains, the Job's pod
 failure policy ignores the disruption and starts the render again from the
 beginning on a new pod. Any other failure ends the Job (`backoffLimit: 0`).
 The Job object disappears a day after it finishes; the work dir stays until
@@ -152,7 +152,7 @@ unfinished after 12 hours. See also [GPU jobs](gpu-jobs.md) for one-off GPU
 commands. homelab-05's memory is nearly all requested (pods
 requested 11.3 of 12.9 GiB on 2026-12-25), so a render's growth past its
 1 GiB request is the first thing evicted under memory pressure, and
-song-timeline's 2 GiB worker preempts it.
+a GPU Job of normal or high priority, or the LLM server, preempts it.
 
 ## Checks
 

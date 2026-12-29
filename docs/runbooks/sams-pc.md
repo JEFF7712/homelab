@@ -53,14 +53,17 @@ k3s picks its address at start. After a move between Wi-Fi and ethernet, run
 ## Pause switch
 
 ```sh
-gpu-pool pause     # stop Jobs now, take no new ones
+gpu-pool pause     # stop Jobs within 30 seconds, take no new ones
 gpu-pool resume
 gpu-pool status
 ```
 
 It also pauses while a Steam game runs and for five minutes after. Games started
-outside Steam need `gpu-pool pause`. A stopped Job fails and must be submitted
-again. `python3 scripts/gpu_pool.py status` shows the node as `paused`.
+outside Steam need `gpu-pool pause`. A pause taints the node
+(`homelab.rupan.dev/paused`), so a stopped Job goes
+[back in the queue](gpu-jobs.md#interrupted-jobs) and can continue on another
+card. If the cluster is unreachable the PC stops the container itself, and that
+Job fails. `python3 scripts/gpu_pool.py status` shows the node as `paused`.
 
 ## When it is off
 

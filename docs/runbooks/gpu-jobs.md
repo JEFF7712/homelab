@@ -1,7 +1,8 @@
 # GPU jobs
 
-Two NVIDIA cards serve the cluster, 4 GB each and never shared: homelab-04's
-T1000 and homelab-05's T600. A pod that requests `nvidia.com/gpu: 1` gets a
+Three NVIDIA cards serve the cluster and are never shared: homelab-04's T1000
+and homelab-05's T600 with 4 GB each, and the RTX 4070 with 12 GB in
+[Sam's PC](sams-pc.md) while Sam is not using it. A pod that requests `nvidia.com/gpu: 1` gets a
 whole card, and one that finds none free stays `Pending` until it can start.
 That is the queue; there is no Kueue or other queue controller.
 
@@ -23,12 +24,42 @@ Job in the queue. Finished Jobs and their logs are removed after a day.
   root fails.
 - `--memory` (default 2Gi) is both the reservation and the limit. A node needs
   the card and that much unreserved memory, or the Job waits.
-- `--gpu-memory 8` waits for a GPU with at least that many GB, which only
-  [Sam's PC](sams-pc.md) has. Jobs with an app's claim or a first-party image
-  cannot run there. A Job ends when Sam pauses the PC.
-- `--max-hours` (default 6) counts from the start, not from submission.
-- Waiting Jobs have no strict order: the scheduler retries each in turn, and a
-  small one can start before a larger one.
+- `--gpu-memory 8` waits for a GPU with at least that many GB. Without it a Job
+  prefers homelab-05, then homelab-04, then the 4070. Jobs with an app's claim or
+  a first-party image cannot run on Sam's PC.
+- `--max-hours` (default 6) counts from each start, not from submission.
+
+## Priorities
+
+`--priority low`, `normal` (default) or `high`. A waiting Job interrupts one of
+lower priority when that frees a card it can use, and never one of its own.
+Higher ones are tried first; equal ones roughly in order of submission.
+
+| Class | Value | Used by |
+| --- | --- | --- |
+| `gpu-high` | -10 | urgent Jobs |
+| `gpu-normal` | -50 | Jobs by default, the [inference server](inference.md) |
+| `gpu-low` | -100 | song-timeline; reel renders (`reels-background`, the same value) |
+
+All are below 0, the priority of ordinary services, because the scheduler also
+evicts lower pods to free memory. The other side of that: a service that needs
+the memory can interrupt any GPU Job. Never give a Job `homelab-critical`.
+
+## Interrupted Jobs
+
+A higher priority, a pause on Sam's PC, its shutdown or a node drain sends the
+Job SIGTERM, then SIGKILL after 30 seconds. The Job then goes back in the queue
+and its command starts again from the beginning. To continue instead:
+
+- Save to `$JOB_DIR` as you go and load the newest save at the start. It is
+  `/work/jobs/<job>`, the same for every attempt. Only Jobs submitted with
+  `gpu_pool.py` have it.
+- Exit with an error status after SIGTERM. A program that saves and exits 0
+  counts as finished and does not start again.
+- `sh -c 'a; b'` does not pass SIGTERM on. End it with `exec python train.py`.
+
+A Job that fails or runs out of memory by itself is not retried. One on a PC
+that loses power stays stuck until the PC is back.
 
 For a schedule, commit a CronJob to the owning app with the same GPU request,
 `runtimeClassName: nvidia` and `nvidia.com/gpu.present` node selector.
@@ -36,7 +67,7 @@ For a schedule, commit a CronJob to the owning app with the same GPU request,
 ([song-timeline.md](song-timeline.md)). LLM requests need no Job: call the
 [inference server](inference.md).
 
-## Sam's share
+## The shared pool space
 
 Sam and Sam's agents submit from the `gpu-sam` namespace (`gitops/gpu-sam/`) with
 `scripts/gpu_pool.py`, which needs only Python and a kubeconfig:
@@ -52,9 +83,10 @@ python3 scripts/gpu_pool.py get project/out ./out
 - Access is the `gpu-submitter` Role, bound to the read-only `sam-reader` login
   that Sam's workspace VM already uses. It can run Jobs and exec into pods in
   this namespace only. Remove `rbac.yaml`'s RoleBinding to revoke it.
-- Two GPU pods can run or wait at once. The Job controller retries a third,
-  less often each time, so it can start several minutes after a slot frees up.
-  `run` and `wait` show the quota message meanwhile.
+- There is no limit per person beyond 50 Jobs. Sam and Rupan balance the cards
+  with priorities, and both may use all three.
+- Rupan's agents can submit here too (`just gpu-pool run ...`), for `/work` and
+  `$JOB_DIR`. Sam can read these Jobs and files.
 - `/work` is the `pool` claim: `tank/gpu-pool` on nas-01, with a 100 GB quota.
   Nothing cleans it.
 - Agent instructions: `skills/gpu-pool/SKILL.md`.

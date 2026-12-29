@@ -152,11 +152,15 @@ data:
       },
       "spec": {
         "backoffLimit": 0,
+        "podFailurePolicy": {"rules": [
+          {"action": "Ignore", "onPodConditions": [{"type": "DisruptionTarget"}]}
+        ]},
         "ttlSecondsAfterFinished": 600,
         "template": {
           "metadata": {"labels": {"app": "song-timeline-worker"}},
           "spec": {
             "restartPolicy": "Never",
+            "priorityClassName": "gpu-low",
             "runtimeClassName": "nvidia",
             "automountServiceAccountToken": false,
             "nodeSelector": {"nvidia.com/gpu.present": "true"},
