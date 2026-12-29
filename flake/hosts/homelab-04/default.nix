@@ -266,6 +266,14 @@ in
             builtins.attrNames fleetInventory.hosts
           )
         );
+    # Forgejo Git over SSH, with Sam's own key. Not the API: Sam opens and
+    # merges pull requests in the browser.
+    tcpEgress.sam = [
+      {
+        address = fleetInventory.hosts.nas-01.address;
+        ports = [ 2222 ];
+      }
+    ];
     recoveryManifest = {
       schema_version = 1;
       workspaces = [
