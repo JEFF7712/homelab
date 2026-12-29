@@ -1555,7 +1555,7 @@
             "opt3"
           ]
         },
-        "sequence": 326
+        "sequence": 304
       },
       "infrastructure-allow-spotify-matrix": {
         "description": "Allow Kubernetes nodes to Pico W matrix TCP receiver",
