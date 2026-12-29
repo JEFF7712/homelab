@@ -16,11 +16,10 @@ If `status` says there is no key, ask the person you work for to make a key for 
 ## Run a Job
 
 ```sh
+gpu-pool plan --gpu-memory 8 --memory 2
 gpu-pool put ./project project
 JOB=$(gpu-pool run --detach --gpu-memory 8 --input project IMAGE -- python /work/project/train.py)
-gpu-pool wait $JOB
-gpu-pool get jobs/$JOB ./results
-gpu-pool rm jobs/$JOB
+gpu-pool wait "$JOB" && gpu-pool get "jobs/$JOB" ./results
 ```
 
 - `--gpu-memory`: GB of GPU memory needed. Without it the Job may land on a 4 GB card. `status` lists the cards.
@@ -28,12 +27,25 @@ gpu-pool rm jobs/$JOB
 - `--input FOLDER`: makes an uploaded folder available at `/work/FOLDER`. A Job sees only its inputs.
 - `--env NAME=VALUE`. Do not send credentials: the owner of the machine can read everything a Job uses.
 
+Check the downloaded results before deleting the remote copy with `gpu-pool rm "jobs/$JOB"`.
+
+## Plan and automate
+
+`gpu-pool plan --gpu-memory 8 --memory 2 --json` returns current eligibility, reasons and potential interruptions per machine, plus the number of queued Jobs. It reserves nothing. Use the same options on `run`. Add `--machine NAME` to restrict placement. On `run`, add `--prefer-idle` to favor idle capacity over interrupting another user on your own card. Borrowed GPU time counts toward your balance.
+
+- `gpu-pool jobs --mine --json` lists visible Jobs of yours. `gpu-pool status --json` also includes machine availability and balances.
+- `gpu-pool inspect JOB`, `gpu-pool attempts JOB` and `gpu-pool checkpoints JOB` return job details, past attempts and saved generations respectively. All support `--json`.
+- `gpu-pool wait JOB --json` prints one final status record without streaming logs. Exit 0 means success. Failed or canceled Jobs return a nonzero exit status. A connection failure may leave the Job running. Check its status before starting another.
+- `gpu-pool run --after JOB ...` waits for that Job to succeed. Declare any required inputs separately.
+- `gpu-pool run --array 1-8 IMAGE -- python render.py` submits eight independent Jobs. Each reads its index from `GPU_POOL_INDEX`. The inclusive range can contain up to 100 nonnegative indices. Arrays always return immediately with one ID per line in index order.
+- `gpu-pool rerun JOB` submits fresh work and prints the new ID. Do this only when you intend to repeat computation. To swap the current and previous checkpoint on an inactive Job, use `gpu-pool checkpoints JOB --restore-previous` and inspect the result before downloading it.
+
 ## Rules for Jobs
 
 - **Write results to `$JOB_DIR`.** Only that folder is kept. It is uploaded every minute and at the end. `/tmp` is scratch space.
 - Images come from Docker Hub, ghcr.io, quay.io or nvcr.io. Pin a digest, and use one based on Debian or Ubuntu: NVIDIA's libraries do not run on Alpine.
 - Jobs do not run as root and the rest of the file system may be read-only. Use an image that already has the dependencies, or install to `/tmp` or `/work`.
-- The network allows DNS and HTTPS to the Internet, nothing else.
+- Internet access is limited to DNS and TCP port 443. Use HTTPS and verify TLS certificates.
 - You have 50 GB of storage. Delete what you no longer need.
 
 ## Jobs get interrupted
@@ -42,12 +54,13 @@ A Job stops when a more urgent one needs the card, or when the machine's owner w
 
 - Save progress to `$JOB_DIR` often, and load the newest save at the start.
 - Write a save to a name ending in `.tmp` and rename it, so a half-written one is never used.
-- A Job gets SIGTERM and 30 seconds. With `sh -c`, end with `exec`, or the signal does not reach the program.
+- A disconnected worker stops when its lease expires. Work may be retried, so make external writes idempotent. Save regularly in case a machine disappears without warning.
+- On a normal interruption allow up to 30 seconds after SIGTERM to finish saving. With `sh -c`, end with `exec`, or the signal does not reach the program.
 
 ## Who goes first
 
 - `--priority low` for work that can wait, `normal` otherwise. `high` interrupts other people, needs permission, and is for when your person asks for it.
-- Everyone may run a couple of Jobs at a time on other people's machines. More than that run only on idle cards and give way to anyone.
+- Your account has a guaranteed number of Jobs on other people's machines. Additional Jobs have low priority and give way to higher priorities.
 - When several people wait, the one with the lowest balance goes first: GPU time used on others' machines, less the time their own machine worked for others.
 - Your person's own machine always puts their Jobs first and costs nothing.
 

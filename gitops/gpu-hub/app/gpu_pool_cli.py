@@ -3,10 +3,16 @@
 
 Your Jobs:
   gpu-pool login                        save the key from your invite
-  gpu-pool status                       machines, queue and everyone's balance
+  gpu-pool status [--json]              machines, queue and everyone's balance
+  gpu-pool plan [options]               check which machines fit, without submitting
+  gpu-pool jobs [--mine] [--json]       list visible Jobs
+  gpu-pool inspect JOB                  Job status and resource settings
+  gpu-pool attempts JOB                 history of previous attempts
+  gpu-pool checkpoints JOB              current and previous snapshots
+  gpu-pool rerun JOB                    submit a fresh copy and print its ID
   gpu-pool put LOCAL_DIR FOLDER         upload a directory's contents
   gpu-pool run [options] IMAGE -- CMD   queue a Job (see run --help)
-  gpu-pool wait JOB                     follow a Job, exit with its status
+  gpu-pool wait JOB [--json]            stream logs or emit a final JSON status
   gpu-pool logs JOB                     output so far
   gpu-pool cancel JOB
   gpu-pool get FOLDER LOCAL_DIR         download; a Job's results are jobs/JOB
@@ -359,6 +365,12 @@ def show_status(api: Api) -> None:
     )
     queue = [job for job in data["jobs"] if job["mine"] or not job["finished"]]
     print("Jobs")
+    show_jobs(queue)
+    print("Balance (GB-hours used on others' GPUs, less lent; lowest goes first)")
+    table([[item["name"], item["balance"]] for item in data["people"]])
+
+
+def show_jobs(queue: list[dict[str, Any]]) -> None:
     if queue:
         table(
             [["id", "owner", "state", "priority", "machine", "note"]]
@@ -374,8 +386,63 @@ def show_status(api: Api) -> None:
                 for job in queue
             ]
         )
-    print("Balance (GB-hours used on others' GPUs, less lent; lowest goes first)")
-    table([[item["name"], item["balance"]] for item in data["people"]])
+
+
+def wait_json(api: Api, job: str) -> int:
+    """Emit one final record, without downloading logs."""
+    while True:
+        info = api.call("GET", f"jobs/{job}", attempts=8)
+        if info["state"] in ("done", "failed", "canceled"):
+            print(json.dumps(info))
+            return 0 if info["state"] == "done" else info["exit_code"] or 1
+        time.sleep(2)
+
+
+def placement_arguments(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--gpu-memory", type=int, default=0, metavar="GB", help="minimum VRAM"
+    )
+    parser.add_argument("--memory", type=float, default=2, metavar="GB", help="RAM")
+    parser.add_argument("--machine", help="restrict placement to this machine")
+    parser.add_argument(
+        "--priority",
+        choices=("low", "normal", "high"),
+        default="normal",
+        help="a higher priority may interrupt another Job",
+    )
+
+
+def placement(args: argparse.Namespace) -> dict[str, Any]:
+    return {
+        "gpu_gib": args.gpu_memory,
+        "memory_gib": args.memory,
+        "machine": args.machine,
+        "priority": args.priority,
+    }
+
+
+def show_plan(api: Api, args: argparse.Namespace) -> None:
+    report = api.call("POST", "plan", placement(args))
+    if args.json:
+        print(json.dumps(report))
+        return
+    machines = report["machines"]
+    print(
+        f"{sum(m['eligible'] for m in machines)} of {len(machines)} machines eligible, {report['queued']} Jobs queued"
+    )
+    table(
+        [["machine", "GPU GiB", "RAM GiB", "placement"]]
+        + [
+            [
+                m["name"],
+                m["gpu_gib"],
+                m["memory_gib"],
+                m["reason"]
+                or ("would interrupt work" if m["interrupts"] else "eligible"),
+            ]
+            for m in machines
+        ]
+    )
 
 
 def follow(api: Api, job: str) -> int:
@@ -411,16 +478,20 @@ def pair(value: str) -> tuple[str, str]:
 
 def run(api: Api, argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="gpu-pool run")
-    parser.add_argument(
-        "--gpu-memory", type=int, default=0, metavar="GB", help="smallest card to use"
-    )
-    parser.add_argument("--memory", type=float, default=2, metavar="GB", help="RAM")
+    placement_arguments(parser)
     parser.add_argument("--cpus", type=float, default=2)
     parser.add_argument(
-        "--priority",
-        choices=("low", "normal", "high"),
-        default="normal",
-        help="a higher one interrupts a lower one, which starts again later",
+        "--after", metavar="JOB", help="wait for another Job to succeed"
+    )
+    parser.add_argument(
+        "--prefer-idle",
+        action="store_true",
+        help="prefer idle capacity before reclaiming your machine",
+    )
+    parser.add_argument(
+        "--array",
+        metavar="FIRST-LAST",
+        help="submit up to 100 jobs and print IDs in index order without waiting",
     )
     parser.add_argument("--max-hours", type=float, default=6, help="per start")
     parser.add_argument(
@@ -438,21 +509,28 @@ def run(api: Api, argv: list[str]) -> int:
     parser.add_argument("command", nargs=argparse.REMAINDER)
     args = parser.parse_args(argv)
     command = args.command[1:] if args.command[:1] == ["--"] else args.command
-    job = api.call(
-        "POST",
-        "jobs",
-        {
-            "image": args.image,
-            "command": command,
-            "env": dict(args.env),
-            "inputs": args.input,
-            "gpu_gib": args.gpu_memory,
-            "memory_gib": args.memory,
-            "cpus": args.cpus,
-            "priority": args.priority,
-            "max_hours": args.max_hours,
-        },
-    )["id"]
+    body = {
+        **placement(args),
+        "image": args.image,
+        "command": command,
+        "env": dict(args.env),
+        "inputs": args.input,
+        "cpus": args.cpus,
+        "max_hours": args.max_hours,
+        "after": args.after,
+        "prefer_idle": args.prefer_idle,
+    }
+    if args.array is not None:
+        match = re.fullmatch(r"([0-9]{1,10})-([0-9]{1,10})", args.array)
+        if not match:
+            parser.error("--array expects FIRST-LAST, for example 0-9")
+        start, end = map(int, match.groups())
+        if not start <= end <= 2**31 or end - start >= 100:
+            parser.error("choose up to 100 increasing indices between 0 and 2147483648")
+        ids = api.call("POST", "arrays", {**body, "start": start, "end": end})["ids"]
+        print(*ids, sep="\n")
+        return 0
+    job = api.call("POST", "jobs", body)["id"]
     print(f"submitted {job}", file=sys.stderr)
     if args.detach:
         print(job)
@@ -1393,10 +1471,39 @@ def main(argv: list[str]) -> int:
     commands.add_parser("unlend").add_argument(
         "--name", help="retry remote removal after uninstall"
     )
-    for action in ("status", "drain", "resume", "machine", "run", "lend"):
+    for action in ("drain", "resume", "machine", "run", "lend"):
         commands.add_parser(action)
-    for action in ("wait", "logs", "cancel"):
-        commands.add_parser(action).add_argument("job")
+    for action in (
+        "status",
+        "plan",
+        "jobs",
+        "wait",
+        "inspect",
+        "attempts",
+        "checkpoints",
+        "rerun",
+        "logs",
+        "cancel",
+    ):
+        sub = commands.add_parser(action)
+        if action not in ("logs", "cancel"):
+            sub.add_argument(
+                "--json",
+                action="store_true",
+                help="emit one machine-readable JSON document",
+            )
+        if action == "plan":
+            placement_arguments(sub)
+        elif action == "jobs":
+            sub.add_argument("--mine", action="store_true")
+        elif action != "status":
+            sub.add_argument("job")
+        if action == "checkpoints":
+            sub.add_argument(
+                "--restore-previous",
+                action="store_true",
+                help="swap current and previous on an inactive Job",
+            )
     put = commands.add_parser("put")
     put.add_argument("local", type=Path)
     put.add_argument("remote")
@@ -1407,7 +1514,9 @@ def main(argv: list[str]) -> int:
     commands.add_parser("rm").add_argument("remote")
     # Their options are parsed later, so that "--" survives.
     if argv[:1] == ["run"]:
-        return run(saved_api(), argv[1:])
+        return run(
+            Api("", "") if argv[1:2] in (["--help"], ["-h"]) else saved_api(), argv[1:]
+        )
     if argv[:1] == ["lend"]:
         lend(Api("", "") if "--help" in argv or "-h" in argv else saved_api(), argv[1:])
         return 0
@@ -1432,9 +1541,36 @@ def main(argv: list[str]) -> int:
         return 0
     api = saved_api()
     if args.action == "status":
-        show_status(api)
+        if args.json:
+            print(json.dumps(api.call("GET", "status")))
+        else:
+            show_status(api)
+    elif args.action == "plan":
+        show_plan(api, args)
+    elif args.action == "jobs":
+        jobs = [
+            job
+            for job in api.call("GET", "status")["jobs"]
+            if not args.mine or job["mine"]
+        ]
+        if args.json:
+            print(json.dumps(jobs))
+        else:
+            show_jobs(jobs)
+    elif args.action in ("inspect", "attempts", "checkpoints"):
+        path = f"jobs/{args.job}"
+        if args.action != "inspect":
+            path += f"/{args.action}"
+        if args.action == "checkpoints" and args.restore_previous:
+            result = api.call("POST", path, {"generation": "previous"})
+        else:
+            result = api.call("GET", path)
+        print(json.dumps(result, indent=None if args.json else 2))
+    elif args.action == "rerun":
+        result = api.call("POST", f"jobs/{args.job}/rerun")
+        print(json.dumps(result) if args.json else result["id"])
     elif args.action == "wait":
-        return follow(api, args.job)
+        return wait_json(api, args.job) if args.json else follow(api, args.job)
     elif args.action == "logs":
         offset = 0
         while True:
