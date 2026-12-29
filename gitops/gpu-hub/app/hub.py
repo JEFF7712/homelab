@@ -48,6 +48,7 @@ CHUNK_LIMIT = 32 * 1024**2
 JSON_LIMIT = 256 * 1024
 LOG_LIMIT = 20 * 1024**2
 MAX_WAITING = 100
+MAX_KEYS = 20
 MAX_HOURS = 24
 # A helper polls at least every 20 seconds.
 OFFLINE_AFTER = 90
@@ -71,10 +72,13 @@ ACTIVE = ("starting", "running")
 SCHEMA = """
 create table if not exists meta (key text primary key, value text not null);
 create table if not exists people (
-  name text primary key, key_hash text unique, admin integer not null default 0,
+  name text primary key, admin integer not null default 0,
   weight real not null default 1, guaranteed integer not null default 2,
   can_high integer not null default 0, disabled integer not null default 0,
   created real not null);
+create table if not exists keys (
+  key_hash text primary key, person text not null, label text not null,
+  agent integer not null, created real not null);
 create table if not exists invites (
   code_hash text primary key, person text not null, expires real not null);
 create table if not exists machines (
@@ -196,7 +200,7 @@ class Hub:
     # --- people and machines
 
     def invite(self, name: str, **settings: Any) -> str:
-        """Create a person if needed; a new key replaces the old when used."""
+        """Create a person if needed. Using the link replaces all their keys."""
         if not NAME.fullmatch(name):
             raise bad("names are 2-24 lowercase letters, digits and dashes")
         code = secrets.token_urlsafe(24)
@@ -237,10 +241,8 @@ class Hub:
     def remove_person(self, name: str) -> None:
         """Revoke every key at once. History stays, so balances still add up."""
         with self.change() as db:
-            db.execute(
-                "update people set disabled=1, admin=0, key_hash=null where name=?",
-                (name,),
-            )
+            db.execute("update people set disabled=1, admin=0 where name=?", (name,))
+            db.execute("delete from keys where person=?", (name,))
             db.execute("delete from invites where person=?", (name,))
             for job in self.all(
                 "select id from jobs where owner=? and state in "
@@ -254,7 +256,6 @@ class Hub:
                 self._remove_machine(db, machine["name"])
 
     def join(self, code: str) -> dict[str, str]:
-        key = "gp_" + secrets.token_urlsafe(32)
         with self.change() as db:
             row = self.one(
                 "select person from invites where code_hash=? and expires>?",
@@ -264,16 +265,52 @@ class Hub:
             if not row:
                 raise Refused(HTTPStatus.FORBIDDEN, "this invite was used or expired")
             db.execute("delete from invites where code_hash=?", (digest(code),))
-            db.execute(
-                "update people set key_hash=? where name=?",
-                (digest(key), row["person"]),
-            )
+            db.execute("delete from keys where person=?", (row["person"],))
+            key = self._add_key(db, row["person"], "main", agent=False)
         return {"name": row["person"], "key": key}
 
-    def person(self, key: str) -> Any:
-        return self.one(
-            "select * from people where key_hash=? and disabled=0", digest(key)
+    def _add_key(
+        self, db: sqlite3.Connection, person: str, label: str, agent: bool
+    ) -> str:
+        key = "gp_" + secrets.token_urlsafe(32)
+        db.execute(
+            "insert into keys values (?, ?, ?, ?, ?)",
+            (digest(key), person, label, int(agent), self.clock()),
         )
+        return key
+
+    def add_agent_key(self, person: Any, label: Any) -> str:
+        """Submits Jobs and lends machines like its person, but never manages
+        people or keys."""
+        if not isinstance(label, str) or not 1 <= len(label.strip()) <= 40:
+            raise bad("name the key, in up to 40 characters")
+        with self.change() as db:
+            count = self.one(
+                "select count(*) as n from keys where person=?", person["name"]
+            )["n"]
+            if count >= MAX_KEYS:
+                raise bad(f"at most {MAX_KEYS} keys; revoke one first")
+            return self._add_key(db, person["name"], label.strip(), agent=True)
+
+    def revoke_key(self, person: Any, key: str) -> None:
+        with self.change() as db:
+            gone = db.execute(
+                "delete from keys where person=? and agent=1 and "
+                "substr(key_hash, 1, 12)=?",
+                (person["name"], key),
+            )
+            if not gone.rowcount:
+                raise Refused(HTTPStatus.NOT_FOUND, "no such key")
+
+    def person(self, key: str) -> Any:
+        row = self.one(
+            "select people.*, agent from keys join people on name=person "
+            "where key_hash=? and disabled=0",
+            digest(key),
+        )
+        if row is None:
+            return None
+        return {**dict(row), "admin": row["admin"] and not row["agent"]}
 
     def machine(self, key: str) -> Any:
         return self.one("select * from machines where key_hash=?", digest(key))
@@ -942,6 +979,19 @@ class Hub:
             "can_high": bool(person["can_high"]),
             "guaranteed": person["guaranteed"],
             "weight": person["weight"],
+            "keys": [
+                {
+                    "id": row["key_hash"][:12],
+                    "label": row["label"],
+                    "agent": bool(row["agent"]),
+                    "created": row["created"],
+                }
+                for row in self.all(
+                    "select * from keys where person=? order by created",
+                    person["name"],
+                )
+            ],
+            "agent": bool(person["agent"]),
             "used_bytes": self.used(person["name"]),
             "quota_bytes": PERSON_QUOTA,
         }
@@ -953,7 +1003,6 @@ class Hub:
                 "guaranteed": row["guaranteed"],
                 "can_high": bool(row["can_high"]),
                 "admin": bool(row["admin"]),
-                "joined": bool(row["key_hash"]),
             }
             for row in self.all("select * from people where disabled=0 order by name")
         ]
@@ -1062,6 +1111,12 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                 raise Refused(HTTPStatus.FORBIDDEN, "admins only")
             return person
 
+        def need_human(self) -> Any:
+            person = self.need_person()
+            if person["agent"]:
+                raise Refused(HTTPStatus.FORBIDDEN, "an agent key cannot do that")
+            return person
+
         def need_machine(self) -> Any:
             key = self.credential("gm_")
             machine = hub.machine(key) if key else None
@@ -1135,6 +1190,13 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                     )
                 case ("DELETE", "machines", name):
                     hub.remove_machine(self.need_person(), name)
+                    return self.json({"ok": True})
+                case ("POST", "keys"):
+                    person = self.need_human()
+                    label = self.object().get("label")
+                    return self.json({"key": hub.add_agent_key(person, label)}, 201)
+                case ("DELETE", "keys", key):
+                    hub.revoke_key(self.need_human(), key)
                     return self.json({"ok": True})
                 case ("POST", "people"):
                     self.need_admin()

@@ -22,8 +22,10 @@ kubectl -n gpu-hub exec deploy/gpu-hub -- python /app/hub.py invite rupan --admi
 ```
 
 It prints a link that works once, for a week. After that, invite people on the
-website. Inviting a name again replaces that person's key. **Remove** revokes the
-key and machines at once and cancels their Jobs.
+website. Inviting a name again and using the link replaces all of that person's
+keys. **Remove** revokes their keys and machines at once and cancels their Jobs.
+Each person makes further keys for agents and other computers on the website.
+Those submit Jobs but cannot manage people or keys, whatever the person may do.
 
 Settings per person, through the API with an admin key:
 

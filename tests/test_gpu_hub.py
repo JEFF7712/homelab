@@ -92,6 +92,22 @@ class AccessTests(HubCase):
         self.refused(401, self.alex, "GET", "status")
         self.refused(403, cli.Api(self.url, ""), "POST", "join", {"code": code})
 
+    def test_an_agent_key_submits_but_does_not_manage(self) -> None:
+        key = self.admin.call("POST", "keys", {"label": "claude"})["key"]
+        agent = cli.Api(self.url, key)
+        job = self.submit(agent, priority="high")
+        self.admin.call("GET", f"jobs/{job}")
+        self.assertFalse(agent.call("GET", "status")["me"]["admin"])
+        self.refused(403, agent, "POST", "people", {"name": "eve"})
+        self.refused(403, agent, "POST", "keys", {"label": "more"})
+        listed = self.admin.call("GET", "status")["me"]["keys"]
+        (item,) = [item for item in listed if item["agent"]]
+        self.refused(403, agent, "DELETE", f"keys/{item['id']}")
+        self.refused(404, self.alex, "DELETE", f"keys/{item['id']}")
+        self.admin.call("DELETE", f"keys/{item['id']}")
+        self.refused(401, agent, "GET", "status")
+        self.admin.call("GET", "status")
+
     def test_guessing_is_throttled(self) -> None:
         for _ in range(5):
             self.refused(401, cli.Api(self.url, "gp_wrong"), "GET", "status")

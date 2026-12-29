@@ -1,5 +1,9 @@
 # GPU jobs
 
+> People's Jobs go through the [GPU hub](gpu-hub.md): `just gpu-pool`. This page
+> is about Jobs run directly in the cluster, which can use an app's claim or a
+> first-party image, and about the priorities both share.
+
 Three NVIDIA cards serve the cluster and are never shared: homelab-04's T1000
 and homelab-05's T600 with 4 GB each, and the RTX 4070 with 12 GB in
 [Sam's PC](sams-pc.md) while Sam is not using it. A pod that requests `nvidia.com/gpu: 1` gets a
@@ -69,6 +73,9 @@ For a schedule, commit a CronJob to the owning app with the same GPU request,
 
 ## The shared pool space
 
+Being retired in favour of the [GPU hub](gpu-hub.md) since 2026-12-29. Remove
+`gitops/gpu-sam/` and `scripts/gpu_pool.py` once Sam's agents use the hub.
+
 Sam and Sam's agents submit from the `gpu-sam` namespace (`gitops/gpu-sam/`) with
 `scripts/gpu_pool.py`, which needs only Python and a kubeconfig:
 
@@ -85,8 +92,6 @@ python3 scripts/gpu_pool.py get project/out ./out
   this namespace only. Remove `rbac.yaml`'s RoleBinding to revoke it.
 - There is no limit per person beyond 50 Jobs. Sam and Rupan balance the cards
   with priorities, and both may use all three.
-- Rupan's agents can submit here too (`just gpu-pool run ...`), for `/work` and
-  `$JOB_DIR`. Sam can read these Jobs and files.
 - `/work` is the `pool` claim: `tank/gpu-pool` on nas-01, with a 100 GB quota.
   Nothing cleans it.
 - Agent instructions: `skills/gpu-pool/SKILL.md`.

@@ -11,7 +11,7 @@ chmod +x ~/.local/bin/gpu-pool
 gpu-pool status
 ```
 
-If `status` says there is no key, ask the person you work for to run `gpu-pool login` with the key from their invite. Never print, log or commit the key.
+If `status` says there is no key, ask the person you work for to make a key for you under "Keys for your agents" at https://gpu.rupan.dev and run `gpu-pool login` with it. Never print, log or commit the key.
 
 ## Run a Job
 

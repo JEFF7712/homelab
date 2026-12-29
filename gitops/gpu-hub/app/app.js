@@ -115,6 +115,14 @@ function renderPeople(data) {
   show("admin", admin);
 }
 
+function renderKeys(data) {
+  show("keys-section", !data.me.agent);
+  const agents = data.me.keys.filter((item) => item.agent);
+  $("keys").replaceChildren(...(agents.length ? [table(["Name", "Made", ""], agents.map((item) => [
+    item.label, ago(item.created), button("Revoke", () => api("DELETE", "keys/" + item.id)),
+  ]))] : []));
+}
+
 async function readLog() {
   if (!openLog) return;
   const current = openLog;
@@ -136,7 +144,7 @@ async function refresh() {
     $("who").textContent = data.me.name;
     show("login", false); show("pool", true); show("logout", true);
     // Rebuilding a button under the pointer would swallow the click.
-    if (!document.activeElement?.closest?.("#jobs, #people")) { renderJobs(data); renderPeople(data); }
+    if (!document.activeElement?.closest?.("#jobs, #people, #keys")) { renderJobs(data); renderPeople(data); renderKeys(data); }
     renderMachines(data);
     await readLog();
     fail();
@@ -148,7 +156,7 @@ async function refresh() {
 function logout() {
   key = ""; openLog = null; localStorage.removeItem(store);
   $("who").textContent = "";
-  ["pool", "logout", "welcome", "log"].forEach((id) => show(id, false));
+  ["pool", "logout", "welcome", "log", "agent-key", "invite-link"].forEach((id) => show(id, false));
   show("login", true);
 }
 
@@ -165,6 +173,15 @@ $("invite-form").addEventListener("submit", async (event) => {
     const { link } = await api("POST", "people", { name: $("invite-name").value });
     $("invite-link").textContent = link; show("invite-link", true);
     $("invite-name").value = ""; fail(); refresh();
+  } catch (error) { fail(error.message); }
+});
+
+$("key-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    const made = await api("POST", "keys", { label: $("key-label").value });
+    $("agent-key").textContent = made.key; show("agent-key", true);
+    $("key-label").value = ""; fail(); refresh();
   } catch (error) { fail(error.message); }
 });
 

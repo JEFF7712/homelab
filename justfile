@@ -47,10 +47,10 @@ canvas-vendor tag *args:
 gpu-run *args:
     HOMELAB_AUTHORIZED=1 python -m scripts.gpu_run "$@"
 
-# Sam's share of the GPU pool: status, run, logs, wait, cancel, put, get, ls, rm.
+# The shared GPU pool at gpu.rupan.dev (docs/runbooks/gpu-hub.md): login, status, run, ...
 [positional-arguments]
 gpu-pool *args:
-    HOMELAB_AUTHORIZED=1 python -m scripts.gpu_pool "$@"
+    @python gitops/gpu-hub/app/gpu_pool_cli.py "$@"
 
 # Read-only one-shot diagnosis of a Flux Kustomization or namespace.
 diag name *args:
