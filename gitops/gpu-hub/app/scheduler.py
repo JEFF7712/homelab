@@ -1,0 +1,202 @@
+"""Who runs next, and where. Pure decisions; hub.py carries them out.
+
+The rules, as told to people in agents.md:
+
+- A person's own machine puts their Jobs first and costs them nothing.
+- Elsewhere everyone has a guaranteed number of running Jobs. Beyond it, Jobs
+  run only on cards nobody else wants, and give way like low-priority ones.
+- A higher rank interrupts a lower one. Equal ranks never interrupt.
+- Among equals, the person with the lowest balance goes first: GPU time used on
+  other people's machines, divided by their weight, less the time their own
+  machines ran for others. Both fade with a half-life of a week.
+"""
+
+from __future__ import annotations
+
+import dataclasses
+from collections import defaultdict
+from collections.abc import Iterable
+
+HALF_LIFE_SECONDS = 7 * 86400
+PRIORITIES = {"low": 0, "normal": 1, "high": 2}
+OWNER_RANK = 3
+
+
+@dataclasses.dataclass(frozen=True)
+class Person:
+    name: str
+    weight: float = 1.0
+    guaranteed: int = 2
+
+
+@dataclasses.dataclass(frozen=True)
+class Machine:
+    name: str
+    owner: str
+    gpu_gib: int
+    memory_gib: float
+    online: bool = True
+    paused: bool = False
+    # Whose Jobs the owner accepts; None is everyone. The owner always counts.
+    accepts: frozenset[str] | None = None
+    # Rank of GPU work outside the hub that holds the card; None if none does.
+    # A Job has to outrank it.
+    outside_rank: int | None = None
+
+
+@dataclasses.dataclass(frozen=True)
+class Job:
+    id: str
+    owner: str
+    priority: str
+    created: float
+    gpu_gib: int = 0
+    memory_gib: float = 2.0
+    machine: str | None = None
+    started: float = 0.0
+    stopping: bool = False
+    # Machines this Job just failed to start on.
+    avoid: frozenset[str] = frozenset()
+
+
+@dataclasses.dataclass(frozen=True)
+class Usage:
+    """GPU time of one attempt, in GB-hours: card size times hours."""
+
+    person: str
+    lender: str
+    gb_hours: float
+    ended: float
+
+
+@dataclasses.dataclass(frozen=True)
+class Plan:
+    # Job, machine, and the Job's priority there against work outside the hub.
+    start: list[tuple[str, str, int]]
+    stop: list[str]
+
+
+def balances(
+    people: Iterable[Person], usage: Iterable[Usage], now: float
+) -> dict[str, float]:
+    weights = {person.name: person.weight for person in people}
+    result = dict.fromkeys(weights, 0.0)
+    for item in usage:
+        if item.person == item.lender:
+            continue
+        faded = item.gb_hours * 0.5 ** (max(0, now - item.ended) / HALF_LIFE_SECONDS)
+        if item.person in result:
+            result[item.person] += faded / weights[item.person]
+        if item.lender in result:
+            result[item.lender] -= faded
+    return result
+
+
+def fits(job: Job, machine: Machine) -> bool:
+    return (
+        machine.online
+        and not machine.paused
+        and job.gpu_gib <= machine.gpu_gib
+        and job.memory_gib <= machine.memory_gib
+        and machine.name not in job.avoid
+        and (
+            machine.accepts is None
+            or job.owner == machine.owner
+            or job.owner in machine.accepts
+        )
+    )
+
+
+class _Ranks:
+    """Rank of each Job, given how many cards of others its owner holds."""
+
+    def __init__(
+        self, people: dict[str, Person], machines: dict[str, Machine], jobs: list[Job]
+    ) -> None:
+        self.people = people
+        self.machines = machines
+        self.borrowed: dict[str, int] = defaultdict(int)
+        self.running: dict[str, int] = {}
+        for job in sorted(jobs, key=lambda job: (job.started, job.id)):
+            if job.machine in machines:
+                self.running[job.id] = self.take(job, machines[job.machine])
+
+    def rank(self, job: Job, machine: Machine) -> int:
+        if job.owner == machine.owner:
+            return OWNER_RANK
+        person = self.people.get(job.owner)
+        if person is None or self.borrowed[job.owner] >= person.guaranteed:
+            return PRIORITIES["low"]
+        return PRIORITIES[job.priority]
+
+    def take(self, job: Job, machine: Machine) -> int:
+        rank = self.rank(job, machine)
+        if job.owner != machine.owner:
+            self.borrowed[job.owner] += 1
+        return rank
+
+
+def plan(
+    people: Iterable[Person],
+    machines: Iterable[Machine],
+    jobs: Iterable[Job],
+    balance: dict[str, float],
+) -> Plan:
+    by_name = {machine.name: machine for machine in machines}
+    jobs = list(jobs)
+    active = [job for job in jobs if job.machine]
+    ranks = _Ranks({person.name: person for person in people}, by_name, active)
+    holder = {job.machine: job for job in active if job.machine}
+    # Cards spoken for in this round, by a start or a Job waiting for a stop.
+    claimed: set[str] = set()
+    start: list[tuple[str, str, int]] = []
+    stop: list[str] = []
+    waiting = [job for job in jobs if not job.machine]
+
+    while waiting:
+        # Re-rank after every placement: it uses up the owner's guarantee.
+        best: tuple[tuple[float, ...], Job, Machine] | None = None
+        for job in waiting:
+            for machine in by_name.values():
+                if machine.name in claimed or not fits(job, machine):
+                    continue
+                rank = ranks.rank(job, machine)
+                current = holder.get(machine.name)
+                # Owning the machine does not lift a Job over the owner's other
+                # work on it, only over other people's Jobs.
+                level = min(rank, PRIORITIES[job.priority])
+                if machine.outside_rank is not None and level <= machine.outside_rank:
+                    continue
+                if (
+                    current
+                    and not current.stopping
+                    and rank <= ranks.running.get(current.id, 0)
+                ):
+                    continue
+                order = (
+                    -rank,
+                    balance.get(job.owner, 0.0),
+                    job.created,
+                    # A free card before an interruption, the owner's own, then
+                    # the smallest that fits.
+                    current is not None,
+                    ranks.running.get(current.id, 0) if current else 0,
+                    machine.owner != job.owner,
+                    machine.outside_rank is not None,
+                    machine.gpu_gib,
+                )
+                if best is None or order < best[0]:
+                    best = (order, job, machine)
+        if best is None:
+            break
+        _, job, machine = best
+        waiting.remove(job)
+        claimed.add(machine.name)
+        rank = ranks.take(job, machine)
+        current = holder.get(machine.name)
+        if current is None:
+            level = min(rank, PRIORITIES[job.priority])
+            start.append((job.id, machine.name, level))
+        elif not current.stopping:
+            stop.append(current.id)
+    return Plan(start, stop)

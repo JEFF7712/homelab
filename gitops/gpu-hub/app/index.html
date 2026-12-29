@@ -1,0 +1,112 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>GPU pool</title>
+<style>
+:root { color-scheme: light dark; --bg: #fafaf8; --card: #fff; --ink: #1c1c1a; --soft: #6b6b66; --line: #e3e3de; --accent: #2f6f4f; --bad: #a33b2e; }
+@media (prefers-color-scheme: dark) { :root { --bg: #151614; --card: #1e1f1c; --ink: #ecece6; --soft: #9b9b93; --line: #33342f; --accent: #7cc29b; --bad: #e08a7c; } }
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.5 system-ui, sans-serif; }
+main { max-width: 62rem; margin: 0 auto; padding: 1.5rem 1rem 4rem; }
+header { display: flex; align-items: baseline; gap: 1rem; flex-wrap: wrap; }
+h1 { font-size: 1.5rem; margin: 0; }
+h2 { font-size: 1.1rem; margin: 2.25rem 0 .75rem; }
+p { max-width: 42rem; }
+.soft { color: var(--soft); }
+.end { margin-left: auto; }
+.cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(15rem, 1fr)); gap: .75rem; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .9rem 1rem; }
+.card strong { display: block; }
+.scroll { overflow-x: auto; background: var(--card); border: 1px solid var(--line); border-radius: .6rem; }
+table { border-collapse: collapse; width: 100%; }
+th, td { text-align: left; padding: .55rem .9rem; border-top: 1px solid var(--line); white-space: nowrap; }
+tr:first-child th { border-top: 0; font-weight: 500; color: var(--soft); font-size: .875rem; }
+.state { font-weight: 600; }
+.free, .running, .done { color: var(--accent); }
+.failed, .offline { color: var(--bad); }
+button, input { font: inherit; color: inherit; background: var(--card); border: 1px solid var(--line); border-radius: .4rem; padding: .35rem .8rem; }
+button { cursor: pointer; }
+button.main { background: var(--accent); border-color: var(--accent); color: var(--bg); }
+button:focus-visible, input:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+form { display: flex; gap: .5rem; flex-wrap: wrap; align-items: center; }
+pre { background: var(--card); border: 1px solid var(--line); border-radius: .6rem; padding: .9rem 1rem; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }
+#log pre { max-height: 28rem; }
+[hidden] { display: none !important; }
+.error { color: var(--bad); }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <h1>GPU pool</h1>
+    <span id="who" class="soft"></span>
+    <button id="logout" class="end" hidden>Log out</button>
+  </header>
+  <p id="error" class="error" role="alert" hidden></p>
+
+  <section id="join" hidden>
+    <h2>You're invited</h2>
+    <p>Run GPU Jobs on this pool, and lend it your own GPU when you aren't using it. Accepting gives you a personal key. The link works once.</p>
+    <button id="accept" class="main">Accept and show my key</button>
+  </section>
+
+  <section id="login" hidden>
+    <h2>Log in</h2>
+    <form id="login-form">
+      <label for="key">Your key</label>
+      <input id="key" type="password" autocomplete="current-password" required>
+      <button class="main">Log in</button>
+    </form>
+  </section>
+
+  <section id="welcome" hidden>
+    <h2>Your key</h2>
+    <p>Save it in your password manager. It won't be shown again.</p>
+    <pre id="new-key"></pre>
+  </section>
+
+  <div id="pool" hidden>
+    <section>
+      <h2>Machines</h2>
+      <div id="machines" class="cards"></div>
+    </section>
+    <section>
+      <h2>Jobs</h2>
+      <div id="jobs"></div>
+    </section>
+    <section id="log" hidden>
+      <h2 id="log-title"></h2>
+      <pre id="log-text"></pre>
+    </section>
+    <section>
+      <h2>Balance</h2>
+      <p class="soft">GPU time used on other people's machines, less the time your own machine worked for others, in GB-hours. When Jobs wait, the lowest number goes first. It fades over a few weeks.</p>
+      <div id="people"></div>
+    </section>
+    <section id="admin" hidden>
+      <h2>Invite someone</h2>
+      <form id="invite-form">
+        <label for="invite-name">Name</label>
+        <input id="invite-name" pattern="[a-z][a-z0-9\-]{1,23}" title="2-24 lowercase letters, digits and dashes" autocapitalize="none" autocomplete="off" required>
+        <button class="main">Make a link</button>
+      </form>
+      <p class="soft">Send the link to that person only. It works once, for a week. Inviting someone again replaces their key.</p>
+      <pre id="invite-link" hidden></pre>
+    </section>
+    <section>
+      <h2>Set up</h2>
+      <p>Install the tool on Linux, or in WSL on Windows, and log in with your key:</p>
+      <pre id="setup-install"></pre>
+      <p>Point your AI agent at <a href="/agents.md">the instructions for agents</a> to have it submit Jobs.</p>
+      <p>To lend your GPU, on Linux with Docker and the NVIDIA container toolkit:</p>
+      <pre>gpu-pool lend</pre>
+      <p class="soft">Jobs run in containers that can't see your files or reach your home network. <code>gpu-pool pause</code> stops them within 30 seconds, and Steam games pause the pool by themselves.</p>
+    </section>
+  </div>
+</main>
+<script src="/app.js"></script>
+</body>
+</html>

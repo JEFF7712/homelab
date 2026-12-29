@@ -30,6 +30,7 @@ if [[ "$target_set" == "homelab" ]]; then
     "$flake#checks.x86_64-linux.agent-workspace-libvirt-normalization"
     "$flake#checks.x86_64-linux.zot-registry"
     "$flake#checks.x86_64-linux.zot-registry-service"
+    "$flake#checks.x86_64-linux.gpu-pool-helper"
     "$flake#checks.x86_64-linux.niks3-cache-service"
     "$flake#checks.x86_64-linux.opnsense-types"
     "$flake#checks.x86_64-linux.opnsense-config"
@@ -47,6 +48,7 @@ if [[ "$target_set" == "homelab" ]]; then
     "$flake#checks.x86_64-linux.agent-workspace-packet-flow"
     "$flake#checks.x86_64-linux.agent-workspace-libvirt-normalization"
     "$flake#checks.x86_64-linux.zot-registry-service"
+    "$flake#checks.x86_64-linux.gpu-pool-helper"
     "$flake#checks.x86_64-linux.niks3-cache-service"
   )
 elif [[ "$target_set" == "nixos-laptop" ]]; then

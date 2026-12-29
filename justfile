@@ -6,7 +6,7 @@ set shell := ["bash", "-c", 'if [[ -n "${HOMELAB_DEV_SHELL:-}" || -n "${AGENT_HO
 
 # Python under the ruff lint and format gates; scripts/checks/python.sh lists
 # the same paths (tests/test_python_gate_paths.py keeps them equal).
-python_paths := "scripts opnsense_reconciler tests flake/modules services/bus-display services/led-matrix services/song-timeline gitops/observability/network-monitor gitops/media/spotify-sync gitops/offline/kiwix-update gitops/canvas/app gitops/inference"
+python_paths := "scripts opnsense_reconciler tests flake/modules services/bus-display services/led-matrix services/song-timeline gitops/observability/network-monitor gitops/media/spotify-sync gitops/offline/kiwix-update gitops/canvas/app gitops/inference gitops/gpu-hub/app"
 
 agent-context *args:
     python -m scripts.agent context {{args}}
@@ -94,6 +94,7 @@ cache-populate:
       ./flake#checks.x86_64-linux.agent-workspace-libvirt-normalization \
       ./flake#checks.x86_64-linux.zot-registry \
       ./flake#checks.x86_64-linux.zot-registry-service \
+      ./flake#checks.x86_64-linux.gpu-pool-helper \
       ./flake#checks.x86_64-linux.niks3-cache-service \
       ./flake#checks.x86_64-linux.opnsense-types \
       ./flake#checks.x86_64-linux.opnsense-config \
