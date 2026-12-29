@@ -55,6 +55,8 @@ class Job:
     machine: str | None = None
     started: float = 0.0
     stopping: bool = False
+    prefer_idle: bool = False
+    target: str | None = None
     # Machines this Job just failed to start on.
     avoid: frozenset[str] = frozenset()
 
@@ -92,22 +94,33 @@ def balances(
     return result
 
 
+def blocker(job: Job, machine: Machine) -> str:
+    if job.target and job.target != machine.name:
+        return "different machine requested"
+    if (
+        machine.accepts is not None
+        and job.owner != machine.owner
+        and job.owner not in machine.accepts
+    ):
+        return "owner restricts lending"
+    if job.gpu_gib > machine.gpu_gib:
+        return f"needs {job.gpu_gib} GB of GPU memory, card has {machine.gpu_gib}"
+    if not machine.online:
+        return "offline"
+    if machine.paused:
+        return "paused"
+    if job.memory_gib > machine.memory_gib:
+        return f"needs {job.memory_gib:g} GB of RAM, {machine.memory_gib:g} available"
+    if machine.name in job.avoid:
+        return "retry cooldown"
+    return ""
+
+
 def fits(job: Job, machine: Machine) -> bool:
-    return (
-        machine.online
-        and not machine.paused
-        and job.gpu_gib <= machine.gpu_gib
-        and job.memory_gib <= machine.memory_gib
-        and machine.name not in job.avoid
-        and (
-            machine.accepts is None
-            or job.owner == machine.owner
-            or job.owner in machine.accepts
-        )
-    )
+    return not blocker(job, machine)
 
 
-class _Ranks:
+class Ranks:
     """Rank of each Job, given how many cards of others its owner holds."""
 
     def __init__(
@@ -145,7 +158,7 @@ def plan(
     by_name = {machine.name: machine for machine in machines}
     jobs = list(jobs)
     active = [job for job in jobs if job.machine]
-    ranks = _Ranks({person.name: person for person in people}, by_name, active)
+    ranks = Ranks({person.name: person for person in people}, by_name, active)
     holder = {job.machine: job for job in active if job.machine}
     # Cards spoken for in this round, by a start or a Job waiting for a stop.
     claimed: set[str] = set()
@@ -173,8 +186,15 @@ def plan(
                     and rank <= ranks.running.get(current.id, 0)
                 ):
                     continue
+                # Owner may opt to borrow a free card at normal cost before
+                # interrupting another member. Never raise borrowing priority.
                 order = (
-                    -rank,
+                    -rank
+                    if not (
+                        job.prefer_idle
+                        and (current or machine.outside_rank is not None)
+                    )
+                    else 1,
                     balance.get(job.owner, 0.0),
                     job.created,
                     # A free card before an interruption, the owner's own, then

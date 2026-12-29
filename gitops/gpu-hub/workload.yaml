@@ -48,13 +48,15 @@ spec:
           ports:
             - containerPort: 8080
               name: http
+            - containerPort: 9091
+              name: metrics
           readinessProbe:
             httpGet:
               path: /health
               port: http
           livenessProbe:
             httpGet:
-              path: /health
+              path: /live
               port: http
             periodSeconds: 30
             timeoutSeconds: 10

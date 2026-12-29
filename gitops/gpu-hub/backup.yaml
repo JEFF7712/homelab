@@ -1,0 +1,84 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: gpu-hub-backups
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: nfs-cluster
+  resources:
+    requests:
+      storage: 300Gi
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: gpu-hub-backup
+spec:
+  schedule: "17 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 10800
+      template:
+        metadata:
+          labels:
+            app: gpu-hub-backup
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: snapshot
+              image: registry.rupan.dev/upstream/docker.io/library/python@sha256:be8ccd085666c34273c9dc5607c9842f8b2e3116128aae45148ce164c07ce09d  # yamllint disable-line rule:line-length
+              command: ["python", "-B", "/app/backup.py"]
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests:
+                  cpu: 10m
+                  memory: 32Mi
+                limits:
+                  cpu: "1"
+                  memory: 384Mi
+              volumeMounts:
+                - {name: code, mountPath: /app, readOnly: true}
+                - {name: data, mountPath: /data, readOnly: true}
+                - {name: archive, mountPath: /archive}
+                - {name: scratch, mountPath: /tmp}
+          volumes:
+            - name: code
+              configMap:
+                name: gpu-hub-code
+            - name: data
+              persistentVolumeClaim:
+                claimName: data
+                readOnly: true
+            - name: archive
+              persistentVolumeClaim:
+                claimName: gpu-hub-backups
+            - name: scratch
+              emptyDir:
+                sizeLimit: 4Gi
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: offline-backup
+spec:
+  podSelector:
+    matchLabels:
+      app: gpu-hub-backup
+  policyTypes: [Ingress, Egress]
