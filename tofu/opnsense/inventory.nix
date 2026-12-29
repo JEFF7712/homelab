@@ -276,6 +276,12 @@
         enabled = true;
         devices = [ "laptop_nixos" ];
       };
+      k3s_nodes = {
+        type = "host";
+        hosts = fleetInventory.k3sHosts;
+        description = "Kubernetes nodes that peer with Sam's PC";
+        enabled = true;
+      };
       sams_pc_addresses = {
         type = "host";
         description = "Sam's gaming PC, a planned GPU pool node";
@@ -992,6 +998,78 @@
           destination = {
             net = config.homelab.networks.clients.cidr;
             port = "sunshine_ports";
+          };
+        };
+      };
+      clients-allow-sams-pc-k3s-api = {
+        description = "Allow Sam's PC to join the cluster as a GPU node";
+        enabled = true;
+        sequence = 201;
+        interface = {
+          interface = [ "opt1" ];
+        };
+        filter = {
+          action = "pass";
+          direction = "in";
+          ip_protocol = "inet";
+          protocol = "TCP";
+          quick = true;
+          log = false;
+          source = {
+            net = "sams_pc_addresses";
+            port = "";
+          };
+          destination = {
+            net = "k3s_nodes";
+            port = "6443";
+          };
+        };
+      };
+      clients-allow-sams-pc-vxlan = {
+        description = "Allow pod traffic from Sam's PC to the cluster";
+        enabled = true;
+        sequence = 202;
+        interface = {
+          interface = [ "opt1" ];
+        };
+        filter = {
+          action = "pass";
+          direction = "in";
+          ip_protocol = "inet";
+          protocol = "UDP";
+          quick = true;
+          log = false;
+          source = {
+            net = "sams_pc_addresses";
+            port = "";
+          };
+          destination = {
+            net = "k3s_nodes";
+            port = "8472";
+          };
+        };
+      };
+      infrastructure-allow-sams-pc-vxlan = {
+        description = "Allow pod traffic from the cluster to Sam's PC";
+        enabled = true;
+        sequence = 303;
+        interface = {
+          interface = [ "opt3" ];
+        };
+        filter = {
+          action = "pass";
+          direction = "in";
+          ip_protocol = "inet";
+          protocol = "UDP";
+          quick = true;
+          log = false;
+          source = {
+            net = "k3s_nodes";
+            port = "";
+          };
+          destination = {
+            net = "sams_pc_addresses";
+            port = "8472";
           };
         };
       };

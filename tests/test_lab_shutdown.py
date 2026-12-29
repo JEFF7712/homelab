@@ -63,12 +63,14 @@ class LabShutdownTests(unittest.TestCase):
                                     "addresses": [
                                         {
                                             "type": "InternalIP",
-                                            "address": ADDRESSES[name],
+                                            "address": ADDRESSES.get(
+                                                name, "10.0.20.210"
+                                            ),
                                         }
                                     ]
                                 },
                             }
-                            for name in lab_shutdown.NODES
+                            for name in (*lab_shutdown.NODES, "sam-pc")
                         ],
                     }
                 )

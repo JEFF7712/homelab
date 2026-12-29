@@ -1,0 +1,41 @@
+# Used by the pause switch on Sam's PC (scripts/gpu_node/gpu_pool_guard.py) to
+# cordon that one node, so new Jobs go elsewhere while Sam is gaming.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: sam-pc-pause
+  namespace: cluster-readers
+automountServiceAccountToken: false
+---
+# The controller fills in the token; delete and recreate this Secret to rotate.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: sam-pc-pause-token
+  namespace: cluster-readers
+  annotations:
+    kubernetes.io/service-account.name: sam-pc-pause
+type: kubernetes.io/service-account-token
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: sam-pc-pause
+rules:
+  - apiGroups: [""]
+    resources: [nodes]
+    resourceNames: [sam-pc]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: sam-pc-pause
+subjects:
+  - kind: ServiceAccount
+    name: sam-pc-pause
+    namespace: cluster-readers
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: sam-pc-pause

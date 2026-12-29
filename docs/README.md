@@ -84,6 +84,7 @@ evidence from that time, not permanent health or capacity guarantees.
 - [Canvas cache and MCP server](runbooks/canvas.md)
 - [Shared inference server](runbooks/inference.md)
 - [GPU jobs](runbooks/gpu-jobs.md)
+- [Sam's PC as a GPU node](runbooks/sams-pc.md)
 - [GPU reel renders](runbooks/reels.md)
 - [Web analytics (Umami)](runbooks/analytics.md)
 - [Vaultwarden password manager](runbooks/vaultwarden.md)

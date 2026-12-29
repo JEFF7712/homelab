@@ -14,6 +14,8 @@ WORKERS = ("homelab-04", "homelab-05")
 CONTROL_PLANE = ("homelab-03", "homelab-02", "homelab-01")
 DEPENDENCIES = ("nas-01", "adguard-netbird-01")
 NODES = (*WORKERS, *CONTROL_PLANE)
+# Sam's PC runs only GPU Jobs and is not ours to shut down.
+GUEST_NODES = ("sam-pc",)
 SYSTEMCTL = "/run/current-system/sw/bin/systemctl"
 POWER_OFF = (SYSTEMCTL, "poweroff", "--no-block")
 BACKUP_UNITS = {
@@ -110,6 +112,7 @@ def check_cluster(endpoint: str, addresses: dict[str, str]) -> list[str]:
             if addr["type"] == "InternalIP"
         }
         for node in data["items"]
+        if node["metadata"]["name"] not in GUEST_NODES
     }
     if set(observed) != set(NODES) or any(
         addresses[node] not in observed[node] for node in NODES
@@ -123,7 +126,7 @@ def check_cluster(endpoint: str, addresses: dict[str, str]) -> list[str]:
     return [
         node["metadata"]["name"]
         for node in data["items"]
-        if not node["spec"].get("unschedulable")
+        if node["metadata"]["name"] in NODES and not node["spec"].get("unschedulable")
     ]
 
 

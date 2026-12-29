@@ -330,6 +330,10 @@ spec:
             - matchers:
                 - alertname = "InfoInhibitor"
               receiver: "null"
+            # Sam's PC (docs/runbooks/sams-pc.md) is off whenever Sam wants.
+            - matchers:
+                - node = "sam-pc"
+              receiver: "null"
             - matchers:
                 - severity = "critical"
               receiver: critical
@@ -401,6 +405,13 @@ spec:
               - alertname = "ApplianceServiceFailed"
             equal:
               - host
+          # Its cilium and device-plugin pods count as unavailable meanwhile.
+          - source_matchers:
+              - alertname = "NodeNotReady"
+              - node = "sam-pc"
+            target_matchers:
+              - alertname = "KubeDaemonSetRolloutStuck"
+              - namespace = "kube-system"
           - source_matchers:
               - alertname =~ "NodeNotReady|KubeNodeNotReady"
             target_matchers:
@@ -475,7 +486,20 @@ spec:
           type: loki
           url: http://loki.observability.svc.cluster.local:3100
           access: proxy
+    # Sam's PC is off most nights, so nothing scrapes it.
+    prometheus-node-exporter:
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                      - sam-pc
     prometheusOperator:
+      kubeletService:
+        selector: kubernetes.io/hostname!=sam-pc
       prometheusConfigReloader:
         image:
           registry: registry.rupan.dev

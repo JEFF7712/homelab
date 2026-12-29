@@ -655,6 +655,9 @@ def verify_k3s_nodes_ready(
 
     for item in items:
         name = item.get("metadata", {}).get("name")
+        if name not in expected_k3s:
+            # Sam's PC goes offline whenever Sam turns it off.
+            continue
         found_nodes.add(name)
         conditions = item.get("status", {}).get("conditions", [])
         is_ready = any(
