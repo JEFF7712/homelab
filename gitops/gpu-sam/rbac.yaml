@@ -1,0 +1,32 @@
+# Lets Sam's existing read-only login (gitops/readers/sam-reader.yaml) run Jobs
+# in this namespace and move files through its inbox. Nothing here reaches
+# another namespace, and the namespace holds no secrets.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: gpu-submitter
+  namespace: gpu-sam
+rules:
+  - apiGroups: ["batch"]
+    resources: ["jobs"]
+    verbs: ["create", "get", "list", "watch", "delete"]
+  - apiGroups: [""]
+    resources: ["pods", "pods/log", "events", "resourcequotas"]
+    verbs: ["get", "list", "watch"]
+  - apiGroups: [""]
+    resources: ["pods/exec"]
+    verbs: ["create", "get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: gpu-submitter
+  namespace: gpu-sam
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: gpu-submitter
+subjects:
+  - kind: ServiceAccount
+    name: sam-reader
+    namespace: cluster-readers

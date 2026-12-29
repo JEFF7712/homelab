@@ -1,0 +1,53 @@
+# The always-on end of the work volume: `scripts/gpu_pool.py` lists, uploads and
+# downloads files through `kubectl exec` here (docs/runbooks/gpu-jobs.md).
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: inbox
+  namespace: gpu-sam
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gpu-inbox
+  template:
+    metadata:
+      labels:
+        app: gpu-inbox
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      terminationGracePeriodSeconds: 5
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: inbox
+          image: registry.rupan.dev/upstream/docker.io/library/busybox@sha256:850f8d5ddea5167d5818f023fbbf809d9dcffc9d3c844e597e26b27b401ab7d5  # yamllint disable-line rule:line-length
+          command:
+            - sh
+            - -c
+            - trap "exit 0" TERM; while true; do sleep 3600 & wait $!; done
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 64Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: work
+              mountPath: /work
+      volumes:
+        - name: work
+          persistentVolumeClaim:
+            claimName: work

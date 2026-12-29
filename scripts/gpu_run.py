@@ -139,7 +139,17 @@ def waiting_for(status: dict[str, Any]) -> str:
     for condition in status.get("conditions") or []:
         if condition["type"] == "PodScheduled" and condition["status"] == "False":
             return f"queued: {condition.get('message', '')}"
-    return status.get("phase", "creating the pod")
+    return status.get("phase", "starting")
+
+
+def without_pod(namespace: str, name: str) -> str:
+    """Why a Job has no pod yet; raises when the Job itself is gone."""
+    kubectl(namespace, "get", "job", name, "-o", "name")
+    selector = f"involvedObject.name={name},reason=FailedCreate"
+    events = json.loads(
+        kubectl(namespace, "get", "events", "--field-selector", selector, "-o", "json")
+    )["items"]
+    return f"no pod yet: {events[-1]['message']}" if events else "creating the pod"
 
 
 def follow(namespace: str, name: str) -> int:
@@ -152,7 +162,7 @@ def follow(namespace: str, name: str) -> int:
         if status.get("phase") == "Failed":
             print(f"failed: {status.get('message', '')}", file=sys.stderr)
             return 1
-        reason = waiting_for(status)
+        reason = waiting_for(status) if status else without_pod(namespace, name)
         if reason != shown:
             print(reason, file=sys.stderr)
             shown = reason
@@ -237,6 +247,8 @@ def main(argv: list[str] | None = None) -> int:
         return 0
     try:
         return follow(args.namespace, name)
+    except subprocess.CalledProcessError as error:
+        return error.returncode
     except KeyboardInterrupt:
         print(f"\n{name} is still queued or running", file=sys.stderr)
         return 130

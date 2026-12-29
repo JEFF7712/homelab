@@ -33,6 +33,29 @@ For a schedule, commit a CronJob to the owning app with the same GPU request,
 ([song-timeline.md](song-timeline.md)). LLM requests need no Job: call the
 [inference server](inference.md).
 
+## Sam's share
+
+Sam and Sam's agents submit from the `gpu-sam` namespace (`gitops/gpu-sam/`) with
+`scripts/gpu_pool.py`, which needs only Python and a kubeconfig:
+
+```sh
+python3 scripts/gpu_pool.py status
+python3 scripts/gpu_pool.py put ./project project
+python3 scripts/gpu_pool.py run --detach IMAGE -- python /work/project/train.py
+python3 scripts/gpu_pool.py wait JOB
+python3 scripts/gpu_pool.py get project/out ./out
+```
+
+- Access is the `gpu-submitter` Role, bound to the read-only `sam-reader` login
+  that Sam's workspace VM already uses. It can run Jobs and exec into pods in
+  this namespace only. Remove `rbac.yaml`'s RoleBinding to revoke it.
+- Two GPU pods can run or wait at once. The Job controller retries a third,
+  less often each time, so it can start several minutes after a slot frees up.
+  `run` and `wait` show the quota message meanwhile.
+- `/work` is the `work` claim on the NAS. Nothing cleans it and NFS does not
+  enforce its 100 GiB.
+- Agent instructions: `skills/gpu-pool/SKILL.md`.
+
 ## A Job that never starts
 
 `gpu-run` prints the scheduler's reason. `Insufficient nvidia.com/gpu` means a

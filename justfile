@@ -47,6 +47,11 @@ canvas-vendor tag *args:
 gpu-run *args:
     HOMELAB_AUTHORIZED=1 python -m scripts.gpu_run "$@"
 
+# Sam's share of the GPU pool: status, run, logs, wait, cancel, put, get, ls, rm.
+[positional-arguments]
+gpu-pool *args:
+    HOMELAB_AUTHORIZED=1 python -m scripts.gpu_pool "$@"
+
 # Read-only one-shot diagnosis of a Flux Kustomization or namespace.
 diag name *args:
     python -m scripts.agent.diag {{name}} {{args}}

@@ -99,6 +99,10 @@
     {
       "filename": "job-batch-v1.json",
       "sha256": "514d04ed5540a4d6354bff1ace0bd5155c98c58bcd33a030d1500427387fa97f"
+    },
+    {
+      "filename": "limitrange-v1.json",
+      "sha256": "de9bfabf9ea0bff36b71e5e686d3ecce5246b098061f39a70549f82f8f03acd7"
     }
   ]
 }
