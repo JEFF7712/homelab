@@ -1,12 +1,11 @@
 # Sam's PC as a GPU node
 
-Sam's gaming PC (Pop!_OS 24.04, RTX 4070 12 GB, i7-13700K, 32 GB) is prepared to
-join the cluster as `sam-pc`, a k3s worker that runs GPU Jobs only. It belongs to
-Sam: ask before rebooting or installing anything, and Sam's own use comes first.
+Sam's gaming PC (Pop!_OS 24.04, RTX 4070 12 GB, i7-13700K, 32 GB) is `sam-pc`, a
+k3s worker that runs GPU Jobs only. It belongs to Sam: ask before rebooting or
+installing anything, and Sam's own use comes first.
 
-**Status 2026-12-28: not installed.** The network path, alerts and tools below are
-ready. Still open: storage for `/work` (below), the toleration in
-`scripts/gpu_run.py`, and a pause test with Sam before any Job runs there.
+Joined 2026-12-28 on Wi-Fi. A CUDA Job, `/work` and the pause switch were tested
+that day. The ethernet cable is faulty (the link drops every few seconds).
 
 ## Access
 
@@ -41,7 +40,8 @@ root-only directory on the PC, and run `install.sh`. Delete the directory after.
 The join token is a `bootstrap.kubernetes.io/token` Secret in `kube-system` with
 `usage-bootstrap-authentication` and `auth-extra-groups:
 system:bootstrappers:k3s:default-node-token`. Leave out `expiration`, because the
-agent presents it again at each start. Deleting that Secret revokes it.
+agent presents it again at each start. Deleting that Secret (label
+`homelab/node=sam-pc`) revokes it.
 
 Everything the pool stores lives in one 100 GB file on Sam's `Storage` drive.
 Kubelet reservations leave Jobs about 12 GB of memory and 12 CPU threads.

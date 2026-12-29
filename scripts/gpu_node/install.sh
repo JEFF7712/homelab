@@ -46,7 +46,10 @@ curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey |
 echo 'deb [signed-by=/usr/share/keyrings/homelab-nvidia-container-toolkit.gpg] https://nvidia.github.io/libnvidia-container/stable/deb/amd64 /' \
   >/etc/apt/sources.list.d/homelab-nvidia-container-toolkit.list
 apt-get update -q
-apt-get install -qy nvidia-container-toolkit
+# The kubelet mounts the pool share with nfs-common. NFS 4 needs no rpcbind,
+# which would listen on every network.
+systemctl mask rpcbind.service rpcbind.socket
+apt-get install -qy nvidia-container-toolkit nfs-common
 
 curl -fsSL -o /usr/local/bin/k3s.new \
   "https://github.com/k3s-io/k3s/releases/download/${K3S_VERSION/+/%2B}/k3s"
@@ -68,9 +71,10 @@ touch /var/lib/homelab-gpu-guard/paused
     printf '      - https://%s\n' "$host"
   done
   printf '    rewrite:\n'
+  # k3s copies these into TOML unescaped, so no backslashes.
   # shellcheck disable=SC2016
   for host in docker.io quay.io nvcr.io ghcr.io registry.k8s.io; do
-    printf '      "^upstream/%s/(.*)": "$1"\n' "${host//./\\\\.}"
+    printf '      "^upstream/%s/(.*)": "$1"\n' "${host//./[.]}"
   done
 } >/etc/rancher/k3s/registries.yaml
 
@@ -97,6 +101,19 @@ unmanaged-devices=interface-name:cilium*;interface-name:lxc*
 EOF
 systemctl reload NetworkManager
 
+# Cilium expects an API server on 127.0.0.1:6443, as on the server nodes; an
+# agent has it on 6444 (same redirect as flake/modules/k3s-server.nix).
+cat >/etc/homelab-gpu/redirect.nft <<'EOF'
+table ip homelab_gpu
+delete table ip homelab_gpu
+table ip homelab_gpu {
+  chain output {
+    type nat hook output priority -100;
+    ip daddr 127.0.0.1 tcp dport 6443 redirect to :6444
+  }
+}
+EOF
+
 cat >/etc/systemd/system/homelab-gpu-node.service <<'EOF'
 [Unit]
 Description=Homelab GPU pool worker (k3s agent)
@@ -109,6 +126,7 @@ AssertPathIsMountPoint=/var/lib/kubelet
 [Service]
 Type=notify
 ExecStartPre=-/sbin/modprobe -a br_netfilter overlay
+ExecStartPre=/usr/sbin/nft -f /etc/homelab-gpu/redirect.nft
 ExecStart=/usr/local/bin/k3s agent
 KillMode=process
 Delegate=yes
@@ -128,6 +146,7 @@ Description=Pause homelab GPU jobs while Sam uses the GPU
 After=homelab-gpu-node.service
 
 [Service]
+Environment=HOME=/root
 ExecStart=/usr/local/bin/gpu-pool guard
 Restart=always
 RestartSec=2s
