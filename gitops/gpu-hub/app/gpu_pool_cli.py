@@ -82,6 +82,7 @@ class Api:
     def __init__(self, url: str, key: str) -> None:
         self.url = url.rstrip("/")
         self.key = key
+        self.cache: InputCache | None = None
 
     def open(
         self,
@@ -253,6 +254,89 @@ def upload_tree(
     return count
 
 
+class InputCache:
+    """An opt-in, root-only download cache outside the mounted job workspace.
+
+    Each helper has one active attempt. A hit still requires an authenticated
+    listing, and copies bytes to a fresh inode before the job sees them.
+    """
+
+    def __init__(self, root: Path, origin: str, owner: str, limit: int) -> None:
+        self.root = root
+        self.namespace = hashlib.sha256(
+            json.dumps([origin, owner]).encode()
+        ).hexdigest()
+        self.limit = limit
+        root.mkdir(mode=0o700, parents=True, exist_ok=True)
+        self.queue: dict[Path, int] = {}
+        self.used = 0
+        for item in sorted(root.iterdir(), key=lambda path: path.stat().st_mtime_ns):
+            if item.name.startswith(".partial-"):
+                item.unlink()
+            elif item.is_file():
+                size = item.stat().st_size
+                self.queue[item] = size
+                self.used += size
+        self.trim(0)
+
+    def trim(self, size: int) -> bool:
+        budget = min(
+            self.limit, self.used + shutil.disk_usage(self.root).free - KEEP_FREE
+        )
+        while self.queue and (self.used + size > budget or len(self.queue) >= 5000):
+            self.discard(next(iter(self.queue)))
+        return self.used + size <= budget
+
+    def discard(self, path: Path) -> None:
+        path.unlink(missing_ok=True)
+        self.used -= self.queue.pop(path, 0)
+
+    def key(self, item: dict[str, Any]) -> Path:
+        sha = item.get("sha256", "")
+        if not re.fullmatch("[0-9a-f]{64}", sha):
+            raise Failure("invalid input checksum")
+        return self.root / (self.namespace + "-" + sha)
+
+    def copy(self, item: dict[str, Any], out: Any) -> bool:
+        path = self.key(item)
+        if path not in self.queue:
+            return False
+        try:
+            with path.open("rb") as cached:
+                if checksum(cached) != item["sha256"]:
+                    self.discard(path)
+                    return False
+                cached.seek(0)
+                shutil.copyfileobj(cached, out, 1024**2)
+            os.utime(path, None)
+            self.queue[path] = self.queue.pop(path)
+            return True
+        except OSError:
+            out.seek(0)
+            out.truncate()
+            return False
+
+    def remember(self, item: dict[str, Any], source: Path) -> None:
+        size = item["size"]
+        if not 0 < size <= self.limit:
+            return
+        path = self.key(item)
+        if path in self.queue or not self.trim(size):
+            return
+        with tempfile.NamedTemporaryFile(
+            dir=self.root, prefix=".partial-", delete=False
+        ) as tmp:
+            try:
+                with source.open("rb") as file:
+                    shutil.copyfileobj(file, tmp, 1024**2)
+                tmp.flush()
+                os.replace(tmp.name, path)
+            finally:
+                Path(tmp.name).unlink(missing_ok=True)
+        self.queue[path] = size
+        self.used += size
+
+
 def download_tree(api: Api, remote: str, folder: Path, strip: str = "") -> int:
     count = 0
     for item in api.call("GET", "files", query={"path": remote}, attempts=5):
@@ -279,20 +363,23 @@ def download_tree(api: Api, remote: str, folder: Path, strip: str = "") -> int:
         for attempt in range(5):
             file = None
             try:
-                with (
-                    tempfile.NamedTemporaryFile(
-                        dir=target.parent, delete=False
-                    ) as file,
-                    api.open(
-                        "GET", "files/content", {"path": item["path"]}, timeout=300
-                    ) as response,
-                ):
-                    shutil.copyfileobj(response, file, 1024**2)
+                cache = api.cache if name.parts[0] != "jobs" else None
+                with tempfile.NamedTemporaryFile(
+                    dir=target.parent, delete=False
+                ) as file:
+                    if not cache or not cache.copy(item, file):
+                        with api.open(
+                            "GET", "files/content", {"path": item["path"]}, timeout=300
+                        ) as response:
+                            shutil.copyfileobj(response, file, 1024**2)
                 if os.path.getsize(file.name) != item["size"]:
                     raise HubError(0, f"{name}: download was cut short")
                 with open(file.name, "rb") as received:
                     if checksum(received) != item["sha256"]:
                         raise HubError(409, f"{name}: download checksum mismatch")
+                if cache:
+                    with contextlib.suppress(OSError):
+                        cache.remember(item, Path(file.name))
                 os.chmod(file.name, 0o600 | (item["mode"] & 0o155))
                 os.utime(file.name, (item["mtime"], item["mtime"]))
                 os.replace(file.name, target)
@@ -819,6 +906,11 @@ class Attempt(threading.Thread):
         self.completed = threading.Event()
         self.why = ""
         self.files = Api(helper.api.url, str(spec["token"]))
+        if limit := helper.config.get("cache_gib"):
+            with contextlib.suppress(OSError):
+                self.files.cache = InputCache(
+                    STATE / "cache", helper.api.url, spec["owner"], limit * GIB
+                )
         self.work = STATE / "work" / self.id
         self.container = f"gpu-pool-{self.id}"
 
@@ -1260,6 +1352,13 @@ def lend(api: Api, argv: list[str]) -> None:
     )
     parser.add_argument("--cpus", type=float, default=max(1, cores // 2))
     parser.add_argument(
+        "--cache-gib",
+        type=int,
+        default=0,
+        metavar="N",
+        help="retain up to N GiB of verified input files on this PC between jobs (default off)",
+    )
+    parser.add_argument(
         "--accept", metavar="NAMES", help="only these people, separated by commas"
     )
     parser.add_argument(
@@ -1279,6 +1378,8 @@ def lend(api: Api, argv: list[str]) -> None:
             "choose an available GPU and positive resources within this PC's limits"
         )
     uuid, gpu, gib = find_gpu(args.gpu)
+    if args.cache_gib < 0:
+        parser.error("--cache-gib cannot be negative")
     owner = api.call("GET", "status")["me"]["name"]
     accepts = None
     if args.accept is not None:
@@ -1295,6 +1396,7 @@ def lend(api: Api, argv: list[str]) -> None:
         "memory_gib": args.memory,
         "cpus": args.cpus,
         "accepts": accepts,
+        "cache_gib": args.cache_gib,
     }
     if STATE.exists():
         sudo_self("_upgrade", json.dumps(config))

@@ -169,6 +169,37 @@ class AccessTests(HubCase):
 
 
 class FileTests(HubCase):
+    def test_lender_cache_is_private_bounded_and_verified(self) -> None:
+        cache = self.root / "cache"
+
+        def as_owner(owner: str) -> None:
+            self.alex.cache = cli.InputCache(cache, self.url, owner, limit=4)
+
+        self.write(self.alex, "input/model", b"data")
+        cli.download_tree(self.alex, "input", self.root / "default")
+        self.assertFalse(cache.exists())
+        with mock.patch.object(cli, "KEEP_FREE", 0):
+            as_owner("alex")
+            cli.download_tree(self.alex, "input", self.root / "first")
+            (self.root / "first/input/model").write_bytes(b"changed")
+            as_owner("alex")
+            with mock.patch.object(self.alex, "open", wraps=self.alex.open) as request:
+                cli.download_tree(self.alex, "input", self.root / "hit")
+            self.assertEqual(request.call_count, 1)  # Authenticated listing only
+            self.assertEqual((self.root / "hit/input/model").read_bytes(), b"data")
+            (entry,) = cache.iterdir()
+            entry.write_bytes(b"oops")
+            cli.download_tree(self.alex, "input", self.root / "repaired")
+            self.assertEqual((self.root / "repaired/input/model").read_bytes(), b"data")
+            as_owner("sam")
+            with mock.patch.object(self.alex, "open", wraps=self.alex.open) as request:
+                cli.download_tree(self.alex, "input", self.root / "separate")
+            self.assertEqual(request.call_count, 2)
+            (other,) = cache.iterdir()
+            self.assertNotEqual(other, entry)
+            self.assertEqual(other.read_bytes(), b"data")
+            self.assertEqual(cache.stat().st_mode & 0o777, 0o700)
+
     def test_results_require_a_verified_manifest(self) -> None:
         machine = self.lend(self.sam, "sam-pc")
         job = self.submit(self.alex)
