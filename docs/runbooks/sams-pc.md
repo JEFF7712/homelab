@@ -26,8 +26,9 @@ Sam administers the machine, so treat whatever reaches it as readable by Sam.
 - It gets no registry login. `registries.yaml` maps the lab's mirror paths to the
   public registries, so first-party `apps/**` images cannot run there.
 - It may not mount `/tank/cluster`. That export trusts a node's root user with
-  every application's data, so Jobs that use a claim cannot run there until the
-  pool has its own export.
+  every application's data. `/tank/gpu-pool` is the pool's own dataset, with a
+  100 GB quota and root squashing (`flake/modules/nas-data.nix`), and the only
+  export the PC can mount.
 - As a node it does reach the pod network, and network policies do not bind its
   root user.
 

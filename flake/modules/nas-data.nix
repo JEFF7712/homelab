@@ -156,6 +156,27 @@ in
     '';
   };
 
+  # Files of GPU pool Jobs, all written as uid 1000. Its own dataset, so the
+  # quota is real and the export to Sam's PC reaches no other data.
+  systemd.services.gpu-pool-dataset = {
+    description = "Create the GPU pool's dataset";
+    after = [ "zfs-mount.service" ];
+    requires = [ "zfs-mount.service" ];
+    before = [ "nfs-server.service" ];
+    wantedBy = [ "multi-user.target" ];
+    path = [ config.boot.zfs.package ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    script = ''
+      if ! zfs list -H -o name tank/gpu-pool >/dev/null 2>&1; then
+        zfs create -o mountpoint=/tank/gpu-pool -o quota=100G tank/gpu-pool
+        chown 1000:1000 /tank/gpu-pool
+      fi
+    '';
+  };
+
   fileSystems."/mnt/backup-local" = {
     device = "/dev/disk/by-id/ata-WDC_WD1003FBYZ-010FB0_WD-WCAW37790774-part1";
     fsType = "xfs";
@@ -231,16 +252,27 @@ in
         # FUSE filesystems have no stable device id, so the mergerfs export
         # needs a fixed fsid or client handles go stale across remounts.
         mediaFsid = ",fsid=a04d0ea3-d3a5-4665-afb5-8543d0dcd404";
+        # Sam's PC (docs/runbooks/sams-pc.md), wired and Wi-Fi. Sam is root
+        # there, so it may mount the GPU Jobs' own dataset and nothing else.
+        gpuPoolClients = map (host: host.address) nodes ++ [
+          "10.0.20.135"
+          "10.0.20.210"
+        ];
+        gpuPoolExports = lib.concatMapStringsSep " " (
+          address: "${address}(rw,sync,no_subtree_check,root_squash,mountpoint)"
+        ) gpuPoolClients;
       in
       ''
         /tank/media ${nodeExports mediaFsid} 10.0.10.0/24(ro,sync,no_subtree_check,root_squash,mountpoint${mediaFsid})
         /tank/cluster ${nodeExports ""}
+        /tank/gpu-pool ${gpuPoolExports}
         ${offlineArchive.path} ${nodeExports ""} 10.0.10.0/24(ro,sync,no_subtree_check,root_squash,mountpoint)
       '';
   };
 
   systemd.services.nfs-server = {
     wants = [
+      "gpu-pool-dataset.service"
       "media-extra-branches.service"
       "offline-archive-layout.service"
       "tank-media.mount"
@@ -249,6 +281,7 @@ in
       "tank-offline.mount"
     ];
     after = [
+      "gpu-pool-dataset.service"
       "media-extra-branches.service"
       "offline-archive-layout.service"
       "tank-media.mount"
