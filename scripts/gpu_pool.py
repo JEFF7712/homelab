@@ -132,7 +132,7 @@ def main(argv: list[str] | None = None) -> int:
     if argv[:1] == ["run"]:
         # Before argparse, which would swallow the "--" ahead of the command.
         return gpu_run.main(
-            ["--namespace", namespace, "--pvc", "work:/work", *argv[1:]]
+            ["--namespace", namespace, "--pvc", "pool:/work", *argv[1:]]
         )
     parser = argparse.ArgumentParser(
         prog="gpu_pool.py",

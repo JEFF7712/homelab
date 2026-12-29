@@ -1,5 +1,46 @@
-# Job inputs, outputs and model caches, mounted at /work. NFS on nas-01, which
-# does not enforce the size; Sam removes old files.
+# Job inputs, outputs and model caches, mounted at /work. Its own dataset on
+# nas-01 with a 100 GB quota: the only share Sam's PC may mount
+# (docs/runbooks/sams-pc.md).
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: gpu-sam-pool
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  capacity:
+    storage: 100Gi
+  accessModes:
+    - ReadWriteMany
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: ""
+  mountOptions:
+    - nfsvers=4.2
+    - hard
+  nfs:
+    server: 10.0.30.20
+    path: /tank/gpu-pool
+  claimRef:
+    namespace: gpu-sam
+    name: pool
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: pool
+  namespace: gpu-sam
+  annotations:
+    kustomize.toolkit.fluxcd.io/prune: disabled
+spec:
+  accessModes:
+    - ReadWriteMany
+  storageClassName: ""
+  volumeName: gpu-sam-pool
+  resources:
+    requests:
+      storage: 100Gi
+---
+# Unused since 2026-12-28, when Jobs moved to `pool`.
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:

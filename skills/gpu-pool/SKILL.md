@@ -22,7 +22,7 @@ python3 scripts/gpu_pool.py rm project                 # clean up
 
 1. Run `status`. Check that the work fits the cards listed in `docs/runbooks/gpu-jobs.md`; GPU memory is the usual limit.
 2. Upload code and data with `put`. Do not upload credentials.
-3. Submit with `run --detach` and keep the Job name it prints. Options go before the image: `--memory` (default 2Gi, system RAM, a hard limit), `--cpu`, `--max-hours` (default 6), `--env NAME=VALUE`.
+3. Submit with `run --detach` and keep the Job name it prints. Options go before the image: `--gpu-memory 8` (wait for a GPU with at least 8 GB, which means Sam's 12 GB card), `--memory` (default 2Gi, system RAM, a hard limit), `--cpu`, `--max-hours` (default 6), `--env NAME=VALUE`.
 4. Run `wait JOB`. A waiting Job prints the reason. Do not submit it again.
 5. Fetch results with `get`, then `rm` what is no longer needed.
 
@@ -33,5 +33,6 @@ python3 scripts/gpu_pool.py rm project                 # clean up
 - Images come from public registries: Docker Hub, `ghcr.io`, `quay.io`, `nvcr.io`. Pin a digest (`name@sha256:...`). The registry keeps every image it fetches, so reuse one rather than trying many.
 - The network allows DNS and public HTTPS only.
 - Keep model caches between Jobs with `--env HF_HOME=/work/cache/huggingface`.
+- Sam's PC (`sam-pc`) takes Jobs only while it is on and Sam is not gaming. A Job stopped by a pause fails; submit it again if it matters, and save progress to `/work` in long ones.
 - Two Jobs can run or wait for a GPU at once; more wait behind them.
 - Ask for no more `--memory` than needed. A node must have that much free or the Job keeps waiting.

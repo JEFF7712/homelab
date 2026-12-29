@@ -81,6 +81,7 @@ token-file: /etc/homelab-gpu/join-token
 node-name: sam-pc
 node-label:
   - nvidia.com/gpu.present=true
+  - homelab.rupan.dev/gpu-memory-gib=12
 node-taint:
   - nvidia.com/gpu=sam-pc:NoSchedule
 kubelet-arg:
