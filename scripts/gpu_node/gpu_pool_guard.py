@@ -30,7 +30,8 @@ CURRENT = STATE / "current"
 CONTAINERD = Path("/run/k3s/containerd/containerd.sock")
 TOKEN = Path("/etc/homelab-gpu/pause-token")
 CA = Path("/etc/homelab-gpu/cluster-ca.crt")
-NODE_URL = "https://127.0.0.1:6443/api/v1/nodes/sam-pc"
+# The k3s agent's own load balancer for the API servers.
+NODE_URL = "https://127.0.0.1:6444/api/v1/nodes/sam-pc"
 SYSTEM_NAMESPACES = {"kube-system"}
 POLL_SECONDS = 3
 RESUME_AFTER_SECONDS = 300
@@ -133,6 +134,8 @@ def main(argv: list[str]) -> int:
     action = argv[0] if len(argv) == 1 else ""
     if action == "status":
         reason = CURRENT.read_text() if CURRENT.exists() else "guard not running"
+        if MANUAL.exists():
+            reason = pause_reason(True, False, 0)
         print(reason or "accepting Jobs")
         return 0
     if action not in ("pause", "resume", "guard"):

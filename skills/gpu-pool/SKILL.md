@@ -30,7 +30,7 @@ python3 scripts/gpu_pool.py rm project                 # clean up
 
 - Write results to `/work`. Everything else is lost when the Job ends.
 - Jobs run as uid 1000, not root, so `apt install` fails. Use an image that already has the dependencies, or `pip install --user`.
-- Images come from public registries: Docker Hub, `ghcr.io`, `quay.io`, `nvcr.io`. Pin a digest (`name@sha256:...`). The registry keeps every image it fetches, so reuse one rather than trying many.
+- Images come from public registries: Docker Hub, `ghcr.io`, `quay.io`, `nvcr.io`. Pin a digest (`name@sha256:...`). Use a Debian or Ubuntu based one: NVIDIA's libraries and `nvidia-smi` do not run on Alpine. The registry keeps every image it fetches, so reuse one rather than trying many.
 - The network allows DNS and public HTTPS only.
 - Keep model caches between Jobs with `--env HF_HOME=/work/cache/huggingface`.
 - Sam's PC (`sam-pc`) takes Jobs only while it is on and Sam is not gaming. A Job stopped by a pause fails; submit it again if it matters, and save progress to `/work` in long ones.

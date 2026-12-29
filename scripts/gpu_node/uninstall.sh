@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Remove everything install.sh added, including pool images and scratch data.
-# The NVIDIA container toolkit package stays; `apt remove` it if unwanted.
+# nvidia-container-toolkit and nfs-common stay; `apt remove` them if unwanted.
 set -uo pipefail
 ((EUID == 0)) || { echo 'run as root' >&2; exit 1; }
 
@@ -14,6 +14,7 @@ sleep 3
 awk '$2 ~ "^/(run/k3s|run/netns/cni-|var/lib/kubelet/|var/lib/rancher/)" { print $2 }' /proc/self/mounts |
   sort -r | xargs -r -n1 umount
 for link in cilium_vxlan cilium_net cilium_host; do ip link delete "$link" 2>/dev/null; done
+nft delete table ip homelab_gpu
 umount /var/lib/kubelet /var/lib/rancher /var/lib/homelab-gpu || {
   echo 'pool storage is still in use; reboot and run this again' >&2
   exit 1
@@ -26,6 +27,7 @@ rm -f /home/freeze/Storage/homelab-gpu-pool.img /usr/local/bin/k3s /usr/local/bi
   /etc/apt/sources.list.d/homelab-nvidia-container-toolkit.list \
   /usr/share/keyrings/homelab-nvidia-container-toolkit.gpg
 rm -rf /etc/homelab-gpu /var/lib/homelab-gpu-guard
+systemctl unmask rpcbind.service rpcbind.socket
 systemctl daemon-reload
 systemctl reload NetworkManager
 echo 'removed; reboot to clear the leftover network rules'
