@@ -214,10 +214,11 @@ class CacheResultsTest(unittest.TestCase):
                             "checks.x86_64-linux.agent-workspace-packet-flow",
                             "checks.x86_64-linux.agent-workspace-libvirt-normalization",
                             "checks.x86_64-linux.zot-registry-service",
+                            "checks.x86_64-linux.gpu-pool-helper",
                             "checks.x86_64-linux.niks3-cache-service",
                         ],
                     )
-                    self.assertEqual(len(targets) + len(serial), 25)
+                    self.assertEqual(len(targets) + len(serial), 26)
                     self.assertEqual(
                         targets[0][1],
                         "nixosConfigurations.nas-01.config.system.build.toplevel",
