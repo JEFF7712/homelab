@@ -2,7 +2,7 @@ import argparse
 import unittest
 from unittest import mock
 
-from scripts import gpu_pool
+from scripts import gpu_pool, gpu_run
 
 
 class RemotePathTests(unittest.TestCase):
@@ -22,6 +22,26 @@ class RemotePathTests(unittest.TestCase):
             ):
                 gpu_pool.main(["rm", value])
             run.assert_not_called()
+
+
+class GuestNodeTests(unittest.TestCase):
+    def tolerations(self, image: str, claims: list[tuple[str, str]]) -> list:
+        args = argparse.Namespace(
+            image=image,
+            pvc=claims,
+            env=[],
+            memory="1Gi",
+            cpu="1",
+            command=[],
+            max_hours=1,
+            gpu_memory=0,
+        )
+        return gpu_run.job(args)["spec"]["template"]["spec"]["tolerations"]
+
+    def test_app_data_never_goes_to_sams_pc(self) -> None:
+        self.assertTrue(self.tolerations("python", [("pool", "/work")]))
+        self.assertFalse(self.tolerations("python", [("models", "/models")]))
+        self.assertFalse(self.tolerations("registry.rupan.dev/apps/x", []))
 
 
 if __name__ == "__main__":

@@ -17,6 +17,18 @@ import sys
 import time
 from typing import Any
 
+# Jobs may run on Sam's PC, which has 12 GB of GPU memory and is tainted, only
+# if it can mount their claims and pull their image (docs/runbooks/sams-pc.md).
+PORTABLE_CLAIMS = {"pool"}
+PRIVATE_IMAGES = "registry.rupan.dev/apps/"
+GPU_MEMORY_LABEL = "homelab.rupan.dev/gpu-memory-gib"
+SMALL_GPU_GIB = 4
+
+
+def fits_guest_node(args: argparse.Namespace) -> bool:
+    claims = {claim for claim, _ in args.pvc}
+    return claims <= PORTABLE_CLAIMS and not args.image.startswith(PRIVATE_IMAGES)
+
 
 def job(args: argparse.Namespace) -> dict[str, Any]:
     volumes: list[dict[str, Any]] = [{"name": "tmp", "emptyDir": {}}]
@@ -55,6 +67,22 @@ def job(args: argparse.Namespace) -> dict[str, Any]:
     }
     if args.command:
         container["command"] = args.command
+    placement: dict[str, Any] = {}
+    if args.gpu_memory > SMALL_GPU_GIB:
+        # Only GPUs larger than that carry the label.
+        larger = {
+            "key": GPU_MEMORY_LABEL,
+            "operator": "Gt",
+            "values": [str(args.gpu_memory - 1)],
+        }
+        placement["requiredDuringSchedulingIgnoredDuringExecution"] = {
+            "nodeSelectorTerms": [{"matchExpressions": [larger]}]
+        }
+    tolerations = (
+        [{"key": "nvidia.com/gpu", "operator": "Exists", "effect": "NoSchedule"}]
+        if fits_guest_node(args)
+        else []
+    )
     return {
         "apiVersion": "batch/v1",
         "kind": "Job",
@@ -75,6 +103,7 @@ def job(args: argparse.Namespace) -> dict[str, Any]:
                     # leave its card for that while the other one is free.
                     "affinity": {
                         "nodeAffinity": {
+                            **placement,
                             "preferredDuringSchedulingIgnoredDuringExecution": [
                                 {
                                     "weight": 100,
@@ -88,9 +117,10 @@ def job(args: argparse.Namespace) -> dict[str, Any]:
                                         ]
                                     },
                                 }
-                            ]
+                            ],
                         }
                     },
+                    "tolerations": tolerations,
                     "automountServiceAccountToken": False,
                     "enableServiceLinks": False,
                     "securityContext": {
@@ -200,6 +230,13 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="just gpu-run", description=__doc__)
     parser.add_argument("--memory", type=quantity, default="2Gi")
     parser.add_argument("--cpu", default="2", help="CPU limit")
+    parser.add_argument(
+        "--gpu-memory",
+        type=int,
+        default=0,
+        metavar="GIB",
+        help="wait for a GPU with at least this much memory",
+    )
     parser.add_argument("--max-hours", type=float, default=6, help="once started")
     parser.add_argument("--namespace", default="inference")
     parser.add_argument(
@@ -223,6 +260,8 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.command[:1] == ["--"]:
         args.command = args.command[1:]
+    if args.gpu_memory > SMALL_GPU_GIB and not fits_guest_node(args):
+        parser.error("only Sam's PC has that much, and it cannot run this Job")
 
     try:
         created = kubectl(

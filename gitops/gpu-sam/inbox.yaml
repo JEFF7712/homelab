@@ -50,4 +50,4 @@ spec:
       volumes:
         - name: work
           persistentVolumeClaim:
-            claimName: work
+            claimName: pool

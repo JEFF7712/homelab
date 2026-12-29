@@ -23,6 +23,9 @@ Job in the queue. Finished Jobs and their logs are removed after a day.
   root fails.
 - `--memory` (default 2Gi) is both the reservation and the limit. A node needs
   the card and that much unreserved memory, or the Job waits.
+- `--gpu-memory 8` waits for a GPU with at least that many GB, which only
+  [Sam's PC](sams-pc.md) has. Jobs with an app's claim or a first-party image
+  cannot run there. A Job ends when Sam pauses the PC.
 - `--max-hours` (default 6) counts from the start, not from submission.
 - Waiting Jobs have no strict order: the scheduler retries each in turn, and a
   small one can start before a larger one.
@@ -52,8 +55,8 @@ python3 scripts/gpu_pool.py get project/out ./out
 - Two GPU pods can run or wait at once. The Job controller retries a third,
   less often each time, so it can start several minutes after a slot frees up.
   `run` and `wait` show the quota message meanwhile.
-- `/work` is the `work` claim on the NAS. Nothing cleans it and NFS does not
-  enforce its 100 GiB.
+- `/work` is the `pool` claim: `tank/gpu-pool` on nas-01, with a 100 GB quota.
+  Nothing cleans it.
 - Agent instructions: `skills/gpu-pool/SKILL.md`.
 
 ## A Job that never starts
