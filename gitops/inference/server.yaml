@@ -21,6 +21,8 @@ spec:
       labels:
         app: llm-server
     spec:
+      # Interrupts renders, song analysis and low Jobs; waits for the others.
+      priorityClassName: gpu-normal
       runtimeClassName: nvidia
       nodeSelector:
         nvidia.com/gpu.present: "true"

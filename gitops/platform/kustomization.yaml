@@ -10,6 +10,7 @@ resources:
   - nvidia-device-plugin/daemonset.yaml
   - intel-gpu-plugin/daemonset.yaml
   - priorityclass.yaml
+  - gpu-priorities.yaml
   - coredns-pdb.yaml
   - coredns-custom.yaml
   - cnpg/repository.yaml

@@ -1,5 +1,5 @@
-# Sam's share of the GPU pool: two GPU pods running or waiting at once. The Job
-# controller keeps retrying a further Job until one of them ends, so it queues.
+# Only a stop against runaway submission. Sam and Rupan balance the GPUs
+# between themselves with priorities.
 apiVersion: v1
 kind: ResourceQuota
 metadata:
@@ -7,10 +7,6 @@ metadata:
   namespace: gpu-sam
 spec:
   hard:
-    requests.nvidia.com/gpu: "2"
-    requests.cpu: "8"
-    requests.memory: 48Gi
-    limits.ephemeral-storage: 120Gi
     count/jobs.batch: "50"
 ---
 # Without this a Job could name a class that preempts the lab's own services.

@@ -95,6 +95,15 @@ kubelet-arg:
   - container-log-max-files=3
 EOF
 
+# At shutdown, Jobs get time to save and go back in the queue.
+install -d -m 700 /var/lib/rancher/k3s/agent/etc/kubelet.conf.d
+cat >/var/lib/rancher/k3s/agent/etc/kubelet.conf.d/50-homelab-shutdown.conf <<'EOF'
+apiVersion: kubelet.config.k8s.io/v1beta1
+kind: KubeletConfiguration
+shutdownGracePeriod: 40s
+shutdownGracePeriodCriticalPods: 5s
+EOF
+
 cat >/etc/NetworkManager/conf.d/homelab-gpu.conf <<'EOF'
 [keyfile]
 unmanaged-devices=interface-name:cilium*;interface-name:lxc*

@@ -22,6 +22,10 @@ spec:
         - key: nvidia.com/gpu
           operator: Exists
           effect: NoSchedule
+        # Stay while Sam's PC is paused (scripts/gpu_node/gpu_pool_guard.py).
+        - key: homelab.rupan.dev/paused
+          operator: Exists
+          effect: NoExecute
       nodeSelector:
         nvidia.com/gpu.present: "true"
       containers:

@@ -22,7 +22,7 @@ python3 scripts/gpu_pool.py rm project                 # clean up
 
 1. Run `status`. Check that the work fits the cards listed in `docs/runbooks/gpu-jobs.md`; GPU memory is the usual limit.
 2. Upload code and data with `put`. Do not upload credentials.
-3. Submit with `run --detach` and keep the Job name it prints. Options go before the image: `--gpu-memory 8` (wait for a GPU with at least 8 GB, which means Sam's 12 GB card), `--memory` (default 2Gi, system RAM, a hard limit), `--cpu`, `--max-hours` (default 6), `--env NAME=VALUE`.
+3. Submit with `run --detach` and keep the Job name it prints. Options go before the image: `--gpu-memory 8` (wait for a GPU with at least 8 GB, which means Sam's 12 GB card), `--memory` (default 2Gi, system RAM, a hard limit), `--priority low|normal|high` (default normal), `--cpu`, `--max-hours` (default 6), `--env NAME=VALUE`.
 4. Run `wait JOB`. A waiting Job prints the reason. Do not submit it again.
 5. Fetch results with `get`, then `rm` what is no longer needed.
 
@@ -33,6 +33,18 @@ python3 scripts/gpu_pool.py rm project                 # clean up
 - Images come from public registries: Docker Hub, `ghcr.io`, `quay.io`, `nvcr.io`. Pin a digest (`name@sha256:...`). Use a Debian or Ubuntu based one: NVIDIA's libraries and `nvidia-smi` do not run on Alpine. The registry keeps every image it fetches, so reuse one rather than trying many.
 - The network allows DNS and public HTTPS only.
 - Keep model caches between Jobs with `--env HF_HOME=/work/cache/huggingface`.
-- Sam's PC (`sam-pc`) takes Jobs only while it is on and Sam is not gaming. A Job stopped by a pause fails; submit it again if it matters, and save progress to `/work` in long ones.
-- Two Jobs can run or wait for a GPU at once; more wait behind them.
+- Sam's PC (`sam-pc`) takes Jobs only while it is on and Sam is not gaming.
 - Ask for no more `--memory` than needed. A node must have that much free or the Job keeps waiting.
+
+## Priority
+
+Use `low` for work that can wait, such as batches, and `normal` otherwise. Use `high` only when Sam or Rupan asks for it: it interrupts the other person's Jobs and the lab's AI server.
+
+## Interruptions
+
+A higher priority or a pause on Sam's PC can stop a Job at any time. It gets SIGTERM and 30 seconds, then goes back in the queue by itself and starts its command again. Do not resubmit it. For anything longer than a few minutes:
+
+- Save progress to `$JOB_DIR` regularly, and load the newest save at the start. The folder is `/work/jobs/JOB` and is the same for every attempt. Write to a temporary name and rename, so an interrupted save is never loaded.
+- If the program handles SIGTERM, exit with an error status such as 143 after saving. Exit 0 means the Job is finished.
+- With `sh -c`, end with `exec`, for example `sh -c 'cd /work/project && exec python train.py'`, or the signal does not reach the program.
+- Delete `jobs/JOB` with `rm` once the results are fetched.

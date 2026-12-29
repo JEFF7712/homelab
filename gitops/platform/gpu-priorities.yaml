@@ -1,0 +1,28 @@
+# Priorities of GPU work (docs/runbooks/gpu-jobs.md). All sit below 0, the
+# priority of ordinary services: the scheduler evicts lower pods for memory as
+# well as for a GPU, so a Job above 0 could push out Jellyfin.
+# reels-background (gitops/reels) equals gpu-low.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: gpu-low
+value: -100
+globalDefault: false
+preemptionPolicy: Never
+description: GPU work that waits for an idle card and yields it to anything else.
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: gpu-normal
+value: -50
+globalDefault: false
+description: Default for GPU Jobs, and the LLM server. Interrupts gpu-low.
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: gpu-high
+value: -10
+globalDefault: false
+description: Urgent GPU Jobs. Interrupts gpu-normal and gpu-low.

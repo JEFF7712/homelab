@@ -37,6 +37,23 @@ class GpuPoolGuardTests(unittest.TestCase):
         }
         self.assertEqual(guard.job_containers(listing), ["train", "render"])
 
+    def test_pause_keeps_the_nodes_other_taints(self) -> None:
+        dedicated = {"key": "nvidia.com/gpu", "effect": "NoSchedule"}
+        node = {
+            "metadata": {"resourceVersion": "7"},
+            "spec": {"taints": [dedicated]},
+        }
+        paused = guard.node_patch(node, True)
+        self.assertEqual(paused["metadata"], {"resourceVersion": "7"})
+        self.assertTrue(paused["spec"]["unschedulable"])
+        self.assertIn(dedicated, paused["spec"]["taints"])
+        self.assertEqual(len(paused["spec"]["taints"]), 2)
+        node["spec"] = paused["spec"]
+        resumed = guard.node_patch(node, False)
+        self.assertEqual(
+            resumed["spec"], {"unschedulable": False, "taints": [dedicated]}
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
