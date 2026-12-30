@@ -1221,7 +1221,7 @@ def available(hours: tuple[int, int] | None, now: time.struct_time) -> bool:
 def gpu_readings(uuid: str) -> dict[str, Any]:
     """Read the selected device only. Older drivers omit some columns."""
     columns = [
-        ("temperature.gpu", "temperature_c", int),
+        ("temperature.gpu", "temperature_c", float),
         ("power.draw", "power_w", float),
         ("utilization.gpu", "utilization_pct", int),
         ("memory.free", "free_vram_mib", int),
@@ -1379,14 +1379,19 @@ class Helper:
             game = game_running()
             if game:
                 last_game = now
-            stats = gpu_readings(self.config["gpu_uuid"]) if monitor else {}
+            laptop = self.config.get("profile") == "laptop"
+            unavailable = laptop_ready() if laptop else ""
+            stats = (
+                gpu_readings(self.config["gpu_uuid"])
+                if monitor and not unavailable
+                else {}
+            )
             if self.config.get("telemetry"):
                 self.telemetry = stats
-            guard = guard_reason(self.config, stats)
-            if guard:
+            guard = unavailable or guard_reason(self.config, stats)
+            if guard and not unavailable:
                 cooldown = now + 60
-            if self.config.get("profile") == "laptop":
-                guard = guard or laptop_ready()
+            if laptop:
                 if guard or game:
                     ready_since = None
                     lending = False
