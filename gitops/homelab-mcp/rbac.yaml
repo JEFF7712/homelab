@@ -124,18 +124,6 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: homelab-mcp-logs
-  namespace: automation
-subjects:
-  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: homelab-mcp-logs
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: RoleBinding
-metadata:
-  name: homelab-mcp-logs
   namespace: backups
 subjects:
   - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}

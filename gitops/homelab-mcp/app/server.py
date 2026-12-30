@@ -283,7 +283,7 @@ def startup_checks() -> None:
                 encode(
                     {
                         "check": tool,
-                        "error": type(exc).__name__,
+                        "error": type(getattr(exc, "reason", exc)).__name__,
                         "code": getattr(exc, "code", None),
                     }
                 ).decode(),

@@ -13,7 +13,6 @@ NS = [
     "analytics",
     "apolline",
     "atuin",
-    "automation",
     "backups",
     "bus-display",
     "canvas",
@@ -205,6 +204,10 @@ def validate(tool: str, args: dict) -> None:
             raise ValueError
         if type(value) is int and not prop["minimum"] <= value <= prop["maximum"]:
             raise ValueError
+    if tool in ("logs", "pod_logs") and args.get("pod", "").startswith(
+        ("immich-", "outreach-", "vaultwarden-", "authentik-")
+    ):
+        raise ValueError
     if tool == "logs":
         if "host" in args:
             if args.keys() & {"namespace", "pod", "container"}:
