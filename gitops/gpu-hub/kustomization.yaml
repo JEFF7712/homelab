@@ -25,6 +25,8 @@ configMapGenerator:
       - app/index.html
       - app/app.js
       - app/workflows.js
+      - app/capacity.py
+      - app/capacity.js
       - app/agents.md
   # Mounted by the pods the hub creates, which name it literally.
   - name: gpu-hub-helper

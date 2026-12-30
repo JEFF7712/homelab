@@ -22,6 +22,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import sqlite3
 import sys
 import threading
@@ -34,6 +35,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+import capacity
 import monitor
 import projects
 import scheduler
@@ -120,6 +122,16 @@ create table if not exists attempts (
   ended real, outcome text, exit_code integer, reason text, primary key(job,attempt));
 create trigger if not exists clean_attempts after delete on jobs
 begin delete from attempts where job=old.id; delete from job_options where job=old.id; end;
+create table if not exists device_requirements (
+  job text primary key, gpu_name text, min_compute text, min_driver text);
+create table if not exists attempt_devices (
+  job text, attempt integer, backend text, gpu text, gpu_gib integer,
+  compute_capability text, driver text, helper_version text,
+  image_id text, image_digest text, primary key(job,attempt));
+create trigger if not exists forget_devices after delete on jobs begin
+  delete from device_requirements where job=old.id;
+  delete from attempt_devices where job=old.id;
+end;
 create table if not exists telemetry(machine text primary key, readings text);
 create trigger if not exists forget_telemetry after delete on machines begin
 delete from telemetry where machine=old.name; end;
@@ -154,6 +166,38 @@ def number(body: dict[str, Any], key: str, default: float, low: float, high: flo
     return value
 
 
+def device_requirements(body: dict[str, Any]) -> dict[str, str]:
+    requirements = {}
+    for key in ("gpu_name", "min_compute", "min_driver"):
+        value = body.get(key)
+        if value is None:
+            continue
+        if (
+            not isinstance(value, str)
+            or not value.strip()
+            or len(value) > 80
+            or not value.isprintable()
+        ):
+            raise bad(f"invalid {key}")
+        value = value.strip()
+        if key == "min_compute" and not re.fullmatch(r"[1-9][0-9]?[.][0-9]+", value):
+            raise bad("min_compute must be a version such as 7.5")
+        if key != "gpu_name" and (
+            not scheduler.version(value) or scheduler.version(value)[0] == 0
+        ):
+            raise bad(f"invalid numeric version for {key}")
+        requirements[key] = value
+    return requirements
+
+
+def device_versions(readings: dict[str, Any]) -> dict[str, str]:
+    return {
+        key: value
+        for key in ("driver", "compute_capability")
+        if isinstance((value := readings.get(key)), str) and scheduler.version(value)
+    }
+
+
 class Hub:
     def __init__(self, data: Path, clock: Callable[[], float] = time.time) -> None:
         self.data = data
@@ -168,6 +212,7 @@ class Hub:
         self.db.execute("pragma journal_mode=wal")
         self.db.executescript(SCHEMA)
         self.db.executescript(projects.SCHEMA)
+        self.db.executescript(capacity.SCHEMA)
         self.db.executescript(timed_jobs.SCHEMA)
         self.db.execute(
             "insert or ignore into meta values ('secret', ?)", (secrets.token_hex(32),)
@@ -404,6 +449,10 @@ class Hub:
         with self.change() as db:
             for item in machines:
                 db.execute(
+                    "insert or replace into telemetry values (?,?)",
+                    (item["name"], json.dumps(device_versions(item))),
+                )
+                db.execute(
                     "insert into machines (name, owner, kind, gpu, gpu_gib, created) "
                     "values (:name, :owner, 'cluster', :gpu, :gpu_gib, :now) "
                     "on conflict (name) do update set owner=excluded.owner, "
@@ -467,6 +516,7 @@ class Hub:
         body: dict[str, Any],
         transaction: sqlite3.Connection | None = None,
     ) -> str:
+        needs = device_requirements(body)
         image = public_image(str(body.get("image", "")))
         command = body.get("command", [])
         env = body.get("env", {})
@@ -554,7 +604,24 @@ class Hub:
                     target,
                 ),
             )
+            if needs:
+                db.execute(
+                    "insert into device_requirements values(?,?,?,?)",
+                    (
+                        job,
+                        needs.get("gpu_name"),
+                        needs.get("min_compute"),
+                        needs.get("min_driver"),
+                    ),
+                )
         return job
+
+    def requirements(self, job: str) -> dict[str, str]:
+        row = self.one(
+            "select gpu_name,min_compute,min_driver from device_requirements where job=?",
+            job,
+        )
+        return {key: value for key, value in dict(row).items() if value} if row else {}
 
     def job(self, person: Any, job: str) -> Any:
         row = self.one("select * from jobs where id=? and owner=?", job, person["name"])
@@ -563,6 +630,7 @@ class Hub:
         return row
 
     def machines(self, now: float) -> list[scheduler.Machine]:
+        booked = capacity.current(self, now)
         return [
             scheduler.Machine(
                 name=row["name"],
@@ -575,8 +643,13 @@ class Hub:
                     frozenset(json.loads(row["accepts"])) if row["accepts"] else None
                 ),
                 outside_rank=row["outside"],
+                reserved_for=booked.get(row["name"]),
+                gpu=row["gpu"],
+                **device_versions(json.loads(row["readings"] or "{}")),
             )
-            for row in self.all("select * from machines")
+            for row in self.all(
+                "select m.*,t.readings from machines m left join telemetry t on t.machine=m.name"
+            )
         ]
 
     def preflight(self, person: Any, body: dict[str, Any]) -> dict[str, Any]:
@@ -587,6 +660,7 @@ class Hub:
             or (priority == "high" and not person["can_high"])
         ):
             raise bad("unsupported priority")
+        needs = device_requirements(body)
         candidate = scheduler.Job(
             "preview",
             person["name"],
@@ -594,6 +668,9 @@ class Hub:
             self.clock(),
             int(number(body, "gpu_gib", 0, 0, 1024)),
             number(body, "memory_gib", 2, 0.25, 512),
+            gpu_name=needs.get("gpu_name", ""),
+            min_compute=needs.get("min_compute", ""),
+            min_driver=needs.get("min_driver", ""),
         )
         return {
             "machines": self.fit_report(candidate, body.get("machine")),
@@ -653,6 +730,9 @@ class Hub:
                 {
                     "name": m.name,
                     "gpu_gib": m.gpu_gib,
+                    "gpu": m.gpu,
+                    "driver": m.driver,
+                    "compute_capability": m.compute_capability,
                     "memory_gib": m.memory_gib,
                     "eligible": not why,
                     "reason": why,
@@ -673,6 +753,7 @@ class Hub:
             for m, until in json.loads(row["avoid"]).items()
             if until > self.clock()
         }
+        needs = self.requirements(row["id"])
         candidate = scheduler.Job(
             row["id"],
             row["owner"],
@@ -681,6 +762,9 @@ class Hub:
             row["gpu_gib"],
             row["memory_gib"],
             avoid=frozenset(avoid),
+            gpu_name=needs.get("gpu_name", ""),
+            min_compute=needs.get("min_compute", ""),
+            min_driver=needs.get("min_driver", ""),
         )
         report = self.fit_report(candidate, opt and opt["target"])
         if any(m["eligible"] for m in report):
@@ -717,13 +801,33 @@ class Hub:
             (job,),
         )
 
-    def running(self, job: str, attempt: int) -> None:
+    def running(
+        self, job: str, attempt: int, image_id: Any = None, image_digest: Any = None
+    ) -> None:
         with self.change() as db:
             db.execute(
                 "update jobs set state='running', running_at=? "
                 "where id=? and attempt=? and state='starting'",
                 (self.clock(), job, attempt),
             )
+
+            # Kubernetes can report a repository digest or a runtime ID.
+            # Docker sends a separate registry digest only when available.
+            if isinstance(image_id, str) and re.fullmatch(
+                r"[A-Za-z0-9_:/@.+-]{1,512}", image_id
+            ):
+                if "@" in image_id:
+                    image_digest = image_id.rsplit("@", 1)[1]
+                if not isinstance(image_digest, str) or not re.fullmatch(
+                    "sha256:[0-9a-f]{64}", image_digest
+                ):
+                    image_digest = None
+                db.execute(
+                    "update attempt_devices set image_id=coalesce(image_id,?), image_digest=coalesce(image_digest,?) "
+                    "where job=? and attempt=? and (image_id is null or image_id=?) "
+                    "and exists (select 1 from jobs where id=? and attempt=? and state='running')",
+                    (image_id, image_digest, job, attempt, image_id, job, attempt),
+                )
 
     def finish(
         self,
@@ -800,7 +904,13 @@ class Hub:
                 "select owner, gpu_gib from machines where name=?", row["machine"]
             )
             if card:
-                hours = max(0, now - row["running_at"]) / 3600
+                transfer = self.one(
+                    "select started from deliveries where job=? and attempt=?",
+                    row["id"],
+                    row["attempt"],
+                )
+                stopped = min(now, transfer["started"]) if transfer else now
+                hours = max(0, stopped - row["running_at"]) / 3600
                 db.execute(
                     "insert into usage values (?, ?, ?, ?, ?)",
                     (
@@ -876,6 +986,12 @@ class Hub:
                 "and state in ('starting','running'))"
             )
             machines = self.machines(now)
+            for machine in machines:
+                if machine.reserved_for:
+                    db.execute(
+                        "update jobs set stopping='reserved by lender' where machine=? and owner!=? and stopping='' and state in ('starting','running') and not exists(select 1 from deliveries where job=jobs.id and attempt=jobs.attempt)",
+                        (machine.name, machine.reserved_for),
+                    )
             people = self.people()
             jobs = [
                 scheduler.Job(
@@ -890,6 +1006,9 @@ class Hub:
                     stopping=bool(row["stopping"]),
                     prefer_idle=bool(row["prefer_idle"]),
                     target=row["target"],
+                    gpu_name=row["gpu_name"] or "",
+                    min_compute=row["min_compute"] or "",
+                    min_driver=row["min_driver"] or "",
                     avoid=frozenset(
                         name
                         for name, until in json.loads(row["avoid"]).items()
@@ -897,7 +1016,9 @@ class Hub:
                     ),
                 )
                 for row in self.all(
-                    "select j.*,o.prefer_idle,o.target from jobs j left join job_options o on j.id=o.job where o.depends is null and state in "
+                    "select j.*,o.prefer_idle,o.target,d.gpu_name,d.min_compute,d.min_driver "
+                    "from jobs j left join job_options o on j.id=o.job "
+                    "left join device_requirements d on d.job=j.id where o.depends is null and state in "
                     "('queued', 'starting', 'running')"
                 )
             ]
@@ -907,6 +1028,13 @@ class Hub:
                     "update jobs set state='starting', machine=?, assigned=?, "
                     "level=?, reason='' where id=? and state='queued'",
                     (machine, now, level, job),
+                )
+                card = next(item for item in machines if item.name == machine)
+                db.execute(
+                    "insert into attempt_devices(job,attempt,backend,gpu,gpu_gib,compute_capability,driver,helper_version) "
+                    "select j.id,j.attempt,m.kind,m.gpu,m.gpu_gib,?,?,m.version from jobs j "
+                    "join machines m on m.name=j.machine where j.id=?",
+                    (card.compute_capability, card.driver, job),
                 )
             for job in plan.stop:
                 db.execute(
@@ -933,13 +1061,15 @@ class Hub:
             scheduler.Usage(
                 row["owner"],
                 row["lender"],
-                (now - row["running_at"]) / 3600 * row["card"],
+                max(0, min(now, row["started"] or now) - row["running_at"])
+                / 3600
+                * row["card"],
                 now,
             )
             for row in self.all(
-                "select jobs.owner, machines.owner as lender, running_at, "
+                "select jobs.owner, machines.owner as lender, running_at, deliveries.started, "
                 "machines.gpu_gib as card from jobs join machines on "
-                "machines.name=jobs.machine where state='running'"
+                "machines.name=jobs.machine left join deliveries on deliveries.job=jobs.id and deliveries.attempt=jobs.attempt where state='running'"
             )
         ]
         return usage
@@ -1037,6 +1167,7 @@ class Hub:
                     "max_hours",
                 )
             },
+            **self.requirements(row["id"]),
             "command": json.loads(row["command"]),
             "env": json.loads(row["env"]),
             "inputs": json.loads(row["inputs"]),
@@ -1242,6 +1373,7 @@ class Hub:
             jobs.append(job)
         holders = {job["machine"]: job for job in jobs if job["state"] in ACTIVE}
         machines = []
+        booked = capacity.current(self, now)
         readings = {
             r["machine"]: json.loads(r["readings"])
             for r in self.all("select * from telemetry")
@@ -1255,6 +1387,8 @@ class Hub:
                 state = "busy"
             elif row["outside"] is not None:
                 state = "in use by the lab"
+            elif row["name"] in booked:
+                state = "reserved"
             else:
                 state = "free"
             machines.append(
@@ -1265,13 +1399,24 @@ class Hub:
                     "gpu_gib": row["gpu_gib"],
                     "memory_gib": row["memory_gib"],
                     "last_seen": row["last_seen"],
+                    "compute_capability": device_versions(
+                        readings.get(row["name"], {})
+                    ).get("compute_capability", ""),
+                    "driver": device_versions(readings.get(row["name"], {})).get(
+                        "driver", ""
+                    ),
                     "telemetry": readings.get(row["name"], {})
                     if state != "offline"
                     else {},
                     "version": row["version"],
                     "kind": row["kind"],
                     "state": state,
-                    "note": row["paused"],
+                    "note": row["paused"]
+                    or (
+                        "reserved for " + booked[row["name"]]
+                        if row["name"] in booked
+                        else ""
+                    ),
                     "job": holders.get(row["name"], {}).get("id"),
                     "mine": row["name"] in lent,
                 }
@@ -1353,6 +1498,7 @@ class Throttle:
 PAGES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/capacity.js": ("capacity.js", "text/javascript; charset=utf-8"),
     "/workflows.js": ("workflows.js", "text/javascript; charset=utf-8"),
     "/agents.md": ("agents.md", "text/markdown; charset=utf-8"),
     "/gpu-pool": ("gpu_pool_cli.py", "text/x-python; charset=utf-8"),
@@ -1499,6 +1645,16 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                             self.object() if method == "POST" else {},
                         )
                     )
+                case (_, "capacity", *tail):
+                    return self.json(
+                        capacity.route(
+                            hub,
+                            self.need_person(),
+                            method,
+                            tail,
+                            self.object() if method == "POST" else {},
+                        )
+                    )
                 case (_, "projects", *tail):
                     return self.json(
                         projects.route(
@@ -1523,7 +1679,8 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                         [
                             dict(r)
                             for r in hub.all(
-                                "select * from attempts where job=? order by attempt",
+                                "select a.*,d.backend,d.gpu,d.gpu_gib,d.driver,d.compute_capability,d.helper_version,d.image_id,d.image_digest "
+                                "from attempts a left join attempt_devices d using(job,attempt) where a.job=? order by a.attempt",
                                 job,
                             )
                         ]
@@ -1558,6 +1715,7 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                     keys = set(row.keys()) - {"avoid", "command", "env", "inputs"}
                     return self.json(
                         {key: row[key] for key in keys}
+                        | hub.requirements(job)
                         | {"delivery": hub.artifacts.delivery(row)}
                     )
                 case ("DELETE", "jobs", job):
@@ -1678,7 +1836,9 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                 return self.json({"size": hub.write_log(job, at, data)})
             body = self.object()
             if action == "running":
-                hub.running(job, row["attempt"])
+                hub.running(
+                    job, row["attempt"], body.get("image_id"), body.get("image_digest")
+                )
             elif action == "finish":
                 code = body.get("exit_code")
                 hub.finish(
@@ -1778,6 +1938,7 @@ def schedule_forever(hub: Hub) -> None:
         try:
             hub.schedule()
             timed_jobs.tick(hub)
+            capacity.sample(hub, hub.clock(), OFFLINE_AFTER)
             hub.last_schedule = time.monotonic()
             if time.monotonic() - tidied > 3600:
                 hub.tidy()
@@ -1803,7 +1964,9 @@ def serve() -> None:
     server = ThreadingHTTPServer(("0.0.0.0", PORT), make_handler(hub, Throttle()))
     server.daemon_threads = True
     print(f"listening on {PORT}", flush=True)
-    server.serve_forever()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    with server:
+        server.serve_forever()
 
 
 def main() -> int:

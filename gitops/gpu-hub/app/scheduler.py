@@ -14,6 +14,7 @@ The rules, as told to people in agents.md:
 from __future__ import annotations
 
 import dataclasses
+import re
 from collections import defaultdict
 from collections.abc import Iterable
 
@@ -42,6 +43,10 @@ class Machine:
     # Rank of GPU work outside the hub that holds the card; None if none does.
     # A Job has to outrank it.
     outside_rank: int | None = None
+    reserved_for: str | None = None
+    gpu: str = ""
+    compute_capability: str = ""
+    driver: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -59,6 +64,9 @@ class Job:
     target: str | None = None
     # Machines this Job just failed to start on.
     avoid: frozenset[str] = frozenset()
+    gpu_name: str = ""
+    min_compute: str = ""
+    min_driver: str = ""
 
 
 @dataclasses.dataclass(frozen=True)
@@ -94,7 +102,17 @@ def balances(
     return result
 
 
+def version(value: str) -> tuple[int, ...]:
+    """Compare dotted numeric components, so 550.10 sorts after 550.9."""
+    if not re.fullmatch(r"[0-9]{1,5}(?:[.][0-9]{1,5}){0,3}", value):
+        return ()
+    parts = tuple(map(int, value.split(".")))
+    return parts + (0,) * (4 - len(parts))
+
+
 def blocker(job: Job, machine: Machine) -> str:
+    if machine.reserved_for and job.owner != machine.reserved_for:
+        return f"reserved for {machine.reserved_for}"
     if job.target and job.target != machine.name:
         return "different machine requested"
     if (
@@ -103,6 +121,14 @@ def blocker(job: Job, machine: Machine) -> str:
         and job.owner not in machine.accepts
     ):
         return "owner restricts lending"
+    if job.gpu_name and job.gpu_name.casefold() not in machine.gpu.casefold():
+        return f"needs GPU {job.gpu_name}, card is {machine.gpu or 'unknown'}"
+    for label, minimum, actual in (
+        ("compute capability", job.min_compute, machine.compute_capability),
+        ("NVIDIA driver", job.min_driver, machine.driver),
+    ):
+        if minimum and version(actual) < version(minimum):
+            return f"needs {label} {minimum} or newer, reported {actual or 'unknown'}"
     if job.gpu_gib > machine.gpu_gib:
         return f"needs {job.gpu_gib} GB of GPU memory, card has {machine.gpu_gib}"
     if not machine.online:

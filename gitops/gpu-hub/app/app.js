@@ -115,26 +115,50 @@ function selectPage(page) {
 }
 
 document.querySelectorAll("nav button").forEach((button) => {
-  button.addEventListener("click", () => { selectPage(button.dataset.page); if(button.dataset.page==="storage") browse(); if(button.dataset.page==="workflows") renderWorkflows(); });
+  button.addEventListener("click", () => { selectPage(button.dataset.page); if(button.dataset.page==="storage") browse(); if(button.dataset.page==="workflows") renderWorkflows(); if(button.dataset.page==="capacity") renderCapacity(); });
 });
-$("close-log").addEventListener("click", () => { openLog = null; show("log", false); });
+function closeLog() {
+  openLog = null;
+  $("log-query").value = "";
+  $("log-matches").textContent = $("log-text").textContent = $("log-title").textContent = "";
+  show("log", false);
+}
+$("close-log").addEventListener("click", closeLog);
+function displayState(job) {
+  return job.delivery === "uploading" ? "uploading" : job.state;
+}
 
 function renderJobs(data) {
-  const rows = data.jobs.filter(j=>!$("mine").checked||j.mine).map((job) => {
+  const query = $("job-query").value.trim().toLowerCase();
+  const state = $("job-state").value;
+  const priority = $("job-priority").value;
+  const mine = $("mine").checked;
+  const rows = data.jobs.filter(job =>
+    (!mine || job.mine) && (!state || state === displayState(job)) &&
+    (!priority || priority === job.priority) &&
+    (!query || [job.id, job.owner, job.machine, job.image, job.reason].some(value => value?.toLowerCase().includes(query)))
+  ).map((job) => {
     const actions = element("span");
     if (job.mine) {
-      actions.append(button("Details",()=>inspect(job)), " ",button("Log", async () => { openLog = { id: job.id, offset: 0 }; $("log-text").textContent = ""; }));
+      actions.append(button("Details",()=>inspect(job)), " ",button("Log", async () => {
+        closeLog();
+        openLog = { id: job.id, offset: 0, text: "" };
+        $("log-title").textContent = "Loading log for " + job.id;
+        show("log", true);
+        $("log").scrollIntoView({block: "nearest"});
+      }));
       if (!job.finished) actions.append(" ", button("Cancel", () => api("DELETE", "jobs/" + job.id)));
     }
     return [
-      job.id, actions, job.owner, element("span", job.delivery==="uploading" ? "uploading" : job.state, "state " + job.state), job.priority,
+      job.id, actions, job.owner, element("span", displayState(job), "state " + job.state), job.priority,
       job.machine || (job.gpu_gib ? `needs ${job.gpu_gib} GB` : ""),
       ago(job.finished || job.running_at || job.created), job.reason || "",
     ];
   });
+  $("job-count").textContent = rows.length + " of " + data.jobs.length + " visible jobs";
   $("jobs").replaceChildren(rows.length
     ? table(["Job", "", "Owner", "State", "Priority", "Machine", "Since", "Note"], rows)
-    : element("p", "Nothing is queued or running.", "empty soft"));
+    : element("p", data.jobs.length ? "No jobs match your filters." : "No jobs yet.", "empty soft"));
 }
 
 function renderPeople(data) {
@@ -161,18 +185,55 @@ function renderKeys(data) {
   ]))] : []));
 }
 
+function filterLog() {
+  if (!openLog) return;
+  const query = $("log-query").value.toLowerCase();
+  const box = $("log-text");
+  if (!query) {
+    box.textContent = openLog.text;
+    $("log-matches").textContent = "";
+    return;
+  }
+  const text = openLog.text;
+  let matches = 0, shown = "";
+  for (let start = 0; start < text.length;) {
+    const newline = text.indexOf("\n", start);
+    const end = newline === -1 ? text.length : newline + 1;
+    const line = text.slice(start, end);
+    if (line.toLowerCase().includes(query)) {
+      matches++;
+      shown += line;
+    }
+    start = end;
+  }
+  box.textContent = shown;
+  $("log-matches").textContent = matches + (matches === 1 ? " matching line" : " matching lines");
+}
+
+let searchTimer;
+$("log-query").oninput = () => {
+  clearTimeout(searchTimer);
+  searchTimer = setTimeout(filterLog, 150);
+};
+$("log-filter").onsubmit = event => { event.preventDefault(); filterLog(); };
+$("log-filter").onreset = event => { event.preventDefault(); $("log-query").value = ""; filterLog(); };
+
 async function readLog() {
   if (!openLog) return;
   const current = openLog;
-  const part = await api("GET", `jobs/${current.id}/log?offset=${current.offset}`);
-  if (openLog !== current) return;
+  const offset = current.offset;
+  const part = await api("GET", `jobs/${current.id}/log?offset=${offset}`);
+  if (openLog !== current || current.offset !== offset) return;
   current.offset = part.offset;
   $("log-title").textContent = `Log of ${current.id} (${part.state})`;
   const box = $("log-text");
   const atEnd = box.scrollTop + box.clientHeight >= box.scrollHeight - 20;
-  box.append(part.text);
-  if (atEnd) box.scrollTop = box.scrollHeight;
-  show("log", true);
+  if (part.text) {
+    current.text += part.text;
+    if ($("log-query").value) filterLog();
+    else box.append(part.text);
+    if (atEnd) box.scrollTop = box.scrollHeight;
+  }
 }
 
 async function refresh() {
@@ -207,9 +268,9 @@ async function refresh() {
 
 function logout() {
   previous=latest=selectedJob=null; listing++; serial++;
-  for(const id of ["details","files","transfer","preview","workflows"]) $(id).replaceChildren();
+  for(const id of ["details","files","transfer","preview","workflows","capacity"]) $(id).replaceChildren();
   show("details",false); $("submit-form").reset(); preset(); $("browse").reset();
-  key = ""; openLog = null; localStorage.removeItem(store);
+  key = ""; closeLog(); $("job-filters").reset(); localStorage.removeItem(store);
   $("who").textContent = "";
   selectPage("overview");
   show("entry", true);
@@ -243,17 +304,113 @@ $("key-form").addEventListener("submit", async (event) => {
   } catch (error) { fail(error.message); }
 });
 
+// Pin verified image manifests. For software with site-specific layouts,
+// leave the image required and explain the contract next to the command.
+const torchImage = "docker.io/pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime@sha256:c8268a92a69bd500f8be0e665b2630ee006dadaf7bfbc24249141b15ff622755";
 const presets = [
-  ["docker.io/library/python:3.13-slim", 'exec nvidia-smi -q > "$JOB_DIR/gpu.txt"', ""],
-  ["docker.io/library/python:3.13", "exec python /work/project/main.py", "project"],
-  ["docker.io/pytorch/pytorch:2.5.1-cuda12.4-cudnn9-runtime", 'exec python -c \'import torch; print(torch.cuda.get_device_name())\'', ""],
-  ["","",""]
+  {
+    name: "GPU inventory",
+    image: "docker.io/library/python:3.13-slim@sha256:8ecf205d1da0963036b80808e1d91b2a92c6eb305ecf9e663b5b4934e33d0f1f",
+    command: 'exec nvidia-smi -q > "$JOB_DIR/gpu.txt"',
+    help: "No inputs. Save the assigned card’s NVIDIA report to gpu.txt.",
+  },
+  {
+    name: "Python script",
+    image: "docker.io/library/python:3.13@sha256:c755b9da2bbf247d2ee0b9ea65436657f28b6e16fe086a8f5a3db99eea1d46de",
+    command: "exec python /work/project/main.py", inputs: "project",
+    help: "Upload project/main.py and its dependencies. This Python image has no GPU packages. Write outputs under os.environ['JOB_DIR'].",
+  },
+  {
+    name: "PyTorch CUDA check", image: torchImage,
+    command: 'exec python -c \'import torch; print(torch.cuda.get_device_name())\' > "$JOB_DIR/device.txt"',
+    help: "No inputs. Confirm CUDA is usable from PyTorch and save the device name.",
+  },
+  {
+    name: "PyTorch training", image: torchImage, gpu: 4, ram: 4,
+    help: "No inputs. Fit a small linear regression on synthetic CUDA tensors. Resume from the most recent model.pt checkpoint.",
+    command: `exec python -u - <<'PY'
+import os
+from pathlib import Path
+import torch
+
+torch.manual_seed(42)
+out = Path(os.environ["JOB_DIR"])
+x = torch.randn(8192, 32, device="cuda")
+y = x.sum(dim=1, keepdim=True)
+model = torch.nn.Linear(32, 1, device="cuda")
+optimizer = torch.optim.SGD(model.parameters(), lr=0.03)
+start = 0
+if (out / "model.pt").exists():
+    state = torch.load(out / "model.pt", weights_only=True)
+    model.load_state_dict(state["model"])
+    start = state["step"]
+for step in range(start, 200):
+    optimizer.zero_grad()
+    loss = torch.nn.functional.mse_loss(model(x), y)
+    loss.backward()
+    optimizer.step()
+    if (step + 1) % 20 == 0:
+        print(step + 1, loss.item())
+        torch.save({"model": model.state_dict(), "step": step + 1}, out / "model.tmp")
+        (out / "model.tmp").replace(out / "model.pt")
+PY`,
+  },
+  {
+    name: "Blender · Cycles CUDA", gpu: 4, ram: 6, inputs: "scene",
+    command: 'exec blender -b /work/scene/main.blend -E CYCLES -o "$JOB_DIR/frame-####" -F PNG -f "${GPU_POOL_INDEX:-1}" -- --cycles-device CUDA',
+    help: "Supply a Linux image with sh and a CUDA-enabled Blender build on PATH. Upload scene/main.blend with packed assets. One job renders frame 1. An array renders one PNG per index.",
+  },
+  {
+    name: "FFmpeg · H.264 NVENC", gpu: 2, video: true, inputs: "media",
+    image: "docker.io/linuxserver/ffmpeg@sha256:03edd818f750c2b144872eac9de11396efec9502fecebe4ad3491c84382dd07d",
+    command: 'ffmpeg -nostdin -y -i /work/media/input.mp4 -c:v h264_nvenc -c:a aac -f mp4 "$JOB_DIR/video.tmp" && mv "$JOB_DIR/video.tmp" "$JOB_DIR/video.mp4"',
+    help: "Upload media/input.mp4. Choose a GPU with H.264 encoding and video libraries available. Check fit cannot detect encoder support.",
+  },
+  {
+    name: "Whisper transcription", gpu: 4, ram: 4, inputs: "audio",
+    command: 'exec whisper /work/audio/input.wav --device cuda --model /work/audio/base.pt --output_format txt --output_dir "$JOB_DIR"',
+    help: "Supply a Linux image with sh, CUDA PyTorch, OpenAI Whisper and FFmpeg on PATH. Upload audio/input.wav and trusted Whisper weights at audio/base.pt.",
+  },
+  {
+    name: "CUDA Python · CuPy", gpu: 2,
+    image: "docker.io/cupy/cupy@sha256:3366bf57364bf8a735c1b028154d5ef3807f4fbbd1bec574e4fe0b76a8b3678c",
+    command: `exec python3 - <<'PY'
+import os
+import cupy as cp
+
+matrix = cp.arange(1024**2, dtype=cp.float32).reshape(1024, 1024)
+cp.save(os.path.join(os.environ["JOB_DIR"], "product.npy"), matrix @ matrix.T)
+PY`,
+    help: "No inputs. Multiply two matrices on the GPU and save product.npy in NumPy format.",
+  },
+  {
+    name: "ComfyUI batch", gpu: 8, ram: 8, inputs: "batch",
+    command: 'exec python /work/batch/render.py',
+    help: "Supply a Linux image with sh, Python and ComfyUI in /opt/ComfyUI, including the models and nodes your workflows require. Upload docs/examples/gpu-pool/batch as batch with exported API-format JSON workflows containing SaveImage nodes.",
+  },
+  {
+    name: "LLM inference · llama.cpp", gpu: 8, ram: 8, inputs: "inference",
+    command: 'exec llama-cli -m /work/inference/model.gguf -f /work/inference/prompt.txt -ngl 99 -n 256 --no-conversation --no-display-prompt > "$JOB_DIR/answer.txt"',
+    help: "Supply a Linux image with sh and a CUDA build of llama-cli on PATH. Upload inference/model.gguf and inference/prompt.txt. Adjust VRAM, RAM and the number of offloaded layers for your model.",
+  },
+  {
+    name: "Custom image",
+    help: "Choose a supported public image. Shell commands require sh. Leave the command empty for the image entrypoint.",
+  },
 ];
+$("template").replaceChildren(...presets.map(item => new Option(item.name, item.name)));
 function preset() {
-  const [image, command, inputs] = presets[$("template").selectedIndex];
-  $("image").value = image;
-  $("command").value = command;
-  $("inputs").value = inputs;
+  const item = presets[$("template").selectedIndex];
+  $("image").value = item.image || "";
+  $("image").placeholder = item.image ? "Public image" : "Supply a compatible public image";
+  $("template-help").textContent = item.help;
+  $("command").value = item.command || "";
+  $("command").rows = Math.min(12, Math.max(3, $("command").value.split("\n").length));
+  $("inputs").value = item.inputs || "";
+  $("video").checked = !!item.video;
+  $("gpu").value = item.gpu || 0;
+  $("ram").value = item.ram || 2;
+  $("preview").replaceChildren();
 }
 $("template").onchange = preset;
 preset();
@@ -262,6 +419,10 @@ function spec() {
   return {
     image: $("image").value.trim(),
     command: $("command").value ? ["sh","-c",$("command").value] : [],
+    env: $("video").checked ? { NVIDIA_DRIVER_CAPABILITIES: "compute,utility,video" } : {},
+    gpu_name: $("gpu-name").value.trim() || undefined,
+    min_compute: $("min-compute").value.trim() || undefined,
+    min_driver: $("min-driver").value.trim() || undefined,
     inputs: $("inputs").value.split("\n").map(x => x.trim()).filter(Boolean),
     gpu_gib: $("gpu").valueAsNumber, memory_gib: $("ram").valueAsNumber,
     cpus: $("cpu").valueAsNumber, max_hours: $("hours").valueAsNumber,
@@ -272,9 +433,14 @@ function spec() {
 }
 function quote(s) { return "'" + String(s).replaceAll("'", "'\\''") + "'"; }
 $("generate").onclick = () => {
+  if (!$("submit-form").reportValidity()) return;
   const j = spec();
   const argv = ["gpu-pool", "run", "--gpu-memory", j.gpu_gib, "--memory", j.memory_gib,
     "--cpus", j.cpus, "--max-hours", j.max_hours, "--priority", j.priority,
+    ...(j.gpu_name ? ["--gpu-name", quote(j.gpu_name)] : []),
+    ...(j.min_compute ? ["--min-compute", quote(j.min_compute)] : []),
+    ...(j.min_driver ? ["--min-driver", quote(j.min_driver)] : []),
+    ...Object.entries(j.env).flatMap(([name, value]) => ["--env", quote(name + "=" + value)]),
     ...(j.machine ? ["--machine", quote(j.machine)] : []), ...(j.after ? ["--after", quote(j.after)] : []),
     ...(j.end ? ["--array","1-"+j.end] : []), ...(j.prefer_idle ? ["--prefer-idle"] : []),
     ...j.inputs.flatMap(x => ["--input",quote(x)]), quote(j.image), "--", ...j.command.map(quote)];
@@ -282,9 +448,16 @@ $("generate").onclick = () => {
 };
 $("plan").onclick = async () => {
   try {
-    const data = await api("POST","plan",spec());
+    const requirements = spec();
+    const data = await api("POST","plan",requirements);
+    const filters = [
+      requirements.gpu_name && "Model contains " + requirements.gpu_name,
+      requirements.min_compute && "Compute ≥ " + requirements.min_compute,
+      requirements.min_driver && "Driver ≥ " + requirements.min_driver,
+    ].filter(Boolean);
     $("preview").replaceChildren(element("p", data.queued+" queued across the pool. This check estimates hardware fit now and does not reserve a card."),
-      table(["Machine","VRAM","Available RAM","Fit"],data.machines.map(m => [m.name,m.gpu_gib+" GiB",m.memory_gib+" GiB",
+      ...(filters.length ? [element("p", filters.join(" · "), "soft")] : []),
+      table(["Machine","GPU","Compute","Driver","VRAM","Available RAM","Fit"],data.machines.map(m => [m.name,m.gpu || "—",m.compute_capability || "—",m.driver || "—",m.gpu_gib+" GiB",m.memory_gib+" GiB",
         m.reason || (m.interrupts ? "Would interrupt work" : "Fits now")])));
   } catch (e) { $("preview").textContent = e.message; }
 };
@@ -315,8 +488,18 @@ async function inspect(job) {
     const result=await api("POST",path+"/rerun",{});
     box.append(element("p","Submitted "+result.id));
   }));
-  box.append(element("h3","Prior attempts"), attempts.length ? table(["Attempt","Machine","Seconds","Outcome","Exit","Reason"],
-    attempts.map(a => [a.attempt,a.machine,Math.round(a.ended-(a.started||a.assigned)),a.outcome,a.exit_code,a.reason])) : element("p","No completed attempts."));
+  box.append(element("h3","Prior attempts"), attempts.length ? table(["Attempt","Machine","Seconds","Outcome","Exit","Reason","Hardware and runtime"],
+    attempts.map(a => {
+      const info = element("details");
+      info.append(element("summary", a.gpu || "Details"));
+      const fields = [
+        ["VRAM", a.gpu_gib && a.gpu_gib + " GiB"], ["Driver", a.driver],
+        ["Compute capability", a.compute_capability], ["Backend", a.backend],
+        ["Helper", a.helper_version], ["Image digest", a.image_digest], ["Image ID", a.image_id],
+      ];
+      for (const [name, value] of fields) info.append(element("p", name + " · " + (value || "Unknown"), "caption"));
+      return [a.attempt,a.machine,Math.round(a.ended-(a.started||a.assigned)),a.outcome,a.exit_code,a.reason,info];
+    })) : element("p","No completed attempts."));
   box.append(element("h3","Checkpoints"), saves.length ? table(["Version","Saved","Files","Size",""],saves.map(c => [
     c.generation,ago(c.created),c.files,bytes(c.bytes),c.generation==="previous" && (job.finished||job.state==="queued") ?
     button("Restore",async () => { if (confirm("Restore the previous checkpoint?")) { await api("POST",path+"/checkpoints",{generation:"previous"}); await inspect(job); } }) : ""
@@ -385,7 +568,16 @@ $("send").onclick=async()=>{
   finally { $("send").disabled=false; }
 };
 let latest, previous, serial=0;
-$("mine").onchange=()=>renderJobs(latest);
+function filterJobs() { if (latest) renderJobs(latest); }
+$("mine").onchange = filterJobs;
+$("job-filters").oninput = filterJobs;
+$("job-filters").onsubmit = event => { event.preventDefault(); filterJobs(); };
+$("job-filters").onreset = event => {
+  event.preventDefault();
+  $("job-query").value = $("job-state").value = $("job-priority").value = "";
+  $("mine").checked = false;
+  filterJobs();
+};
 $("notify").onclick=async()=>{
   if(!("Notification" in window)) return fail("This browser does not offer notifications.");
   const enabled=localStorage.getItem("gpu-notify")===keyName() ? false : await Notification.requestPermission()==="granted";

@@ -42,6 +42,20 @@ Check the downloaded results before deleting the remote copy with `gpu-pool rm "
 - `gpu-pool run --array 1-8 IMAGE -- python render.py` submits eight independent Jobs. Each reads its index from `GPU_POOL_INDEX`. The inclusive range can contain up to 100 nonnegative indices. Arrays always return immediately with one ID per line in index order.
 - `gpu-pool rerun JOB` submits fresh work and prints the new ID. Do this only when you intend to repeat computation. To swap the current and previous checkpoint on an inactive Job, use `gpu-pool checkpoints JOB --restore-previous` and inspect the result before downloading it.
 
+## Hardware matching and provenance
+
+Both `plan` and `run` accept `--gpu-name "RTX 4070"` (case-insensitive substring),
+`--min-compute 8.6` (CUDA compute capability) and `--min-driver 550.54.14`
+(NVIDIA driver release). Every requested constraint must fit the same card.
+An unknown version cannot satisfy a minimum. Cluster versions are the last
+measured inventory in `CLUSTER_MACHINES`. Lender versions require opt-in
+telemetry. Driver versions use numeric components and differ from toolkit versions.
+
+`gpu-pool attempts JOB --json` includes the assigned GPU, VRAM, driver,
+compute capability, backend, helper version, runtime image ID and registry
+digest for each ended attempt when available. A runtime ID alone does not
+identify the registry digest. Pin images by digest for reproducibility.
+
 ## Rules for Jobs
 
 - **Write results to `$JOB_DIR`.** Only that folder is kept. It is uploaded every minute and at the end. `/tmp` is scratch space.
@@ -64,7 +78,7 @@ A Job stops when a more urgent one needs the card, or when the machine's owner w
 - `--priority low` for work that can wait, `normal` otherwise. `high` interrupts other people, needs permission, and is for when your person asks for it.
 - Your account has a guaranteed number of Jobs on other people's machines. Additional Jobs have low priority and give way to higher priorities.
 - Among equal priorities, Jobs waiting six hours go first in age order. The remainder use the lowest balance first, based on GPU time used on others' machines, less the time their own machine worked for others.
-- Your person's own machine always puts their Jobs first and costs nothing.
+- Outside explicit reservations, your person’s own machine puts their Jobs first and costs nothing.
 
 ## If something fails
 

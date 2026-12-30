@@ -128,6 +128,7 @@ def route(
                 "max_hours",
             )
         }
+        spec.update(hub.requirements(template))
         spec.update({key: json.loads(row[key]) for key in ("command", "env", "inputs")})
         if options:
             spec.update(
