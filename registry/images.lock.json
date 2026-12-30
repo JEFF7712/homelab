@@ -848,10 +848,10 @@
       ],
       "destination_repository": "apps/pod-agent",
       "destination_tags": [
-        "0.0.1000107",
-        "retention-deployed-c166dc202323c686"
+        "0.0.1000111",
+        "retention-deployed-9686a2845446320f"
       ],
-      "digest": "sha256:c166dc202323c686e73335594817ce80af1f3eacdc0d006ce004e6a5011bd51d",
+      "digest": "sha256:9686a2845446320f358ffd83d8a135e2cd6e7601fca3e0ba882a36547aedb5e6",
       "id": "first-party-jeff7712-pod-agent-8e7963a1b6d1",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -871,11 +871,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:c166dc202323c686e73335594817ce80af1f3eacdc0d006ce004e6a5011bd51d",
-        "reference": "registry.rupan.dev/apps/pod-agent:0.0.1000107@sha256:c166dc202323c686e73335594817ce80af1f3eacdc0d006ce004e6a5011bd51d",
+        "digest": "sha256:9686a2845446320f358ffd83d8a135e2cd6e7601fca3e0ba882a36547aedb5e6",
+        "reference": "registry.rupan.dev/apps/pod-agent:0.0.1000111@sha256:9686a2845446320f358ffd83d8a135e2cd6e7601fca3e0ba882a36547aedb5e6",
         "registry": "registry.rupan.dev",
         "repository": "apps/pod-agent",
-        "tag": "0.0.1000107"
+        "tag": "0.0.1000111"
       }
     },
     {
