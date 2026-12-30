@@ -108,3 +108,22 @@ class OpsTest(unittest.TestCase):
                 )
                 if ops.TARGETS["force_dry_run"]:
                     self.assertEqual(rule["verbs"], ["get"])
+
+    def test_admission(self) -> None:
+        docs = list(yaml.safe_load_all((APP / "admission.yaml").read_text()))
+        bindings = {
+            obj["spec"]["policyName"]: obj["spec"]
+            for obj in docs
+            if obj["kind"].endswith("Binding")
+        }
+        self.assertEqual(len(bindings), 6)
+        for obj in docs:
+            if obj["kind"].endswith("Binding"):
+                continue
+            binding = bindings[obj["metadata"]["name"]]
+            self.assertEqual(binding["validationActions"], ["Deny"])
+            self.assertEqual(obj["spec"]["failurePolicy"], "Fail")
+            if "paramKind" in obj["spec"]:
+                ref = binding["paramRef"]
+                self.assertIn(ref["name"], ops.TARGETS["cronjob"][ref["namespace"]])
+                self.assertEqual(ref["parameterNotFoundAction"], "Deny")
