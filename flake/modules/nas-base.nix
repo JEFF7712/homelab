@@ -112,6 +112,13 @@ in
     hideMounts = true;
     directories = [
       "/var/lib/nixos"
+      # Restore drill results and the restic check-partition rotation
+      # (flake/modules/platform-backup.nix). / is a tmpfs, so without this a
+      # reboot resets every drill pass time to 0 and RestoreDrillStale fires.
+      {
+        directory = "/var/lib/platform-backup";
+        mode = "0700";
+      }
       "/var/lib/smartmontools"
       "/var/lib/systemd"
     ];
