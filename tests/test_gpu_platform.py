@@ -156,3 +156,33 @@ class PlatformTests(hub_tests.HubCase):
         )
         self.now += 1000
         self.assertNotIn(b"gpu_pool_lender_power_w", monitor.metrics(self.hub, 100))
+
+    def test_billing_stops_at_final_transfer(self) -> None:
+        machine = self.lend(self.sam, "pc", 12)
+        job = self.submit(self.alex)
+        spec = self.start(machine)
+        self.advance_running(machine, spec, 60)
+        token = cli.Api(self.url, spec["token"])
+        token.call("POST", "checkpoint", {"begin": True})
+        self.advance_running(machine, spec, 120)
+        self.assertAlmostEqual(self.hub.balances()["alex"], 0.2)
+        token.call("POST", "checkpoint", {"files": {}, "final": True})
+        self.hub.finish(job, 1, 0)
+        self.assertAlmostEqual(self.hub.balances()["alex"], 0.2)
+
+    def test_lease_probe_exits_on_sigterm(self) -> None:
+        import signal
+
+        with (
+            mock.patch.object(cli.signal, "signal") as register,
+            mock.patch.object(
+                cli, "job_from_environment", side_effect=RuntimeError("test")
+            ),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "test"):
+                cli.pod_lease()
+        sig, handler = register.call_args.args
+        self.assertEqual(sig, signal.SIGTERM)
+        with self.assertRaises(SystemExit) as stopped:
+            handler(sig, None)
+        self.assertEqual(stopped.exception.code, 0)

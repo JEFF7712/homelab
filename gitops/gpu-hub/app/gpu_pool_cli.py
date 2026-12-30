@@ -681,6 +681,9 @@ def pod_lease() -> None:
     """Serve a permission signal to kubelet without sharing the job token."""
     from http.server import BaseHTTPRequestHandler, HTTPServer
 
+    # As PID 1, Python ignores an unhandled SIGTERM. Kubelet waits for
+    # every sidecar to exit before releasing the GPU.
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
     api, _, _ = job_from_environment()
     expires = 0.0
 

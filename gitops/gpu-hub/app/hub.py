@@ -22,6 +22,7 @@ import os
 import re
 import secrets
 import shutil
+import signal
 import sqlite3
 import sys
 import threading
@@ -800,7 +801,13 @@ class Hub:
                 "select owner, gpu_gib from machines where name=?", row["machine"]
             )
             if card:
-                hours = max(0, now - row["running_at"]) / 3600
+                transfer = self.one(
+                    "select started from deliveries where job=? and attempt=?",
+                    row["id"],
+                    row["attempt"],
+                )
+                stopped = min(now, transfer["started"]) if transfer else now
+                hours = max(0, stopped - row["running_at"]) / 3600
                 db.execute(
                     "insert into usage values (?, ?, ?, ?, ?)",
                     (
@@ -933,13 +940,15 @@ class Hub:
             scheduler.Usage(
                 row["owner"],
                 row["lender"],
-                (now - row["running_at"]) / 3600 * row["card"],
+                max(0, min(now, row["started"] or now) - row["running_at"])
+                / 3600
+                * row["card"],
                 now,
             )
             for row in self.all(
-                "select jobs.owner, machines.owner as lender, running_at, "
+                "select jobs.owner, machines.owner as lender, running_at, deliveries.started, "
                 "machines.gpu_gib as card from jobs join machines on "
-                "machines.name=jobs.machine where state='running'"
+                "machines.name=jobs.machine left join deliveries on deliveries.job=jobs.id and deliveries.attempt=jobs.attempt where state='running'"
             )
         ]
         return usage
@@ -1803,7 +1812,9 @@ def serve() -> None:
     server = ThreadingHTTPServer(("0.0.0.0", PORT), make_handler(hub, Throttle()))
     server.daemon_threads = True
     print(f"listening on {PORT}", flush=True)
-    server.serve_forever()
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+    with server:
+        server.serve_forever()
 
 
 def main() -> int:
