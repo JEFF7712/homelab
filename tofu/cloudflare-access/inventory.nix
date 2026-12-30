@@ -544,6 +544,7 @@
           allowed_uris = [
             "https://chatgpt.com/connector_platform_oauth_redirect"
             "https://chatgpt.com/connector/oauth/*"
+            "https://claude.ai/api/mcp/auth_callback"
           ];
         };
         grant = {

@@ -617,7 +617,8 @@
             "allow_any_on_loopback": false,
             "allowed_uris": [
               "https://chatgpt.com/connector_platform_oauth_redirect",
-              "https://chatgpt.com/connector/oauth/*"
+              "https://chatgpt.com/connector/oauth/*",
+              "https://claude.ai/api/mcp/auth_callback"
             ],
             "enabled": true
           },
