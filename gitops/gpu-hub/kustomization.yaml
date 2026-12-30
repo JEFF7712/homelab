@@ -15,6 +15,7 @@ configMapGenerator:
     files:
       - app/hub.py
       - app/backup.py
+      - app/vault.py
       - app/monitor.py
       - app/projects.py
       - app/timed_jobs.py
