@@ -149,3 +149,18 @@ class OpsTest(unittest.TestCase):
                     self.assertIn(ns, ops.TARGETS["cronjob"])
                 if "delete" in rule["verbs"]:
                     self.assertEqual((ns, resource), ("homelab-mcp", "pods"))
+
+    def test_write_requires_audit_and_opt_in(self) -> None:
+        args = dict(self.args, dry_run=False)
+        with (
+            patch.object(ops, "kube", return_value=self.obj) as kube,
+            patch.object(ops, "audit", return_value=False) as audit,
+        ):
+            self.assertTrue(ops.invoke("owner", "rollout_restart", args)["isError"])
+            self.assertEqual(kube.call_count, 1)
+            ops.writes.clear()
+            audit.return_value = True
+            self.assertFalse(ops.invoke("owner", "rollout_restart", args)["isError"])
+            self.assertEqual(kube.call_args.args[1], "PATCH")
+            self.assertTrue(ops.invoke("owner", "rollout_restart", args)["isError"])
+            self.assertEqual(kube.call_count, 4)
