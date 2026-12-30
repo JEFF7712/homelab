@@ -10,6 +10,8 @@ from urllib.parse import urlencode
 
 SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 HOSTS = {
+    "forgejo": "http://forgejo.cloudflare.svc:3000/api/v1/repos/JEFF7712/homelab",
+    "woodpecker": "http://woodpecker.cloudflare.svc:8000/api/repos/1",
     "relay": "http://observations.homelab-mcp:8081",
     "kube": "https://kubernetes.default.svc",
     "alerts": "http://kube-prometheus-stack-alertmanager.observability:9093",
@@ -26,6 +28,11 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 def read(service: str, path: str, raw: bool = False, **params: Any) -> Any:
     request = urllib.request.Request(HOSTS[service] + path + "?" + urlencode(params))
     handlers = [NoRedirect(), urllib.request.ProxyHandler({})]
+    if service in ("forgejo", "woodpecker"):
+        scheme = "token " if service == "forgejo" else "Bearer "
+        request.add_header(
+            "Authorization", scheme + (Path("/sources") / service).read_text().strip()
+        )
     if service == "kube":
         request.add_header(
             "Authorization", "Bearer " + (SA / "token").read_text().strip()
