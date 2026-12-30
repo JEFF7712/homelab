@@ -37,7 +37,8 @@ from urllib.parse import parse_qs, urlsplit
 import monitor
 import projects
 import scheduler
-from artifacts import MANIFEST_LIMIT, Artifacts, Refused, bad, clean_path
+import timed_jobs
+from gpu_artifacts import MANIFEST_LIMIT, Artifacts, Refused, bad, clean_path
 
 DATA = Path(os.environ.get("DATA", "/data"))
 PUBLIC_URL = os.environ.get("PUBLIC_URL", "https://gpu.rupan.dev")
@@ -167,6 +168,7 @@ class Hub:
         self.db.execute("pragma journal_mode=wal")
         self.db.executescript(SCHEMA)
         self.db.executescript(projects.SCHEMA)
+        self.db.executescript(timed_jobs.SCHEMA)
         self.db.execute(
             "insert or ignore into meta values ('secret', ?)", (secrets.token_hex(32),)
         )
@@ -366,6 +368,8 @@ class Hub:
         name = body.get("name")
         if not isinstance(name, str) or not NAME.fullmatch(name):
             raise bad("machine names are 2-24 lowercase letters, digits and dashes")
+        if name in ("homelab-04", "homelab-05"):
+            raise Refused(HTTPStatus.CONFLICT, "reserved cluster machine name")
         gib = int(number(body, "gpu_gib", 0, 1, 1024))
         key = "gm_" + secrets.token_urlsafe(32)
         with self.change() as db:
@@ -1349,6 +1353,7 @@ class Throttle:
 PAGES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/workflows.js": ("workflows.js", "text/javascript; charset=utf-8"),
     "/agents.md": ("agents.md", "text/markdown; charset=utf-8"),
     "/gpu-pool": ("gpu_pool_cli.py", "text/x-python; charset=utf-8"),
 }
@@ -1484,6 +1489,16 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                         raise
                 case ("GET", "status"):
                     return self.json(hub.status(self.need_person()))
+                case (_, "schedules", *tail):
+                    return self.json(
+                        timed_jobs.route(
+                            hub,
+                            self.need_human(),
+                            method,
+                            tail,
+                            self.object() if method == "POST" else {},
+                        )
+                    )
                 case (_, "projects", *tail):
                     return self.json(
                         projects.route(
@@ -1517,6 +1532,16 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                     actor = self.need_person()
                     row = hub.job(actor, job)
                     spec = hub.spec(row)
+                    options = hub.one(
+                        "select target,prefer_idle,depends from job_options where job=?",
+                        job,
+                    )
+                    if options:
+                        spec.update(
+                            machine=options["target"],
+                            prefer_idle=bool(options["prefer_idle"]),
+                            after=options["depends"],
+                        )
                     return self.json(
                         {
                             "id": hub.submit(
@@ -1681,7 +1706,7 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                 person = row["owner"]
                 folder = PurePosixPath("jobs", row["id"])
                 target = clean_path(path)
-                if target != folder:
+                if not target.is_relative_to(folder):
                     input_job = row
                 readable = [folder, *map(PurePosixPath, json.loads(row["inputs"]))]
                 allowed = [folder] if method != "GET" else readable
@@ -1702,6 +1727,10 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                     return self.json(files)
                 case ("GET", True):
                     with hub.lock:
+                        if input_job is not None:
+                            hub.artifacts.check_inputs(
+                                person, input_job["id"], json.loads(input_job["inputs"])
+                            )
                         item = hub.one(
                             "select blob from entries where person=? and path=? and generation=''",
                             person,
@@ -1733,6 +1762,7 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                 size = os.fstat(file.fileno()).st_size
                 self.send_header("Content-Type", "application/octet-stream")
                 self.send_header("Content-Disposition", "attachment")
+                self.send_header("Cache-Control", "private, no-store")
                 self.send_header("X-Content-Type-Options", "nosniff")
                 self.send_header("Content-Length", str(size))
                 self.end_headers()
@@ -1747,6 +1777,7 @@ def schedule_forever(hub: Hub) -> None:
     while True:
         try:
             hub.schedule()
+            timed_jobs.tick(hub)
             hub.last_schedule = time.monotonic()
             if time.monotonic() - tidied > 3600:
                 hub.tidy()

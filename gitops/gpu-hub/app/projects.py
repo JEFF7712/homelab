@@ -13,7 +13,7 @@ import sqlite3
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
-from artifacts import FILE_LIMIT, Refused, bad, clean_path, fingerprint, prefix
+from gpu_artifacts import FILE_LIMIT, Refused, bad, clean_path, fingerprint, prefix
 
 if TYPE_CHECKING:
     from hub import Hub

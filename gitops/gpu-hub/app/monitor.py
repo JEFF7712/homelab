@@ -22,7 +22,11 @@ def sanitize(data: Any) -> dict[str, Any]:
     result: dict[str, Any] = {}
     for sensor, maximum in SENSORS.items():
         value = data.get(sensor)
-        if type(value) in (int, float) and 0 <= value <= maximum:
+        if (
+            isinstance(value, (int, float))
+            and not isinstance(value, bool)
+            and 0 <= value <= maximum
+        ):
             result[sensor] = value
     for sensor in ("compute_capability", "driver"):
         if isinstance(data.get(sensor), str):

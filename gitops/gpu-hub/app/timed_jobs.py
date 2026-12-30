@@ -14,7 +14,7 @@ import secrets
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
-from artifacts import Refused, bad
+from gpu_artifacts import Refused, bad
 
 if TYPE_CHECKING:
     from hub import Hub

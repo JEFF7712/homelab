@@ -133,6 +133,7 @@ select,textarea { padding:10px; border:1px solid var(--control); background:var(
     <button data-page="overview" aria-current="page">Overview</button>
     <button data-page="submit">New job</button>
     <button data-page="storage">Storage</button>
+    <button data-page="workflows">Workflows</button>
     <button data-page="members">Members</button>
     <button data-page="setup">Setup &amp; keys</button>
   </nav>
@@ -238,6 +239,7 @@ select,textarea { padding:10px; border:1px solid var(--control); background:var(
       </form>
       <p id="transfer" role="status"></p><div id="files"></div>
     </div>
+    <div id="workflows" hidden></div>
     <div id="members" hidden>
       <h1>Members</h1>
     <section>
@@ -285,5 +287,6 @@ select,textarea { padding:10px; border:1px solid var(--control); background:var(
   </div>
 </main>
 <script src="/app.js"></script>
+<script src="/workflows.js"></script>
 </body>
 </html>
