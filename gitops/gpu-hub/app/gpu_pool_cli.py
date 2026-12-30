@@ -24,8 +24,10 @@ Your GPU (Linux with Docker, the NVIDIA driver and its container toolkit):
   gpu-pool pause [--minutes N]          stop now, optionally resume later
   gpu-pool drain                        finish current work, take no new Jobs
   gpu-pool resume
-  gpu-pool machine                      what your machine is doing
+  gpu-pool machine [--watch] [--json]   status and opt-in live GPU readings
   gpu-pool upgrade                      upgrade a drained helper, keep its settings
+  gpu-pool wake NAME                    wake an authorized machine on this LAN
+  gpu-pool benchmark --local            measure throughput in a CuPy environment
   gpu-pool unlend [--name NAME]         uninstall or retry remote removal
 
 One file, Python 3.9 or later, no dependencies.
@@ -493,6 +495,11 @@ def placement_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--memory", type=float, default=2, metavar="GB", help="RAM")
     parser.add_argument("--machine", help="restrict placement to this machine")
+    parser.add_argument(
+        "--fastest",
+        action="store_true",
+        help="prefer faster benchmarked GPUs when otherwise eligible",
+    )
     parser.add_argument("--gpu-name", help="case-insensitive substring of the GPU name")
     parser.add_argument(
         "--min-compute", metavar="VERSION", help="minimum compute capability, e.g. 7.5"
@@ -517,6 +524,7 @@ def placement(args: argparse.Namespace) -> dict[str, Any]:
             for key in ("gpu_name", "min_compute", "min_driver")
             if (value := getattr(args, key)) is not None
         },
+        **({"fastest": True} if args.fastest else {}),
         "gpu_gib": args.gpu_memory,
         "memory_gib": args.memory,
         "machine": args.machine,
@@ -873,11 +881,149 @@ def doubled(chain: str, rule: list[str]) -> bool:
     return listing[2:3] == [f"-A {chain} {' '.join(rule)}"]
 
 
-def game_running(proc: Path = Path("/proc")) -> bool:
+BENCHMARK_IMAGE = "docker.io/cupy/cupy@sha256:3366bf57364bf8a735c1b028154d5ef3807f4fbbd1bec574e4fe0b76a8b3678c"
+BENCHMARK_CODE = """import json
+import time
+import cupy as cp
+
+n = 2048
+a = cp.ones((n, n), dtype=cp.float32)
+b = cp.ones_like(a)
+c = cp.empty_like(a)
+def multiply():
+    cp.matmul(a, b, out=c)
+    cp.cuda.Stream.null.synchronize()
+
+multiply()
+if float(c[0,0]) != n:
+    raise ValueError("GPU calculation failed")
+scores = []
+for _ in range(7):
+    start = time.perf_counter()
+    multiply()
+    scores.append(2 * n**3 / (time.perf_counter() - start) / 1e9)
+print(json.dumps({"kind":"sgemm-2048-v1","gflops":round(sorted(scores)[3],2),"measured_at":int(time.time())}))
+"""
+
+
+def benchmark(config: dict[str, Any]) -> dict[str, Any]:
+    """Short synchronized FP32 workload without network or host mounts."""
+    name = "gpu-pool-bench-" + secrets.token_hex(6)
+    try:
+        raw = docker(
+            "run",
+            "--rm",
+            f"--name={name}",
+            "--network=none",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--memory=1g",
+            "--cpus=1",
+            "--pids-limit=256",
+            "--tmpfs=/tmp:rw,nosuid,nodev,size=256m",
+            "--env=HOME=/tmp",
+            f"--user={JOB_USER}:{JOB_USER}",
+            gpu_device(config),
+            "--entrypoint=python3",
+            BENCHMARK_IMAGE,
+            "-c",
+            BENCHMARK_CODE,
+            timeout=600,
+        )
+    finally:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            docker("rm", "-f", name, timeout=15, check=False)
+    report = json.loads(raw.splitlines()[-1])
+    if (
+        not isinstance(report, dict)
+        or report.get("kind") != "sgemm-2048-v1"
+        or not 0 < report.get("gflops", 0) < 10000000
+    ):
+        raise Failure("invalid benchmark report")
+    return report
+
+
+def wake(name: str) -> None:
+    """Send one local broadcast to a MAC configured by this user only."""
+    path = config_folder() / "wake.json"
+    if not path.is_file():
+        raise Failure(
+            f"create {path} mapping authorized machine names to MAC addresses"
+        )
+    addresses = json.loads(path.read_text())
+    address = addresses.get(name) if isinstance(addresses, dict) else None
+    if not isinstance(address, str) or not re.fullmatch(
+        r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", address
+    ):
+        raise Failure(f"no valid MAC address for {name} in {path}")
+    mac = bytes.fromhex(address.replace(":", ""))
+    if mac == bytes(6) or mac[0] & 1:
+        raise Failure("choose a unicast MAC address")
+    packet = b"\xff" * 6 + mac * 16
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_DONTROUTE, 1)
+        sock.sendto(packet, ("255.255.255.255", 9))
+    print(f"Sent local wake packet for {name}. Check status for availability.")
+
+
+def gpu_busy(uuid: str, threshold: int) -> bool | None:
+    """Detect local GPU use, excluding tasks under the reserved job UID."""
+    try:
+        index = subprocess.run(
+            [
+                "nvidia-smi",
+                f"--id={uuid}",
+                "--query-gpu=index",
+                "--format=csv,noheader,nounits",
+            ],
+            timeout=2,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        if not index.isdecimal():
+            return None
+        sample = subprocess.run(
+            ["nvidia-smi", "pmon", "-i", index, "-s", "u", "-c", "1"],
+            timeout=4,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        valid = False
+        for line in sample.splitlines():
+            fields = line.split()
+            if len(fields) < 4 or fields[0] != index:
+                continue
+            if fields[1] == "-":
+                valid = True
+                continue
+            if not fields[1].isdecimal() or not fields[3].isdecimal():
+                return None
+            valid = True
+            if int(fields[3]) >= threshold:
+                try:
+                    if (Path("/proc") / fields[1]).stat().st_uid != JOB_USER:
+                        return True
+                except FileNotFoundError:
+                    continue
+        return False if valid else None
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+
+
+def game_running(proc: Path = Path("/proc"), games: tuple[str, ...] = ()) -> bool:
     """Steam starts every game, native or Proton, under this wrapper."""
     for cmdline in proc.glob("[0-9]*/cmdline"):
         try:
-            if b"SteamLaunch" in cmdline.read_bytes().split(b"\0"):
+            if cmdline.stat().st_uid == JOB_USER:
+                continue
+            args = cmdline.read_bytes().split(b"\0")
+            if b"SteamLaunch" in args or (
+                games and os.path.basename(os.fsdecode(args[0])) in games
+            ):
                 return True
         except OSError:
             continue
@@ -1376,7 +1522,7 @@ class Helper:
         )
         while not self.ending.is_set():
             now = time.monotonic()
-            game = game_running()
+            game = game_running(games=self.config.get("games", ()))
             if game:
                 last_game = now
             laptop = self.config.get("profile") == "laptop"
@@ -1386,9 +1532,13 @@ class Helper:
                 if monitor and not unavailable
                 else {}
             )
-            if self.config.get("telemetry"):
-                self.telemetry = stats
             guard = unavailable or guard_reason(self.config, stats)
+            if self.config.get("gpu_busy") and not guard and not game:
+                busy = gpu_busy(self.config["gpu_uuid"], self.config["gpu_busy"])
+                if busy is None:
+                    guard = "local GPU activity unavailable"
+                elif busy:
+                    guard = "local GPU in use"
             if guard and not unavailable:
                 cooldown = now + 60
             if laptop:
@@ -1435,6 +1585,21 @@ class Helper:
                 else self.paused or "ready for Jobs"
             )
             (STATE / "current").write_text(line + "\n")
+            if self.config.get("telemetry"):
+                report = {
+                    "measured_at": int(time.time()),
+                    **stats,
+                    "gpu_total_mib": self.config.get("gpu_total_mib"),
+                }
+                self.telemetry = {
+                    k: v
+                    for k, v in report.items()
+                    if v is not None and k != "measured_at"
+                }
+                (STATE / "sensors.tmp").write_text(json.dumps(report))
+                (STATE / "sensors.tmp").replace(STATE / "sensors.json")
+            else:
+                (STATE / "sensors.json").unlink(missing_ok=True)
             self.ending.wait(3)
 
     def serve(self) -> None:
@@ -1473,10 +1638,16 @@ class Helper:
             }
             if self.config.get("telemetry"):
                 body["telemetry"] = self.telemetry
+            if self.config.get("benchmark"):
+                body["benchmark"] = self.config["benchmark"]
             sent = boot_seconds()
             try:
                 orders = self.api.call(
-                    "POST", "machine/poll", body, query={"wait": 10}, timeout=40
+                    "POST",
+                    "machine/poll",
+                    body,
+                    query={"wait": 3 if self.config.get("telemetry") else 10},
+                    timeout=40,
                 )
                 delay = 1.0
             except HubError as error:
@@ -1570,7 +1741,7 @@ def find_gpu(index: int = 0) -> tuple[str, str, int]:
     except (OSError, subprocess.CalledProcessError, IndexError):
         raise Failure("nvidia-smi does not work; install or fix the driver") from None
     uuid, name, memory = (part.strip() for part in line.split(","))
-    return uuid, name.replace("NVIDIA ", ""), round(int(memory) / 1024)
+    return uuid, name.replace("NVIDIA ", ""), int(memory)
 
 
 def lend(api: Api, argv: list[str]) -> None:
@@ -1616,6 +1787,24 @@ def lend(api: Api, argv: list[str]) -> None:
     )
     parser.add_argument("--gpu", type=int, default=0, help="GPU index from nvidia-smi")
     parser.add_argument(
+        "--benchmark",
+        action="store_true",
+        help="pull pinned CuPy image and share a short FP32 throughput measurement",
+    )
+    parser.add_argument(
+        "--pause-on-gpu-use",
+        type=int,
+        metavar="PERCENT",
+        help="pause when a local non-job process reaches this GPU SM load (requires nvidia-smi pmon)",
+    )
+    parser.add_argument(
+        "--pause-on-process",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="pause for this Linux executable name, repeatable",
+    )
+    parser.add_argument(
         "--telemetry",
         action="store_true",
         help="share GPU temperature, power, load, free VRAM, driver and compute capability with the pool",
@@ -1649,7 +1838,12 @@ def lend(api: Api, argv: list[str]) -> None:
         parser.error("--max-power must be positive and at most 10000 watts")
     if args.profile == "laptop" and args.max_temp is None:
         args.max_temp = 80
-    uuid, gpu, gib = find_gpu(args.gpu)
+    if args.pause_on_gpu_use is not None and not 1 <= args.pause_on_gpu_use <= 100:
+        parser.error("--pause-on-gpu-use must be 1–100")
+    if any(not n or "/" in n for n in args.pause_on_process):
+        parser.error("supply executable names without paths")
+    uuid, gpu, mib = find_gpu(args.gpu)
+    gib = round(mib / 1024)
     if args.cache_gib < 0:
         parser.error("--cache-gib cannot be negative")
     owner = api.call("GET", "status")["me"]["name"]
@@ -1665,6 +1859,10 @@ def lend(api: Api, argv: list[str]) -> None:
         "owner": owner,
         "gpu_uuid": uuid,
         "cdi_index": args.gpu if CDI_SPEC.is_file() else None,
+        "gpu_busy": args.pause_on_gpu_use,
+        "gpu_total_mib": mib,
+        "games": args.pause_on_process,
+        "benchmark": None,
         "hours": args.hours,
         "profile": args.profile,
         "telemetry": args.telemetry,
@@ -1676,6 +1874,20 @@ def lend(api: Api, argv: list[str]) -> None:
         "accepts": accepts,
         "cache_gib": args.cache_gib,
     }
+    if args.benchmark:
+        if args.profile == "laptop" and (reason := laptop_ready()):
+            raise Failure("cannot benchmark an unavailable laptop: " + reason)
+        if STATE.exists() and (STATE / "current").read_text().strip() != "draining":
+            raise Failure("drain the helper before benchmarking")
+        result = subprocess.run(
+            ["sudo", sys.executable, os.path.abspath(__file__), "_benchmark"],
+            input=json.dumps({"gpu_uuid": uuid, "cdi_index": config["cdi_index"]}),
+            text=True,
+            stdout=subprocess.PIPE,
+            check=True,
+        )
+        config["benchmark"] = json.loads(result.stdout)
+        print(config["benchmark"]["gflops"], "GFLOP/s")
     if STATE.exists():
         sudo_self("_upgrade", json.dumps(config))
         return
@@ -1830,6 +2042,7 @@ HIDDEN = {
     "_upload": pod_upload,
     "_helper": lambda: Helper().serve(),
     "_check": check_host,
+    "_benchmark": lambda: print(json.dumps(benchmark(json.load(sys.stdin)))),
     "_install": install,
     "_upgrade": lambda: install(upgrade=True),
     "_uninstall": uninstall,
@@ -1849,11 +2062,18 @@ def main(argv: list[str]) -> int:
     commands = parser.add_subparsers(dest="action", required=True, metavar="COMMAND")
     commands.add_parser("login").add_argument("--url", default=DEFAULT_URL)
     commands.add_parser("upgrade")
+    commands.add_parser("wake").add_argument("name")
+    bench = commands.add_parser("benchmark").add_mutually_exclusive_group(required=True)
+    bench.add_argument("--local", action="store_true")
+    bench.add_argument("--print-code", action="store_true")
     commands.add_parser("pause").add_argument("--minutes", type=int)
     commands.add_parser("unlend").add_argument(
         "--name", help="retry remote removal after uninstall"
     )
-    for action in ("drain", "resume", "machine", "run", "lend"):
+    local = commands.add_parser("machine")
+    local.add_argument("--watch", action="store_true")
+    local.add_argument("--json", action="store_true")
+    for action in ("drain", "resume", "run", "lend"):
         commands.add_parser(action)
     for action in (
         "status",
@@ -1912,6 +2132,16 @@ def main(argv: list[str]) -> int:
             parser.error("choose 1 to 525600 minutes")
         pause(args.action != "resume", minutes, args.action == "drain")
         return 0
+    if args.action == "benchmark":
+        if args.print_code:
+            print(BENCHMARK_CODE)
+            return 0
+        return subprocess.run(
+            [sys.executable, "-c", BENCHMARK_CODE], check=False
+        ).returncode
+    if args.action == "wake":
+        wake(args.name)
+        return 0
     if args.action == "upgrade":
         sudo_self("_check")
         sudo_self("_upgrade", "{}")
@@ -1919,8 +2149,23 @@ def main(argv: list[str]) -> int:
     if args.action == "machine":
         if not STATE.exists():
             raise Failure("this machine is not lending")
-        print((STATE / "current").read_text().strip())
-        return 0
+        while True:
+            status = (STATE / "current").read_text().strip()
+            report = {}
+            with contextlib.suppress(FileNotFoundError):
+                report = json.loads((STATE / "sensors.json").read_text())
+            if args.json:
+                print(json.dumps({"status": status, "telemetry": report}), flush=True)
+            else:
+                print(status, flush=True)
+                if report:
+                    print(
+                        "  " + "  ".join(f"{k}={v}" for k, v in report.items()),
+                        flush=True,
+                    )
+            if not args.watch:
+                return 0
+            time.sleep(3)
     api = saved_api()
     if args.action == "status":
         if args.json:
