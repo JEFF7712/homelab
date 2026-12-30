@@ -520,6 +520,43 @@
     };
     # Canvas MCP for ChatGPT (docs/runbooks/canvas.md). Managed OAuth makes
     # Access the OAuth server; only the owner passes Main - Rupan.
+    pod_mcp = {
+      app_launcher_visible = false;
+      auto_redirect_to_identity = false;
+      destinations = [
+        {
+          type = "public";
+          uri = "pod-mcp.rupan.dev";
+        }
+      ];
+      domain = "pod-mcp.rupan.dev";
+      enable_binding_cookie = false;
+      http_only_cookie_attribute = true;
+      name = "Pod Agent MCP - owner";
+      oauth_configuration = {
+        enabled = true;
+        dynamic_client_registration = {
+          enabled = true;
+          allow_any_on_localhost = false;
+          allow_any_on_loopback = false;
+          allowed_uris = [
+            "https://claude.ai/api/mcp/auth_callback"
+          ];
+        };
+        grant = {
+          access_token_lifetime = "15m";
+          session_duration = "336h";
+        };
+      };
+      options_preflight_bypass = false;
+      policies = [
+        {
+          id = "\${cloudflare_zero_trust_access_policy.main_rupan.id}";
+          precedence = 1;
+        }
+      ];
+      type = "self_hosted";
+    };
     canvas_mcp = {
       app_launcher_visible = false;
       auto_redirect_to_identity = false;
