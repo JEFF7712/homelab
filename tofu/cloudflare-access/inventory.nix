@@ -518,8 +518,45 @@
       ];
       type = "self_hosted";
     };
-    # Canvas MCP for ChatGPT (docs/runbooks/canvas.md). Managed OAuth makes
+    # Managed OAuth for the MCP connectors makes
     # Access the OAuth server; only the owner passes Main - Rupan.
+    homelab_mcp = {
+      app_launcher_visible = false;
+      auto_redirect_to_identity = false;
+      destinations = [
+        {
+          type = "public";
+          uri = "homelab-mcp.rupan.dev";
+        }
+      ];
+      domain = "homelab-mcp.rupan.dev";
+      enable_binding_cookie = false;
+      http_only_cookie_attribute = true;
+      name = "Homelab MCP - owner";
+      oauth_configuration = {
+        enabled = true;
+        dynamic_client_registration = {
+          enabled = true;
+          allow_any_on_localhost = false;
+          allow_any_on_loopback = false;
+          allowed_uris = [
+            "https://claude.ai/api/mcp/auth_callback"
+          ];
+        };
+        grant = {
+          access_token_lifetime = "15m";
+          session_duration = "336h";
+        };
+      };
+      options_preflight_bypass = false;
+      policies = [
+        {
+          id = "\${cloudflare_zero_trust_access_policy.main_rupan.id}";
+          precedence = 1;
+        }
+      ];
+      type = "self_hosted";
+    };
     pod_mcp = {
       app_launcher_visible = false;
       auto_redirect_to_identity = false;

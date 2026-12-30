@@ -297,7 +297,8 @@ gated at three layers:
    the `Main - Rupan` owner-only policy with managed OAuth. MCP clients get a
    `401` that points to Access's OAuth discovery, register dynamically, and
    send the owner through the normal Access login. Dynamic registration
-   accepts only ChatGPT's redirects. Access does not advertise RFC 9207
+   accepts ChatGPT's redirects and Claude's exact callback at
+   `https://claude.ai/api/mcp/auth_callback`. Access does not advertise RFC 9207
    issuer identification (`authorization_response_iss_parameter_supported`),
    so ChatGPT uses its per-connection callback
    `https://chatgpt.com/connector/oauth/{callback_id}`, not the stable
