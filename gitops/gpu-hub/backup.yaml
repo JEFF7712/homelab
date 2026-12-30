@@ -37,10 +37,29 @@ spec:
             runAsGroup: 1000
             seccompProfile:
               type: RuntimeDefault
+          initContainers:
+            - name: install-restic
+              image: registry.rupan.dev/upstream/docker.io/restic/restic@sha256:93999df80d4ac6cb148e82d2ef1fe6a81996f17ff535e772723538211b31555a  # yamllint disable-line rule:line-length
+              command: [/bin/sh, -ec, 'cp "$(command -v restic)" /tools/restic']
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              resources:
+                requests: {cpu: 10m, memory: 32Mi}
+                limits: {memory: 128Mi}
+              volumeMounts:
+                - {name: tools, mountPath: /tools}
           containers:
             - name: snapshot
               image: registry.rupan.dev/upstream/docker.io/library/python@sha256:be8ccd085666c34273c9dc5607c9842f8b2e3116128aae45148ce164c07ce09d  # yamllint disable-line rule:line-length
-              command: ["python", "-B", "/app/backup.py"]
+              command: ["python", "-B", "/app/vault.py"]
+              env:
+                - {name: RESTIC_REPOSITORY, value: /archive/vault}
+                - {name: RESTIC_CACHE_DIR, value: /tmp/cache}
+                - {name: RESTIC_PASSWORD_FILE, value: /key/password}
+                - {name: GOMAXPROCS, value: "2"}
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -52,13 +71,20 @@ spec:
                   memory: 32Mi
                 limits:
                   cpu: "1"
-                  memory: 384Mi
+                  memory: 1Gi
               volumeMounts:
+                - {name: tools, mountPath: /tools, readOnly: true}
+                - {name: key, mountPath: /key, readOnly: true}
                 - {name: code, mountPath: /app, readOnly: true}
                 - {name: data, mountPath: /data, readOnly: true}
                 - {name: archive, mountPath: /archive}
                 - {name: scratch, mountPath: /tmp}
           volumes:
+            - name: tools
+              emptyDir: {}
+            - name: key
+              secret:
+                secretName: gpu-hub-archive
             - name: code
               configMap:
                 name: gpu-hub-code

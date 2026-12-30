@@ -127,19 +127,27 @@ does not cancel work already submitted.
 ## Backup and recovery
 
 The `gpu-hub-backup` CronJob reads the live volume read-only at minute 17 of
-each hour. SQLite online backup runs on local scratch before publication to
-the `gpu-hub-backups` NFS claim. Snapshots include current and previous
-artifacts. Logs, unfinished uploads and lender caches are excluded. Keep
-hourly snapshots for a day and one per day for 30 days. NAS retention is
-separate. Access to the snapshots grants access to job data and credentials.
+each hour. SQLite online backup runs on local scratch. Restic encrypts the
+database and the current and previous immutable file generations under
+`/archive/vault` on the NAS. The SOPS-managed `gpu-hub-archive` password
+belongs only in the backup or recovery pod. Preserve that secret and the
+Flux decryption identity separately from the NAS. Older root-level plaintext
+snapshots are outside this repository and require separate retention review.
+
+Each run restores and verifies SQLite in scratch and checks a rotating file
+by hash. At 06 UTC a full pack check precedes retention (24 hourly and 30
+daily snapshots). A failed restore fails the backup and prevents pruning.
 
 ```sh
 kubectl -n gpu-hub get cronjob gpu-hub-backup
 kubectl -n gpu-hub get jobs --sort-by=.metadata.creationTimestamp
 ```
 
-For an isolated restore drill, mount the archive read-only and use a **new**
-local destination with room for all retained files. Run
+For a manual drill, reuse the backup pod template with no live data mount
+and invoke `python /app/vault.py --drill`. Restic needs locks on the archive.
+For recovery use `python /app/vault.py --recover SNAPSHOT /scratch/recovered`
+with a **new** destination and room for two copies on scratch. List snapshots
+with `/tools/restic snapshots`. For legacy plaintext snapshots only, use
 `python /app/backup.py --restore /archive/TIMESTAMP.db /scratch/recovered`.
 The command verifies the database and artifact hashes, clears keys, invites,
 machine tokens and pending work, then renames the verified directory into
