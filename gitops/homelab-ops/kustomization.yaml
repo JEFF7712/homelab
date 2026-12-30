@@ -4,6 +4,7 @@ resources:
   - workload.yaml
   - network-policy.yaml
   - rbac.yaml
+  - admission.yaml
 configMapGenerator:
   - name: homelab-ops-code
     namespace: homelab-ops
