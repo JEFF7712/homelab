@@ -35,6 +35,7 @@ resources:
   - romm.yaml
   - canvas.yaml
   - homelab-mcp.yaml
+  - homelab-ops.yaml
   - inference.yaml
   - reels.yaml
   - gpu-sam.yaml
