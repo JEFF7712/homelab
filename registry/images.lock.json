@@ -1758,11 +1758,11 @@
       ],
       "destination_repository": "upstream/ghcr.io/atuinsh/atuin",
       "destination_tags": [
-        "18.28.0",
-        "retention-deployed-a48cb1a4821244db"
+        "18.30.0",
+        "retention-deployed-b96e111dbaecf88c"
       ],
-      "digest": "sha256:a48cb1a4821244db2e6c5dd05016acacc95fa0a0f2a4c0083c6e879bee28d80a",
-      "id": "upstream-atuinsh-atuin-765cb3ab90e7",
+      "digest": "sha256:b96e111dbaecf88c0ced3249fb7c70f34e7cd3fb943ab3b4472dd42ed0b4c5d9",
+      "id": "upstream-atuinsh-atuin-19e5f49f47a8",
       "kind": "upstream",
       "media_type": "application/vnd.docker.distribution.manifest.list.v2+json",
       "platforms": [
@@ -1779,11 +1779,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:a48cb1a4821244db2e6c5dd05016acacc95fa0a0f2a4c0083c6e879bee28d80a",
-        "reference": "ghcr.io/atuinsh/atuin:18.28.0@sha256:a48cb1a4821244db2e6c5dd05016acacc95fa0a0f2a4c0083c6e879bee28d80a",
+        "digest": "sha256:b96e111dbaecf88c0ced3249fb7c70f34e7cd3fb943ab3b4472dd42ed0b4c5d9",
+        "reference": "ghcr.io/atuinsh/atuin:18.30.0@sha256:b96e111dbaecf88c0ced3249fb7c70f34e7cd3fb943ab3b4472dd42ed0b4c5d9",
         "registry": "ghcr.io",
         "repository": "atuinsh/atuin",
-        "tag": "18.28.0"
+        "tag": "18.30.0"
       }
     },
     {
