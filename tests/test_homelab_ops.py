@@ -164,3 +164,39 @@ class OpsTest(unittest.TestCase):
             self.assertEqual(kube.call_args.args[1], "PATCH")
             self.assertTrue(ops.invoke("owner", "rollout_restart", args)["isError"])
             self.assertEqual(kube.call_count, 4)
+
+    def test_host_operations(self) -> None:
+        with (
+            patch.object(ops.subprocess, "run") as run,
+            patch.object(ops, "audit", return_value=True),
+            patch.object(ops, "kube") as kube,
+        ):
+            for op, field, suffix, verb in (
+                ("start_timer", "timer", "timer", "start"),
+                ("restart_unit", "unit", "service", "restart"),
+            ):
+                args = {
+                    "host": "adguard-netbird-01",
+                    "reason": "verification",
+                    field: "immich-external-backup." + suffix,
+                }
+                for bad in (
+                    {field: "immich-external-backup-prune." + suffix},
+                    {field: "sshd.service"},
+                    {field: "x;bad.timer"},
+                    {"host": "nas-01"},
+                    {"reason": ""},
+                ):
+                    self.assertTrue(
+                        ops.invoke("owner", op, {**args, **bad, "dry_run": False})[
+                            "isError"
+                        ]
+                    )
+                self.assertFalse(ops.invoke("owner", op, args)["isError"])
+                run.assert_not_called()
+                self.assertFalse(
+                    ops.invoke("owner", op, dict(args, dry_run=False))["isError"]
+                )
+                self.assertEqual(run.call_args.args[0][-1], verb + " " + args[field])
+                run.reset_mock()
+            kube.assert_not_called()
