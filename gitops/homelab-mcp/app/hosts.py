@@ -34,6 +34,10 @@ def query(tool: str, args: dict) -> dict:
     if tool not in HOST_TOOLS:
         raise ValueError
     address = ADDRESSES["nas-01" if tool == "zfs_status" else args["host"]]
+    route = []
+    if address == ADDRESSES["homelab-04"]:
+        route = ["-oHostKeyAlias=" + address, "-p", "8022"]
+        address = "observations.homelab-mcp"
     request = {
         "op": tool,
         **{k: v for k, v in args.items() if k in ("unit", "since", "priority", "pool")},
@@ -55,6 +59,7 @@ def query(tool: str, args: dict) -> dict:
             "-oClearAllForwardings=yes",
             "-i",
             "/keys/id_ed25519",
+            *route,
             "mcp-reader@" + address,
             json.dumps(request, separators=(",", ":")),
         ],
