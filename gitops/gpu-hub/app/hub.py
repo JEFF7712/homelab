@@ -37,6 +37,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import capacity
 import monitor
+import performance
 import projects
 import scheduler
 import timed_jobs
@@ -219,6 +220,7 @@ class Hub:
             )
         self.db.executescript(projects.SCHEMA)
         self.db.executescript(capacity.SCHEMA)
+        self.db.executescript(performance.SCHEMA)
         self.db.executescript(timed_jobs.SCHEMA)
         self.db.execute(
             "insert or ignore into meta values ('secret', ?)", (secrets.token_hex(32),)
@@ -256,6 +258,8 @@ class Hub:
 
     def invite(self, name: str, **settings: Any) -> str:
         """Create a person if needed. Using the link replaces all their keys."""
+        if name == performance.PROBE:
+            raise bad("reserved diagnostic account")
         if not NAME.fullmatch(name):
             raise bad("names are 2-24 lowercase letters, digits and dashes")
         code = secrets.token_urlsafe(24)
@@ -617,6 +621,8 @@ class Hub:
                     target,
                 ),
             )
+            if body.get("fastest") is True:
+                db.execute("insert into fastest values(?)", (job,))
             if needs:
                 db.execute(
                     "insert into device_requirements values(?,?,?,?)",
@@ -650,6 +656,8 @@ class Hub:
                 owner=row["owner"],
                 gpu_gib=row["gpu_gib"],
                 profile=row["profile"],
+                server_probe=row["kind"] == "cluster" and row["profile"] == "server",
+                gflops=row["gflops"] or 0,
                 memory_gib=row["memory_gib"],
                 online=row["last_seen"] > now - OFFLINE_AFTER,
                 paused=bool(row["paused"]),
@@ -662,7 +670,8 @@ class Hub:
                 **device_versions(json.loads(row["readings"] or "{}")),
             )
             for row in self.all(
-                "select m.*,t.readings from machines m left join telemetry t on t.machine=m.name"
+                "select m.*,t.readings,b.gflops from machines m left join telemetry t on t.machine=m.name left join benchmarks b on b.machine=m.name and b.measured>?",
+                now - 30 * 86400,
             )
         ]
 
@@ -686,9 +695,12 @@ class Hub:
             min_compute=needs.get("min_compute", ""),
             min_driver=needs.get("min_driver", ""),
         )
+        machines = self.fit_report(candidate, body.get("machine"))
+        queued = self.one("select count(*) n from jobs where state='queued'")["n"]
         return {
-            "machines": self.fit_report(candidate, body.get("machine")),
-            "queued": self.one("select count(*) n from jobs where state='queued'")["n"],
+            "machines": machines,
+            "queued": queued,
+            "estimated_wait_seconds": performance.estimate(self, machines, queued),
         }
 
     def fit_report(
@@ -745,6 +757,8 @@ class Hub:
                     "name": m.name,
                     "gpu_gib": m.gpu_gib,
                     "profile": m.profile,
+                    "gflops": m.gflops or None,
+                    "credits_per_hour": performance.rate(m.gpu_gib, m.gflops),
                     "gpu": m.gpu,
                     "driver": m.driver,
                     "compute_capability": m.compute_capability,
@@ -926,13 +940,18 @@ class Hub:
                 )
                 stopped = min(now, transfer["started"]) if transfer else now
                 hours = max(0, stopped - row["running_at"]) / 3600
+                price = self.one(
+                    "select rate from pricing where job=? and attempt=?",
+                    row["id"],
+                    row["attempt"],
+                )
                 db.execute(
                     "insert into usage values (?, ?, ?, ?, ?)",
                     (
                         row["owner"],
                         card["owner"],
                         row["id"],
-                        hours * card["gpu_gib"],
+                        hours * (price["rate"] if price else card["gpu_gib"]),
                         now,
                     ),
                 )
@@ -1020,6 +1039,7 @@ class Hub:
                     started=row["assigned"] or 0,
                     stopping=bool(row["stopping"]),
                     prefer_idle=bool(row["prefer_idle"]),
+                    fastest=bool(row["fastest"]),
                     target=row["target"],
                     gpu_name=row["gpu_name"] or "",
                     min_compute=row["min_compute"] or "",
@@ -1031,7 +1051,7 @@ class Hub:
                     ),
                 )
                 for row in self.all(
-                    "select j.*,o.prefer_idle,o.target,d.gpu_name,d.min_compute,d.min_driver "
+                    "select j.*,exists(select 1 from fastest f where f.job=j.id) fastest,o.prefer_idle,o.target,d.gpu_name,d.min_compute,d.min_driver "
                     "from jobs j left join job_options o on j.id=o.job "
                     "left join device_requirements d on d.job=j.id where o.depends is null and state in "
                     "('queued', 'starting', 'running')"
@@ -1045,6 +1065,10 @@ class Hub:
                     (machine, now, level, job),
                 )
                 card = next(item for item in machines if item.name == machine)
+                db.execute(
+                    "insert or replace into pricing select id,attempt,?,? from jobs where id=?",
+                    (machine, performance.rate(card.gpu_gib, card.gflops), job),
+                )
                 db.execute(
                     "insert into attempt_devices(job,attempt,backend,gpu,gpu_gib,compute_capability,driver,helper_version) "
                     "select j.id,j.attempt,m.kind,m.gpu,m.gpu_gib,?,?,m.version from jobs j "
@@ -1083,11 +1107,18 @@ class Hub:
             )
             for row in self.all(
                 "select jobs.owner, machines.owner as lender, running_at, deliveries.started, "
-                "machines.gpu_gib as card from jobs join machines on "
-                "machines.name=jobs.machine left join deliveries on deliveries.job=jobs.id and deliveries.attempt=jobs.attempt where state='running'"
+                "coalesce(pricing.rate,machines.gpu_gib) as card from jobs join machines on "
+                "machines.name=jobs.machine left join pricing on pricing.job=jobs.id and pricing.attempt=jobs.attempt left join deliveries on deliveries.job=jobs.id and deliveries.attempt=jobs.attempt where state='running'"
             )
         ]
-        return usage
+        # Diagnostics retain raw attempts and usage for auditing. They must
+        # never earn lender credit or change anyone's scheduling priority.
+        return [
+            item
+            for item in usage
+            if not item.person.startswith("probe-")
+            and not item.lender.startswith("probe-")
+        ]
 
     def balances(self) -> dict[str, float]:
         now = self.clock()
@@ -1229,6 +1260,7 @@ class Hub:
                 ),
             )
             readings = monitor.sanitize(body.get("telemetry"))
+            performance.score(db, machine, body.get("benchmark"), self.clock())
             db.execute(
                 "insert or replace into telemetry values(?,?)",
                 (machine, json.dumps(readings)),
@@ -1341,7 +1373,10 @@ class Hub:
         balance = scheduler.balances(self.people(), usage, now)
         used: dict[str, float] = {}
         contributed: dict[str, float] = {}
+        members = {p.name for p in self.people()}
         for item in usage:
+            if item.person not in members or item.lender not in members:
+                continue
             if item.ended <= now - 7 * 86400:
                 continue
             used[item.person] = used.get(item.person, 0) + item.gb_hours
@@ -1397,7 +1432,10 @@ class Hub:
             r["machine"]: json.loads(r["readings"])
             for r in self.all("select * from telemetry")
         }
-        for row in self.all("select * from machines order by gpu_gib desc, name"):
+        for row in self.all(
+            "select m.*,b.gflops,b.measured from machines m left join benchmarks b on b.machine=m.name and b.measured>? order by gpu_gib desc, name",
+            now - 30 * 86400,
+        ):
             if row["last_seen"] <= now - OFFLINE_AFTER:
                 state = "offline"
             elif row["paused"]:
@@ -1417,6 +1455,11 @@ class Hub:
                     "gpu": row["gpu"],
                     "gpu_gib": row["gpu_gib"],
                     "profile": row["profile"],
+                    "gflops": row["gflops"],
+                    "measured": row["measured"],
+                    "credits_per_hour": performance.rate(
+                        row["gpu_gib"], row["gflops"] or 0
+                    ),
                     "memory_gib": row["memory_gib"],
                     "last_seen": row["last_seen"],
                     "compute_capability": device_versions(
@@ -1481,7 +1524,9 @@ class Hub:
                 "can_high": bool(row["can_high"]),
                 "admin": bool(row["admin"]),
             }
-            for row in self.all("select * from people where disabled=0 order by name")
+            for row in self.all(
+                "select * from people where disabled=0 and name not like 'probe-%' order by name"
+            )
         ]
         return {
             "me": me,
@@ -1521,6 +1566,9 @@ PAGES = {
     "/capacity.js": ("capacity.js", "text/javascript; charset=utf-8"),
     "/workflows.js": ("workflows.js", "text/javascript; charset=utf-8"),
     "/agents.md": ("agents.md", "text/markdown; charset=utf-8"),
+    "/gpu-pool.release.json": ("gpu-pool.release.json", "application/json"),
+    "/gpu-pool.release.json.sig": ("gpu-pool.release.json.sig", "text/plain"),
+    "/gpu-pool.release.pub": ("gpu-pool.release.pub", "text/plain"),
     "/gpu-pool": ("gpu_pool_cli.py", "text/x-python; charset=utf-8"),
 }
 
@@ -1718,6 +1766,9 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                             machine=options["target"],
                             prefer_idle=bool(options["prefer_idle"]),
                             after=options["depends"],
+                            fastest=bool(
+                                hub.one("select 1 from fastest where job=?", job)
+                            ),
                         )
                     return self.json(
                         {
@@ -1954,12 +2005,16 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
 
 def schedule_forever(hub: Hub) -> None:
     tidied = 0.0
+    checked = 0.0
     while True:
         try:
             hub.schedule()
             timed_jobs.tick(hub)
             capacity.sample(hub, hub.clock(), OFFLINE_AFTER)
             hub.last_schedule = time.monotonic()
+            if hub.last_reconcile is not None and time.monotonic() - checked > 60:
+                checked = time.monotonic()
+                performance.tick(hub)
             if time.monotonic() - tidied > 3600:
                 hub.tidy()
                 tidied = time.monotonic()

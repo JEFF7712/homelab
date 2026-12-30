@@ -1,0 +1,33 @@
+apiVersion: cilium.io/v2
+kind: CiliumNetworkPolicy
+metadata:
+  name: isolate
+  namespace: forgejo-mcp
+spec:
+  endpointSelector:
+    matchLabels:
+      app: forgejo-mcp
+  ingress:
+    - fromEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: cloudflare
+            app: cloudflared
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+  egress:
+    - toEndpoints:
+        - matchLabels:
+            k8s:io.kubernetes.pod.namespace: kube-system
+            k8s-app: kube-dns
+      toPorts:
+        - ports: [{port: "53", protocol: ANY}]
+    # DNS proxy timeouts on this cluster. Pin the Access team addresses,
+    # keeping normal certificate and issuer verification in the client.
+    - toCIDR:
+        - 104.19.194.29/32
+        - 104.19.195.29/32
+      toPorts:
+        - ports: [{port: "443", protocol: TCP}]
+    - toCIDR: [10.0.30.20/32]
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]

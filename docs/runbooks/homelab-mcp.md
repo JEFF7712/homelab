@@ -1,6 +1,7 @@
 # Homelab MCP
 
-In Claude, add a custom connector at `https://homelab-mcp.rupan.dev/mcp`.
+For interactive use, add only the [combined Homelab connector](homelab-ops.md).
+For read-only automation, add a custom connector at `https://homelab-mcp.rupan.dev/mcp`.
 Leave the OAuth client settings blank, sign in through Access as the owner,
 then try `alerts_active` and `alert_rule`. Only the Claude web callback is
 registered. Revoke sessions in Access. When recreating the Access app, pin
@@ -34,7 +35,10 @@ arguments with the returned cursor for another page of a byte-capped response.
 Only redacted results are cached. Cursors expire after five minutes or on
 eviction or restart. Backend row limits still apply, so narrow broad windows. Flux compares
 applied revisions to its fetched Git source. App diagnosis summarizes a
-namespace, without fetching log tails. No shell, CI credentials or write tools are provided.
+namespace, without fetching log tails. The gateway mounts a separate pull-only identity for homelab CI and Forgejo.
+Use ci_pipeline with a pipeline number or omit it for the latest failure.
+Use config_diff with main or full SHAs from deployed_revisions and a config
+path. Files containing secrets and dotpaths are excluded. No write tools.
 
 ## Host reads
 

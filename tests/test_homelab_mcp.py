@@ -176,3 +176,33 @@ class GatewayTest(unittest.TestCase):
             ):
                 log_namespaces.add(obj["metadata"]["namespace"])
         self.assertEqual(log_namespaces, set(queries.NS))
+
+
+class SourceTest(unittest.TestCase):
+    def test_sources(self) -> None:
+        a = {
+            "path": "gitops/homelab-mcp/workload.yaml",
+            "ref_a": "main",
+            "ref_b": "a" * 40,
+        }
+        with patch.object(queries, "read", side_effect=["old", "new"]) as read:
+            for extra in (
+                {"path": "gitops/../a.yaml"},
+                {"path": "gitops/secrets/file.yaml"},
+                {"ref_b": "main?evil"},
+            ):
+                with self.assertRaises(ValueError):
+                    queries.run("config_diff", {**a, **extra})
+            read.assert_not_called()
+            self.assertIn("+new", queries.run("config_diff", a))
+        p = {
+            "number": 2,
+            "status": "failure",
+            "workflows": [
+                {"children": [{"state": "failure", "id": 44, "name": "test"}]}
+            ],
+        }
+        with patch.object(
+            queries, "read", side_effect=[[p], p, [{"data": "YQ=="}] * 301]
+        ):
+            self.assertEqual(queries.run("ci_pipeline", {})["tail"], ["a"] * 300)

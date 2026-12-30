@@ -34,7 +34,9 @@ resources:
   - lan-gateway.yaml
   - romm.yaml
   - canvas.yaml
+  - forgejo-mcp.yaml
   - homelab-mcp.yaml
+  - homelab-ops.yaml
   - inference.yaml
   - reels.yaml
   - gpu-sam.yaml

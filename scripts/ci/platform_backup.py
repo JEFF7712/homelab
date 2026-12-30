@@ -360,12 +360,15 @@ DRILL_MAX_AGE = datetime.timedelta(days=2)
 # backs up without restoring bulk object data.
 # The stage is backed up as the snapshot root, so its applications sit at
 # /applications; restic's "*" does not match that empty leading component.
+# Only the repository Forgejo serves: the Forgejo cutover leaves partial
+# copies named homelab.git in seed/displaced.* and a frozen copy in
+# repositories.pre-nvme, and git fsck fails on the partial ones.
 DRILL_INCLUDES = (
     "*.sqlite",
     "*.sqlite-wal",
     "*.sqlite-journal",
     "*.db",
-    "*/homelab.git",
+    "*/repositories/jeff7712/homelab.git",
     "/applications/couchdb",
     "/applications/vaultwarden/db.sqlite3",
 )

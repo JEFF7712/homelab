@@ -1,0 +1,31 @@
+{
+  "force_dry_run": false,
+  "deployment": {
+    "homelab-mcp": [
+      "homelab-mcp",
+      "observations"
+    ],
+    "pod-agent": [
+      "pod-agent-mcp"
+    ]
+  },
+  "helmrelease": {
+    "observability": [
+      "ntfy"
+    ]
+  },
+  "cronjob": {
+    "backups": [
+      "restore-drill"
+    ],
+    "immich": [
+      "library-restore-drill"
+    ]
+  },
+  "hosts": {
+    "adguard-netbird-01": [
+      "immich-external-backup",
+      "immich-external-backup-check"
+    ]
+  }
+}

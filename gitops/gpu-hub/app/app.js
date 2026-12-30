@@ -4,6 +4,39 @@ const $ = (id) => document.getElementById(id);
 const store = "gpu-pool-key";
 let key = localStorage.getItem(store) || "";
 let openLog = null;
+const sensorSeries = new Map();
+function updateSensors(machines) {
+  const area=$("live-charts");
+  area.replaceChildren();
+  for (const m of machines) {
+    const t=m.telemetry || {};
+    const total=t.gpu_total_mib || 1024*m.gpu_gib;
+    const fields=[
+      ["Utilization",t.utilization_pct,100,"%"],
+      ["Temperature",t.temperature_c,110," °C"],
+      ["VRAM used",t.free_vram_mib==null ? null : Math.max(0,total-t.free_vram_mib),total," MiB"]
+    ];
+    for (const [label,value,limit,unit] of fields) {
+      const id=m.name+"/"+label;
+      if (!Number.isFinite(value)) { sensorSeries.delete(id); continue; }
+      const points=sensorSeries.get(id) || [];
+      points.push(value);
+      if (points.length>60) points.shift();
+      sensorSeries.set(id,points);
+      const figure=element("figure");
+      const canvas=element("canvas");
+      canvas.width=480; canvas.height=100;
+      const ctx=canvas.getContext("2d");
+      ctx.fillStyle=getComputedStyle(document.body).getPropertyValue("--blue").trim();
+      points.forEach((v,i)=>{
+        const height=Math.max(1,Math.min(100,100*v/limit));
+        ctx.fillRect(480-8*(points.length-i),100-height,7,height);
+      });
+      figure.append(element("figcaption",m.name+" · "+label+" "+value+unit),canvas);
+      area.append(figure);
+    }
+  }
+}
 
 function show(id, on) { $(id).hidden = !on; }
 function fail(message) { $("error").textContent = message || ""; show("error", Boolean(message)); }
@@ -86,6 +119,7 @@ function renderRanking(id, totals) {
 }
 
 function renderOverview(data) {
+  updateSensors(data.machines);
   const available = data.machines.filter((machine) => machine.state === "free");
   const memory = available.reduce((sum, machine) => sum + machine.gpu_gib, 0);
   $("free").replaceChildren(String(available.length), element("small", " / " + data.machines.length));
@@ -267,6 +301,8 @@ async function refresh() {
 }
 
 function logout() {
+  $("example-result").textContent="";
+  sensorSeries.clear(); $("live-charts").replaceChildren();
   previous=latest=selectedJob=null; listing++; serial++;
   for(const id of ["details","files","transfer","preview","workflows","capacity"]) $(id).replaceChildren();
   show("details",false); $("submit-form").reset(); preset(); $("browse").reset();
@@ -427,7 +463,7 @@ function spec() {
     gpu_gib: $("gpu").valueAsNumber, memory_gib: $("ram").valueAsNumber,
     cpus: $("cpu").valueAsNumber, max_hours: $("hours").valueAsNumber,
     priority: $("priority").value, machine: $("target").value || undefined,
-    after: $("after").value.trim() || undefined, prefer_idle: $("idle").checked,
+    fastest: $("fastest").checked, after: $("after").value.trim() || undefined, prefer_idle: $("idle").checked,
     ...(count > 1 ? { start: 1, end: count } : {})
   };
 }
@@ -442,7 +478,7 @@ $("generate").onclick = () => {
     ...(j.min_driver ? ["--min-driver", quote(j.min_driver)] : []),
     ...Object.entries(j.env).flatMap(([name, value]) => ["--env", quote(name + "=" + value)]),
     ...(j.machine ? ["--machine", quote(j.machine)] : []), ...(j.after ? ["--after", quote(j.after)] : []),
-    ...(j.end ? ["--array","1-"+j.end] : []), ...(j.prefer_idle ? ["--prefer-idle"] : []),
+    ...(j.fastest ? ["--fastest"] : []), ...(j.end ? ["--array","1-"+j.end] : []), ...(j.prefer_idle ? ["--prefer-idle"] : []),
     ...j.inputs.flatMap(x => ["--input",quote(x)]), quote(j.image), "--", ...j.command.map(quote)];
   $("preview").replaceChildren(element("pre",argv.join(" ")));
 };
@@ -455,9 +491,9 @@ $("plan").onclick = async () => {
       requirements.min_compute && "Compute ≥ " + requirements.min_compute,
       requirements.min_driver && "Driver ≥ " + requirements.min_driver,
     ].filter(Boolean);
-    $("preview").replaceChildren(element("p", data.queued+" queued across the pool. This check estimates hardware fit now and does not reserve a card."),
+    $("preview").replaceChildren(element("p", data.queued+" queued across the pool. "+(data.estimated_wait_seconds==null ? "Insufficient recent history for a wait estimate." : "Estimated wait ~"+Math.ceil(data.estimated_wait_seconds/60)+" min based on recent jobs.")+" Placement can change."),
       ...(filters.length ? [element("p", filters.join(" · "), "soft")] : []),
-      table(["Machine","GPU","Compute","Driver","VRAM","Available RAM","Fit"],data.machines.map(m => [m.name,m.gpu || "—",m.compute_capability || "—",m.driver || "—",m.gpu_gib+" GiB",m.memory_gib+" GiB",
+      table(["Machine","GPU","Compute","Driver","VRAM","Available RAM","Credits/h","Fit"],data.machines.map(m => [m.name,m.gpu || "—",m.compute_capability || "—",m.driver || "—",m.gpu_gib+" GiB",m.memory_gib+" GiB",m.credits_per_hour,
         m.reason || (m.interrupts ? "Would interrupt work" : "Fits now")])));
   } catch (e) { $("preview").textContent = e.message; }
 };
@@ -636,3 +672,54 @@ $("setup-install").textContent = [
 ].join("\n");
 refresh();
 setInterval(() => { if (!document.hidden || localStorage.getItem("gpu-notify")===keyName()) refresh(); }, 5000);
+
+// A flat, explicit file selection keeps editor state and hidden files local.
+let sources=[];
+$("example").onchange=()=>show("example-label",$("example").selectedIndex===0);
+$("example-run").onclick=async()=>{
+  const session=key;
+  try {
+    const reply=$("example").selectedIndex===0 ?
+      await api("POST","plan",JSON.parse($("example-body").value)) :
+      await api("GET","capacity");
+    if(key===session) $("example-result").textContent=JSON.stringify(reply,null,2);
+  } catch (e) { if(key===session) $("example-result").textContent=e.message; }
+  show("example-result",true);
+};
+function selectSources(items) {
+  sources=Array.from(items);
+  const valid=sources.length<=100 && sources.some(f=>f.name==="main.py") &&
+    new Set(sources.map(f=>f.name)).size===sources.length &&
+    sources.every(f=>/^[A-Za-z0-9_-][A-Za-z0-9._ -]*$/.test(f.name) &&
+      !/\.(pem|key|env|p12)$/i.test(f.name) && f.size<=128*1024*1024);
+  $("prepare").disabled=!valid;
+  $("source-review").textContent=(valid ? "Review before sharing — " : "Select main.py and up to 99 unique regular files, at most 128 MiB each. Exclude hidden files and keys. ")+sources.map(f=>f.name).join(", ");
+}
+$("source-files").onchange=e=>selectSources(e.target.files);
+$("drop").ondragover=e=>e.preventDefault();
+$("drop").ondrop=e=>{e.preventDefault();selectSources(e.dataTransfer.files);};
+$("prepare").onclick=async()=>{
+  const session=key, files=sources;
+  const path=[latest.me.prefix,"project-"+crypto.randomUUID().slice(0,12)].filter(Boolean).join("/");
+  $("prepare").disabled=true;
+  try {
+    for(const f of files) {
+      const upload=crypto.randomUUID().replaceAll("-",""), sha256=await hash(await f.arrayBuffer());
+      let offset=0;
+      do {
+        if(session!==key) return;
+        $("source-review").textContent="Uploading "+f.name+" · "+bytes(offset)+" / "+bytes(f.size);
+        const part=f.slice(offset,offset+8*1024*1024);
+        await transfer("PUT",{path:path+"/"+f.name,offset,total:f.size,mtime:f.lastModified/1000,upload,sha256},part);
+        offset+=part.size;
+      } while(offset<f.size);
+    }
+    if(session!==key) return;
+    $("template").selectedIndex=1; preset();
+    $("inputs").value=path;
+    $("command").value="cd "+quote("/work/"+path)+" || exit 1\n"+
+      (files.some(f=>f.name==="requirements.txt") ? "python -m pip install --no-input --target /tmp/deps -r requirements.txt || exit 1\nexport PYTHONPATH=/tmp/deps\n" : "")+
+      "exec python main.py";
+    $("source-review").textContent="Uploaded "+path+". Review the command and machine before submitting.";
+  } catch(e) { $("source-review").textContent=e.message; $("prepare").disabled=false; }
+};

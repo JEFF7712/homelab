@@ -480,6 +480,29 @@ class LifecycleTests(HubCase):
             query={"attempt": spec["attempt"]},
         )
 
+    def test_leaderboard_excludes_diagnostics_and_removed_members(self) -> None:
+        machine = self.lend(self.sam, "sam-pc")
+        probe = self.join("probe-1234")
+        self.submit(probe)
+        spec = self.start(machine)
+        self.advance_running(machine, spec, 120)
+        for stage in ("running", "finished", "removed"):
+            if stage == "finished":
+                self.finish(machine, spec, exit_code=0)
+            if stage == "removed":
+                self.hub.remove_person("probe-1234")
+            status = self.alex.call("GET", "status")
+            self.assertEqual(status["week"], {"used": {}, "lent": {}})
+            self.assertEqual(self.hub.balances()["sam"], 0)
+        self.assertEqual(len(self.hub.all("select * from usage")), 1)
+        self.hub.remove_person("sam")
+        self.hub.db.execute(
+            "insert into usage values('sam','alex','old',3,?)", (self.now,)
+        )
+        self.assertEqual(
+            self.alex.call("GET", "status")["week"], {"used": {}, "lent": {}}
+        )
+
     def test_leaderboard_counts_running_and_finished_attempts_once(self) -> None:
         machine = self.lend(self.sam, "sam-pc")
 

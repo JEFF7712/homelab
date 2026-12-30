@@ -56,3 +56,10 @@ spec:
             severity: warning
           annotations:
             summary: "GPU pool has no recent successful NAS backup"
+        - alert: GpuHubProbeFailed
+          expr: gpu_pool_probe_failed > 0 or gpu_pool_probe_age_seconds > 172800
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "GPU server health check failed or no success for two days"
