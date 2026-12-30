@@ -10830,6 +10830,41 @@
         "repository": "woodpeckerci/plugin-git",
         "tag": "2.12.1"
       }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/forgejo-mcp/registry-sources.yaml:2"
+      ],
+      "destination_repository": "upstream/git.b4mad.industries/agentic-forges/forgejo-mcp",
+      "destination_tags": [
+        "retention-deployed-a994aa5100a5dba3",
+        "v3.7.1"
+      ],
+      "digest": "sha256:a994aa5100a5dba31b90840c963e67f7c6896d1349a077ddbbeb0e515588bba4",
+      "id": "upstream-agentic-forges-forgejo-mcp-4cd19a1f25e0",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.manifest.v1+json",
+      "platforms": [],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:a994aa5100a5dba31b90840c963e67f7c6896d1349a077ddbbeb0e515588bba4",
+        "reference": "git.b4mad.industries/agentic-forges/forgejo-mcp:v3.7.1@sha256:a994aa5100a5dba31b90840c963e67f7c6896d1349a077ddbbeb0e515588bba4",
+        "registry": "git.b4mad.industries",
+        "repository": "agentic-forges/forgejo-mcp",
+        "tag": "v3.7.1"
+      }
     }
   ],
   "kind": "registry-image-lock",
