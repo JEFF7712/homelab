@@ -1,0 +1,77 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: homelab-ops
+  namespace: homelab-ops
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: homelab-ops
+  template:
+    metadata:
+      labels:
+        app: homelab-ops
+    spec:
+      serviceAccountName: homelab-ops
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 65534
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway
+          image: registry.rupan.dev/upstream/docker.io/library/python@sha256:be8ccd085666c34273c9dc5607c9842f8b2e3116128aae45148ce164c07ce09d  # yamllint disable-line rule:line-length
+          command: [python, -B, /app/server.py]
+          env:
+            - name: ACCESS_EMAIL
+              value: rupanpandyan@gmail.com
+            - name: ACCESS_AUD
+              value: 3899ce31c0528c6ddd7046315495ff9b125579b655eb9d040424d34b7fbacb16
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            requests: {cpu: 25m, memory: 48Mi}
+            limits: {cpu: "1", memory: 384Mi}
+          volumeMounts:
+            - name: key
+              mountPath: /audit
+              readOnly: true
+            - name: code
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: key
+          secret:
+            secretName: homelab-ops-notify
+            defaultMode: 288
+        - name: code
+          configMap:
+            name: homelab-ops-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: homelab-ops
+  namespace: homelab-ops
+  labels:
+    app: homelab-ops
+spec:
+  selector:
+    app: homelab-ops
+  ports:
+    - {name: http, port: 8080, targetPort: http}

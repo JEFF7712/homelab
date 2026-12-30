@@ -60,12 +60,27 @@ spec:
             secretKeyRef:
               name: ntfy-canvas-publisher
               key: access
+        - name: NTFY_OPS_USERS
+          valueFrom:
+            secretKeyRef:
+              name: ntfy-ops-publisher
+              key: users
+        - name: NTFY_OPS_TOKENS
+          valueFrom:
+            secretKeyRef:
+              name: ntfy-ops-publisher
+              key: tokens
+        - name: NTFY_OPS_ACCESS
+          valueFrom:
+            secretKeyRef:
+              name: ntfy-ops-publisher
+              key: access
         - name: NTFY_AUTH_USERS
-          value: $(NTFY_SHARED_USERS),$(NTFY_CANVAS_USERS)
+          value: $(NTFY_SHARED_USERS),$(NTFY_CANVAS_USERS),$(NTFY_OPS_USERS)
         - name: NTFY_AUTH_TOKENS
-          value: $(NTFY_SHARED_TOKENS),$(NTFY_CANVAS_TOKENS)
+          value: $(NTFY_SHARED_TOKENS),$(NTFY_CANVAS_TOKENS),$(NTFY_OPS_TOKENS)
         - name: NTFY_AUTH_ACCESS
-          value: $(NTFY_SHARED_ACCESS),$(NTFY_CANVAS_ACCESS)
+          value: $(NTFY_SHARED_ACCESS),$(NTFY_CANVAS_ACCESS),$(NTFY_OPS_ACCESS)
       extraConfig: |
         template-dir: /etc/ntfy-templates
     extraVolumes:
