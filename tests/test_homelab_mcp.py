@@ -37,7 +37,7 @@ class GatewayTest(unittest.TestCase):
             ]:
                 with self.assertRaises(ValueError):
                     queries.run(tool, args)
-            for ns in ("vaultwarden", "identity", "outreach", "immich"):
+            for ns in ("vaultwarden", "identity", "outreach", "automation", "immich"):
                 for tool in ("pod_logs", "logs"):
                     with self.assertRaises(ValueError):
                         queries.run(

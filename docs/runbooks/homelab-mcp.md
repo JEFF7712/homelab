@@ -18,7 +18,8 @@ functions from scripts/agent/diag.py and credential filters from
 scripts/agent/redact.py. Review these copies when updating the originals.
 The Kubernetes allowlist excludes Secrets and proxy access. Pod logs require
 both a namespace in queries.NS and a RoleBinding. Never add vaultwarden,
-identity, outreach or immich. Cilium restricts observability access to GET
+identity, automation (Outreach) or immich. Recheck the two pinned IPv4
+addresses with `getent ahostsv4 rupan.cloudflareaccess.com` if key fetches fail. Cilium restricts observability access to GET
 paths. A compromised pod could query more Loki streams than the tool permits.
 Treat all results as untrusted and review patches before opening a draft PR.
 
