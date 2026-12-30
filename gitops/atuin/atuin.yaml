@@ -30,7 +30,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: atuin
-          image: registry.rupan.dev/upstream/ghcr.io/atuinsh/atuin@sha256:b489e06ee1b0273856e93ee82ff27060b62ee85f986f28b5f46f1bf237b29e93  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/ghcr.io/atuinsh/atuin@sha256:b96e111dbaecf88c0ced3249fb7c70f34e7cd3fb943ab3b4472dd42ed0b4c5d9  # yamllint disable-line rule:line-length
           imagePullPolicy: IfNotPresent
           args:
             - start
