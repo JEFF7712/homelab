@@ -230,6 +230,8 @@ spec:
                 - distrojeff
               workingDir: /data
               env:
+                - name: PLANNER_MODEL
+                  value: gpt-5.6-luna
                 - name: STORE_CONTROL
                   value: "true"
               envFrom:
