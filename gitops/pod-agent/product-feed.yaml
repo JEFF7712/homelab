@@ -99,7 +99,7 @@ metadata:
   name: pod-agent-feed
   namespace: pod-agent
 spec:
-  replicas: 0
+  replicas: 1
   selector:
     matchLabels:
       app: pod-agent-feed
