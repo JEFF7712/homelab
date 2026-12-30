@@ -1,6 +1,5 @@
-# The hub's SQLite database (WAL, so not on NFS) and everyone's files. The hub
-# enforces the quotas (hub.py), 200 GB in total. Not backed up: files are
-# working copies, and a lost database means inviting everyone again.
+# SQLite WAL and live artifacts stay on the local disk.
+# Hourly SQLite and artifact backups go to the NAS via backup.yaml.
 apiVersion: v1
 kind: PersistentVolume
 metadata:

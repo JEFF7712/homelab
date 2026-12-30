@@ -1,0 +1,58 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: gpu-hub
+  labels:
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app: gpu-hub
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: gpu-hub
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: gpu-pool
+      rules:
+        - alert: GpuHubStalled
+          expr: >-
+            absent(gpu_pool_scheduler_age_seconds) or gpu_pool_scheduler_age_seconds > 30
+            or gpu_pool_reconcile_age_seconds > 120
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "GPU pool scheduler or cluster polling is stale"
+        - alert: GpuHubStoragePressure
+          expr: >-
+            gpu_pool_storage_used_bytes / gpu_pool_storage_quota_bytes > 0.8
+            or gpu_pool_disk_free_bytes < 10737418240
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "GPU pool storage needs attention"
+        - alert: GpuHubDeliveryFailure
+          expr: gpu_pool_delivery_failures_hour > 0 or gpu_pool_oldest_start_seconds > 900
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "GPU pool results failed to upload or a job is stuck starting"
+        - alert: GpuHubBackupStale
+          expr: |
+            absent(kube_cronjob_status_last_successful_time{namespace="gpu-hub",cronjob="gpu-hub-backup"})
+            or time() - kube_cronjob_status_last_successful_time{namespace="gpu-hub",cronjob="gpu-hub-backup"} > 10800
+          for: 75m
+          labels:
+            severity: warning
+          annotations:
+            summary: "GPU pool has no recent successful NAS backup"

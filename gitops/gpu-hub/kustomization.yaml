@@ -4,6 +4,8 @@ namespace: gpu-hub
 resources:
   - namespace.yaml
   - storage.yaml
+  - backup.yaml
+  - monitoring.yaml
   - workload.yaml
   - rbac.yaml
   - limits.yaml
@@ -12,11 +14,17 @@ configMapGenerator:
   - name: gpu-hub-code
     files:
       - app/hub.py
+      - app/backup.py
+      - app/monitor.py
+      - app/projects.py
+      - app/timed_jobs.py
+      - app/gpu_artifacts.py
       - app/scheduler.py
       - app/cluster.py
       - app/gpu_pool_cli.py
       - app/index.html
       - app/app.js
+      - app/workflows.js
       - app/agents.md
   # Mounted by the pods the hub creates, which name it literally.
   - name: gpu-hub-helper
