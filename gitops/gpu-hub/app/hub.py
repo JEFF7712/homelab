@@ -1087,7 +1087,14 @@ class Hub:
                 "machines.name=jobs.machine left join deliveries on deliveries.job=jobs.id and deliveries.attempt=jobs.attempt where state='running'"
             )
         ]
-        return usage
+        # Diagnostics retain raw attempts and usage for auditing. They must
+        # never earn lender credit or change anyone's scheduling priority.
+        return [
+            item
+            for item in usage
+            if not item.person.startswith("probe-")
+            and not item.lender.startswith("probe-")
+        ]
 
     def balances(self) -> dict[str, float]:
         now = self.clock()
@@ -1341,7 +1348,10 @@ class Hub:
         balance = scheduler.balances(self.people(), usage, now)
         used: dict[str, float] = {}
         contributed: dict[str, float] = {}
+        members = {p.name for p in self.people()}
         for item in usage:
+            if item.person not in members or item.lender not in members:
+                continue
             if item.ended <= now - 7 * 86400:
                 continue
             used[item.person] = used.get(item.person, 0) + item.gb_hours
