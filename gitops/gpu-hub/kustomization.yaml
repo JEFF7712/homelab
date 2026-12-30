@@ -16,6 +16,7 @@ configMapGenerator:
       - app/hub.py
       - app/backup.py
       - app/monitor.py
+      - app/projects.py
       - app/artifacts.py
       - app/scheduler.py
       - app/cluster.py

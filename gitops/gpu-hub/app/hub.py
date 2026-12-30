@@ -35,6 +35,7 @@ from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
 import monitor
+import projects
 import scheduler
 from artifacts import MANIFEST_LIMIT, Artifacts, Refused, bad, clean_path
 
@@ -118,6 +119,9 @@ create table if not exists attempts (
   ended real, outcome text, exit_code integer, reason text, primary key(job,attempt));
 create trigger if not exists clean_attempts after delete on jobs
 begin delete from attempts where job=old.id; delete from job_options where job=old.id; end;
+create table if not exists telemetry(machine text primary key, readings text);
+create trigger if not exists forget_telemetry after delete on machines begin
+delete from telemetry where machine=old.name; end;
 create table if not exists usage (
   person text not null, lender text not null, job text not null,
   gb_hours real not null, ended real not null);
@@ -162,6 +166,7 @@ class Hub:
         self.db.row_factory = sqlite3.Row
         self.db.execute("pragma journal_mode=wal")
         self.db.executescript(SCHEMA)
+        self.db.executescript(projects.SCHEMA)
         self.db.execute(
             "insert or ignore into meta values ('secret', ?)", (secrets.token_hex(32),)
         )
@@ -238,6 +243,7 @@ class Hub:
     def remove_person(self, name: str) -> None:
         """Revoke every key at once. History stays, so balances still add up."""
         with self.change() as db:
+            projects.remove_person(db, name)
             db.execute("update people set disabled=1, admin=0 where name=?", (name,))
             db.execute("delete from keys where person=?", (name,))
             db.execute("delete from invites where person=?", (name,))
@@ -513,7 +519,13 @@ class Hub:
             if transaction is not None
             else self.change()
         ) as db:
-            self.artifacts.check_inputs(person["name"], job, paths, submit=True)
+            immediate = [
+                path
+                for path in paths
+                if not depends
+                or not PurePosixPath(path).is_relative_to("jobs/" + depends)
+            ]
+            self.artifacts.check_inputs(person["name"], job, immediate, submit=True)
             waiting = self.one(
                 "select count(*) as n from jobs where owner=? and state='queued'",
                 person["name"],
@@ -833,9 +845,27 @@ class Hub:
                 "update jobs set state='failed',finished=?,reason='dependency failed or missing' where state='queued' and id in (select o.job from job_options o left join jobs d on d.id=o.depends where o.depends is not null and (d.state in ('failed','canceled') or d.id is null))",
                 (now,),
             )
-            db.execute(
-                "update job_options set depends=null where depends in (select id from jobs where state='done')"
-            )
+            for dependent in self.all(
+                "select j.id,j.owner,j.inputs,o.depends from job_options o join jobs j on j.id=o.job join jobs d on d.id=o.depends where j.state='queued' and d.state='done'"
+            ):
+                deferred = [
+                    p
+                    for p in json.loads(dependent["inputs"])
+                    if PurePosixPath(p).is_relative_to("jobs/" + dependent["depends"])
+                ]
+                try:
+                    self.artifacts.check_inputs(
+                        dependent["owner"], dependent["id"], deferred, submit=True
+                    )
+                except Refused as exc:
+                    db.execute(
+                        "update jobs set state='failed',finished=?,reason=? where id=?",
+                        (now, str(exc)[:300], dependent["id"]),
+                    )
+                db.execute(
+                    "update job_options set depends=null where job=?",
+                    (dependent["id"],),
+                )
             db.execute(
                 "delete from machines where kind='retiring' and not exists "
                 "(select 1 from jobs where jobs.machine=machines.name "
@@ -867,7 +897,7 @@ class Hub:
                     "('queued', 'starting', 'running')"
                 )
             ]
-            plan = scheduler.plan(people, machines, jobs, self.balances())
+            plan = scheduler.plan(people, machines, jobs, self.balances(), now=now)
             for job, machine, level in plan.start:
                 db.execute(
                     "update jobs set state='starting', machine=?, assigned=?, "
@@ -1044,6 +1074,11 @@ class Hub:
                     machine,
                 ),
             )
+            readings = monitor.sanitize(body.get("telemetry"))
+            db.execute(
+                "insert or replace into telemetry values(?,?)",
+                (machine, json.dumps(readings)),
+            )
             paused = str(body.get("paused", ""))[:80]
             for row in self.all(
                 "select * from jobs where machine=? and state in "
@@ -1203,6 +1238,10 @@ class Hub:
             jobs.append(job)
         holders = {job["machine"]: job for job in jobs if job["state"] in ACTIVE}
         machines = []
+        readings = {
+            r["machine"]: json.loads(r["readings"])
+            for r in self.all("select * from telemetry")
+        }
         for row in self.all("select * from machines order by gpu_gib desc, name"):
             if row["last_seen"] <= now - OFFLINE_AFTER:
                 state = "offline"
@@ -1222,6 +1261,9 @@ class Hub:
                     "gpu_gib": row["gpu_gib"],
                     "memory_gib": row["memory_gib"],
                     "last_seen": row["last_seen"],
+                    "telemetry": readings.get(row["name"], {})
+                    if state != "offline"
+                    else {},
                     "version": row["version"],
                     "kind": row["kind"],
                     "state": state,
@@ -1442,6 +1484,18 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                         raise
                 case ("GET", "status"):
                     return self.json(hub.status(self.need_person()))
+                case (_, "projects", *tail):
+                    return self.json(
+                        projects.route(
+                            hub,
+                            self.need_human(),
+                            method,
+                            tail,
+                            self.object() if method in ("POST", "PATCH") else {},
+                            PERSON_QUOTA,
+                            TOTAL_QUOTA,
+                        )
+                    )
                 case ("POST", "arrays"):
                     return self.json(
                         {"ids": hub.array(self.need_person(), self.object())}, 201

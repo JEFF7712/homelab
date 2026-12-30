@@ -2,14 +2,15 @@ import json
 import time
 from unittest import mock
 
-from tests.test_gpu_hub import IMAGE, HubCase, cli, hub_module
+from tests import test_gpu_hub as hub_tests
+from tests.test_gpu_hub import IMAGE, cli, hub_module
 
 # isort: split
 import backup
 import monitor
 
 
-class PlatformTests(HubCase):
+class PlatformTests(hub_tests.HubCase):
     def test_isolated_key_scope_expiry_and_attempts(self) -> None:
         other = self.submit(self.alex)
         key = self.alex.call(
@@ -113,3 +114,45 @@ class PlatformTests(HubCase):
         with self.assertRaises(RuntimeError):
             backup.restore(archive / "1000000.db", self.root / "bad")
         self.assertFalse((self.root / "bad").exists())
+
+    def test_dependent_job_receives_only_committed_output(self) -> None:
+        machine = self.lend(self.sam, "pc")
+        parent = self.submit(self.alex)
+        path = f"jobs/{parent}"
+        child = self.submit(self.alex, after=parent, inputs=[path])
+        spec = self.start(machine)
+        token = cli.Api(self.url, spec["token"])
+        source = self.root / "source"
+        source.mkdir()
+        (source / "result").write_text("verified")
+        cli.upload_tree(token, source, path, mirror=True, final=True)
+        self.hub.finish(parent, 1, 0)
+        run = self.start(machine)
+        self.assertEqual(run["id"], child)
+        destination = self.root / "download"
+        cli.download_tree(cli.Api(self.url, run["token"]), path, destination)
+        self.assertEqual((destination / path / "result").read_text(), "verified")
+
+    def test_published_project_access_ends_on_removal(self) -> None:
+        self.write(self.alex, "model/v1", b"version")
+        self.alex.call("POST", "projects", {"name": "model", "members": ["sam"]})
+        self.alex.call(
+            "POST", "projects/model/share", {"path": "model", "label": "input"}
+        )
+        self.assertEqual(len(self.sam.call("GET", "projects")), 1)
+        self.admin.call("DELETE", "people/sam")
+        self.assertEqual(self.join("sam").call("GET", "projects"), [])
+
+    def test_telemetry_is_optional_and_stale_readings_disappear(self) -> None:
+        machine = self.lend(self.alex, "pc")
+        self.poll(
+            machine, telemetry={"power_w": 55, "temperature_c": 200, "arbitrary": True}
+        )
+        self.assertEqual(
+            self.alex.call("GET", "status")["machines"][0]["telemetry"], {"power_w": 55}
+        )
+        self.assertIn(
+            b'gpu_pool_lender_power_w{machine="pc"} 55', monitor.metrics(self.hub, 100)
+        )
+        self.now += 1000
+        self.assertNotIn(b"gpu_pool_lender_power_w", monitor.metrics(self.hub, 100))

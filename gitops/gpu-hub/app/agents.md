@@ -17,8 +17,10 @@ If `status` says there is no key, ask the person you work for to make a key for 
 
 ```sh
 gpu-pool plan --gpu-memory 8 --memory 2
-gpu-pool put ./project project
-JOB=$(gpu-pool run --detach --gpu-memory 8 --input project IMAGE -- python /work/project/train.py)
+PREFIX=$(gpu-pool status --json | python3 -c 'import json,sys; print(json.load(sys.stdin)["me"]["prefix"])')
+PROJECT="${PREFIX:+$PREFIX/}project"
+gpu-pool put ./project "$PROJECT"
+JOB=$(gpu-pool run --detach --gpu-memory 8 --input "$PROJECT" IMAGE -- python "/work/$PROJECT/train.py")
 gpu-pool wait "$JOB" && gpu-pool get "jobs/$JOB" ./results
 ```
 
@@ -36,7 +38,7 @@ Check the downloaded results before deleting the remote copy with `gpu-pool rm "
 - `gpu-pool jobs --mine --json` lists visible Jobs of yours. `gpu-pool status --json` also includes machine availability and balances.
 - `gpu-pool inspect JOB`, `gpu-pool attempts JOB` and `gpu-pool checkpoints JOB` return job details, past attempts and saved generations respectively. All support `--json`.
 - `gpu-pool wait JOB --json` prints one final status record without streaming logs. Exit 0 means success. Failed or canceled Jobs return a nonzero exit status. A connection failure may leave the Job running. Check its status before starting another.
-- `gpu-pool run --after JOB ...` waits for that Job to succeed. Declare any required inputs separately.
+- `gpu-pool run --after JOB ...` waits for that Job to succeed. Add `--input jobs/JOB` to consume its verified outputs after it succeeds.
 - `gpu-pool run --array 1-8 IMAGE -- python render.py` submits eight independent Jobs. Each reads its index from `GPU_POOL_INDEX`. The inclusive range can contain up to 100 nonnegative indices. Arrays always return immediately with one ID per line in index order.
 - `gpu-pool rerun JOB` submits fresh work and prints the new ID. Do this only when you intend to repeat computation. To swap the current and previous checkpoint on an inactive Job, use `gpu-pool checkpoints JOB --restore-previous` and inspect the result before downloading it.
 
@@ -61,7 +63,7 @@ A Job stops when a more urgent one needs the card, or when the machine's owner w
 
 - `--priority low` for work that can wait, `normal` otherwise. `high` interrupts other people, needs permission, and is for when your person asks for it.
 - Your account has a guaranteed number of Jobs on other people's machines. Additional Jobs have low priority and give way to higher priorities.
-- When several people wait, the one with the lowest balance goes first: GPU time used on others' machines, less the time their own machine worked for others.
+- Among equal priorities, Jobs waiting six hours go first in age order. The remainder use the lowest balance first, based on GPU time used on others' machines, less the time their own machine worked for others.
 - Your person's own machine always puts their Jobs first and costs nothing.
 
 ## If something fails

@@ -154,6 +154,7 @@ def plan(
     machines: Iterable[Machine],
     jobs: Iterable[Job],
     balance: dict[str, float],
+    now: float | None = None,
 ) -> Plan:
     by_name = {machine.name: machine for machine in machines}
     jobs = list(jobs)
@@ -195,6 +196,11 @@ def plan(
                         and (current or machine.outside_rank is not None)
                     )
                     else 1,
+                    # After six hours prefer the oldest within its priority
+                    # class, without acquiring new preemption privileges.
+                    job.created
+                    if now is not None and now - job.created >= 21600
+                    else float("inf"),
                     balance.get(job.owner, 0.0),
                     job.created,
                     # A free card before an interruption, the owner's own, then

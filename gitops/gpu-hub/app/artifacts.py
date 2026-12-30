@@ -288,9 +288,10 @@ class Artifacts:
                     old
                     and len(data) == total
                     and not h.one(
-                        "select 1 from entries where blob=? and generation!=?",
+                        "select 1 from entries where blob=? and (generation!=? or person!=?)",
                         old["blob"],
                         gen,
+                        person,
                     )
                 ):
                     delta -= old["size"]

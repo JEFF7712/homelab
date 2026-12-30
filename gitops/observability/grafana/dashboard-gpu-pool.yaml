@@ -1,0 +1,351 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-gpu-pool
+  namespace: observability
+  labels:
+    grafana_dashboard: '1'
+data:
+  gpu-pool.json: |
+    {
+      "title": "GPU pool",
+      "uid": "gpu-pool",
+      "schemaVersion": 38,
+      "version": 1,
+      "refresh": "30s",
+      "time": {
+        "from": "now-24h",
+        "to": "now"
+      },
+      "tags": [
+        "gpu",
+        "homelab"
+      ],
+      "panels": [
+        {
+          "id": 1,
+          "title": "Queue and active work",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 7
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "gpu_pool_jobs{state=~\"queued|running|starting\"}",
+              "legendFormat": "{{state}}"
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "title": "Attempt outcomes in the last hour",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 7
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "short",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "gpu_pool_attempts_hour",
+              "legendFormat": "{{outcome}}"
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "title": "Controller freshness",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 7,
+            "w": 12,
+            "h": 7
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "gpu_pool_scheduler_age_seconds",
+              "legendFormat": "scheduler"
+            },
+            {
+              "refId": "B",
+              "expr": "gpu_pool_reconcile_age_seconds",
+              "legendFormat": "Kubernetes"
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "title": "Machine heartbeat age",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 7,
+            "w": 12,
+            "h": 7
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "gpu_pool_machine_age_seconds",
+              "legendFormat": "{{machine}}"
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "title": "Longest waits",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 14,
+            "w": 12,
+            "h": 7
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "s",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "gpu_pool_oldest_wait_seconds",
+              "legendFormat": "wait"
+            },
+            {
+              "refId": "B",
+              "expr": "gpu_pool_oldest_start_seconds",
+              "legendFormat": "start"
+            },
+            {
+              "refId": "C",
+              "expr": "gpu_pool_oldest_upload_seconds",
+              "legendFormat": "upload"
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "title": "Managed storage",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 14,
+            "w": 12,
+            "h": 7
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "gpu_pool_storage_used_bytes",
+              "legendFormat": "used"
+            },
+            {
+              "refId": "B",
+              "expr": "gpu_pool_storage_quota_bytes",
+              "legendFormat": "quota"
+            }
+          ]
+        },
+        {
+          "id": 7,
+          "title": "GPU utilization",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 21,
+            "w": 12,
+            "h": 7
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "percent",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "gpu_pool_lender_utilization_pct",
+              "legendFormat": "{{machine}}"
+            },
+            {
+              "refId": "B",
+              "expr": "100 * nvidia_smi_utilization_gpu_ratio",
+              "legendFormat": "{{node}}"
+            }
+          ]
+        },
+        {
+          "id": 8,
+          "title": "GPU temperature",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 21,
+            "w": 12,
+            "h": 7
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "celsius",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "gpu_pool_lender_temperature_c",
+              "legendFormat": "{{machine}}"
+            },
+            {
+              "refId": "B",
+              "expr": "nvidia_smi_gpu_temp_celsius",
+              "legendFormat": "{{node}}"
+            }
+          ]
+        },
+        {
+          "id": 9,
+          "title": "Lender power",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 28,
+            "w": 12,
+            "h": 7
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "watt",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "gpu_pool_lender_power_w",
+              "legendFormat": "{{machine}}"
+            }
+          ]
+        },
+        {
+          "id": 10,
+          "title": "Free graphics memory",
+          "type": "timeseries",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 28,
+            "w": 12,
+            "h": 7
+          },
+          "fieldConfig": {
+            "defaults": {
+              "unit": "bytes",
+              "min": 0
+            },
+            "overrides": []
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "expr": "gpu_pool_lender_free_vram_mib * 1048576",
+              "legendFormat": "{{machine}}"
+            },
+            {
+              "refId": "B",
+              "expr": "nvidia_smi_memory_free_bytes",
+              "legendFormat": "{{node}}"
+            }
+          ]
+        }
+      ]
+    }

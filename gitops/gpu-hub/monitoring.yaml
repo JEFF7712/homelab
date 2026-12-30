@@ -32,7 +32,9 @@ spec:
           annotations:
             summary: "GPU pool scheduler or cluster polling is stale"
         - alert: GpuHubStoragePressure
-          expr: gpu_pool_storage_used_bytes / gpu_pool_storage_quota_bytes > 0.8 or gpu_pool_disk_free_bytes < 10737418240
+          expr: >-
+            gpu_pool_storage_used_bytes / gpu_pool_storage_quota_bytes > 0.8
+            or gpu_pool_disk_free_bytes < 10737418240
           for: 5m
           labels:
             severity: warning

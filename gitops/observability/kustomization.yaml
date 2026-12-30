@@ -30,6 +30,7 @@ resources:
   - grafana/dashboard-kubernetes.yaml
   - grafana/dashboard-jarvis.yaml
   - grafana/dashboard-gpu.yaml
+  - grafana/dashboard-gpu-pool.yaml
   - grafana/dashboard-hosts.yaml
   - grafana/dashboard-laptop.yaml
   - grafana/dashboard-repository-health.yaml

@@ -11,10 +11,11 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from tests.test_gpu_hub import FakeKubernetes, HubCase, cli, cluster, hub_module
+from tests import test_gpu_hub as hub_tests
+from tests.test_gpu_hub import FakeKubernetes, cli, cluster, hub_module
 
 
-class Leases(HubCase):
+class Leases(hub_tests.HubCase):
     def test_removal_fences_results_and_waits_for_local_shutdown(self) -> None:
         machine = self.lend(self.sam, "sam-pc")
         job = self.submit(self.alex)
@@ -117,7 +118,7 @@ class Leases(HubCase):
 class Lender(unittest.TestCase):
     def test_watchdog_stops_while_sender_is_blocked(self) -> None:
         attempt = cli.Attempt(
-            mock.Mock(), {"id": "abcdefgh", "attempt": 1, "token": "t"}
+            mock.Mock(config={}), {"id": "abcdefgh", "attempt": 1, "token": "t"}
         )
         with (
             mock.patch.object(attempt.completed, "wait", side_effect=[False, True]),

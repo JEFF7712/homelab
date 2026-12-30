@@ -2,10 +2,32 @@
 
 from __future__ import annotations
 
+import json
 import shutil
 import time
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from typing import Any
+
+SENSORS = {
+    "temperature_c": 150,
+    "power_w": 5000,
+    "utilization_pct": 100,
+    "free_vram_mib": 1048576,
+}
+
+
+def sanitize(data: Any) -> dict[str, Any]:
+    if not isinstance(data, dict):
+        return {}
+    result: dict[str, Any] = {}
+    for sensor, maximum in SENSORS.items():
+        value = data.get(sensor)
+        if type(value) in (int, float) and 0 <= value <= maximum:
+            result[sensor] = value
+    for sensor in ("compute_capability", "driver"):
+        if isinstance(data.get(sensor), str):
+            result[sensor] = data[sensor][:40]
+    return result
 
 
 def ages(hub: Any) -> tuple[float, float]:
@@ -46,6 +68,23 @@ def metrics(hub: Any, total_quota: int) -> bytes:
             now - 3600,
         )["n"],
     }
+    for row in hub.all(
+        "select machine,readings from telemetry join machines on name=machine where last_seen>?",
+        now - 90,
+    ):
+        for sensor, value in sanitize(json.loads(row["readings"])).items():
+            if sensor in SENSORS:
+                gauges[f'lender_{sensor}{{machine="{row["machine"]}"}}'] = value
+    for outcome in ("done", "failed", "interrupted", "canceled"):
+        gauges[f'attempts_hour{{outcome="{outcome}"}}'] = hub.one(
+            "select count(*) n from attempts where ended>? and outcome=?",
+            now - 3600,
+            outcome,
+        )["n"]
+    gauges["oldest_upload_seconds"] = hub.one(
+        "select coalesce(?-min(d.started),0) n from deliveries d join jobs j on d.job=j.id and d.attempt=j.attempt where d.verified is null and j.state='running'",
+        now,
+    )["n"]
     for state in ("queued", "starting", "running", "done", "failed", "canceled"):
         gauges[f'jobs{{state="{state}"}}'] = hub.one(
             "select count(*) n from jobs where state=?", state
