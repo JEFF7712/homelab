@@ -163,4 +163,6 @@ data:
         service: http://homelab-mcp.homelab-mcp:8080
       - hostname: pod-mcp.rupan.dev
         service: http://pod-agent-mcp.pod-agent:80
+      - hostname: forgejo-mcp.rupan.dev
+        service: http://forgejo-mcp.forgejo-mcp:8080
       - service: http_status:404
