@@ -1,6 +1,28 @@
 {
   "force_dry_run": false,
-  "deployment": {"homelab-mcp": ["homelab-mcp","observations"]},
-  "helmrelease": {"observability": ["ntfy"]},
-  "cronjob": {"backups": ["restore-drill"], "immich": ["library-restore-drill"]}
+  "deployment": {
+    "homelab-mcp": [
+      "homelab-mcp",
+      "observations"
+    ]
+  },
+  "helmrelease": {
+    "observability": [
+      "ntfy"
+    ]
+  },
+  "cronjob": {
+    "backups": [
+      "restore-drill"
+    ],
+    "immich": [
+      "library-restore-drill"
+    ]
+  },
+  "hosts": {
+    "adguard-netbird-01": [
+      "immich-external-backup",
+      "immich-external-backup-check"
+    ]
+  }
 }

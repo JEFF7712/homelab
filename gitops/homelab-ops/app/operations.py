@@ -5,6 +5,7 @@ import json
 import re
 import secrets
 import ssl
+import subprocess
 import threading
 import time
 import urllib.request
@@ -34,7 +35,12 @@ KINDS = {
 }
 WORK = ["deployment", "statefulset", "daemonset"]
 FLUX = ["helmrelease", "kustomization"]
+HOST_OPS = {
+    "restart_unit": ("unit", "service", "restart"),
+    "start_timer": ("timer", "timer", "start"),
+}
 OPS = {
+    **{key: [value[0]] for key, value in HOST_OPS.items()},
     "rollout_restart": WORK,
     "scale": WORK[:2],
     "delete_pod": ["pod"],
@@ -64,6 +70,10 @@ def schema(op: str) -> dict:
         "name": {"type": "string"},
         "reason": {"type": "string", "minLength": 1, "maxLength": 300},
     }
+    if op in HOST_OPS:
+        del fields["namespace"], fields["name"]
+        fields["host"] = {"type": "string", "enum": ["adguard-netbird-01"]}
+        fields[HOST_OPS[op][0]] = {"type": "string"}
     if len(OPS[op]) > 1:
         fields["kind"] = {"type": "string", "enum": OPS[op]}
     if op == "scale":
@@ -92,13 +102,20 @@ def validate(op: str, a: dict) -> str:
             p["type"]
         ] or ("enum" in p and value not in p["enum"]):
             raise Refused("Invalid argument")
-    ns, name = a["namespace"], a["name"]
     if (
         not a["reason"].strip()
         or len(a["reason"]) > 300
         or not a["reason"].isprintable()
     ):
         raise Refused("Supply a short printable reason")
+    if op in HOST_OPS:
+        field, suffix, _ = HOST_OPS[op]
+        if a[field] not in [
+            f"{unit}.{suffix}" for unit in TARGETS.get("hosts", {}).get(a["host"], [])
+        ]:
+            raise Refused("Forbidden host unit")
+        return field
+    ns, name = a["namespace"], a["name"]
     if ns in DENIED or not all(
         re.fullmatch("[a-z0-9][a-z0-9-]{0,62}", v) for v in (ns, name)
     ):
@@ -173,6 +190,12 @@ def check_pod(ns: str, obj: dict) -> str:
 
 def plan(op: str, a: dict) -> tuple[str, str, dict, dict]:
     kind = validate(op, a)
+    if op in HOST_OPS:
+        host = a["host"]
+        unit = a[kind]
+        verb = HOST_OPS[op][2]
+        details = {"host": host, "unit": unit, "operation": verb, "wait": False}
+        return "SSH", host + "/" + unit, details, details
     ns, name = a["namespace"], a["name"]
     prefix = "/api/v1" if kind == "pod" else "/apis/" + KINDS[kind]
     path = f"{prefix}/namespaces/{ns}/{kind}s/{name}"
@@ -245,6 +268,40 @@ def plan(op: str, a: dict) -> tuple[str, str, dict, dict]:
     return "PATCH", path, patch, patch
 
 
+def host_write(op: str, args: dict) -> None:
+    field = validate(op, args)
+    verb = HOST_OPS[op][2]
+    try:
+        subprocess.run(
+            [
+                "/usr/bin/ssh",
+                "-F",
+                "/dev/null",
+                "-T",
+                "-a",
+                "-x",
+                "-oBatchMode=yes",
+                "-oIdentitiesOnly=yes",
+                "-oStrictHostKeyChecking=yes",
+                "-oGlobalKnownHostsFile=/dev/null",
+                "-oUserKnownHostsFile=/app/known_hosts",
+                "-oConnectTimeout=4",
+                "-oClearAllForwardings=yes",
+                "-i",
+                "/keys/id_ed25519",
+                "mcp-ops@10.0.30.10",
+                verb + " " + args[field],
+            ],
+            check=True,
+            timeout=15,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+    except subprocess.SubprocessError as exc:
+        raise OSError("Host operation failed") from exc
+
+
 def reserve(target: str) -> None:
     with LOCK:
         now = time.monotonic()
@@ -299,7 +356,10 @@ def invoke(caller: str, op: str, args: dict) -> dict:
             result = {
                 "error": "Write did not return success. Check live state before retrying."
             }
-            kube(path, method, body)
+            if method == "SSH":
+                host_write(op, args)
+            else:
+                kube(path, method, body)
             result = {"dry_run": False, "action": details}
         event["result"] = "preview" if dry else "applied"
     except Refused as exc:

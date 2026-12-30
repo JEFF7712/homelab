@@ -25,3 +25,14 @@ identity to verify admission after template or policy changes.
 To disable writes set force_dry_run to true, remove mutation verbs from the
 Roles and reconcile. In an incident revoke Access sessions and remove the
 operations route first. The read endpoint is independent.
+
+## Host operations
+
+On adguard-netbird-01 only, restart_unit accepts immich-external-backup.service
+and immich-external-backup-check.service. start_timer accepts the corresponding
+.timer units. Starting an active timer is idempotent. Success means systemd
+accepted the request. Check completion through the read connector. The
+non-interactive mcp-ops key is distinct from mcp-reader, restricted to the
+homelab-04 node and pinned to the appliance host key. The SSH forced command
+and sudo rules derive from the same four exact systemctl argument strings.
+Remove the key and sudo rules through a fleet deployment to revoke host access.
