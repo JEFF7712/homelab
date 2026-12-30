@@ -7777,6 +7777,45 @@
       ],
       "destination_repository": "upstream/lscr.io/linuxserver/bazarr",
       "destination_tags": [
+        "retention-deployed-492fc7168d647b0e",
+        "v1.6.3-ls379"
+      ],
+      "digest": "sha256:492fc7168d647b0e01d4b1ebe4189f5d860aa67f58672cb91ea92bfd450831d9",
+      "id": "upstream-linuxserver-bazarr-2abf803a6275",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:492fc7168d647b0e01d4b1ebe4189f5d860aa67f58672cb91ea92bfd450831d9",
+        "reference": "lscr.io/linuxserver/bazarr:v1.6.3-ls379@sha256:492fc7168d647b0e01d4b1ebe4189f5d860aa67f58672cb91ea92bfd450831d9",
+        "registry": "lscr.io",
+        "repository": "linuxserver/bazarr",
+        "tag": "v1.6.3-ls379"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:34"
+      ],
+      "destination_repository": "upstream/lscr.io/linuxserver/bazarr",
+      "destination_tags": [
         "retention-deployed-80949d78aac6b9b1",
         "v1.6.3-ls378"
       ],
@@ -7804,162 +7843,6 @@
         "registry": "lscr.io",
         "repository": "linuxserver/bazarr",
         "tag": "v1.6.3-ls378"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:34"
-      ],
-      "destination_repository": "upstream/lscr.io/linuxserver/bazarr",
-      "destination_tags": [
-        "retention-deployed-77e30b8d0b2c2c5e",
-        "v1.6.2-ls375"
-      ],
-      "digest": "sha256:77e30b8d0b2c2c5e23b011bb14b37ca590f17627bf2f0b4852323a3e6acd3ec6",
-      "id": "upstream-linuxserver-bazarr-41f0e826f35f",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:77e30b8d0b2c2c5e23b011bb14b37ca590f17627bf2f0b4852323a3e6acd3ec6",
-        "reference": "lscr.io/linuxserver/bazarr:v1.6.2-ls375@sha256:77e30b8d0b2c2c5e23b011bb14b37ca590f17627bf2f0b4852323a3e6acd3ec6",
-        "registry": "lscr.io",
-        "repository": "linuxserver/bazarr",
-        "tag": "v1.6.2-ls375"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:34"
-      ],
-      "destination_repository": "upstream/lscr.io/linuxserver/bazarr",
-      "destination_tags": [
-        "retention-deployed-eadd15749fabef3d",
-        "v1.6.3-ls377"
-      ],
-      "digest": "sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb",
-      "id": "upstream-linuxserver-bazarr-729b6d919747",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb",
-        "reference": "lscr.io/linuxserver/bazarr:v1.6.3-ls377@sha256:eadd15749fabef3d6a8e4c65488bf71ee4df82e16c8bc7a030abedb0078d3fdb",
-        "registry": "lscr.io",
-        "repository": "linuxserver/bazarr",
-        "tag": "v1.6.3-ls377"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:34"
-      ],
-      "destination_repository": "upstream/lscr.io/linuxserver/bazarr",
-      "destination_tags": [
-        "retention-deployed-b3db4247d3afa0c6",
-        "v1.6.2-ls374"
-      ],
-      "digest": "sha256:b3db4247d3afa0c68bc5aa311bedd67b1caf4b3eabc3a85577682970435d5013",
-      "id": "upstream-linuxserver-bazarr-85ea47f5a483",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:b3db4247d3afa0c68bc5aa311bedd67b1caf4b3eabc3a85577682970435d5013",
-        "reference": "lscr.io/linuxserver/bazarr:v1.6.2-ls374@sha256:b3db4247d3afa0c68bc5aa311bedd67b1caf4b3eabc3a85577682970435d5013",
-        "registry": "lscr.io",
-        "repository": "linuxserver/bazarr",
-        "tag": "v1.6.2-ls374"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:34"
-      ],
-      "destination_repository": "upstream/lscr.io/linuxserver/bazarr",
-      "destination_tags": [
-        "retention-deployed-e0c5d45965242830",
-        "v1.6.2-ls373"
-      ],
-      "digest": "sha256:e0c5d45965242830c5eeddaafe9ae2b5e8ca3f6c01ecda9ee9364f550921dc50",
-      "id": "upstream-linuxserver-bazarr-cf33d5f7d534",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:e0c5d45965242830c5eeddaafe9ae2b5e8ca3f6c01ecda9ee9364f550921dc50",
-        "reference": "lscr.io/linuxserver/bazarr:v1.6.2-ls373@sha256:e0c5d45965242830c5eeddaafe9ae2b5e8ca3f6c01ecda9ee9364f550921dc50",
-        "registry": "lscr.io",
-        "repository": "linuxserver/bazarr",
-        "tag": "v1.6.2-ls373"
       }
     },
     {
