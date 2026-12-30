@@ -1,0 +1,457 @@
+"""The same closed schemas drive discovery and validation. Times are Unix seconds."""
+
+import json
+import re
+import time
+from datetime import datetime
+from typing import Any
+
+import summary
+from backend import metric, read
+
+NS = [
+    "analytics",
+    "apolline",
+    "atuin",
+    "automation",
+    "backups",
+    "bus-display",
+    "canvas",
+    "cert-manager",
+    "cloudflare",
+    "cluster-readers",
+    "cnpg-system",
+    "cr-demo",
+    "darkbit",
+    "default",
+    "distrojeff",
+    "external-secrets",
+    "flux-system",
+    "gpu-hub",
+    "gpu-sam",
+    "home-assistant",
+    "homelab-mcp",
+    "inference",
+    "ism",
+    "karakeep",
+    "kube-node-lease",
+    "kube-public",
+    "kube-system",
+    "led-matrix",
+    "majorfinder",
+    "media",
+    "minecraft",
+    "music-assistant",
+    "music-studio",
+    "nix",
+    "nixagent",
+    "observability",
+    "obsidian",
+    "offline",
+    "photography",
+    "pod-agent",
+    "pulse",
+    "reels",
+    "residue",
+    "romm",
+    "rupan-dev",
+    "rupanism",
+    "soluble-rupan",
+    "sovereign",
+    "spatia",
+    "storage",
+    "uwagent",
+    "voice",
+]
+HOSTS = [f"homelab-0{i}" for i in range(1, 6)] + ["nas-01", "adguard-netbird-01"]
+FLUX = {
+    "kustomizations": "kustomize.toolkit.fluxcd.io/v1",
+    "helmreleases": "helm.toolkit.fluxcd.io/v2",
+    "gitrepositories": "source.toolkit.fluxcd.io/v1",
+    "ocirepositories": "source.toolkit.fluxcd.io/v1",
+}
+GROUPS = {
+    **FLUX,
+    **dict.fromkeys(
+        ["pods", "nodes", "services", "namespaces", "persistentvolumeclaims", "events"],
+        "",
+    ),
+    **dict.fromkeys(
+        ["deployments", "daemonsets", "statefulsets", "replicasets"], "apps/v1"
+    ),
+    "jobs": "batch/v1",
+    "cronjobs": "batch/v1",
+    "ingresses": "networking.k8s.io/v1",
+    "poddisruptionbudgets": "policy/v1",
+    "certificates": "cert-manager.io/v1",
+    "clusters": "postgresql.cnpg.io/v1",
+}
+NAME = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*"
+FIELDS = {
+    "host": HOSTS,
+    "namespace": NS,
+    "name": NAME,
+    "pod": NAME,
+    "container": NAME,
+    "unit": r"[A-Za-z0-9@._:-]{1,96}\.(?:service|timer|socket|mount|target)",
+    "severity": ["critical", "warning", "info"],
+    "type": ["Normal", "Warning"],
+    "alertname": r"[a-zA-Z_][a-zA-Z_0-9:]*",
+    "dataset": NAME,
+    "kind": list(GROUPS),
+    "labels": r"[a-zA-Z0-9_./-]+=[a-zA-Z0-9_.-]+(?:,[a-zA-Z0-9_./-]+=[a-zA-Z0-9_.-]+)*",
+    "since": (0, 4102444800),
+    "until": (0, 4102444800),
+    "tail": (1, 500),
+    "previous": bool,
+    "promql": r"[^\x00-\x1f]{1,2048}",
+    "contains": r"[^\x00-\x1f]{1,256}",
+    "range": (1, 604800),
+    "step": (1, 604800),
+}
+TOOLS = {
+    "alerts_active": (
+        "Firing alerts including fingerprints. Optional since filters startsAt.",
+        "",
+        "severity since",
+    ),
+    "alert_rule": (
+        "Find the expression and annotations of a Prometheus alert.",
+        "alertname",
+        "",
+    ),
+    "prom_query": (
+        "Instant or range PromQL. Range and step in seconds.",
+        "promql",
+        "range step",
+    ),
+    "backup_status": ("Backup and restore metrics and drill evidence.", "", "dataset"),
+    "logs": (
+        "Loki journal by host and optional unit or pod by namespace and pod. Literal contains. Max 24 hours.",
+        "since",
+        "until namespace pod container host unit contains",
+    ),
+    "pod_logs": (
+        "Current or previous container log tail.",
+        "namespace pod",
+        "container previous tail contains",
+    ),
+    "k8s_get": (
+        "Sanitized object state or list. Labels use key=value.",
+        "kind",
+        "namespace name labels",
+    ),
+    "k8s_describe": ("Object state and related events.", "kind namespace name", ""),
+    "k8s_events": ("Recent Kubernetes events.", "since", "namespace type"),
+    "flux_status": ("Flux readiness and revision.", "kind", "name"),
+    "deployed_revisions": (
+        "Kustomization revisions vs the flux-system GitRepository source.",
+        "",
+        "name",
+    ),
+    "app_diag": (
+        "Flux, workload, job and pod problems and warning events for an app namespace.",
+        "name",
+        "",
+    ),
+}
+
+
+def schema(tool: str) -> dict:
+    _, required, optional = TOOLS[tool]
+    props = {}
+    for key in (required + " " + optional).split():
+        field = FIELDS[key]
+        if tool == "flux_status" and key == "kind":
+            field = list(FLUX)
+        if isinstance(field, list):
+            props[key] = {"type": "string", "enum": field}
+        elif isinstance(field, tuple):
+            props[key] = {"type": "integer", "minimum": field[0], "maximum": field[1]}
+        elif field is bool:
+            props[key] = {"type": "boolean"}
+        else:
+            props[key] = {
+                "type": "string",
+                "maxLength": 2048 if key == "promql" else 256,
+                "pattern": "^" + field + "$",
+            }
+    return {
+        "type": "object",
+        "properties": props,
+        "required": required.split(),
+        "additionalProperties": False,
+    }
+
+
+def validate(tool: str, args: dict) -> None:
+    if not isinstance(tool, str) or tool not in TOOLS or not isinstance(args, dict):
+        raise ValueError
+    spec = schema(tool)
+    if set(spec["required"]) - args.keys() or args.keys() - spec["properties"].keys():
+        raise ValueError
+    for key, value in args.items():
+        prop = spec["properties"][key]
+        if (
+            type(value)
+            is not {"integer": int, "string": str, "boolean": bool}[prop["type"]]
+        ):
+            raise ValueError
+        if "enum" in prop and value not in prop["enum"]:
+            raise ValueError
+        if "pattern" in prop and (
+            len(value) > prop["maxLength"] or not re.fullmatch(prop["pattern"], value)
+        ):
+            raise ValueError
+        if type(value) is int and not prop["minimum"] <= value <= prop["maximum"]:
+            raise ValueError
+    if tool == "logs":
+        if "host" in args:
+            if args.keys() & {"namespace", "pod", "container"}:
+                raise ValueError
+        elif "unit" in args or not {"namespace", "pod"} <= args.keys():
+            raise ValueError
+        now = int(time.time())
+        if (
+            not args["since"]
+            < args.get("until", now)
+            <= min(now, args["since"] + 86400)
+        ):
+            raise ValueError
+    if tool == "app_diag" and args["name"] not in NS:
+        raise ValueError
+    if tool.startswith("k8s_") and "kind" in args:
+        if args["kind"] in ("nodes", "namespaces"):
+            if "namespace" in args:
+                raise ValueError
+        elif "name" in args and "namespace" not in args:
+            raise ValueError
+
+
+def kube(
+    kind: str, namespace: str = "", name: str = "", labels: str = "", **params: Any
+) -> Any:
+    group = GROUPS[kind]
+    path = "/apis/" + group if group else "/api/v1"
+    if namespace:
+        path += "/namespaces/" + namespace
+    path += "/" + kind
+    if name:
+        return read("kube", path + "/" + name)
+    if labels:
+        params["labelSelector"] = labels
+    result = read("kube", path, limit=500, **params)
+    for obj in result["items"]:
+        obj["kind"] = result["kind"].removesuffix("List")
+    return result["items"]
+
+
+def state(obj: dict) -> dict:
+    meta = obj["metadata"]
+    status = obj.get("status", {})
+    return {
+        "kind": obj["kind"],
+        "metadata": {
+            k: meta[k]
+            for k in (
+                "namespace",
+                "name",
+                "generation",
+                "creationTimestamp",
+                "ownerReferences",
+                "labels",
+            )
+            if k in meta
+        },
+        "status": {
+            k: v
+            for k, v in status.items()
+            if k not in ("inventory", "history", "managedFields")
+        },
+        "images": [c["image"] for c in obj.get("spec", {}).get("containers", [])],
+    }
+
+
+def timestamp(value: str) -> float:
+    return datetime.fromisoformat(value).timestamp()
+
+
+def events(namespace: str = "", since: int = 0, type: str = "", uid: str = "") -> list:
+    selector = "involvedObject.uid=" + uid if uid else ("type=" + type if type else "")
+    items = kube("events", namespace, fieldSelector=selector)
+
+    def when(x: dict) -> float:
+        return timestamp(
+            x.get("lastTimestamp")
+            or x.get("eventTime")
+            or x["metadata"]["creationTimestamp"]
+        )
+
+    return [
+        {
+            k: item.get(k)
+            for k in (
+                "lastTimestamp",
+                "eventTime",
+                "type",
+                "reason",
+                "message",
+                "involvedObject",
+            )
+        }
+        for item in sorted(items, key=when, reverse=True)
+        if when(item) >= since
+    ][:200]
+
+
+def flux(kind: str, name: str = "") -> list:
+    rows = []
+    for obj in kube(kind):
+        if name and obj["metadata"]["name"] != name:
+            continue
+        row = summary.kustomization_summary(obj)
+        status = obj.get("status", {})
+        row["namespace"] = obj["metadata"]["namespace"]
+        row["revision"] = (
+            row["revision"]
+            or status.get("artifact", {}).get("revision")
+            or status.get("lastAttemptedRevision")
+        )
+        rows.append(row)
+    return rows
+
+
+def run(tool: str, a: dict) -> Any:
+    validate(tool, a)
+    ns = a.get("namespace", "")
+    name = a.get("name", "")
+    if tool == "alerts_active":
+        items = read(
+            "alerts",
+            "/api/v2/alerts",
+            active="true",
+            silenced="false",
+            inhibited="false",
+            unprocessed="false",
+        )
+        return sorted(
+            [
+                x
+                for x in items
+                if x["status"]["state"] == "active"
+                and (
+                    "severity" not in a or x["labels"].get("severity") == a["severity"]
+                )
+                and timestamp(x["startsAt"]) >= a.get("since", 0)
+            ],
+            key=lambda x: x["startsAt"],
+            reverse=True,
+        )[:100]
+    if tool == "alert_rule":
+        groups = read(
+            "prom", "/api/v1/rules", type="alert", **{"rule_name[]": a["alertname"]}
+        )["data"]["groups"]
+        return [
+            {
+                k: r.get(k)
+                for k in (
+                    "name",
+                    "query",
+                    "duration",
+                    "annotations",
+                    "labels",
+                    "health",
+                )
+            }
+            for g in groups
+            for r in g["rules"]
+            if r["name"] == a["alertname"]
+        ]
+    if tool == "prom_query":
+        return metric(a["promql"], a.get("range", 0), a.get("step", 60))
+    if tool == "backup_status":
+        dataset = a.get("dataset")
+        samples = metric(
+            '{__name__=~"(homelab_restore_drill|immich_backup)_last_(result|status|success_timestamp_seconds)"}'
+        )
+        evidence = read(
+            "kube", "/api/v1/namespaces/backups/configmaps/restore-drill-evidence"
+        )["data"]
+        return {
+            "metrics": [
+                x
+                for x in samples
+                if not dataset or x["metric"].get("dataset") == dataset
+            ],
+            "evidence": {
+                k: v
+                for k, v in evidence.items()
+                if not dataset or k.startswith(dataset + ".")
+            },
+        }
+    if tool == "logs":
+        labels = {
+            ("hostname" if k == "host" else k): v
+            for k, v in a.items()
+            if k in ("host", "unit", "namespace", "pod", "container")
+        }
+        if "host" in a:
+            labels["component"] = "system-journal"
+        selector = (
+            "{" + ",".join(k + "=" + json.dumps(v) for k, v in labels.items()) + "}"
+        )
+        streams = read(
+            "loki",
+            "/loki/api/v1/query_range",
+            query=selector,
+            start=a["since"] * 10**9,
+            end=a.get("until", int(time.time())) * 10**9,
+            limit=500,
+        )["data"]["result"]
+        return sorted(
+            [v for s in streams for v in s["values"] if a.get("contains", "") in v[1]],
+            reverse=True,
+        )[:500]
+    if tool == "pod_logs":
+        params = {"container": a["container"]} if "container" in a else {}
+        text = read(
+            "kube",
+            f"/api/v1/namespaces/{ns}/pods/{a['pod']}/log",
+            raw=True,
+            previous=str(a.get("previous", False)).lower(),
+            tailLines=a.get("tail", 100),
+            timestamps="true",
+            **params,
+        )
+        return [x for x in text.splitlines()[-500:] if a.get("contains", "") in x]
+    if tool == "k8s_events":
+        return events(**a)
+    if tool == "k8s_get":
+        data = kube(**a)
+        return state(data) if name else list(map(state, data))
+    if tool == "k8s_describe":
+        obj = kube(**a)
+        return {"object": state(obj), "events": events(ns, uid=obj["metadata"]["uid"])}
+    if tool == "flux_status":
+        return flux(**a)
+    if tool == "deployed_revisions":
+        return {
+            "source": flux("gitrepositories", "flux-system"),
+            "applied": flux("kustomizations", name),
+        }
+    if tool == "app_diag":
+        pods = kube("pods", name)
+        return {
+            "flux": flux("kustomizations", name),
+            "workloads": summary.workload_summary(
+                [
+                    obj
+                    for k in ("deployments", "daemonsets", "statefulsets")
+                    for obj in kube(k, name)
+                ]
+            ),
+            "pods": summary.pod_problems(pods),
+            "jobs": summary.job_problems(kube("cronjobs", name), kube("jobs", name)),
+            "warnings": events(name, type="Warning"),
+        }
+    raise ValueError

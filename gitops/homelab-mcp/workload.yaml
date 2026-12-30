@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: homelab-mcp
+  namespace: homelab-mcp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: homelab-mcp
+  template:
+    metadata:
+      labels:
+        app: homelab-mcp
+    spec:
+      serviceAccountName: homelab-mcp-reader
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: gateway
+          image: registry.rupan.dev/upstream/docker.io/library/python@sha256:be8ccd085666c34273c9dc5607c9842f8b2e3116128aae45148ce164c07ce09d  # yamllint disable-line rule:line-length
+          command: [python, -B, /app/server.py]
+          env:
+            - name: ACCESS_EMAIL
+              value: rupanpandyan@gmail.com
+            - name: ACCESS_AUD
+              value: 3899ce31c0528c6ddd7046315495ff9b125579b655eb9d040424d34b7fbacb16
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - {name: http, containerPort: 8080}
+            - {name: metrics, containerPort: 9464}
+          readinessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            requests: {cpu: 25m, memory: 48Mi}
+            limits: {cpu: "1", memory: 384Mi}
+          volumeMounts:
+            - name: code
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: code
+          configMap:
+            name: homelab-mcp-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: homelab-mcp
+  namespace: homelab-mcp
+  labels:
+    app: homelab-mcp
+spec:
+  selector:
+    app: homelab-mcp
+  ports:
+    - {name: http, port: 8080, targetPort: http}
+    - {name: metrics, port: 9464, targetPort: metrics}
