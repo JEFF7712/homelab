@@ -1,0 +1,63 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: observations
+  namespace: homelab-mcp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: observations
+  template:
+    metadata:
+      labels:
+        app: observations
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: observations
+          image: registry.rupan.dev/upstream/docker.io/library/python@sha256:be8ccd085666c34273c9dc5607c9842f8b2e3116128aae45148ce164c07ce09d  # yamllint disable-line rule:line-length
+          command: [python, -B, /app/relay.py]
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - {name: http, containerPort: 8081}
+          readinessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            requests: {cpu: 25m, memory: 48Mi}
+            limits: {cpu: "1", memory: 384Mi}
+          volumeMounts:
+            - name: code
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: code
+          configMap:
+            name: homelab-mcp-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: observations
+  namespace: homelab-mcp
+  labels:
+    app: observations
+spec:
+  selector:
+    app: observations
+  ports:
+    - {name: http, port: 8081, targetPort: http}

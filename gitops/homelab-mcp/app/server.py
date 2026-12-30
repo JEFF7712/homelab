@@ -262,7 +262,8 @@ class Metrics(Handler):
 
 
 def startup_checks() -> None:
-    """Exercise each route once without logging data or adding a diagnostic endpoint."""
+    """Allow the tokenless relay to start before exercising each route."""
+    time.sleep(10)
     for tool, args in [
         ("keys", {}),
         ("alerts_active", {}),

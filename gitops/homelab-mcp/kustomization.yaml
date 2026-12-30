@@ -3,6 +3,7 @@ kind: Kustomization
 resources:
   - namespace.yaml
   - workload.yaml
+  - relay.yaml
   - network-policy.yaml
   - rbac.yaml
   - monitoring.yaml
@@ -11,6 +12,7 @@ configMapGenerator:
     namespace: homelab-mcp
     files:
       - app/server.py
+      - app/relay.py
       - app/access.py
       - app/redact.py
       - app/queries.py

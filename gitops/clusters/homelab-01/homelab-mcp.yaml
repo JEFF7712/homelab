@@ -15,3 +15,7 @@ spec:
       kind: Deployment
       name: homelab-mcp
       namespace: homelab-mcp
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: observations
+      namespace: homelab-mcp

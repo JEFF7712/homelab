@@ -51,11 +51,29 @@ class GatewayTest(unittest.TestCase):
             read.assert_not_called()
             metric.assert_not_called()
 
+    def test_relay_denies_cluster_operations(self) -> None:
+        with patch.object(queries, "read") as read:
+            for tool, args in [
+                ("k8s_get", {"kind": "pods"}),
+                (
+                    "logs",
+                    {
+                        "namespace": "automation",
+                        "pod": "outreach",
+                        "since": 1,
+                        "until": 2,
+                    },
+                ),
+            ]:
+                with self.assertRaises(ValueError):
+                    queries.observe(tool, args)
+            read.assert_not_called()
+
     def test_literal_filter(self) -> None:
         with patch.object(
             queries, "read", return_value={"data": {"result": []}}
         ) as read:
-            queries.run(
+            queries.observe(
                 "logs",
                 {"host": "nas-01", "since": 1, "until": 2, "contains": '"} |= "bad'},
             )

@@ -324,10 +324,13 @@ def flux(kind: str, name: str = "") -> list:
     return rows
 
 
-def run(tool: str, a: dict) -> Any:
+OBSERVATIONS = {"alerts_active", "alert_rule", "prom_query", "logs", "backup_status"}
+
+
+def observe(tool: str, a: dict) -> Any:
     validate(tool, a)
-    ns = a.get("namespace", "")
-    name = a.get("name", "")
+    if tool not in OBSERVATIONS:
+        raise ValueError
     if tool == "alerts_active":
         items = read(
             "alerts",
@@ -373,25 +376,9 @@ def run(tool: str, a: dict) -> Any:
     if tool == "prom_query":
         return metric(a["promql"], a.get("range", 0), a.get("step", 60))
     if tool == "backup_status":
-        dataset = a.get("dataset")
-        samples = metric(
+        return metric(
             '{__name__=~"(homelab_restore_drill|immich_backup)_last_(result|status|success_timestamp_seconds)"}'
         )
-        evidence = read(
-            "kube", "/api/v1/namespaces/backups/configmaps/restore-drill-evidence"
-        )["data"]
-        return {
-            "metrics": [
-                x
-                for x in samples
-                if not dataset or x["metric"].get("dataset") == dataset
-            ],
-            "evidence": {
-                k: v
-                for k, v in evidence.items()
-                if not dataset or k.startswith(dataset + ".")
-            },
-        }
     if tool == "logs":
         labels = {
             ("hostname" if k == "host" else k): v
@@ -415,6 +402,33 @@ def run(tool: str, a: dict) -> Any:
             [v for s in streams for v in s["values"] if a.get("contains", "") in v[1]],
             reverse=True,
         )[:500]
+    raise ValueError
+
+
+def run(tool: str, a: dict) -> Any:
+    validate(tool, a)
+    ns = a.get("namespace", "")
+    name = a.get("name", "")
+    if tool in OBSERVATIONS:
+        samples = read("relay", "/observe", tool=tool, args=json.dumps(a))
+        if tool != "backup_status":
+            return samples
+        dataset = a.get("dataset")
+        evidence = read(
+            "kube", "/api/v1/namespaces/backups/configmaps/restore-drill-evidence"
+        )["data"]
+        return {
+            "metrics": [
+                x
+                for x in samples
+                if not dataset or x["metric"].get("dataset") == dataset
+            ],
+            "evidence": {
+                k: v
+                for k, v in evidence.items()
+                if not dataset or k.startswith(dataset + ".")
+            },
+        }
     if tool == "pod_logs":
         params = {"container": a["container"]} if "container" in a else {}
         text = read(
