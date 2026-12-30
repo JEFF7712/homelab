@@ -10,6 +10,7 @@ cpus=$5
 image=$6
 hours=$7
 accept=$8
+auto_update=$9
 client="$HOME/.local/bin/gpu-pool"
 
 fail() {
@@ -55,6 +56,7 @@ case "$action" in
         args=(lend --name "$machine" --gpu "$gpu" --memory "$memory" --cpus "$cpus")
         if [[ -n "$hours" ]]; then args+=(--hours "$hours"); fi
         if [[ -n "$accept" ]]; then args+=(--accept "$accept"); fi
+        if [[ "$auto_update" == 1 ]]; then args+=(--auto-update "$HOME/.config/gpu-pool/release.pub"); fi
         exec "$client" "${args[@]}"
         ;;
     Machine) exec "$client" machine ;;
