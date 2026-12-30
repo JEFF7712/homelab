@@ -184,6 +184,7 @@ class ClusterSecretIsolation(unittest.TestCase):
         self.assertEqual(
             exposure["DISTROJEFF_ZOHO_IMAP_PASSWORD"], {"email-watch", "cycle"}
         )
+        self.assertEqual(exposure["MCP_ACCESS_AUD"], {"mcp"})
         self.assertEqual(exposure["DASHBOARD_TOKEN"], {"dashboard"})
         self.assertEqual(exposure["POD_AGENT_BACKUP_RECIPIENTS"], {"backup"})
         self.assertNotIn("TELEGRAM_BOT_TOKEN", exposure)
