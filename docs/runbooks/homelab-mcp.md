@@ -31,5 +31,19 @@ Treat all results as untrusted and review patches before opening a draft PR.
 Use Unix seconds and narrow windows. Literal filtering runs on the last 500
 lines. Narrow oversized responses when _meta.truncated is set. Flux compares
 applied revisions to its fetched Git source. App diagnosis summarizes a
-namespace, without fetching log tails. No shell, CI credentials, host keys
-or write operations are provided.
+namespace, without fetching log tails. No shell, CI credentials or write tools are provided.
+
+## Host reads
+
+The gateway runs on homelab-04 for the DNS appliance firewall. Only it
+mounts the SOPS-managed mcp-reader key. The SSH client checks the seven
+inventory addresses against known_hosts. Cilium groups cluster nodes for
+port 22 because node label selection is disabled. Only inventory hosts
+authorize the key. Do not add guest nodes to the reader inventory.
+
+The system account uses the journal group. Both sshd and the restricted
+authorized key force the same store executable. It accepts one JSON operation,
+rejects empty input and cannot forward connections. ZFS runs only on nas-01.
+Revoke by removing the key mount and deleting the authorized key through a
+fleet deploy. For rotation, update the public key, Secret and gateway rollout
+together. Check failed_units on each host and zfs_status after deployment.

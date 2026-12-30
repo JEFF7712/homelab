@@ -12,6 +12,8 @@ configMapGenerator:
     namespace: homelab-mcp
     files:
       - app/server.py
+      - app/hosts.py
+      - known_hosts
       - app/relay.py
       - app/access.py
       - app/redact.py

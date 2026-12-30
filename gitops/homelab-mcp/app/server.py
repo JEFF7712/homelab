@@ -3,6 +3,7 @@
 import json
 import os
 import re
+import subprocess
 import threading
 import time
 from collections import Counter, deque
@@ -119,6 +120,7 @@ def invoke(claims: dict, tool: str, args: dict) -> dict:
         RecursionError,
         AttributeError,
         IndexError,
+        subprocess.TimeoutExpired,
     ):
         if code == "backend":
             result = error(

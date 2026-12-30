@@ -34,6 +34,12 @@ spec:
         - 104.19.195.29/32
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
+    - toCIDR: [10.0.30.10/32, 10.0.30.20/32]
+      toPorts:
+        - ports: [{port: "22", protocol: TCP}]
+    - toEntities: [host, remote-node, kube-apiserver]
+      toPorts:
+        - ports: [{port: "22", protocol: TCP}]
     - toEntities: [kube-apiserver]
       toPorts:
         - ports: [{port: "6443", protocol: TCP}]

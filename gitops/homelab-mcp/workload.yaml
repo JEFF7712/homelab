@@ -15,13 +15,16 @@ spec:
       labels:
         app: homelab-mcp
     spec:
+      nodeSelector:
+        kubernetes.io/hostname: homelab-04
       serviceAccountName: homelab-mcp-reader
       automountServiceAccountToken: true
       enableServiceLinks: false
       securityContext:
         runAsNonRoot: true
-        runAsUser: 65532
-        runAsGroup: 65532
+        fsGroup: 65534
+        runAsUser: 65534
+        runAsGroup: 65534
         seccompProfile:
           type: RuntimeDefault
       containers:
@@ -48,10 +51,17 @@ spec:
             requests: {cpu: 25m, memory: 48Mi}
             limits: {cpu: "1", memory: 384Mi}
           volumeMounts:
+            - name: key
+              mountPath: /keys
+              readOnly: true
             - name: code
               mountPath: /app
               readOnly: true
       volumes:
+        - name: key
+          secret:
+            secretName: mcp-reader
+            defaultMode: 288
         - name: code
           configMap:
             name: homelab-mcp-code
