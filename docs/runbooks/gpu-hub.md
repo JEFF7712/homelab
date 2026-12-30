@@ -66,6 +66,23 @@ not count. It shares the lab's cards through the `gpu-*` priority classes: the h
 sees it, never displaces work of equal or higher class, and queues a Job again
 when such work evicts it.
 
+## Machine profiles
+
+Set `profile` in CLUSTER_MACHINES or use `lend --profile laptop` on Linux.
+Cluster entries default to server and helpers default to desktop. Within
+equivalent ownership and interruption choices, the scheduler prefers servers,
+then desktops, then laptops, then the smallest fitting GPU within a profile.
+A profile does not guarantee uptime. Save progress regularly.
+
+Laptops require external power, a non-discharging system battery, and an
+idle active seat0 session reported by logind. After those checks pass continuously
+for one minute between 22:00 and 07:00 local time or three minutes otherwise,
+the helper offers the GPU. Crossing into daytime alone keeps an active loan.
+Activity, AC loss, or missing readings interrupt work. The default laptop GPU
+temperature ceiling is 80 C. Only a running attempt takes a logind idle
+inhibitor. Manual sleep and lid actions remain available. A desktop that never
+reports IdleHint=yes will keep the laptop paused.
+
 ## Machines of friends
 
 `gpu-pool lend` installs a systemd service that polls the hub, so the PC needs no

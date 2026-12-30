@@ -42,11 +42,11 @@ spec:
             - name: CLUSTER_MACHINES
               value: |
                 [
-                  {"name": "homelab-04", "owner": "rupan", "gpu": "T1000", "gpu_gib": 4,
+                  {"name": "homelab-04", "profile": "server", "owner": "rupan", "gpu": "T1000", "gpu_gib": 4,
                    "compute_capability": "7.5", "driver": "595.104.02"},
-                  {"name": "homelab-05", "owner": "rupan", "gpu": "T600", "gpu_gib": 4,
+                  {"name": "homelab-05", "profile": "server", "owner": "rupan", "gpu": "T600", "gpu_gib": 4,
                    "compute_capability": "7.5", "driver": "595.104.02"},
-                  {"name": "sam-pc", "owner": "sam", "gpu": "RTX 4070", "gpu_gib": 12,
+                  {"name": "sam-pc", "profile": "desktop", "owner": "sam", "gpu": "RTX 4070", "gpu_gib": 12,
                    "compute_capability": "8.9", "driver": "620.85.02"}
                 ]
           ports:

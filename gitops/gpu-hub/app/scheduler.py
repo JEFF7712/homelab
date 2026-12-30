@@ -21,6 +21,7 @@ from collections.abc import Iterable
 HALF_LIFE_SECONDS = 7 * 86400
 PRIORITIES = {"low": 0, "normal": 1, "high": 2}
 OWNER_RANK = 3
+PROFILES = ("server", "desktop", "laptop")
 
 
 @dataclasses.dataclass(frozen=True)
@@ -47,6 +48,7 @@ class Machine:
     gpu: str = ""
     compute_capability: str = ""
     driver: str = ""
+    profile: str = "desktop"
 
 
 @dataclasses.dataclass(frozen=True)
@@ -230,11 +232,12 @@ def plan(
                     balance.get(job.owner, 0.0),
                     job.created,
                     # A free card before an interruption, the owner's own, then
-                    # the smallest that fits.
+                    # availability profile and the smallest card that fits.
                     current is not None,
                     ranks.running.get(current.id, 0) if current else 0,
                     machine.owner != job.owner,
                     machine.outside_rank is not None,
+                    PROFILES.index(machine.profile),
                     machine.gpu_gib,
                 )
                 if best is None or order < best[0]:

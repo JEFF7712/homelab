@@ -18,6 +18,17 @@ def plan(jobs, machines=(SMALL, BIG), balance=None):
 
 
 class SchedulerTests(unittest.TestCase):
+    def test_prefer_stable_capacity(self) -> None:
+        laptop = Machine("mobile", "rupan", 4, 8, profile="laptop")
+        server = Machine("lab", "rupan", 4, 8, profile="server")
+        jobs = [Job("a", "alex", "normal", 1)]
+        for machines, expected in [
+            ([laptop, SMALL, server], "lab"),
+            ([laptop, SMALL], "small"),
+            ([laptop], "mobile"),
+        ]:
+            self.assertEqual(plan(jobs, machines).start, [("a", expected, 1)])
+
     def test_smallest_card_that_fits(self) -> None:
         self.assertEqual(
             plan([Job("a", "alex", "normal", 1)]).start, [("a", "small", 1)]
