@@ -4,7 +4,7 @@
 Your Jobs:
   gpu-pool login                        save the key from your invite
   gpu-pool verify --key PUBKEY          verify the signed client release
-  gpu-pool status [--json]              machines, queue and everyone's balance
+  gpu-pool status [--json]              machines, queue and everyone's credits
   gpu-pool plan [options]               check which machines fit, without submitting
   gpu-pool jobs [--mine] [--json]       list visible Jobs
   gpu-pool inspect JOB                  Job status and resource settings
@@ -458,7 +458,7 @@ def show_status(api: Api) -> None:
     queue = [job for job in data["jobs"] if job["mine"] or not job["finished"]]
     print("Jobs")
     show_jobs(queue)
-    print("Balance (GB-hours used on others' GPUs, less lent; lowest goes first)")
+    print("Credits used minus credits earned (lowest goes first)")
     table([[item["name"], item["balance"]] for item in data["people"]])
 
 
