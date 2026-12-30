@@ -158,4 +158,6 @@ data:
         service: http://gpu-hub.gpu-hub:8080
       - hostname: homelab-mcp.rupan.dev
         service: http://homelab-mcp.homelab-mcp:8080
+      - hostname: pod-mcp.rupan.dev
+        service: http://pod-agent-mcp.pod-agent:80
       - service: http_status:404
