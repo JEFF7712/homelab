@@ -175,11 +175,13 @@ def woodpecker(password: str) -> str:
     return token.strip()
 
 
-def seal(tokens: dict[str, str]) -> bytes:
+def seal(
+    tokens: dict[str, str], name: str = NAME, namespace: str = "homelab-mcp"
+) -> bytes:
     obj = {
         "apiVersion": "v1",
         "kind": "Secret",
-        "metadata": {"name": NAME, "namespace": "homelab-mcp"},
+        "metadata": {"name": name, "namespace": namespace},
         "type": "Opaque",
         "stringData": tokens,
     }
@@ -188,7 +190,7 @@ def seal(tokens: dict[str, str]) -> bytes:
             "sops",
             "--encrypt",
             "--filename-override",
-            f"gitops/secrets/{NAME}.sops.yaml",
+            f"gitops/secrets/{name}.sops.yaml",
             "--input-type",
             "json",
             "--output-type",
