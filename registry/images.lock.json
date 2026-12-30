@@ -8011,6 +8011,45 @@
       ],
       "destination_repository": "upstream/lscr.io/linuxserver/prowlarr",
       "destination_tags": [
+        "3.2.1.5871-ls175",
+        "retention-deployed-1e7ebf860496bf38"
+      ],
+      "digest": "sha256:1e7ebf860496bf38d1fd2886a8589ec13b833f56f41e5a02f2ced826292673ae",
+      "id": "upstream-linuxserver-prowlarr-92edcc1a6b29",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "linux/arm64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:1e7ebf860496bf38d1fd2886a8589ec13b833f56f41e5a02f2ced826292673ae",
+        "reference": "lscr.io/linuxserver/prowlarr:3.2.1.5871-ls175@sha256:1e7ebf860496bf38d1fd2886a8589ec13b833f56f41e5a02f2ced826292673ae",
+        "registry": "lscr.io",
+        "repository": "linuxserver/prowlarr",
+        "tag": "3.2.1.5871-ls175"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/media/registry-sources.yaml:32"
+      ],
+      "destination_repository": "upstream/lscr.io/linuxserver/prowlarr",
+      "destination_tags": [
         "3.2.1.5871-ls174",
         "retention-deployed-e89b1e7cabe90c17"
       ],
@@ -8038,45 +8077,6 @@
         "registry": "lscr.io",
         "repository": "linuxserver/prowlarr",
         "tag": "3.2.1.5871-ls174"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/media/registry-sources.yaml:61"
-      ],
-      "destination_repository": "upstream/lscr.io/linuxserver/prowlarr",
-      "destination_tags": [
-        "3.1.0.5799-ls172",
-        "retention-deployed-425932f2e287921a"
-      ],
-      "digest": "sha256:425932f2e287921add8ce5378730de5120e4375f697006d948f1cd6abc209f67",
-      "id": "upstream-linuxserver-prowlarr-e963f4067905",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.index.v1+json",
-      "platforms": [
-        "linux/amd64",
-        "linux/arm64",
-        "unknown/unknown"
-      ],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:425932f2e287921add8ce5378730de5120e4375f697006d948f1cd6abc209f67",
-        "reference": "lscr.io/linuxserver/prowlarr:3.1.0.5799-ls172@sha256:425932f2e287921add8ce5378730de5120e4375f697006d948f1cd6abc209f67",
-        "registry": "lscr.io",
-        "repository": "linuxserver/prowlarr",
-        "tag": "3.1.0.5799-ls172"
       }
     },
     {
