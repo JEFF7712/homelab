@@ -83,8 +83,9 @@ def check(tool: str, a: dict) -> None:
         # Plain merge commit only: no force past checks, no scheduled merge,
         # no head-branch deletion (those keys are rejected outright).
         require(set(a) <= MERGE)
-        require(type(a["index"]) in (int, float) and a["index"] == int(a["index"]) > 0)
-        require(a["style"] == "merge")
+        index = a.get("index")
+        require(type(index) is int and index > 0)
+        require(a.get("style") == "merge")
         for key in ("title", "message"):
             require(isinstance(a.get(key, ""), str) and len(a.get(key, "")) <= 2000)
     if tool in FILES:

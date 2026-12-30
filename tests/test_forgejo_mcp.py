@@ -50,3 +50,23 @@ class Scope(unittest.TestCase):
                 "create_pull_request",
                 dict(base, repo=repo, head="claude/test", base="main"),
             )
+
+    def test_merge(self) -> None:
+        merge = {"owner": "JEFF7712", "repo": "homelab", "index": 1, "style": "merge"}
+        gateway.check("merge_pull_request", merge)
+        gateway.check("merge_pull_request", dict(merge, title="t", message="m"))
+        for extra in (
+            {"style": "squash"},
+            {"style": "rebase"},
+            {"index": 0},
+            {"index": "1"},
+            {"index": True},
+            {"repo": "infra"},
+            {"force_merge": True},
+            {"force_merge": False},
+            {"merge_when_checks_succeed": True},
+            {"delete_branch_after_merge": True},
+            {"title": 1},
+        ):
+            with self.assertRaises(ValueError):
+                gateway.check("merge_pull_request", {**merge, **extra})
