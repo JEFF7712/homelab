@@ -1,0 +1,17 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: homelab-mcp
+  namespace: flux-system
+spec:
+  interval: 10m0s
+  path: ./gitops/homelab-mcp
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  healthChecks:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: homelab-mcp
+      namespace: homelab-mcp

@@ -1,0 +1,709 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: homelab-mcp-reader
+  namespace: homelab-mcp
+automountServiceAccountToken: false
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: homelab-mcp-reader
+rules:
+  - apiGroups: [""]
+    resources: [pods, nodes, services, namespaces, persistentvolumeclaims, events]
+    verbs: [get, list]
+  - apiGroups: ["apps"]
+    resources: [deployments, daemonsets, statefulsets, replicasets]
+    verbs: [get, list]
+  - apiGroups: ["batch"]
+    resources: [jobs, cronjobs]
+    verbs: [get, list]
+  - apiGroups: ["cert-manager.io"]
+    resources: [certificates]
+    verbs: [get, list]
+  - apiGroups: ["helm.toolkit.fluxcd.io"]
+    resources: [helmreleases]
+    verbs: [get, list]
+  - apiGroups: ["kustomize.toolkit.fluxcd.io"]
+    resources: [kustomizations]
+    verbs: [get, list]
+  - apiGroups: ["networking.k8s.io"]
+    resources: [ingresses]
+    verbs: [get, list]
+  - apiGroups: ["policy"]
+    resources: [poddisruptionbudgets]
+    verbs: [get, list]
+  - apiGroups: ["postgresql.cnpg.io"]
+    resources: [clusters]
+    verbs: [get, list]
+  - apiGroups: ["source.toolkit.fluxcd.io"]
+    resources: [gitrepositories, ocirepositories]
+    verbs: [get, list]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: homelab-mcp-reader
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-reader
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: homelab-mcp-evidence
+  namespace: backups
+rules:
+  - apiGroups: [""]
+    resources: [configmaps]
+    resourceNames: [restore-drill-evidence]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-evidence
+  namespace: backups
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: homelab-mcp-evidence
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: homelab-mcp-logs
+rules:
+  - apiGroups: [""]
+    resources: [pods/log]
+    verbs: [get]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: analytics
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: apolline
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: atuin
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: automation
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: backups
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: bus-display
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: canvas
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: cert-manager
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: cloudflare
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: cluster-readers
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: cnpg-system
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: cr-demo
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: darkbit
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: default
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: distrojeff
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: external-secrets
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: flux-system
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: gpu-hub
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: gpu-sam
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: home-assistant
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: homelab-mcp
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: inference
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: ism
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: karakeep
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: kube-node-lease
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: kube-public
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: kube-system
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: led-matrix
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: majorfinder
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: media
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: minecraft
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: music-assistant
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: music-studio
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: nix
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: nixagent
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: observability
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: obsidian
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: offline
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: photography
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: pod-agent
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: pulse
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: reels
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: residue
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: romm
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: rupan-dev
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: rupanism
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: soluble-rupan
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: sovereign
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: spatia
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: storage
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: uwagent
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: homelab-mcp-logs
+  namespace: voice
+subjects:
+  - {kind: ServiceAccount, name: homelab-mcp-reader, namespace: homelab-mcp}
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: homelab-mcp-logs

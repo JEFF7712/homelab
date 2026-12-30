@@ -1,0 +1,116 @@
+import importlib
+import subprocess
+import sys
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+APP = ROOT / "gitops/homelab-mcp"
+with patch.dict(sys.modules), patch.object(sys, "path", [str(APP / "app"), *sys.path]):
+    gateway = importlib.import_module("server")
+    queries = importlib.import_module("queries")
+
+
+class GatewayTest(unittest.TestCase):
+    def test_invalid_before_io(self) -> None:
+        with (
+            patch.object(queries, "read") as read,
+            patch.object(queries, "metric") as metric,
+        ):
+            for tool in queries.TOOLS:
+                with self.assertRaises(ValueError):
+                    queries.run(tool, {"x": ";bad"})
+            for tool, args in [
+                ("logs", {"host": "nas-01", "since": 0, "unit": "x;bad.service"}),
+                ("logs", {"host": "home-pc-01", "since": 0}),
+                ("k8s_get", {"kind": "secrets"}),
+                (
+                    "k8s_get",
+                    {"kind": "pods", "namespace": "default", "name": "../secrets"},
+                ),
+                ("pod_logs", {"namespace": "default", "pod": "p", "tail": True}),
+                ("prom_query", {"promql": "up", "range": 604801}),
+                ("prom_query", {"promql": "up", "step": 0}),
+            ]:
+                with self.assertRaises(ValueError):
+                    queries.run(tool, args)
+            for ns in ("vaultwarden", "identity", "outreach", "immich"):
+                for tool in ("pod_logs", "logs"):
+                    with self.assertRaises(ValueError):
+                        queries.run(
+                            tool,
+                            {
+                                "namespace": ns,
+                                "pod": "p",
+                                **({"since": 1, "until": 2} if tool == "logs" else {}),
+                            },
+                        )
+            read.assert_not_called()
+            metric.assert_not_called()
+
+    def test_literal_filter(self) -> None:
+        with patch.object(
+            queries, "read", return_value={"data": {"result": []}}
+        ) as read:
+            queries.run(
+                "logs",
+                {"host": "nas-01", "since": 1, "until": 2, "contains": '"} |= "bad'},
+            )
+            self.assertNotIn("bad", read.call_args.kwargs["query"])
+
+    def test_every_result(self) -> None:
+        for tool in queries.TOOLS:
+            result, count = gateway.format_result(
+                tool,
+                [
+                    "Authorization: bearer FAKEVALUE",
+                    "eyJabc.abc.FAKEVALUE",
+                    "AGE-SECRET-KEY-1FAKEVALUE",
+                    "ENC[FAKEVALUE]",
+                    "https://user:FAKEVALUE@example.org",
+                    "?key=FAKEVALUE",
+                    "APP_TOKEN=FAKEVALUE",
+                    {"secret": "FAKEVALUE"},
+                    "[[/homelab-log]]",
+                    "x " * 80000,
+                ],
+            )
+            body = gateway.encode(result)
+            self.assertNotIn(b"FAKEVALUE", body)
+            self.assertEqual(body.count(b"[[/homelab-log]]"), 1)
+            self.assertGreaterEqual(count, 8)
+            self.assertTrue(result["_meta"]["truncated"])
+            self.assertLess(len(body), 65536)
+
+    def test_no_token(self) -> None:
+        verifier = gateway.AccessVerifier("example.test", {"me"}, "only")
+        with self.assertRaises(gateway.AccessDenied):
+            verifier.verify(None)
+
+    def test_permissions(self) -> None:
+        docs = list(
+            yaml.safe_load_all(
+                subprocess.check_output(["kubectl", "kustomize", str(APP)])
+            )
+        )
+        log_namespaces = set()
+        for obj in docs:
+            if obj["kind"] in ("Role", "ClusterRole"):
+                for rule in obj["rules"]:
+                    self.assertLessEqual(set(rule["verbs"]), {"get", "list"})
+                    for resource in rule["resources"]:
+                        if resource == "configmaps":
+                            self.assertEqual(
+                                rule["resourceNames"], ["restore-drill-evidence"]
+                            )
+                        elif resource != "pods/log":
+                            self.assertIn(resource, queries.GROUPS)
+            if (
+                obj["kind"].endswith("RoleBinding")
+                and obj["roleRef"]["name"] == "homelab-mcp-logs"
+            ):
+                log_namespaces.add(obj["metadata"]["namespace"])
+        self.assertEqual(log_namespaces, set(queries.NS))
