@@ -211,6 +211,12 @@ class Hub:
         self.db.row_factory = sqlite3.Row
         self.db.execute("pragma journal_mode=wal")
         self.db.executescript(SCHEMA)
+        if "profile" not in {
+            r[1] for r in self.db.execute("pragma table_info(machines)")
+        }:
+            self.db.execute(
+                "alter table machines add column profile text not null default 'desktop'"
+            )
         self.db.executescript(projects.SCHEMA)
         self.db.executescript(capacity.SCHEMA)
         self.db.executescript(timed_jobs.SCHEMA)
@@ -448,6 +454,9 @@ class Hub:
         """The lab's own nodes come from configuration, not registration."""
         with self.change() as db:
             for item in machines:
+                profile = item.get("profile", "server")
+                if profile not in scheduler.PROFILES:
+                    raise ValueError("invalid cluster machine profile")
                 db.execute(
                     "insert or replace into telemetry values (?,?)",
                     (item["name"], json.dumps(device_versions(item))),
@@ -459,6 +468,10 @@ class Hub:
                     "kind='cluster', key_hash=null, gpu=excluded.gpu, "
                     "gpu_gib=excluded.gpu_gib",
                     {**item, "now": self.clock()},
+                )
+                db.execute(
+                    "update machines set profile=? where name=?",
+                    (profile, item["name"]),
                 )
             names = {item["name"] for item in machines}
             for row in self.all("select name from machines where kind='cluster'"):
@@ -636,6 +649,7 @@ class Hub:
                 name=row["name"],
                 owner=row["owner"],
                 gpu_gib=row["gpu_gib"],
+                profile=row["profile"],
                 memory_gib=row["memory_gib"],
                 online=row["last_seen"] > now - OFFLINE_AFTER,
                 paused=bool(row["paused"]),
@@ -730,6 +744,7 @@ class Hub:
                 {
                     "name": m.name,
                     "gpu_gib": m.gpu_gib,
+                    "profile": m.profile,
                     "gpu": m.gpu,
                     "driver": m.driver,
                     "compute_capability": m.compute_capability,
@@ -1187,6 +1202,9 @@ class Hub:
             if isinstance(item, dict)
         }
         accepts = body.get("accepts")
+        profile = body.get("profile", "desktop")
+        if profile not in scheduler.PROFILES:
+            raise bad("invalid machine profile")
         with self.change() as db:
             old = self.one(
                 "select last_seen from machines where name=? and key_hash=?",
@@ -1197,7 +1215,7 @@ class Hub:
                 raise Refused(HTTPStatus.GONE, "machine removed")
             db.execute(
                 "update machines set last_seen=?, paused=?, memory_gib=?, accepts=?, "
-                "version=? where name=?",
+                "version=?, profile=? where name=?",
                 (
                     self.clock(),
                     str(body.get("paused", ""))[:80],
@@ -1206,6 +1224,7 @@ class Hub:
                     if isinstance(accepts, list)
                     else None,
                     str(body.get("version", ""))[:20],
+                    profile,
                     machine,
                 ),
             )
@@ -1397,6 +1416,7 @@ class Hub:
                     "owner": row["owner"],
                     "gpu": row["gpu"],
                     "gpu_gib": row["gpu_gib"],
+                    "profile": row["profile"],
                     "memory_gib": row["memory_gib"],
                     "last_seen": row["last_seen"],
                     "compute_capability": device_versions(

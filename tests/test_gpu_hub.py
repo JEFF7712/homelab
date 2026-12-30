@@ -89,6 +89,23 @@ class HubCase(unittest.TestCase):
 
 
 class AccessTests(HubCase):
+    def test_machine_profiles(self) -> None:
+        machine = self.lend(self.sam, "portable")
+        self.poll(machine, profile="laptop")
+        self.assertEqual(self.hub.machines(self.now)[0].profile, "laptop")
+        self.assertEqual(
+            self.admin.call("GET", "status")["machines"][0]["profile"], "laptop"
+        )
+        self.refused(
+            400,
+            machine,
+            "POST",
+            "machine/poll",
+            {"profile": "invalid", "version": cli.VERSION},
+        )
+        self.poll(machine)
+        self.assertEqual(self.hub.machines(self.now)[0].profile, "desktop")
+
     def test_keys(self) -> None:
         self.refused(401, cli.Api(self.url, ""), "GET", "status")
         self.refused(401, cli.Api(self.url, "gp_wrong"), "GET", "status")

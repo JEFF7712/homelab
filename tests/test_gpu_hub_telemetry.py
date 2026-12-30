@@ -9,6 +9,39 @@ from tests.test_gpu_hub import cli
 
 
 class TelemetryTests(unittest.TestCase):
+    def test_cdi_device_checks_identity(self) -> None:
+        with mock.patch.object(cli, "find_gpu", return_value=("GPU-A", "RTX", 4)):
+            self.assertEqual(
+                cli.gpu_device({"gpu_uuid": "GPU-A", "cdi_index": 0}),
+                "--device=nvidia.com/gpu=0",
+            )
+            with self.assertRaises(cli.Failure):
+                cli.gpu_device({"gpu_uuid": "GPU-B", "cdi_index": 0})
+
+    def test_automatic_laptop_lending(self) -> None:
+        self.assertEqual(
+            [cli.laptop_delay(h) for h in (21, 22, 6, 7)], [180, 60, 60, 180]
+        )
+        with (
+            tempfile.TemporaryDirectory() as root,
+            mock.patch.object(subprocess, "check_output") as login,
+        ):
+            supplies = Path(root)
+            for name, kind, field, value in [
+                ("AC", "Mains", "online", "1"),
+                ("BAT", "Battery", "status", "Not charging"),
+            ]:
+                path = supplies / name
+                path.mkdir()
+                (path / "type").write_text(kind)
+                (path / field).write_text(value)
+            login.side_effect = ["3", "yes", "3", "no", OSError()]
+            self.assertEqual(cli.laptop_ready(supplies), "")
+            self.assertIn("idle", cli.laptop_ready(supplies))
+            self.assertIn("unavailable", cli.laptop_ready(supplies))
+            (supplies / "AC/online").write_text("0")
+            self.assertIn("AC", cli.laptop_ready(supplies))
+
     def test_device_selection_and_missing_readings(self) -> None:
         with mock.patch.object(
             subprocess,

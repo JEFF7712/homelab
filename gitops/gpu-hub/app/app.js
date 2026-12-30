@@ -99,7 +99,7 @@ function renderOverview(data) {
   $("machines").replaceChildren(data.machines.length
     ? table(["Machine", "Status", "GPU", "VRAM", "RAM for jobs", "Owner", "Running for", "Last seen", "Sensor readings"], data.machines.map((machine) => [
       machine.name, element("span", machine.state, "state " + machine.state.split(" ")[0]),
-      machine.gpu, machine.gpu_gib + " GB", machine.memory_gib + " GiB", machine.owner, owners.get(machine.job) || "—", machine.last_seen ? ago(machine.last_seen) : "Never",
+      machine.gpu + " (" + machine.profile + ")", machine.gpu_gib + " GB", machine.memory_gib + " GiB", machine.owner, owners.get(machine.job) || "—", machine.last_seen ? ago(machine.last_seen) : "Never",
       Object.entries(machine.telemetry || {}).map(([k,v])=>k.replaceAll("_"," ")+" "+v).join(" · ") || machine.note || "—",
     ]))
     : element("p", "No machines registered yet.", "empty soft"));

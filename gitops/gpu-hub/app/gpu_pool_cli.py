@@ -41,6 +41,7 @@ import json
 import os
 import re
 import secrets
+import select
 import shutil
 import signal
 import socket
@@ -437,11 +438,12 @@ def show_status(api: Api) -> None:
     jobs = {job["id"]: job for job in data["jobs"]}
     print("Machines")
     table(
-        [["name", "owner", "GPU", "GB", "state", "job"]]
+        [["name", "owner", "profile", "GPU", "GB", "state", "job"]]
         + [
             [
                 item["name"],
                 item["owner"],
+                item.get("profile", ""),
                 item["gpu"],
                 item["gpu_gib"],
                 item["state"],
@@ -899,6 +901,18 @@ def own(folder: Path) -> None:
             )
 
 
+CDI_SPEC = Path("/var/run/cdi/nvidia-container-toolkit.json")
+
+
+def gpu_device(config: dict[str, Any]) -> str:
+    if config.get("cdi_index") is not None:
+        index = int(config["cdi_index"])
+        if find_gpu(index)[0] != config["gpu_uuid"]:
+            raise Failure("GPU index changed, check the selected device before lending")
+        return f"--device=nvidia.com/gpu={index}"
+    return f"--gpus=device={config['gpu_uuid']}"
+
+
 def container_command(
     spec: dict[str, Any], config: dict[str, Any], work: Path
 ) -> list[str]:
@@ -924,7 +938,7 @@ def container_command(
         f"--name=gpu-pool-{spec['id']}",
         "--label=gpu-pool=job",
         "--pull=never",
-        f"--gpus=device={config['gpu_uuid']}",
+        gpu_device(config),
         f"--user={JOB_USER}:{JOB_USER}",
         "--cap-drop=ALL",
         "--security-opt=no-new-privileges",
@@ -1011,7 +1025,29 @@ class Attempt(threading.Thread):
         threading.Thread(target=self.watchdog, daemon=True).start()
         result: dict[str, Any] = {"interrupted": True}
         try:
-            result = self.work_through()
+            if self.helper.config.get("profile") == "laptop":
+                with subprocess.Popen(
+                    [
+                        "systemd-inhibit",
+                        "--what=idle",
+                        "--why=GPU pool job",
+                        "sh",
+                        "-c",
+                        "printf 1 && exec cat",
+                    ],
+                    stdin=subprocess.PIPE,
+                    stdout=subprocess.PIPE,
+                ) as inhibitor:
+                    if (
+                        not inhibitor.stdout
+                        or not select.select([inhibitor.stdout], [], [], 5)[0]
+                        or inhibitor.stdout.read(1) != b"1"
+                    ):
+                        inhibitor.kill()
+                        raise Failure("cannot inhibit idle suspend")
+                    result = self.work_through()
+            else:
+                result = self.work_through()
         except (Failure, OSError, subprocess.SubprocessError) as error:
             result = {"start_failed": True, "reason": str(error)}
         except Exception as error:  # noqa: BLE001 - the hub must hear about it
@@ -1248,6 +1284,37 @@ def battery_ready(supplies: Path = Path("/sys/class/power_supply")) -> bool:
     return found
 
 
+def laptop_ready(supplies: Path = Path("/sys/class/power_supply")) -> str:
+    try:
+        if not any(
+            (path / "type").read_text().strip() in ("Mains", "USB", "USB_C", "USB_PD")
+            and (path / "online").read_text().strip() == "1"
+            for path in supplies.iterdir()
+        ) or not battery_ready(supplies):
+            return "waiting for AC power"
+        session = subprocess.check_output(
+            ["loginctl", "show-seat", "seat0", "-p", "ActiveSession", "--value"],
+            text=True,
+            timeout=2,
+        ).strip()
+        if not session.isalnum():
+            return "no active local session"
+        hint = subprocess.check_output(
+            ["loginctl", "show-session", session, "-p", "IdleHint", "--value"],
+            text=True,
+            timeout=2,
+        ).strip()
+        if hint != "yes":
+            return "waiting for local session to idle"
+    except (OSError, subprocess.SubprocessError):
+        return "power or session state unavailable"
+    return ""
+
+
+def laptop_delay(hour: int) -> int:
+    return 60 if hour >= 22 or hour < 7 else 180
+
+
 def guard_reason(config: dict[str, Any], stats: dict[str, Any]) -> str:
     if config.get("pause_on_battery") and not battery_ready():
         return "on battery or battery status unavailable"
@@ -1301,6 +1368,8 @@ class Helper:
 
     def watch_owner(self) -> None:
         last_game = float("-inf")
+        ready_since: float | None = None
+        lending = False
         cooldown = 0.0
         monitor = any(
             self.config.get(name) for name in ("telemetry", "max_temp", "max_power")
@@ -1316,6 +1385,19 @@ class Helper:
             guard = guard_reason(self.config, stats)
             if guard:
                 cooldown = now + 60
+            if self.config.get("profile") == "laptop":
+                guard = guard or laptop_ready()
+                if guard or game:
+                    ready_since = None
+                    lending = False
+                elif not lending:
+                    if ready_since is None:
+                        ready_since = now
+                    lending = now - ready_since >= laptop_delay(
+                        time.localtime().tm_hour
+                    )
+                    if not lending:
+                        guard = "waiting for sustained idle on AC"
             paused = STATE / "paused"
             try:
                 until = float(paused.read_text() or "inf")
@@ -1377,6 +1459,7 @@ class Helper:
             body = {
                 "version": VERSION,
                 "paused": self.paused,
+                "profile": self.config.get("profile", "desktop"),
                 "accepts": self.config.get("accepts"),
                 "memory_gib": self.config["memory_gib"],
                 "jobs": [{"id": attempt.id, "attempt": attempt.number}]
@@ -1518,6 +1601,9 @@ def lend(api: Api, argv: list[str]) -> None:
         "--accept", metavar="NAMES", help="only these people, separated by commas"
     )
     parser.add_argument(
+        "--profile", choices=("server", "desktop", "laptop"), default="desktop"
+    )
+    parser.add_argument(
         "--hours",
         type=lending_hours,
         metavar="HH:MM-HH:MM",
@@ -1556,6 +1642,8 @@ def lend(api: Api, argv: list[str]) -> None:
         parser.error("--max-temp must be between 1 and 125 degrees Celsius")
     if args.max_power is not None and not 0 < args.max_power <= 10000:
         parser.error("--max-power must be positive and at most 10000 watts")
+    if args.profile == "laptop" and args.max_temp is None:
+        args.max_temp = 80
     uuid, gpu, gib = find_gpu(args.gpu)
     if args.cache_gib < 0:
         parser.error("--cache-gib cannot be negative")
@@ -1571,7 +1659,9 @@ def lend(api: Api, argv: list[str]) -> None:
         "name": args.name,
         "owner": owner,
         "gpu_uuid": uuid,
+        "cdi_index": args.gpu if CDI_SPEC.is_file() else None,
         "hours": args.hours,
+        "profile": args.profile,
         "telemetry": args.telemetry,
         "max_temp": args.max_temp,
         "max_power": args.max_power,
@@ -1606,8 +1696,10 @@ def check_host() -> None:
         if not shutil.which(tool):
             raise Failure(f"{tool} is not installed")
     docker("info")
-    if "nvidia" not in docker("info", "-f", "{{json .Runtimes}}") and not list(
-        Path("/etc/cdi").glob("*")
+    if (
+        not CDI_SPEC.is_file()
+        and "nvidia" not in docker("info", "-f", "{{json .Runtimes}}")
+        and not list(Path("/etc/cdi").glob("*"))
     ):
         raise Failure(
             "Docker cannot use the GPU: install nvidia-container-toolkit, run "
