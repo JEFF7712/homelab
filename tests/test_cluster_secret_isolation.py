@@ -188,7 +188,13 @@ class ClusterSecretIsolation(unittest.TestCase):
         self.assertEqual(exposure["DASHBOARD_TOKEN"], {"dashboard"})
         self.assertEqual(exposure["POD_AGENT_BACKUP_RECIPIENTS"], {"backup"})
         self.assertNotIn("TELEGRAM_BOT_TOKEN", exposure)
-        self.assertNotIn("DARKBIT_PRINTIFY_API_TOKEN", exposure)
+        for key in (
+            "DARKBIT_PRINTIFY_API_TOKEN",
+            "DARKBIT_PRINTIFY_SHOP_ID",
+            "DARKBIT_ETSY_KEYSTRING",
+            "DARKBIT_ETSY_SHARED_SECRET",
+        ):
+            self.assertEqual(exposure[key], {"cycle", "mcp"})
         self.assertEqual(exposure["DISCORD_OWNER_USER_IDS"], {"discord-bot"})
         self.assertEqual(exposure["password"], {"antigravity-keyring"})
         self.assertEqual(exposure["backup-age.key"], {"backup"})

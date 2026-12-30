@@ -229,6 +229,9 @@ spec:
                 - --shop
                 - distrojeff
               workingDir: /data
+              env:
+                - name: STORE_CONTROL
+                  value: "true"
               envFrom:
                 - secretRef:
                     name: pod-agent-cycle-env

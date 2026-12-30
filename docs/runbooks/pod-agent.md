@@ -51,8 +51,16 @@ Etsy listings and the main storefront are unaffected.
   homelab-01 using the shared state.db. Cloudflare Access handles owner OAuth.
   When replacing the Access app, update `POD_AGENT_MCP_ACCESS_AUD` in
   homelab-values and restart the deployment after ESO refreshes. Verify an
-  unauthenticated origin request returns 401 and Claude lists four proposal
-  tools after sign-in. The edge challenge alone cannot verify origin health.
+  unauthenticated origin request returns 401 and Claude lists store_operations,
+  read_store and execute_store after sign-in. The edge challenge alone cannot
+  verify origin health.
+- Only the MCP deployment and governor cycle enable STORE_CONTROL. Direct calls
+  can spend money, delete listings or publish immediately without proposal review.
+  The daily cycle runs a separate store operator with the growth planner off.
+  DistroJeff and DarkBitApparel share the Etsy application, with distinct seller
+  OAuth tokens in state.db and separate Printify credentials. Query write_log
+  for kinds starting with store.connector. or store.scheduled. to reconcile.
+  To disable, remove STORE_CONTROL from both workloads and roll out via Flux.
 - `gitops/pod-agent/dashboard.yaml` — owner desk, ClusterIP service.
 - `gitops/pod-agent/network-policy.yaml` — dashboard ingress from the
   `cloudflare` namespace only, so the public hostname is the sole path in.

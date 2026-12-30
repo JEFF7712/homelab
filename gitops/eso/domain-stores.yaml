@@ -1270,6 +1270,14 @@ spec:
       remoteRef:
         key: homelab-values
         property: DISTROJEFF_BUYER_EMAIL_FROM
+    - secretKey: DARKBIT_PRINTIFY_API_TOKEN
+      remoteRef:
+        key: homelab-values
+        property: DARKBIT_PRINTIFY_API_TOKEN
+    - secretKey: DARKBIT_PRINTIFY_SHOP_ID
+      remoteRef:
+        key: homelab-values
+        property: DARKBIT_PRINTIFY_SHOP_ID
     - secretKey: DISTROJEFF_ETSY_KEYSTRING
       remoteRef:
         key: homelab-values
