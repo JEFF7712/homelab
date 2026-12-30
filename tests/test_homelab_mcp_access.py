@@ -12,10 +12,11 @@ class AccessTest(unittest.TestCase):
         apps = json.loads(path.read_text())["resource"][
             "cloudflare_zero_trust_access_application"
         ]
-        app = apps["homelab_mcp"]
-        self.assertEqual(
-            app["destinations"], [{"type": "public", "uri": "homelab-mcp.rupan.dev"}]
-        )
+        for key in ("homelab_mcp", "forgejo_mcp"):
+            self.check_app(apps[key], key.replace("_", "-") + ".rupan.dev")
+
+    def check_app(self, app: dict, domain: str) -> None:
+        self.assertEqual(app["destinations"], [{"type": "public", "uri": domain}])
         self.assertEqual(
             app["policies"],
             [
