@@ -4,6 +4,8 @@ metadata:
   name: homelab-mcp
   namespace: flux-system
 spec:
+  dependsOn:
+    - name: secrets
   interval: 10m0s
   path: ./gitops/homelab-mcp
   prune: true

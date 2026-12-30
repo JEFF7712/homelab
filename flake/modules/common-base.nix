@@ -46,6 +46,7 @@ let
 in
 {
   imports = [
+    ./mcp-host-reader.nix
     ./host-secrets.nix
     ./scrutiny.nix
   ];

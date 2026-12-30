@@ -6,6 +6,7 @@ import time
 from datetime import datetime
 from typing import Any
 
+import hosts
 import summary
 from backend import metric, read
 
@@ -62,7 +63,7 @@ NS = [
     "uwagent",
     "voice",
 ]
-HOSTS = [f"homelab-0{i}" for i in range(1, 6)] + ["nas-01", "adguard-netbird-01"]
+HOSTS = list(hosts.ADDRESSES)
 FLUX = {
     "kustomizations": "kustomize.toolkit.fluxcd.io/v1",
     "helmreleases": "helm.toolkit.fluxcd.io/v2",
@@ -87,6 +88,8 @@ GROUPS = {
 }
 NAME = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*"
 FIELDS = {
+    "pool": r"[a-zA-Z][a-zA-Z0-9_.-]{0,63}",
+    "priority": (0, 7),
     "host": HOSTS,
     "namespace": NS,
     "name": NAME,
@@ -109,6 +112,7 @@ FIELDS = {
     "step": (1, 604800),
 }
 TOOLS = {
+    **hosts.HOST_TOOLS,
     "alerts_active": (
         "Firing alerts including fingerprints. Optional since filters startsAt.",
         "",
@@ -204,6 +208,8 @@ def validate(tool: str, args: dict) -> None:
             raise ValueError
         if type(value) is int and not prop["minimum"] <= value <= prop["maximum"]:
             raise ValueError
+    if tool == "journal" and not time.time() - 86400 <= args["since"] <= time.time():
+        raise ValueError
     if tool in ("logs", "pod_logs") and args.get("pod", "").startswith(
         ("immich-", "outreach-", "vaultwarden-", "authentik-")
     ):
@@ -409,6 +415,8 @@ def run(tool: str, a: dict) -> Any:
     validate(tool, a)
     ns = a.get("namespace", "")
     name = a.get("name", "")
+    if tool in hosts.HOST_TOOLS:
+        return hosts.query(tool, a)
     if tool in OBSERVATIONS:
         samples = read("relay", "/observe", tool=tool, args=json.dumps(a))
         if tool != "backup_status":
