@@ -230,6 +230,8 @@ spec:
                 - distrojeff
               workingDir: /data
               env:
+                - name: PLANNER_AGY_MODEL
+                  value: gemini-helium-high
                 - name: PLANNER_MODEL
                   value: gpt-5.6-luna
                 - name: STORE_CONTROL
