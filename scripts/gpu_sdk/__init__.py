@@ -335,6 +335,17 @@ class Client:
                 or items[0]["sha256"] != version
             ):
                 continue
+            if destination.is_symlink():
+                raise FileExistsError("refusing a model cache symlink")
+            if destination.exists():
+                if (
+                    destination.is_file()
+                    and destination.stat().st_size == items[0]["size"]
+                ):
+                    with destination.open("rb") as cached:
+                        if hashlib.file_digest(cached, "sha256").hexdigest() == version:
+                            return
+                raise FileExistsError("model cache conflicts with requested version")
             with (
                 self.api.open("GET", "files/content", query={"path": path}) as response,
                 destination.open("xb") as target,

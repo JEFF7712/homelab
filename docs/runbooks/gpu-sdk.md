@@ -109,7 +109,8 @@ client.fetch_model("classifier", version["version"], Path("new-weights.safetenso
 
 The version is the SHA-256 digest. The registry references the original
 output. Deletion or replacement can make the version unavailable. A download
-refuses to overwrite existing files and verifies the bytes. Keep independent
+reuses a regular local file only after verifying both the current remote
+reference and the local SHA-256. It refuses mismatches and symbolic links. Keep independent
 backups of valuable models.
 
 Bundles, run records and model references consume the account quota under

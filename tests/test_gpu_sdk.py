@@ -124,6 +124,26 @@ class SdkTests(support.HubCase):
         self.assertEqual(self.client.models("demo"), [model])
         self.client.fetch_model("demo", model["version"], self.root / "weights")
         self.assertEqual((self.root / "weights").read_bytes(), b"committed42")
+        cached = self.root / "weights"
+        with mock.patch.object(
+            self.client.api, "open", wraps=self.client.api.open
+        ) as requests:
+            self.client.fetch_model("demo", model["version"], cached)
+            self.assertFalse(
+                any(
+                    call.kwargs.get("query", {}).get("path") == model["path"]
+                    and "files/content" in call.args
+                    for call in requests.call_args_list
+                )
+            )
+        link = self.root / "linked"
+        link.symlink_to(cached)
+        with self.assertRaises(FileExistsError):
+            self.client.fetch_model("demo", model["version"], link)
+        cached.write_bytes(b"committed41")
+        with self.assertRaises(FileExistsError):
+            self.client.fetch_model("demo", model["version"], cached)
+        self.assertEqual(cached.read_bytes(), b"committed41")
         self.write(self.alex, job.path + "/model.bin", b"changed")
         with self.assertRaises(gpu.Error):
             self.client.fetch_model("demo", model["version"], self.root / "replacement")
