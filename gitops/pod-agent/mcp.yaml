@@ -1,0 +1,149 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: pod-agent-mcp-env
+  namespace: pod-agent
+  labels:
+    app.kubernetes.io/name: pod-agent
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: homelab-pod-agent
+  target:
+    name: pod-agent-mcp
+    creationPolicy: Owner
+  data:
+    - secretKey: DISTROJEFF_ETSY_KEYSTRING
+      remoteRef:
+        key: homelab-pod-agent-values
+        property: DISTROJEFF_ETSY_KEYSTRING
+    - secretKey: DISTROJEFF_ETSY_SHARED_SECRET
+      remoteRef:
+        key: homelab-pod-agent-values
+        property: DISTROJEFF_ETSY_SHARED_SECRET
+    - secretKey: DISTROJEFF_PRINTIFY_API_TOKEN
+      remoteRef:
+        key: homelab-pod-agent-values
+        property: DISTROJEFF_PRINTIFY_API_TOKEN
+    - secretKey: DISTROJEFF_PRINTIFY_SHOP_ID
+      remoteRef:
+        key: homelab-pod-agent-values
+        property: DISTROJEFF_PRINTIFY_SHOP_ID
+    - secretKey: DISCORD_WEBHOOK_SEO
+      remoteRef:
+        key: homelab-pod-agent-values
+        property: DISCORD_WEBHOOK_SEO
+    - secretKey: DISCORD_WEBHOOK_GROWTH
+      remoteRef:
+        key: homelab-pod-agent-values
+        property: DISCORD_WEBHOOK_GROWTH
+    - secretKey: DISCORD_WEBHOOK_APPROVALS
+      remoteRef:
+        key: homelab-pod-agent-values
+        property: DISCORD_WEBHOOK_APPROVALS
+    - secretKey: MCP_ACCESS_AUD
+      remoteRef:
+        key: homelab-pod-agent-values
+        property: POD_AGENT_MCP_ACCESS_AUD
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: pod-agent-mcp
+  namespace: pod-agent
+  labels:
+    app.kubernetes.io/name: pod-agent
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: pod-agent-mcp
+  template:
+    metadata:
+      labels:
+        app: pod-agent-mcp
+    spec:
+      automountServiceAccountToken: false
+      nodeSelector:
+        kubernetes.io/hostname: homelab-01
+      securityContext:
+        fsGroup: 101
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: mcp
+          image: registry.rupan.dev/apps/pod-agent@sha256:c166dc202323c686e73335594817ce80af1f3eacdc0d006ce004e6a5011bd51d  # yamllint disable-line rule:line-length
+          imagePullPolicy: IfNotPresent
+          args:
+            - mcp-serve
+            - --host
+            - 0.0.0.0
+            - --port
+            - "8765"
+          workingDir: /data
+          ports:
+            - name: http
+              containerPort: 8765
+          env:
+            - {name: MCP_AUTH_MODE, value: cloudflare}
+            - {name: MCP_PUBLIC_URL, value: "https://pod-mcp.rupan.dev"}
+            - {name: MCP_ACCESS_TEAM, value: rupan.cloudflareaccess.com}
+            - {name: MCP_ACCESS_EMAIL, value: rupanpandyan@gmail.com}
+          envFrom:
+            - secretRef:
+                name: pod-agent-mcp
+            - configMapRef:
+                name: pod-agent-config
+          resources:
+            requests:
+              cpu: 100m
+              memory: 128Mi
+            limits:
+              memory: 512Mi
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 30
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: home
+              mountPath: /home/podagent
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 101
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: pod-agent-data
+        - name: home
+          emptyDir: {}
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: pod-agent-mcp
+  namespace: pod-agent
+  labels:
+    app.kubernetes.io/name: pod-agent
+spec:
+  selector:
+    app: pod-agent-mcp
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: http
+  type: ClusterIP

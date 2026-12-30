@@ -47,6 +47,12 @@ Etsy listings and the main storefront are unaffected.
   CLI-auth homes, provider rotation.
 - `gitops/pod-agent/externalsecret.yaml` — separate workload environment Secrets (properties from the
   `homelab-pod-agent` store) + `pod-agent-age` (age identity key file for backup verify).
+- `gitops/pod-agent/mcp.yaml` serves `https://pod-mcp.rupan.dev/mcp` on
+  homelab-01 using the shared state.db. Cloudflare Access handles owner OAuth.
+  When replacing the Access app, update `POD_AGENT_MCP_ACCESS_AUD` in
+  homelab-values and restart the deployment after ESO refreshes. Verify an
+  unauthenticated origin request returns 401 and Claude lists four proposal
+  tools after sign-in. The edge challenge alone cannot verify origin health.
 - `gitops/pod-agent/dashboard.yaml` — owner desk, ClusterIP service.
 - `gitops/pod-agent/network-policy.yaml` — dashboard ingress from the
   `cloudflare` namespace only, so the public hostname is the sole path in.

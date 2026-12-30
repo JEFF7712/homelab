@@ -1314,6 +1314,10 @@ spec:
       remoteRef:
         key: homelab-values
         property: POD_AGENT_BACKUP_RECIPIENTS
+    - secretKey: POD_AGENT_MCP_ACCESS_AUD
+      remoteRef:
+        key: homelab-values
+        property: POD_AGENT_MCP_ACCESS_AUD
     - secretKey: POD_AGENT_DASHBOARD_TOKEN
       remoteRef:
         key: homelab-values
