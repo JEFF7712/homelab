@@ -344,7 +344,15 @@ class Cluster:
         if row["stopping"] and "running" not in main and "terminated" not in main:
             self.delete(pod)
         if "running" in main or "terminated" in main:
-            self.hub.running(job, attempt)
+            image_id = next(
+                (
+                    item.get("imageID")
+                    for item in status.get("containerStatuses") or []
+                    if item["name"] == "job"
+                ),
+                None,
+            )
+            self.hub.running(job, attempt, image_id)
             if row["running_at"] is None:
                 started = main.get("running", main.get("terminated", {})).get(
                     "startedAt"

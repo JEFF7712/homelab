@@ -491,6 +491,15 @@ def placement_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--memory", type=float, default=2, metavar="GB", help="RAM")
     parser.add_argument("--machine", help="restrict placement to this machine")
+    parser.add_argument("--gpu-name", help="case-insensitive substring of the GPU name")
+    parser.add_argument(
+        "--min-compute", metavar="VERSION", help="minimum compute capability, e.g. 7.5"
+    )
+    parser.add_argument(
+        "--min-driver",
+        metavar="VERSION",
+        help="minimum NVIDIA driver version, e.g. 550.54.14",
+    )
     parser.add_argument(
         "--priority",
         choices=("low", "normal", "high"),
@@ -501,6 +510,11 @@ def placement_arguments(parser: argparse.ArgumentParser) -> None:
 
 def placement(args: argparse.Namespace) -> dict[str, Any]:
     return {
+        **{
+            key: value
+            for key in ("gpu_name", "min_compute", "min_driver")
+            if (value := getattr(args, key)) is not None
+        },
         "gpu_gib": args.gpu_memory,
         "memory_gib": args.memory,
         "machine": args.machine,
@@ -518,10 +532,13 @@ def show_plan(api: Api, args: argparse.Namespace) -> None:
         f"{sum(m['eligible'] for m in machines)} of {len(machines)} machines eligible, {report['queued']} Jobs queued"
     )
     table(
-        [["machine", "GPU GiB", "RAM GiB", "placement"]]
+        [["machine", "GPU", "compute", "driver", "GPU GiB", "RAM GiB", "placement"]]
         + [
             [
                 m["name"],
+                m.get("gpu") or "-",
+                m.get("compute_capability") or "-",
+                m.get("driver") or "-",
                 m["gpu_gib"],
                 m["memory_gib"],
                 m["reason"]
@@ -754,6 +771,44 @@ def docker(*args: str, timeout: float = 120, check: bool = True) -> str:
     if check and result.returncode:
         raise Failure(f"docker {args[0]}: {result.stderr.strip()[-300:]}")
     return result.stdout.strip()
+
+
+def image_report(container: str, image: str) -> dict[str, str]:
+    """Resolve the running container's immutable ID before reading RepoDigests.
+
+    Local images may have no registry digest. Metadata failure must not
+    interrupt the actual job.
+    """
+    report: dict[str, str] = {}
+    with contextlib.suppress(Failure, OSError, subprocess.SubprocessError, ValueError):
+        identifier = docker("inspect", "-f", "{{.Image}}", container, timeout=3)
+        if not re.fullmatch("sha256:[0-9a-f]{64}", identifier):
+            return report
+        report["image_id"] = identifier
+        values = json.loads(
+            docker(
+                "image", "inspect", "-f", "{{json .RepoDigests}}", identifier, timeout=3
+            )
+        )
+        if isinstance(values, list):
+            repository = (
+                image.partition("@")[0].partition(":")[0].removeprefix("docker.io/")
+            )
+            matches = set()
+            for value in values:
+                if not isinstance(value, str):
+                    continue
+                repo, _, digest = value.partition("@")
+                if repo.removeprefix("docker.io/") == repository and re.fullmatch(
+                    "sha256:[0-9a-f]{64}", digest
+                ):
+                    matches.add(digest)
+            pinned = image.partition("@")[2]
+            if pinned in matches:
+                report["image_digest"] = pinned
+            elif len(matches) == 1:
+                report["image_digest"] = matches.pop()
+    return report
 
 
 def iptables(*args: str, check: bool = True) -> bool:
@@ -990,7 +1045,7 @@ class Attempt(threading.Thread):
             return {"interrupted": True, "reason": "lease expired before launch"}
         docker(*command)
         self.running_until = boot_seconds() + float(spec["max_hours"]) * 3600
-        self.tell("running", {})
+        self.tell("running", image_report(self.container, spec["image"]))
         logs = threading.Thread(target=self.send_log, daemon=True)
         logs.start()
         problem = self.watch(self.running_until)

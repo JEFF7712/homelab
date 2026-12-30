@@ -37,13 +37,17 @@ spec:
             # The same image as this container.
             - name: HELPER_IMAGE
               value: registry.rupan.dev/upstream/docker.io/library/python@sha256:be8ccd085666c34273c9dc5607c9842f8b2e3116128aae45148ce164c07ce09d  # yamllint disable-line rule:line-length
-            # The cluster's GPU nodes and whose they are.
+            # Measured inventory. Refresh on driver or device changes with
+            # nvidia-smi --query-gpu=name,driver_version,compute_cap --format=csv
             - name: CLUSTER_MACHINES
               value: |
                 [
-                  {"name": "homelab-04", "owner": "rupan", "gpu": "T1000", "gpu_gib": 4},
-                  {"name": "homelab-05", "owner": "rupan", "gpu": "T600", "gpu_gib": 4},
-                  {"name": "sam-pc", "owner": "sam", "gpu": "RTX 4070", "gpu_gib": 12}
+                  {"name": "homelab-04", "owner": "rupan", "gpu": "T1000", "gpu_gib": 4,
+                   "compute_capability": "7.5", "driver": "595.104.02"},
+                  {"name": "homelab-05", "owner": "rupan", "gpu": "T600", "gpu_gib": 4,
+                   "compute_capability": "7.5", "driver": "595.104.02"},
+                  {"name": "sam-pc", "owner": "sam", "gpu": "RTX 4070", "gpu_gib": 12,
+                   "compute_capability": "8.9", "driver": "620.85.02"}
                 ]
           ports:
             - containerPort: 8080
