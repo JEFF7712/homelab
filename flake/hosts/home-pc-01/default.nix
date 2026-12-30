@@ -10,6 +10,7 @@
     ./uptime-monitor.nix
     ./desktop.nix
     ./gaming.nix
+    ./x-plane.nix
   ];
 
   boot.loader.systemd-boot = {
