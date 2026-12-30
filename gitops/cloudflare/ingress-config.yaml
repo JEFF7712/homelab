@@ -156,4 +156,6 @@ data:
         service: http://residue-svc.residue:80
       - hostname: gpu.rupan.dev
         service: http://gpu-hub.gpu-hub:8080
+      - hostname: homelab-mcp.rupan.dev
+        service: http://homelab-mcp.homelab-mcp:8080
       - service: http_status:404

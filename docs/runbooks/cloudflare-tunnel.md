@@ -113,7 +113,8 @@ Cloudflare Access public bypass configured.
 68. `scrutiny.rupan.dev -> http://scrutiny.cloudflare:8080` (Scrutiny drive health on homelab-01, added 2026-12-24; owner-only wildcard Access. See [scrutiny](scrutiny.md))
 69. `unfolded.rupan.dev -> http://residue-svc.residue:80`
 70. `gpu.rupan.dev -> http://gpu-hub.gpu-hub:8080` (GPU pool for friends, added 2026-12-29; Access app `Bypass - GPU hub` because its tools cannot complete an Access login; every API request needs a personal key. See [GPU hub](gpu-hub.md))
-71. `http_status:404`
+71. `homelab-mcp.rupan.dev -> http://homelab-mcp.homelab-mcp:8080` (owner OAuth, see [homelab MCP](homelab-mcp.md))
+72. `http_status:404`
 
 
 Removed 2026-09-15 (v72):

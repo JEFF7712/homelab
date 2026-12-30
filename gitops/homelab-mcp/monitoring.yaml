@@ -1,0 +1,46 @@
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: homelab-mcp
+  namespace: homelab-mcp
+  labels:
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app: homelab-mcp
+  endpoints:
+    - port: metrics
+      path: /metrics
+      interval: 60s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: homelab-mcp
+  namespace: homelab-mcp
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: homelab-mcp.rules
+      rules:
+        - alert: HomelabMcpDown
+          expr: absent(up{namespace="homelab-mcp"} == 1)
+          for: 10m
+          labels: {severity: warning}
+          annotations:
+            summary: Homelab MCP is unavailable
+            description: Check the gateway deployment and metrics scrape.
+        - alert: HomelabMcpVolume
+          expr: sum(increase(homelab_mcp_calls_total[1h])) > 500
+          labels: {severity: warning}
+          annotations:
+            summary: Homelab MCP received over 500 calls in an hour
+            description: Review gateway audit records and revoke unexpected sessions.
+        - alert: HomelabMcpIdentity
+          expr: increase(homelab_mcp_denials_total[10m]) > 0
+          labels: {severity: warning}
+          annotations:
+            summary: A non-owner Access identity reached homelab MCP
+            description: Inspect the Cloudflare Access policy and sign-in history.
