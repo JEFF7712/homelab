@@ -212,3 +212,51 @@ other work on the card to checkpoint and requeue, including the owner's own
 jobs. The reservation blocks other members until expiry or release. It
 does not override pauses, local allowlists, resource limits, or external work.
 Select the reserved machine explicitly in the job form to target it.
+
+## Scheduling, health and contribution
+
+The default still favors stable machines. With `--fastest`, measured FP32
+throughput takes precedence over device profile and size after priority,
+interruption, ownership and outside work. Unmeasured cards rank last in
+this comparison. Preflight wait estimates use recent completed jobs and the
+number queued. They cannot predict preemption, dependencies or external use.
+
+The daily health check runs only on idle cluster servers. It runs one
+digest-pinned CuPy job at a time, checks a matrix product and measures the
+median of seven synchronized runs. Laptops and helper machines never receive
+these probes. The first pull can take several minutes. A failed test or a
+delay of more than two days after a first check raises a warning. Look at
+`gpu_pool_probe_failed`, `gpu_pool_probe_age_seconds` and `health_checks`.
+Probe accounts use the reserved `probe-` prefix. They contribute no balance,
+credit or ranking, but keep attempt and usage history for diagnostics.
+
+A measured card earns one credit per 500 GFLOP/s per hour, bounded between
+half and twice the card's GiB rating. Helper benchmarks are self-reported.
+Scores expire after 30 days. Without a score, the previous GB-hour rate
+applies. The rate is frozen at assignment. Existing ledger values retain
+their original numerical value. Credits have no cash value. Cloud capacity
+is disabled and the budget is zero. Live charts show only available
+opt-in sensor readings during the current dashboard session.
+
+## Helper distribution
+
+Verify the public key through an independent checkout before enabling
+automatic updates. The initial signing key fingerprint is
+`SHA256:aDUAX/486j44EBHsP2g4HgoP5WiZVFsDOv/8v3cpLpc`.
+The encrypted private key is held outside the repository in the primary
+workspace's `.agent-state/gpu-pool-release.sops.json`. Preserve that file
+separately when retiring the workspace. Only public verification material
+belongs on the hub. With the private key temporarily available on the
+signing machine, run the signer after each CLI change using the next
+strictly increasing serial.
+
+```sh
+scripts/dev python scripts/gpu_node/sign-release.py --key "$SIGNING_KEY" --serial "$NEXT_SERIAL"
+python3 gitops/gpu-hub/app/gpu_pool_cli.py verify --key gitops/gpu-hub/app/gpu-pool.release.pub
+```
+
+The second command compares the local client with the published release
+after rollout. Update the manifest and signature in the same commit as any
+client changes. See [Windows tray controls](gpu-hub-windows.md),
+[mobile alerts](gpu-pool-mobile.md), [SDK and MCP](gpu-sdk.md),
+[operator workspaces](gpu-workspace.md) and [distributed training](gpu-training.md).

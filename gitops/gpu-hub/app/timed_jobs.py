@@ -132,7 +132,9 @@ def route(
         spec.update({key: json.loads(row[key]) for key in ("command", "env", "inputs")})
         if options:
             spec.update(
-                machine=options["target"], prefer_idle=bool(options["prefer_idle"])
+                machine=options["target"],
+                prefer_idle=bool(options["prefer_idle"]),
+                fastest=bool(hub.one("select 1 from fastest where job=?", template)),
             )
         schedule = secrets.token_hex(10)
         db.execute(

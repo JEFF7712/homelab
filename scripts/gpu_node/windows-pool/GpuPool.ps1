@@ -14,7 +14,8 @@ param(
     [ValidatePattern('^([01][0-9]|2[0-3]):[0-5][0-9]-([01][0-9]|2[0-3]):[0-5][0-9]$')]
     [string]$Hours,
     [ValidatePattern('^[a-z][a-z0-9-]{1,23}(,[a-z][a-z0-9-]{1,23})*$')]
-    [string]$Accept
+    [string]$Accept,
+    [switch]$AutoUpdate
 )
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
@@ -30,7 +31,7 @@ function New-PoolProcessInfo([string]$Operation) {
     $info.UseShellExecute = $false
     # Each setting stays one positional argument, including empty fields.
     foreach ($item in @('--distribution', $Distro, '--exec', '/bin/bash', '-c', $runner, 'gpu-pool',
-            $Operation, $Machine, $Gpu, $Memory, $Cpus, $ProbeImage, $Hours, $Accept)) {
+            $Operation, $Machine, $Gpu, $Memory, $Cpus, $ProbeImage, $Hours, $Accept, [int]$AutoUpdate.IsPresent)) {
         $info.ArgumentList.Add([string]$item)
     }
     $info.RedirectStandardOutput = $Operation -eq 'Machine'
@@ -69,6 +70,7 @@ function Start-PoolDesktop {
     $panel.Controls.Add($buttons)
     $timer = [System.Windows.Forms.Timer]::new()
     $timer.Interval = 300
+    $controls = @{}
     foreach ($item in ([ordered]@{
         Check = 'Check'; Login = 'Login'; Lend = 'Start lending'
         Machine = 'Status'; Pause = 'Pause'; Pause30 = 'Pause 30 min'
@@ -95,6 +97,7 @@ function Start-PoolDesktop {
             } catch { $status.Text = $_.Exception.Message }
         })
         $buttons.Controls.Add($button)
+        $controls[$item.Key] = $button
     }
     $timer.Add_Tick({
         $child = $window.Tag
@@ -112,8 +115,39 @@ function Start-PoolDesktop {
         $buttons.Enabled = $true
     })
     $window.Add_FormClosing({ if ($window.Tag) { $_.Cancel = $true } })
-    try { [void]$window.ShowDialog() }
-    finally { $timer.Dispose(); $window.Dispose() }
+    $tray = [System.Windows.Forms.NotifyIcon]::new()
+    $menu = [System.Windows.Forms.ContextMenuStrip]::new()
+    $restore = {
+        $window.Show()
+        $window.WindowState = 'Normal'
+        $window.Activate()
+    }
+    try {
+        $tray.Icon = [System.Drawing.SystemIcons]::Application
+        $tray.Text = "GPU pool / $Machine"
+        $tray.ContextMenuStrip = $menu
+        $tray.Add_DoubleClick($restore)
+        $menu.Items.Add('Show controls').Add_Click($restore)
+        foreach ($name in 'Machine','Pause','Pause30','Drain','Resume') {
+            $entry = $menu.Items.Add($controls[$name].Text)
+            $entry.Tag = $name
+            $entry.Add_Click({
+                $operation = $this.Tag
+                & $restore
+                if ($buttons.Enabled) { $controls[$operation].PerformClick() }
+            })
+        }
+        $menu.Items.Add('Exit controls (leave helper running)').Add_Click({ $window.Close() })
+        $tray.Visible = $true
+        $window.Add_Resize({ if ($window.WindowState -eq 'Minimized') { $window.Hide() } })
+        [System.Windows.Forms.Application]::Run($window)
+    } finally {
+        $tray.Visible = $false
+        $tray.Dispose()
+        $menu.Dispose()
+        $timer.Dispose()
+        $window.Dispose()
+    }
 }
 
 if ($MyInvocation.InvocationName -eq '.') { return }

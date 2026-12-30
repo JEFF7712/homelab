@@ -182,4 +182,20 @@ def report(hub: Hub, now: float) -> dict[str, Any]:
         dict(r)
         for r in hub.all("select * from reservations where ends>? order by starts", now)
     ]
-    return {"history": history, "series": series, "reservations": bookings}
+    contributions = [
+        dict(r)
+        for r in hub.all(
+            "select a.machine,date(a.ended,'unixepoch') day,round(sum(u.gb_hours/p.rate),3) hours,round(sum(u.gb_hours),3) credits "
+            "from attempts a join pricing p on p.job=a.job and p.attempt=a.attempt join usage u on u.job=a.job and u.ended=a.ended "
+            "join people b on b.name=u.person and b.disabled=0 join people l on l.name=u.lender and l.disabled=0 "
+            "where a.ended>? and u.person!=u.lender and u.person not like 'probe-%' and u.lender not like 'probe-%' "
+            "group by a.machine,day order by day desc,a.machine",
+            now - 7 * 86400,
+        )
+    ]
+    return {
+        "contributions": contributions,
+        "history": history,
+        "series": series,
+        "reservations": bookings,
+    }

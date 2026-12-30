@@ -3,7 +3,8 @@
 
 Your Jobs:
   gpu-pool login                        save the key from your invite
-  gpu-pool status [--json]              machines, queue and everyone's balance
+  gpu-pool verify --key PUBKEY          verify the signed client release
+  gpu-pool status [--json]              machines, queue and everyone's credits
   gpu-pool plan [options]               check which machines fit, without submitting
   gpu-pool jobs [--mine] [--json]       list visible Jobs
   gpu-pool inspect JOB                  Job status and resource settings
@@ -24,8 +25,10 @@ Your GPU (Linux with Docker, the NVIDIA driver and its container toolkit):
   gpu-pool pause [--minutes N]          stop now, optionally resume later
   gpu-pool drain                        finish current work, take no new Jobs
   gpu-pool resume
-  gpu-pool machine                      what your machine is doing
+  gpu-pool machine [--watch] [--json]   status and opt-in live GPU readings
   gpu-pool upgrade                      upgrade a drained helper, keep its settings
+  gpu-pool wake NAME                    wake an authorized machine on this LAN
+  gpu-pool benchmark --local            measure throughput in a CuPy environment
   gpu-pool unlend [--name NAME]         uninstall or retry remote removal
 
 One file, Python 3.9 or later, no dependencies.
@@ -455,7 +458,7 @@ def show_status(api: Api) -> None:
     queue = [job for job in data["jobs"] if job["mine"] or not job["finished"]]
     print("Jobs")
     show_jobs(queue)
-    print("Balance (GB-hours used on others' GPUs, less lent; lowest goes first)")
+    print("Credits used minus credits earned (lowest goes first)")
     table([[item["name"], item["balance"]] for item in data["people"]])
 
 
@@ -493,6 +496,11 @@ def placement_arguments(parser: argparse.ArgumentParser) -> None:
     )
     parser.add_argument("--memory", type=float, default=2, metavar="GB", help="RAM")
     parser.add_argument("--machine", help="restrict placement to this machine")
+    parser.add_argument(
+        "--fastest",
+        action="store_true",
+        help="prefer faster benchmarked GPUs when otherwise eligible",
+    )
     parser.add_argument("--gpu-name", help="case-insensitive substring of the GPU name")
     parser.add_argument(
         "--min-compute", metavar="VERSION", help="minimum compute capability, e.g. 7.5"
@@ -517,6 +525,7 @@ def placement(args: argparse.Namespace) -> dict[str, Any]:
             for key in ("gpu_name", "min_compute", "min_driver")
             if (value := getattr(args, key)) is not None
         },
+        **({"fastest": True} if args.fastest else {}),
         "gpu_gib": args.gpu_memory,
         "memory_gib": args.memory,
         "machine": args.machine,
@@ -530,6 +539,10 @@ def show_plan(api: Api, args: argparse.Namespace) -> None:
         print(json.dumps(report))
         return
     machines = report["machines"]
+    wait = report.get("estimated_wait_seconds")
+    print(
+        "Estimated wait:", "insufficient history" if wait is None else f"{wait} seconds"
+    )
     print(
         f"{sum(m['eligible'] for m in machines)} of {len(machines)} machines eligible, {report['queued']} Jobs queued"
     )
@@ -873,11 +886,149 @@ def doubled(chain: str, rule: list[str]) -> bool:
     return listing[2:3] == [f"-A {chain} {' '.join(rule)}"]
 
 
-def game_running(proc: Path = Path("/proc")) -> bool:
+BENCHMARK_IMAGE = "docker.io/cupy/cupy@sha256:3366bf57364bf8a735c1b028154d5ef3807f4fbbd1bec574e4fe0b76a8b3678c"
+BENCHMARK_CODE = """import json
+import time
+import cupy as cp
+
+n = 2048
+a = cp.ones((n, n), dtype=cp.float32)
+b = cp.ones_like(a)
+c = cp.empty_like(a)
+def multiply():
+    cp.matmul(a, b, out=c)
+    cp.cuda.Stream.null.synchronize()
+
+multiply()
+if float(c[0,0]) != n:
+    raise ValueError("GPU calculation failed")
+scores = []
+for _ in range(7):
+    start = time.perf_counter()
+    multiply()
+    scores.append(2 * n**3 / (time.perf_counter() - start) / 1e9)
+print(json.dumps({"kind":"sgemm-2048-v1","gflops":round(sorted(scores)[3],2),"measured_at":int(time.time())}))
+"""
+
+
+def benchmark(config: dict[str, Any]) -> dict[str, Any]:
+    """Short synchronized FP32 workload without network or host mounts."""
+    name = "gpu-pool-bench-" + secrets.token_hex(6)
+    try:
+        raw = docker(
+            "run",
+            "--rm",
+            f"--name={name}",
+            "--network=none",
+            "--read-only",
+            "--cap-drop=ALL",
+            "--security-opt=no-new-privileges",
+            "--memory=1g",
+            "--cpus=1",
+            "--pids-limit=256",
+            "--tmpfs=/tmp:rw,nosuid,nodev,size=256m",
+            "--env=HOME=/tmp",
+            f"--user={JOB_USER}:{JOB_USER}",
+            gpu_device(config),
+            "--entrypoint=python3",
+            BENCHMARK_IMAGE,
+            "-c",
+            BENCHMARK_CODE,
+            timeout=600,
+        )
+    finally:
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            docker("rm", "-f", name, timeout=15, check=False)
+    report = json.loads(raw.splitlines()[-1])
+    if (
+        not isinstance(report, dict)
+        or report.get("kind") != "sgemm-2048-v1"
+        or not 0 < report.get("gflops", 0) < 10000000
+    ):
+        raise Failure("invalid benchmark report")
+    return report
+
+
+def wake(name: str) -> None:
+    """Send one local broadcast to a MAC configured by this user only."""
+    path = config_folder() / "wake.json"
+    if not path.is_file():
+        raise Failure(
+            f"create {path} mapping authorized machine names to MAC addresses"
+        )
+    addresses = json.loads(path.read_text())
+    address = addresses.get(name) if isinstance(addresses, dict) else None
+    if not isinstance(address, str) or not re.fullmatch(
+        r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", address
+    ):
+        raise Failure(f"no valid MAC address for {name} in {path}")
+    mac = bytes.fromhex(address.replace(":", ""))
+    if mac == bytes(6) or mac[0] & 1:
+        raise Failure("choose a unicast MAC address")
+    packet = b"\xff" * 6 + mac * 16
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_DONTROUTE, 1)
+        sock.sendto(packet, ("255.255.255.255", 9))
+    print(f"Sent local wake packet for {name}. Check status for availability.")
+
+
+def gpu_busy(uuid: str, threshold: int) -> bool | None:
+    """Detect local GPU use, excluding tasks under the reserved job UID."""
+    try:
+        index = subprocess.run(
+            [
+                "nvidia-smi",
+                f"--id={uuid}",
+                "--query-gpu=index",
+                "--format=csv,noheader,nounits",
+            ],
+            timeout=2,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
+        if not index.isdecimal():
+            return None
+        sample = subprocess.run(
+            ["nvidia-smi", "pmon", "-i", index, "-s", "u", "-c", "1"],
+            timeout=4,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout
+        valid = False
+        for line in sample.splitlines():
+            fields = line.split()
+            if len(fields) < 4 or fields[0] != index:
+                continue
+            if fields[1] == "-":
+                valid = True
+                continue
+            if not fields[1].isdecimal() or not fields[3].isdecimal():
+                return None
+            valid = True
+            if int(fields[3]) >= threshold:
+                try:
+                    if (Path("/proc") / fields[1]).stat().st_uid != JOB_USER:
+                        return True
+                except FileNotFoundError:
+                    continue
+        return False if valid else None
+    except (OSError, subprocess.SubprocessError, UnicodeError):
+        return None
+
+
+def game_running(proc: Path = Path("/proc"), games: tuple[str, ...] = ()) -> bool:
     """Steam starts every game, native or Proton, under this wrapper."""
     for cmdline in proc.glob("[0-9]*/cmdline"):
         try:
-            if b"SteamLaunch" in cmdline.read_bytes().split(b"\0"):
+            if cmdline.stat().st_uid == JOB_USER:
+                continue
+            args = cmdline.read_bytes().split(b"\0")
+            if b"SteamLaunch" in args or (
+                games and os.path.basename(os.fsdecode(args[0])) in games
+            ):
                 return True
         except OSError:
             continue
@@ -1376,7 +1527,7 @@ class Helper:
         )
         while not self.ending.is_set():
             now = time.monotonic()
-            game = game_running()
+            game = game_running(games=self.config.get("games", ()))
             if game:
                 last_game = now
             laptop = self.config.get("profile") == "laptop"
@@ -1386,9 +1537,13 @@ class Helper:
                 if monitor and not unavailable
                 else {}
             )
-            if self.config.get("telemetry"):
-                self.telemetry = stats
             guard = unavailable or guard_reason(self.config, stats)
+            if self.config.get("gpu_busy") and not guard and not game:
+                busy = gpu_busy(self.config["gpu_uuid"], self.config["gpu_busy"])
+                if busy is None:
+                    guard = "local GPU activity unavailable"
+                elif busy:
+                    guard = "local GPU in use"
             if guard and not unavailable:
                 cooldown = now + 60
             if laptop:
@@ -1435,6 +1590,21 @@ class Helper:
                 else self.paused or "ready for Jobs"
             )
             (STATE / "current").write_text(line + "\n")
+            if self.config.get("telemetry"):
+                report = {
+                    "measured_at": int(time.time()),
+                    **stats,
+                    "gpu_total_mib": self.config.get("gpu_total_mib"),
+                }
+                self.telemetry = {
+                    k: v
+                    for k, v in report.items()
+                    if v is not None and k != "measured_at"
+                }
+                (STATE / "sensors.tmp").write_text(json.dumps(report))
+                (STATE / "sensors.tmp").replace(STATE / "sensors.json")
+            else:
+                (STATE / "sensors.json").unlink(missing_ok=True)
             self.ending.wait(3)
 
     def serve(self) -> None:
@@ -1447,6 +1617,10 @@ class Helper:
             shutil.rmtree(folder, ignore_errors=True)
         signal.signal(signal.SIGTERM, lambda *_: self.ending.set())
         threading.Thread(target=self.watch_owner, daemon=True).start()
+        if self.config.get("release_key"):
+            threading.Thread(
+                target=update_service, args=(self.ending,), daemon=True
+            ).start()
         poller = threading.Thread(target=self.poll_forever, daemon=True)
         poller.start()
         self.ending.wait()
@@ -1461,10 +1635,22 @@ class Helper:
         while not self.ending.is_set():
             with self.lock:
                 attempt = self.attempt
+            updating = update_requested()
+            if updating and not attempt:
+                with contextlib.suppress(FileNotFoundError):
+                    replace_file(
+                        STATE / "update-ready",
+                        (
+                            (STATE / "updating").read_text()
+                            + ":"
+                            + str(self.config.get("release_serial"))
+                        ).encode(),
+                        0o600,
+                    )
             body = {
                 "version": VERSION,
-                "paused": self.paused,
                 "profile": self.config.get("profile", "desktop"),
+                "paused": "updating" if updating else self.paused,
                 "accepts": self.config.get("accepts"),
                 "memory_gib": self.config["memory_gib"],
                 "jobs": [{"id": attempt.id, "attempt": attempt.number}]
@@ -1473,10 +1659,16 @@ class Helper:
             }
             if self.config.get("telemetry"):
                 body["telemetry"] = self.telemetry
+            if self.config.get("benchmark"):
+                body["benchmark"] = self.config["benchmark"]
             sent = boot_seconds()
             try:
                 orders = self.api.call(
-                    "POST", "machine/poll", body, query={"wait": 10}, timeout=40
+                    "POST",
+                    "machine/poll",
+                    body,
+                    query={"wait": 3 if self.config.get("telemetry") else 10},
+                    timeout=40,
                 )
                 delay = 1.0
             except HubError as error:
@@ -1501,6 +1693,7 @@ class Helper:
             if (
                 attempt
                 or self.paused
+                or update_requested()
                 or self.ending.is_set()
                 or boot_seconds() >= deadline
             ):
@@ -1570,7 +1763,7 @@ def find_gpu(index: int = 0) -> tuple[str, str, int]:
     except (OSError, subprocess.CalledProcessError, IndexError):
         raise Failure("nvidia-smi does not work; install or fix the driver") from None
     uuid, name, memory = (part.strip() for part in line.split(","))
-    return uuid, name.replace("NVIDIA ", ""), round(int(memory) / 1024)
+    return uuid, name.replace("NVIDIA ", ""), int(memory)
 
 
 def lend(api: Api, argv: list[str]) -> None:
@@ -1616,6 +1809,24 @@ def lend(api: Api, argv: list[str]) -> None:
     )
     parser.add_argument("--gpu", type=int, default=0, help="GPU index from nvidia-smi")
     parser.add_argument(
+        "--benchmark",
+        action="store_true",
+        help="pull pinned CuPy image and share a short FP32 throughput measurement",
+    )
+    parser.add_argument(
+        "--pause-on-gpu-use",
+        type=int,
+        metavar="PERCENT",
+        help="pause when a local non-job process reaches this GPU SM load (requires nvidia-smi pmon)",
+    )
+    parser.add_argument(
+        "--pause-on-process",
+        action="append",
+        default=[],
+        metavar="NAME",
+        help="pause for this Linux executable name, repeatable",
+    )
+    parser.add_argument(
         "--telemetry",
         action="store_true",
         help="share GPU temperature, power, load, free VRAM, driver and compute capability with the pool",
@@ -1634,6 +1845,12 @@ def lend(api: Api, argv: list[str]) -> None:
         action="store_true",
         help="pause on battery or if Linux cannot read the system battery",
     )
+    parser.add_argument(
+        "--auto-update",
+        type=Path,
+        metavar="PUBKEY",
+        help="enable idle-only signed updates pinned to this trusted Ed25519 public key",
+    )
     args = parser.parse_args(argv)
     if (
         args.gpu < 0
@@ -1649,7 +1866,12 @@ def lend(api: Api, argv: list[str]) -> None:
         parser.error("--max-power must be positive and at most 10000 watts")
     if args.profile == "laptop" and args.max_temp is None:
         args.max_temp = 80
-    uuid, gpu, gib = find_gpu(args.gpu)
+    if args.pause_on_gpu_use is not None and not 1 <= args.pause_on_gpu_use <= 100:
+        parser.error("--pause-on-gpu-use must be 1–100")
+    if any(not n or "/" in n for n in args.pause_on_process):
+        parser.error("supply executable names without paths")
+    uuid, gpu, mib = find_gpu(args.gpu)
+    gib = round(mib / 1024)
     if args.cache_gib < 0:
         parser.error("--cache-gib cannot be negative")
     owner = api.call("GET", "status")["me"]["name"]
@@ -1658,13 +1880,23 @@ def lend(api: Api, argv: list[str]) -> None:
         accepts = [name.strip() for name in args.accept.split(",") if name.strip()]
     print(f"{gpu}, {gib} GB, as {args.name}: up to {args.memory:g} GB of RAM and")
     print(f"{args.cpus:g} CPUs, for {', '.join(accepts) if accepts else 'everyone'}")
+    public_key = release_key(args.auto_update) if args.auto_update else ""
+    if public_key:
+        if not shutil.which("systemd-run"):
+            raise Failure("signed updates need systemd-run")
+        signed_release(api.url, public_key, 0, Path(__file__))
     sudo_self("_check")
     config = {
+        "release_key": public_key,
         "url": api.url,
         "name": args.name,
         "owner": owner,
         "gpu_uuid": uuid,
         "cdi_index": args.gpu if CDI_SPEC.is_file() else None,
+        "gpu_busy": args.pause_on_gpu_use,
+        "gpu_total_mib": mib,
+        "games": args.pause_on_process,
+        "benchmark": None,
         "hours": args.hours,
         "profile": args.profile,
         "telemetry": args.telemetry,
@@ -1676,6 +1908,20 @@ def lend(api: Api, argv: list[str]) -> None:
         "accepts": accepts,
         "cache_gib": args.cache_gib,
     }
+    if args.benchmark:
+        if args.profile == "laptop" and (reason := laptop_ready()):
+            raise Failure("cannot benchmark an unavailable laptop: " + reason)
+        if STATE.exists() and (STATE / "current").read_text().strip() != "draining":
+            raise Failure("drain the helper before benchmarking")
+        result = subprocess.run(
+            ["sudo", sys.executable, os.path.abspath(__file__), "_benchmark"],
+            input=json.dumps({"gpu_uuid": uuid, "cdi_index": config["cdi_index"]}),
+            text=True,
+            stdout=subprocess.PIPE,
+            check=True,
+        )
+        config["benchmark"] = json.loads(result.stdout)
+        print(config["benchmark"]["gflops"], "GFLOP/s")
     if STATE.exists():
         sudo_self("_upgrade", json.dumps(config))
         return
@@ -1727,9 +1973,171 @@ def replace_file(path: Path, data: bytes, mode: int) -> None:
             Path(temp.name).unlink(missing_ok=True)
 
 
+def release_bytes(url: str, suffix: str, limit: int) -> bytes:
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+            raise Failure("unexpected release redirect")
+
+    if not url.startswith("https://"):
+        raise Failure("release downloads require HTTPS")
+    request = urllib.request.Request(
+        url.rstrip("/") + "/gpu-pool" + suffix,
+        headers={"User-Agent": f"gpu-pool/{VERSION}"},
+    )
+    with urllib.request.build_opener(NoRedirect).open(request, timeout=20) as response:
+        data = response.read(limit + 1)
+    if not data or len(data) > limit:
+        raise Failure("invalid release download length")
+    return data
+
+
+def release_key(path: Path) -> str:
+    # Only a single key from the owner is trusted, never an allowed-signers
+    # file or key provided by the server with the update.
+    fields = path.read_text().split()
+    if (
+        len(fields) < 2
+        or fields[0] != "ssh-ed25519"
+        or not re.fullmatch("[A-Za-z0-9+/=]+", fields[1])
+    ):
+        raise Failure("provide the trusted OpenSSH Ed25519 public key")
+    return " ".join(fields[:2])
+
+
+def signed_release(
+    url: str, public_key: str, serial: int, local: Path | None = None
+) -> tuple[int, bytes]:
+    manifest = release_bytes(url, ".release.json", 2048)
+    signature = release_bytes(url, ".release.json.sig", 4096)
+    with tempfile.TemporaryDirectory() as directory:
+        signers = Path(directory) / "signers"
+        sig = Path(directory) / "release.sig"
+        signers.write_text("gpu-pool " + public_key + "\n")
+        sig.write_bytes(signature)
+        check = subprocess.run(
+            [
+                "ssh-keygen",
+                "-Y",
+                "verify",
+                "-f",
+                str(signers),
+                "-I",
+                "gpu-pool",
+                "-n",
+                "gpu-pool-release",
+                "-s",
+                str(sig),
+            ],
+            input=manifest,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        if check.returncode:
+            raise Failure("GPU pool release signature rejected")
+    metadata = json.loads(manifest)
+    version = metadata["serial"]
+    if type(version) is not int or version < max(1, serial):
+        raise Failure("invalid or older GPU pool release")
+    if version == serial and local is None:
+        return version, b""
+    data = local.read_bytes() if local else release_bytes(url, "", 1024 * 1024)
+    if (
+        len(data) != metadata["size"]
+        or hashlib.sha256(data).hexdigest() != metadata["sha256"]
+    ):
+        raise Failure("helper does not match signed release")
+    compile(data, "gpu-pool", "exec")
+    return version, data
+
+
+def update_requested() -> bool:
+    try:
+        return (STATE / "updating").stat().st_mtime > time.time() - 120
+    except FileNotFoundError:
+        return False
+
+
+def update_service(stop: threading.Event) -> None:
+    # The transient service outlives the restart of the helper, so it can
+    # restore the original files on startup failure.
+    delay = 300
+    while not stop.wait(delay):
+        delay = 6 * 3600
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                [
+                    "systemd-run",
+                    "--unit=gpu-pool-update",
+                    "--collect",
+                    "--property=RuntimeMaxSec=240",
+                    sys.executable,
+                    str(INSTALLED),
+                    "_update",
+                ],
+                check=True,
+                timeout=20,
+            )
+
+
+def apply_update() -> None:
+    config_data = HELPER_CONFIG.read_bytes()
+    config = json.loads(config_data)
+    if not config.get("release_key"):
+        return
+    serial, data = signed_release(
+        config["url"], config["release_key"], config["release_serial"]
+    )
+    if not data:
+        return
+    # Only the polling loop can acknowledge that no job is running. A
+    # fresh random marker ensures an earlier acknowledgement cannot count.
+    marker = STATE / "updating"
+    ready = STATE / "update-ready"
+    nonce = secrets.token_hex(16)
+    replace_file(marker, nonce.encode(), 0o600)
+    try:
+        for _ in range(35):
+            if ready.exists() and ready.read_text() == nonce + ":" + str(
+                config["release_serial"]
+            ):
+                break
+            time.sleep(1)
+        else:
+            print("helper busy or offline, deferring update")
+            return
+        if config_data != HELPER_CONFIG.read_bytes() or not update_requested():
+            return
+        previous = INSTALLED.read_bytes()
+        config["release_serial"] = serial
+        try:
+            replace_file(INSTALLED, data, 0o755)
+            replace_file(HELPER_CONFIG, json.dumps(config).encode(), 0o600)
+            ready.unlink(missing_ok=True)
+            subprocess.run(["systemctl", "restart", UNIT.name], timeout=35, check=True)
+            for _ in range(20):
+                if ready.exists() and ready.read_text() == nonce + ":" + str(
+                    config["release_serial"]
+                ):
+                    print(f"activated signed GPU pool helper release {serial}")
+                    return
+                time.sleep(1)
+            raise Failure("new helper did not start")
+        except (Failure, OSError, subprocess.SubprocessError):
+            replace_file(INSTALLED, previous, 0o755)
+            replace_file(HELPER_CONFIG, config_data, 0o600)
+            subprocess.run(["systemctl", "restart", UNIT.name], check=False)
+            raise
+    finally:
+        marker.unlink(missing_ok=True)
+        ready.unlink(missing_ok=True)
+
+
 def install(upgrade: bool = False) -> None:
     config = json.load(sys.stdin)
     if upgrade:
+        if update_requested():
+            raise Failure("an update is in progress")
         if not HELPER_CONFIG.exists():
             raise Failure("no helper is installed")
         if (
@@ -1747,10 +2155,19 @@ def install(upgrade: bool = False) -> None:
             raise Failure("unlend before changing the hub, machine, owner or GPU")
         config = {**old, **config}
     source = Path(__file__).resolve()
+    candidate = source.read_bytes()
+    if config.get("release_key"):
+        version, candidate = signed_release(
+            config["url"],
+            config["release_key"],
+            config.get("release_serial", 0),
+            source,
+        )
+        config["release_serial"] = version
     HELPER_CONFIG.parent.mkdir(mode=0o700, exist_ok=True)
     STATE.mkdir(mode=0o755, exist_ok=True)
     files = {
-        INSTALLED: (source.read_bytes(), 0o755),
+        INSTALLED: (candidate, 0o755),
         HELPER_CONFIG: (json.dumps(config).encode(), 0o600),
         UNIT: (UNIT_TEXT.encode(), 0o644),
     }
@@ -1774,6 +2191,8 @@ def install(upgrade: bool = False) -> None:
 
 
 def uninstall() -> None:
+    if update_requested():
+        raise Failure("an update is in progress")
     subprocess.run(["systemctl", "disable", "--now", UNIT.name], check=True)
     with contextlib.suppress(FileNotFoundError, ValueError):
         for image in json.loads((STATE / "images.json").read_text()):
@@ -1829,7 +2248,9 @@ HIDDEN = {
     "_lease": pod_lease,
     "_upload": pod_upload,
     "_helper": lambda: Helper().serve(),
+    "_update": apply_update,
     "_check": check_host,
+    "_benchmark": lambda: print(json.dumps(benchmark(json.load(sys.stdin)))),
     "_install": install,
     "_upgrade": lambda: install(upgrade=True),
     "_uninstall": uninstall,
@@ -1849,11 +2270,22 @@ def main(argv: list[str]) -> int:
     commands = parser.add_subparsers(dest="action", required=True, metavar="COMMAND")
     commands.add_parser("login").add_argument("--url", default=DEFAULT_URL)
     commands.add_parser("upgrade")
+    verify = commands.add_parser("verify")
+    verify.add_argument("--key", type=Path, required=True)
+    verify.add_argument("--url", default=DEFAULT_URL)
+    verify.add_argument("--file", type=Path, default=Path(__file__))
+    commands.add_parser("wake").add_argument("name")
+    bench = commands.add_parser("benchmark").add_mutually_exclusive_group(required=True)
+    bench.add_argument("--local", action="store_true")
+    bench.add_argument("--print-code", action="store_true")
     commands.add_parser("pause").add_argument("--minutes", type=int)
     commands.add_parser("unlend").add_argument(
         "--name", help="retry remote removal after uninstall"
     )
-    for action in ("drain", "resume", "machine", "run", "lend"):
+    local = commands.add_parser("machine")
+    local.add_argument("--watch", action="store_true")
+    local.add_argument("--json", action="store_true")
+    for action in ("drain", "resume", "run", "lend"):
         commands.add_parser(action)
     for action in (
         "status",
@@ -1912,6 +2344,20 @@ def main(argv: list[str]) -> int:
             parser.error("choose 1 to 525600 minutes")
         pause(args.action != "resume", minutes, args.action == "drain")
         return 0
+    if args.action == "verify":
+        version, _ = signed_release(args.url, release_key(args.key), 0, args.file)
+        print(f"Verified GPU pool release {version}")
+        return 0
+    if args.action == "benchmark":
+        if args.print_code:
+            print(BENCHMARK_CODE)
+            return 0
+        return subprocess.run(
+            [sys.executable, "-c", BENCHMARK_CODE], check=False
+        ).returncode
+    if args.action == "wake":
+        wake(args.name)
+        return 0
     if args.action == "upgrade":
         sudo_self("_check")
         sudo_self("_upgrade", "{}")
@@ -1919,8 +2365,23 @@ def main(argv: list[str]) -> int:
     if args.action == "machine":
         if not STATE.exists():
             raise Failure("this machine is not lending")
-        print((STATE / "current").read_text().strip())
-        return 0
+        while True:
+            status = (STATE / "current").read_text().strip()
+            report = {}
+            with contextlib.suppress(FileNotFoundError):
+                report = json.loads((STATE / "sensors.json").read_text())
+            if args.json:
+                print(json.dumps({"status": status, "telemetry": report}), flush=True)
+            else:
+                print(status, flush=True)
+                if report:
+                    print(
+                        "  " + "  ".join(f"{k}={v}" for k, v in report.items()),
+                        flush=True,
+                    )
+            if not args.watch:
+                return 0
+            time.sleep(3)
     api = saved_api()
     if args.action == "status":
         if args.json:

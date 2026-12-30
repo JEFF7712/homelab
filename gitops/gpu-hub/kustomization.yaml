@@ -17,6 +17,10 @@ configMapGenerator:
       - app/backup.py
       - app/vault.py
       - app/monitor.py
+      - app/performance.py
+      - app/gpu-pool.release.json
+      - app/gpu-pool.release.json.sig
+      - app/gpu-pool.release.pub
       - app/projects.py
       - app/timed_jobs.py
       - app/gpu_artifacts.py

@@ -48,3 +48,31 @@ if ($IsLinux) {
     } finally { $scratch.Delete($true) }
 }
 Write-Output 'Windows companion offline tests passed.'
+
+$installer = Join-Path $PSScriptRoot 'Install-GpuPool.ps1'
+$scratch = [System.IO.Directory]::CreateTempSubdirectory()
+try {
+    $destination = Join-Path $scratch.FullName 'GPU Pool'
+    . $installer -Machine 'sam -LoadProfile' -ProbeImage $imageId
+    $blocked = $false
+    try { [void](Get-PoolShortcutArguments $destination) } catch { $blocked = $true }
+    if (!$blocked) { throw 'Unexpected launcher argument accepted.' }
+    . $installer -Machine 'sam-pc' -ProbeImage $imageId -Accept 'alex,sam'
+    $arguments = Get-PoolShortcutArguments $destination
+    if (!$arguments.Contains('-Accept alex,sam') -or !$arguments.Contains('GPU Pool')) {
+        throw 'Lost shortcut settings.'
+    }
+    Install-PoolFiles $destination $false
+    $launcher = Join-Path $destination 'GpuPool.ps1'
+    . $launcher -AutoUpdate
+    $info = New-PoolProcessInfo 'Machine'
+    if ($info.ArgumentList[15] -ne '1') { throw 'Lost update opt-in.' }
+    $other = Join-Path $destination 'notes'
+    Set-Content -LiteralPath $other -Value 'keep'
+    Install-PoolFiles $destination $true
+    Install-PoolFiles $destination $true
+    if ((Test-Path -LiteralPath $launcher) -or !(Test-Path -LiteralPath $other)) {
+        throw 'Unexpected uninstall result.'
+    }
+} finally { $scratch.Delete($true) }
+Write-Output 'Windows installer offline tests passed.'

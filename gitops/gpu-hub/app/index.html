@@ -144,6 +144,10 @@ select,textarea { padding:10px; border:1px solid var(--control); background:var(
 #capacity input, #capacity select {min-width:0;max-width:100%}
 #capacity .chart {background:var(--surface);border:1px solid var(--line);padding:20px}
 #capacity .line {flex-wrap:wrap}
+#drop { display:block; padding:18px; border:2px dashed var(--control); border-radius:8px }
+#live-charts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px}
+#live-charts figure {margin:10px 0 0}
+#live-charts canvas {background:var(--track);width:100%;height:62px;border-radius:6px}
 </style>
 </head>
 <body>
@@ -218,12 +222,12 @@ select,textarea { padding:10px; border:1px solid var(--control); background:var(
       <section>
         <div class="line"><h2>Leaderboard</h2><span class="micro">Last 7 days</span></div>
         <div class="boards">
-          <div><div class="line"><h3>Compute used</h3><span class="micro">GB-hours</span></div><div id="used"></div></div>
-          <div><div class="line"><h3>Compute lent</h3><span class="micro">GB-hours</span></div><div id="lent"></div></div>
+          <div><div class="line"><h3>Compute used</h3><span class="micro">credits</span></div><div id="used"></div></div>
+          <div><div class="line"><h3>Compute lent</h3><span class="micro">credits</span></div><div id="lent"></div></div>
         </div>
-        <p class="caption soft">One hour on a 12 GB card counts as 12 GB-hours. Usage includes your own jobs. Lending counts only work for others.</p>
+        <p class="caption soft">Rates use measured compute speed when available. See Machines for credits per hour. Usage includes your own jobs. Lending counts only work for others.</p>
       </section>
-      <section><h2>Machines</h2><div id="machines"></div></section>
+      <section><h2>Machines</h2><div id="machines"></div><div id="live-charts"></div></section>
       <section>
         <div class="line"><h2>Jobs</h2><label><input id="mine" type="checkbox"> Mine only</label></div>
         <form id="job-filters" role="search" aria-label="Filter jobs">
@@ -249,6 +253,11 @@ select,textarea { padding:10px; border:1px solid var(--control); background:var(
         <div id="submit" hidden>
       <div class="line"><h1>New job</h1><span class="micro">One GPU per job</span></div>
       <p class="soft">Machine owners can read your inputs and commands. Keep credentials out of jobs. Write results to <code>$JOB_DIR</code>.</p>
+      <details><summary>Upload a Python project</summary>
+        <p>Drop main.py and supporting files together. Include a trusted requirements.txt to install dependencies on the worker. Review files before upload. Use the SDK for nested folders.</p>
+        <label id="drop">Drop files here or choose files<input type="file" multiple id="source-files"></label>
+        <p id="source-review" role="status"></p><button id="prepare" disabled>Upload and fill job form</button>
+      </details>
       <form id="submit-form" class="grid">
         <label class="wide">Template<select id="template" aria-describedby="template-help"></select></label>
         <p class="wide soft" id="template-help" role="status"></p>
@@ -267,6 +276,7 @@ select,textarea { padding:10px; border:1px solid var(--control); background:var(
         <label>Priority<select id="priority"><option>normal</option><option>low</option><option id="high">high</option></select></label>
         <label>Run after job<input id="after" placeholder="Optional job ID"></label>
         <label>Array size<input id="count" type="number" min="1" max="100" value="1" required></label>
+        <label class="wide"><input id="fastest" type="checkbox"> Prefer the fastest measured GPU before device type and size</label>
         <label class="wide"><input id="idle" type="checkbox"> Prefer idle cards, even when borrowing costs credit</label>
         <div class="wide"><button id="plan" type="button">Check fit</button> <button id="generate" type="button">Generate CLI command</button> <button class="main">Submit job</button></div>
       </form>
@@ -286,7 +296,7 @@ select,textarea { padding:10px; border:1px solid var(--control); background:var(
       <h1>Members</h1>
     <section>
       <h2>Balance</h2>
-      <p class="soft">GPU time used on other people's machines, less the time your own machine worked for others, in GB-hours. When jobs wait, the lowest number goes first. It fades over a few weeks.</p>
+      <p class="soft">GPU time used on other people's machines, less the time your own machine worked for others, in credits. When jobs wait, the lowest number goes first. It fades over a few weeks.</p>
       <div id="people"></div>
     </section>
     <section id="admin" hidden>
@@ -303,6 +313,14 @@ select,textarea { padding:10px; border:1px solid var(--control); background:var(
     <div id="setup" hidden>
       <h1>Setup &amp; keys</h1>
       <section><h2>Notifications</h2><button id="notify">Enable browser notifications</button><p class="soft">Job changes and storage warnings while this dashboard stays open.</p></section>
+    <section>
+      <h2>Explore the API</h2>
+      <p class="soft">These examples use your session and never start work. Use a scoped bearer key for scripts.</p>
+      <label>Request<select id="example"><option>POST /api/plan</option><option>GET /api/capacity</option></select></label>
+      <label id="example-label">JSON requirements<textarea rows="3" id="example-body">{"gpu_gib":4,"memory_gib":1}</textarea></label>
+      <button id="example-run">Run example</button>
+      <pre id="example-result" hidden></pre>
+    </section>
     <section id="keys-section">
       <h2>Keys for your agents</h2>
       <p class="soft">Give each AI agent or extra computer its own key, so you can revoke one alone. They can submit jobs as you, but can't invite people or make keys.</p>
