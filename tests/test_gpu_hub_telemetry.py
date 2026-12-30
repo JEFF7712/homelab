@@ -47,7 +47,7 @@ class TelemetryTests(unittest.TestCase):
             subprocess,
             "run",
             return_value=mock.Mock(
-                returncode=0, stdout="72, 139.80, 80, [N/A], 580.55.01, 8.6\n"
+                returncode=0, stdout="72.36, 139.80, 80, [N/A], 580.55.01, 8.6\n"
             ),
         ) as run:
             sample = cli.gpu_readings("GPU-1")
@@ -55,7 +55,7 @@ class TelemetryTests(unittest.TestCase):
         self.assertEqual(
             sample,
             {
-                "temperature_c": 72,
+                "temperature_c": 72.36,
                 "power_w": 139.8,
                 "utilization_pct": 80,
                 "driver": "580.55.01",
