@@ -35,6 +35,7 @@ from pathlib import Path, PurePosixPath
 from typing import Any
 from urllib.parse import parse_qs, urlsplit
 
+import capacity
 import monitor
 import projects
 import scheduler
@@ -169,6 +170,7 @@ class Hub:
         self.db.execute("pragma journal_mode=wal")
         self.db.executescript(SCHEMA)
         self.db.executescript(projects.SCHEMA)
+        self.db.executescript(capacity.SCHEMA)
         self.db.executescript(timed_jobs.SCHEMA)
         self.db.execute(
             "insert or ignore into meta values ('secret', ?)", (secrets.token_hex(32),)
@@ -564,6 +566,7 @@ class Hub:
         return row
 
     def machines(self, now: float) -> list[scheduler.Machine]:
+        booked = capacity.current(self, now)
         return [
             scheduler.Machine(
                 name=row["name"],
@@ -576,6 +579,7 @@ class Hub:
                     frozenset(json.loads(row["accepts"])) if row["accepts"] else None
                 ),
                 outside_rank=row["outside"],
+                reserved_for=booked.get(row["name"]),
             )
             for row in self.all("select * from machines")
         ]
@@ -883,6 +887,12 @@ class Hub:
                 "and state in ('starting','running'))"
             )
             machines = self.machines(now)
+            for machine in machines:
+                if machine.reserved_for:
+                    db.execute(
+                        "update jobs set stopping='reserved by lender' where machine=? and owner!=? and stopping='' and state in ('starting','running') and not exists(select 1 from deliveries where job=jobs.id and attempt=jobs.attempt)",
+                        (machine.name, machine.reserved_for),
+                    )
             people = self.people()
             jobs = [
                 scheduler.Job(
@@ -1251,6 +1261,7 @@ class Hub:
             jobs.append(job)
         holders = {job["machine"]: job for job in jobs if job["state"] in ACTIVE}
         machines = []
+        booked = capacity.current(self, now)
         readings = {
             r["machine"]: json.loads(r["readings"])
             for r in self.all("select * from telemetry")
@@ -1264,6 +1275,8 @@ class Hub:
                 state = "busy"
             elif row["outside"] is not None:
                 state = "in use by the lab"
+            elif row["name"] in booked:
+                state = "reserved"
             else:
                 state = "free"
             machines.append(
@@ -1280,7 +1293,12 @@ class Hub:
                     "version": row["version"],
                     "kind": row["kind"],
                     "state": state,
-                    "note": row["paused"],
+                    "note": row["paused"]
+                    or (
+                        "reserved for " + booked[row["name"]]
+                        if row["name"] in booked
+                        else ""
+                    ),
                     "job": holders.get(row["name"], {}).get("id"),
                     "mine": row["name"] in lent,
                 }
@@ -1362,6 +1380,7 @@ class Throttle:
 PAGES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/app.js": ("app.js", "text/javascript; charset=utf-8"),
+    "/capacity.js": ("capacity.js", "text/javascript; charset=utf-8"),
     "/workflows.js": ("workflows.js", "text/javascript; charset=utf-8"),
     "/agents.md": ("agents.md", "text/markdown; charset=utf-8"),
     "/gpu-pool": ("gpu_pool_cli.py", "text/x-python; charset=utf-8"),
@@ -1503,6 +1522,16 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                         timed_jobs.route(
                             hub,
                             self.need_human(),
+                            method,
+                            tail,
+                            self.object() if method == "POST" else {},
+                        )
+                    )
+                case (_, "capacity", *tail):
+                    return self.json(
+                        capacity.route(
+                            hub,
+                            self.need_person(),
                             method,
                             tail,
                             self.object() if method == "POST" else {},
@@ -1787,6 +1816,7 @@ def schedule_forever(hub: Hub) -> None:
         try:
             hub.schedule()
             timed_jobs.tick(hub)
+            capacity.sample(hub, hub.clock(), OFFLINE_AFTER)
             hub.last_schedule = time.monotonic()
             if time.monotonic() - tidied > 3600:
                 hub.tidy()

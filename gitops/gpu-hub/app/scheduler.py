@@ -42,6 +42,7 @@ class Machine:
     # Rank of GPU work outside the hub that holds the card; None if none does.
     # A Job has to outrank it.
     outside_rank: int | None = None
+    reserved_for: str | None = None
 
 
 @dataclasses.dataclass(frozen=True)
@@ -95,6 +96,8 @@ def balances(
 
 
 def blocker(job: Job, machine: Machine) -> str:
+    if machine.reserved_for and job.owner != machine.reserved_for:
+        return f"reserved for {machine.reserved_for}"
     if job.target and job.target != machine.name:
         return "different machine requested"
     if (
