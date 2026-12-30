@@ -52,6 +52,19 @@ systemd-boot menu. `tests/test_home_pc_01.py` keeps the remote-safety settings
 
 `flake/hosts/home-pc-01/gaming.nix`: Steam with Proton-GE and Protontricks for the Steam library; Wine (staging, WoW64) with Winetricks, Lutris (any installer or store), Heroic (Epic, GOG, Amazon) and Bottles (isolated per-app prefixes) for Windows games bought elsewhere; Gamescope, GameMode and MangoHud; FlightGear with the Honeycomb HID profiles; Prism Launcher.
 
+### X-Plane 11
+
+Open **Games → X-Plane 11** in Plasma. The launcher uses a local Steam install
+(app 269950), then checks Laminar's Linux installation list and the usual
+Desktop and home directories. Otherwise it opens the official Linux installer.
+Choose the demo or enter a purchased Laminar key locally. Steam owners should
+install through Steam first. Reopen the same menu item after installation.
+In Settings → Joystick calibrate the Honeycomb Alpha and Bravo before flying.
+
+`flake/hosts/home-pc-01/x-plane.nix` pins the installer and supplies GTK 2
+and GLU in a private Steam runtime. Run `x-plane-11 --check` to verify installer
+library resolution without starting a desktop session.
+
 ## Uptime monitor
 
 Gatus on port 8080 (NetBird `wt0` only) probes every public hostname from
