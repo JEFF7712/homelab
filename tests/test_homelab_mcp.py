@@ -120,6 +120,33 @@ class GatewayTest(unittest.TestCase):
             self.assertTrue(result["_meta"]["truncated"])
             self.assertLess(len(body), 65536)
 
+    def test_cursor_is_bound_and_does_not_rerun(self) -> None:
+        claims = {"email": "owner", "client_id": "client"}
+        with (
+            patch.object(gateway, "run", return_value="abc " * 18000 + "end of page"),
+            patch("builtins.print"),
+        ):
+            first = gateway.invoke(claims, "alerts_active", {})
+            cursor = first["_meta"]["cursor"]
+            with patch.object(gateway, "run", side_effect=AssertionError):
+                args = {"cursor": cursor}
+                self.assertTrue(
+                    gateway.invoke(
+                        {**claims, "client_id": "other"}, "alerts_active", args
+                    )["isError"]
+                )
+                self.assertTrue(
+                    gateway.invoke(
+                        claims, "alerts_active", {**args, "severity": "critical"}
+                    )["isError"]
+                )
+                second = gateway.invoke(claims, "alerts_active", args)
+                self.assertIn("end of page", second["content"][0]["text"])
+                self.assertFalse(second["_meta"]["truncated"])
+                self.assertTrue(
+                    gateway.invoke(claims, "alerts_active", args)["isError"]
+                )
+
     def test_no_token(self) -> None:
         verifier = gateway.AccessVerifier("example.test", {"me"}, "only")
         with self.assertRaises(gateway.AccessDenied):
