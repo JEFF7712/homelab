@@ -11,7 +11,7 @@ login. Instructions for their agents: `https://gpu.rupan.dev/agents.md`
 | Who runs next | `app/scheduler.py`, pure and tested |
 | Lab nodes and Sam's PC | `app/cluster.py` creates one pod per attempt; `CLUSTER_MACHINES` in `workload.yaml` lists nodes and owners |
 | Friends' tool and helper | `app/gpu_pool_cli.py`, served at `/gpu-pool` |
-| State | SQLite and files on homelab-05, `/persist/gpu-hub`; not backed up |
+| State | SQLite and files on homelab-05, `/persist/gpu-hub`, with hourly NAS snapshots |
 
 ## People
 
@@ -25,7 +25,13 @@ It prints a link that works once, for a week. After that, invite people on the
 website. Inviting a name again and using the link replaces all of that person's
 keys. **Remove** revokes their keys and machines at once and cancels their Jobs.
 Each person makes further keys for agents and other computers on the website.
-Those submit Jobs but cannot manage people or keys, whatever the person may do.
+Agent keys cannot manage people, keys, machines, schedules or shared projects.
+They expire after 1–365 days (90 by default). The dashboard defaults to
+isolated keys. Use the prefix in `gpu-pool status --json` under `me.prefix`
+for uploads. Isolated keys access their own jobs and that prefix. Personal
+scope gives an agent the account's files and jobs. The old API default remains
+personal scope for callers that omit `scope`. Revocation stops future API
+access. Cancel any submitted jobs separately.
 
 Settings per person, through the API with an admin key:
 
@@ -52,7 +58,7 @@ before they sign in. Only authenticated members can see the rankings.
 
 Balance is GB-hours (card size times hours) used on others' machines divided by
 weight, less GB-hours the person's machines worked for others, with a one-week
-half-life. It decides who goes first among equal priorities. A person's own
+half-life. It decides who goes first among equal priorities. After six hours the oldest jobs within each rank take precedence. A person's own
 machine costs nothing and puts their Jobs first.
 
 Work outside the hub (`just gpu-run`, `gpu_pool.py`, reels, the LLM server) does
@@ -72,8 +78,76 @@ What remains: a container is not a perfect wall, least of all around a GPU
 driver, and the owner of a PC can read the Jobs on it. Invite people you would
 trust with both.
 
-The helper does not update itself. After a change to `gpu_pool_cli.py`, lenders
-download it again and rerun `gpu-pool lend`.
+Use the current client and a personal key to enroll. Version 1 helpers cannot
+take new assignments. Stop lending with the old client before enrolling with
+version 2. To update version 2, use `gpu-pool drain`, wait for the current job
+to end, run `gpu-pool upgrade` from the new download, then `gpu-pool resume`.
+A failed remote removal can be retried with `gpu-pool unlend --name NAME`.
+
+- `lend --hours 22:00-07:00 --gpu 0` selects local hours and one GPU index.
+- `pause --minutes 60` requests a stop and resumes after an hour. Drain lets current work finish.
+- `lend --max-temp 80 --max-power 150 --pause-on-battery` pauses on the configured limits or unavailable required readings. Power is a stop threshold in watts. It does not change hardware settings.
+- `lend --telemetry` publishes available device readings, driver and compute capability to members. It is off by default.
+- `lend --cache-gib 20` opts into retaining verified inputs locally across jobs by account. A lender can read those files. Unlend removes the local cache.
+- [Experimental Windows controls](gpu-hub-windows.md) require a compatible WSL 2 distribution.
+
+The helper renews a short lease by polling. A separate Docker watchdog and
+a Kubernetes sidecar probe request local termination on expiry. The hub waits
+five minutes after contact loss before reassignment. Checkpoints and external
+side effects must tolerate retries, especially after abrupt power loss.
+
+## Results and workflows
+
+[Terminal notebooks](gpu-notebook.md) run each Python cell as a separate job on a selected lab machine.
+State is explicit JSON and files, with no inbound network access.
+
+Only a verified final file manifest can complete a successful attempt. Look
+at `delivery` as well as `state`. An incomplete final transfer fails the job.
+Already committed checkpoints survive. The latest unsaved bytes can be lost
+when the worker disappears. Check `gpu-pool attempts JOB` and
+`gpu-pool checkpoints JOB` before rerunning. Current and previous versions
+share immutable blobs. Upload reservations count against quotas until they
+finish or expire after 24 hours. Metadata and logs expire after 30 days.
+Delete unneeded results explicitly. A rerun creates a new ID.
+
+The dashboard includes a job form, compatible machines, generated commands,
+browser transfers up to 128 MiB per file, and opt-in browser notifications
+while the page is open. The CLI supports larger files. A job array uses
+`GPU_POOL_INDEX`. Use `--after ID --input jobs/ID` to consume a predecessor's
+verified output. Failures and cancellations stop downstream jobs.
+
+Under Workflows, a personal key can share an exact file manifest with named
+members. Changing the source invalidates it. Imports consume the recipient's
+quota and remain available after withdrawal. Membership changes cannot recall
+imported copies. Schedule an existing job once or at a whole-hour interval,
+up to 20 active schedules per user. Overlapping recurring slots are skipped.
+Replacing the authorizing key disables its schedules. Disabling a schedule
+does not cancel work already submitted.
+
+## Backup and recovery
+
+The `gpu-hub-backup` CronJob reads the live volume read-only at minute 17 of
+each hour. SQLite online backup runs on local scratch before publication to
+the `gpu-hub-backups` NFS claim. Snapshots include current and previous
+artifacts. Logs, unfinished uploads and lender caches are excluded. Keep
+hourly snapshots for a day and one per day for 30 days. NAS retention is
+separate. Access to the snapshots grants access to job data and credentials.
+
+```sh
+kubectl -n gpu-hub get cronjob gpu-hub-backup
+kubectl -n gpu-hub get jobs --sort-by=.metadata.creationTimestamp
+```
+
+For an isolated restore drill, mount the archive read-only and use a **new**
+local destination with room for all retained files. Run
+`python /app/backup.py --restore /archive/TIMESTAMP.db /scratch/recovered`.
+The command verifies the database and artifact hashes, clears keys, invites,
+machine tokens and pending work, then renames the verified directory into
+place. Never connect the drill to real workers. For recovery, stop dispatch
+first, preserve the old volume, configure a replacement from the verified
+copy, reissue invitations and re-enroll helpers. Verify old work is stopped
+before rerunning. The pre-index server cannot read newly published blobs.
+After migration, recover with a compatible server and snapshot.
 
 ## Checks
 
@@ -82,6 +156,12 @@ curl -s https://gpu.rupan.dev/health
 kubectl -n gpu-hub logs deploy/gpu-hub --tail=50
 kubectl -n gpu-hub get pods -l hub-job
 ```
+
+The public `/health` endpoint checks database access and controller freshness.
+`/live` is the independent process probe. The Prometheus PodMonitor reads
+port 9091 directly. Check the **GPU pool** Grafana dashboard and GpuHub
+alerts for queue age, heartbeat age, result failures, disk pressure and backup
+freshness. No sensor readings are expected from lenders without opt-in.
 
 A Job that stays queued: `gpu-pool status` shows whether a card that fits is
 free. On a friend's PC, `journalctl -u gpu-pool-helper`.
