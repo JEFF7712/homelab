@@ -41,6 +41,12 @@ inventory addresses against known_hosts. Cilium groups cluster nodes for
 port 22 because node label selection is disabled. Only inventory hosts
 authorize the key. Do not add guest nodes to the reader inventory.
 
+The gateway cannot reach its own node on port 22 because local traffic retains
+the pod IP. The observations pod runs on another inventory node. Its port
+8022 accepts traffic only from the gateway, with a fixed TCP destination of
+10.0.30.14 port 22. The gateway pins the original host key end to end.
+The relay has neither the key nor an authenticated SSH session.
+
 The system account uses the journal group. Both sshd and the restricted
 authorized key force the same store executable. It accepts one JSON operation,
 rejects empty input and cannot forward connections. ZFS runs only on nas-01.

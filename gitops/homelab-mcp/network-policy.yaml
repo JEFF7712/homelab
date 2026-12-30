@@ -37,7 +37,7 @@ spec:
     - toCIDR: [10.0.30.10/32, 10.0.30.20/32]
       toPorts:
         - ports: [{port: "22", protocol: TCP}]
-    - toEntities: [host, remote-node, kube-apiserver]
+    - toEntities: [remote-node, kube-apiserver]
       toPorts:
         - ports: [{port: "22", protocol: TCP}]
     - toEntities: [kube-apiserver]
@@ -47,7 +47,7 @@ spec:
         - matchLabels:
             app: observations
       toPorts:
-        - ports: [{port: "8081", protocol: TCP}]
+        - ports: [{port: "8081", protocol: TCP}, {port: "8022", protocol: TCP}]
 ---
 apiVersion: cilium.io/v2
 kind: CiliumNetworkPolicy
@@ -63,7 +63,7 @@ spec:
         - matchLabels:
             app: homelab-mcp
       toPorts:
-        - ports: [{port: "8081", protocol: TCP}]
+        - ports: [{port: "8081", protocol: TCP}, {port: "8022", protocol: TCP}]
   egress:
     - toEndpoints:
         - matchLabels:
@@ -89,3 +89,6 @@ spec:
             app.kubernetes.io/name: loki
       toPorts:
         - ports: [{port: "3100", protocol: TCP}]
+    - toEntities: [remote-node]
+      toPorts:
+        - ports: [{port: "22", protocol: TCP}]

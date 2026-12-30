@@ -69,6 +69,23 @@ class GatewayTest(unittest.TestCase):
                     queries.observe(tool, args)
             read.assert_not_called()
 
+    def test_fixed_host_route(self) -> None:
+        with patch.object(queries.hosts.subprocess, "run") as ssh:
+            ssh.return_value.returncode = 0
+            ssh.return_value.stdout = b"{}"
+            queries.run("failed_units", {"host": "homelab-04"})
+            argv = ssh.call_args.args[0]
+            self.assertIn("-oHostKeyAlias=10.0.30.14", argv)
+            self.assertEqual(
+                argv[-4:-1], ["-p", "8022", "mcp-reader@observations.homelab-mcp"]
+            )
+            self.assertFalse(ssh.call_args.kwargs["shell"])
+            queries.run("failed_units", {"host": "nas-01"})
+            self.assertEqual(ssh.call_args.args[0][-2], "mcp-reader@10.0.30.20")
+            with self.assertRaises(ValueError):
+                queries.run("failed_units", {"host": "sam-pc"})
+            self.assertEqual(ssh.call_count, 2)
+
     def test_literal_filter(self) -> None:
         with patch.object(
             queries, "read", return_value={"data": {"result": []}}
