@@ -323,6 +323,7 @@
               cloud-utils
               # Decodes album covers for the music-studio song documents.
               ffmpeg-headless
+              fluxcd
               glab
               k9s
               libvirt
