@@ -3,6 +3,7 @@
 
 Your Jobs:
   gpu-pool login                        save the key from your invite
+  gpu-pool verify --key PUBKEY          verify the signed client release
   gpu-pool status [--json]              machines, queue and everyone's balance
   gpu-pool plan [options]               check which machines fit, without submitting
   gpu-pool jobs [--mine] [--json]       list visible Jobs
@@ -1612,6 +1613,10 @@ class Helper:
             shutil.rmtree(folder, ignore_errors=True)
         signal.signal(signal.SIGTERM, lambda *_: self.ending.set())
         threading.Thread(target=self.watch_owner, daemon=True).start()
+        if self.config.get("release_key"):
+            threading.Thread(
+                target=update_service, args=(self.ending,), daemon=True
+            ).start()
         poller = threading.Thread(target=self.poll_forever, daemon=True)
         poller.start()
         self.ending.wait()
@@ -1626,10 +1631,22 @@ class Helper:
         while not self.ending.is_set():
             with self.lock:
                 attempt = self.attempt
+            updating = update_requested()
+            if updating and not attempt:
+                with contextlib.suppress(FileNotFoundError):
+                    replace_file(
+                        STATE / "update-ready",
+                        (
+                            (STATE / "updating").read_text()
+                            + ":"
+                            + str(self.config.get("release_serial"))
+                        ).encode(),
+                        0o600,
+                    )
             body = {
                 "version": VERSION,
-                "paused": self.paused,
                 "profile": self.config.get("profile", "desktop"),
+                "paused": "updating" if updating else self.paused,
                 "accepts": self.config.get("accepts"),
                 "memory_gib": self.config["memory_gib"],
                 "jobs": [{"id": attempt.id, "attempt": attempt.number}]
@@ -1672,6 +1689,7 @@ class Helper:
             if (
                 attempt
                 or self.paused
+                or update_requested()
                 or self.ending.is_set()
                 or boot_seconds() >= deadline
             ):
@@ -1823,6 +1841,12 @@ def lend(api: Api, argv: list[str]) -> None:
         action="store_true",
         help="pause on battery or if Linux cannot read the system battery",
     )
+    parser.add_argument(
+        "--auto-update",
+        type=Path,
+        metavar="PUBKEY",
+        help="enable idle-only signed updates pinned to this trusted Ed25519 public key",
+    )
     args = parser.parse_args(argv)
     if (
         args.gpu < 0
@@ -1852,8 +1876,14 @@ def lend(api: Api, argv: list[str]) -> None:
         accepts = [name.strip() for name in args.accept.split(",") if name.strip()]
     print(f"{gpu}, {gib} GB, as {args.name}: up to {args.memory:g} GB of RAM and")
     print(f"{args.cpus:g} CPUs, for {', '.join(accepts) if accepts else 'everyone'}")
+    public_key = release_key(args.auto_update) if args.auto_update else ""
+    if public_key:
+        if not shutil.which("systemd-run"):
+            raise Failure("signed updates need systemd-run")
+        signed_release(api.url, public_key, 0, Path(__file__))
     sudo_self("_check")
     config = {
+        "release_key": public_key,
         "url": api.url,
         "name": args.name,
         "owner": owner,
@@ -1939,9 +1969,171 @@ def replace_file(path: Path, data: bytes, mode: int) -> None:
             Path(temp.name).unlink(missing_ok=True)
 
 
+def release_bytes(url: str, suffix: str, limit: int) -> bytes:
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+            raise Failure("unexpected release redirect")
+
+    if not url.startswith("https://"):
+        raise Failure("release downloads require HTTPS")
+    request = urllib.request.Request(
+        url.rstrip("/") + "/gpu-pool" + suffix,
+        headers={"User-Agent": f"gpu-pool/{VERSION}"},
+    )
+    with urllib.request.build_opener(NoRedirect).open(request, timeout=20) as response:
+        data = response.read(limit + 1)
+    if not data or len(data) > limit:
+        raise Failure("invalid release download length")
+    return data
+
+
+def release_key(path: Path) -> str:
+    # Only a single key from the owner is trusted, never an allowed-signers
+    # file or key provided by the server with the update.
+    fields = path.read_text().split()
+    if (
+        len(fields) < 2
+        or fields[0] != "ssh-ed25519"
+        or not re.fullmatch("[A-Za-z0-9+/=]+", fields[1])
+    ):
+        raise Failure("provide the trusted OpenSSH Ed25519 public key")
+    return " ".join(fields[:2])
+
+
+def signed_release(
+    url: str, public_key: str, serial: int, local: Path | None = None
+) -> tuple[int, bytes]:
+    manifest = release_bytes(url, ".release.json", 2048)
+    signature = release_bytes(url, ".release.json.sig", 4096)
+    with tempfile.TemporaryDirectory() as directory:
+        signers = Path(directory) / "signers"
+        sig = Path(directory) / "release.sig"
+        signers.write_text("gpu-pool " + public_key + "\n")
+        sig.write_bytes(signature)
+        check = subprocess.run(
+            [
+                "ssh-keygen",
+                "-Y",
+                "verify",
+                "-f",
+                str(signers),
+                "-I",
+                "gpu-pool",
+                "-n",
+                "gpu-pool-release",
+                "-s",
+                str(sig),
+            ],
+            input=manifest,
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+        if check.returncode:
+            raise Failure("GPU pool release signature rejected")
+    metadata = json.loads(manifest)
+    version = metadata["serial"]
+    if type(version) is not int or version < max(1, serial):
+        raise Failure("invalid or older GPU pool release")
+    if version == serial and local is None:
+        return version, b""
+    data = local.read_bytes() if local else release_bytes(url, "", 1024 * 1024)
+    if (
+        len(data) != metadata["size"]
+        or hashlib.sha256(data).hexdigest() != metadata["sha256"]
+    ):
+        raise Failure("helper does not match signed release")
+    compile(data, "gpu-pool", "exec")
+    return version, data
+
+
+def update_requested() -> bool:
+    try:
+        return (STATE / "updating").stat().st_mtime > time.time() - 120
+    except FileNotFoundError:
+        return False
+
+
+def update_service(stop: threading.Event) -> None:
+    # The transient service outlives the restart of the helper, so it can
+    # restore the original files on startup failure.
+    delay = 300
+    while not stop.wait(delay):
+        delay = 6 * 3600
+        with contextlib.suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(
+                [
+                    "systemd-run",
+                    "--unit=gpu-pool-update",
+                    "--collect",
+                    "--property=RuntimeMaxSec=240",
+                    sys.executable,
+                    str(INSTALLED),
+                    "_update",
+                ],
+                check=True,
+                timeout=20,
+            )
+
+
+def apply_update() -> None:
+    config_data = HELPER_CONFIG.read_bytes()
+    config = json.loads(config_data)
+    if not config.get("release_key"):
+        return
+    serial, data = signed_release(
+        config["url"], config["release_key"], config["release_serial"]
+    )
+    if not data:
+        return
+    # Only the polling loop can acknowledge that no job is running. A
+    # fresh random marker ensures an earlier acknowledgement cannot count.
+    marker = STATE / "updating"
+    ready = STATE / "update-ready"
+    nonce = secrets.token_hex(16)
+    replace_file(marker, nonce.encode(), 0o600)
+    try:
+        for _ in range(35):
+            if ready.exists() and ready.read_text() == nonce + ":" + str(
+                config["release_serial"]
+            ):
+                break
+            time.sleep(1)
+        else:
+            print("helper busy or offline, deferring update")
+            return
+        if config_data != HELPER_CONFIG.read_bytes() or not update_requested():
+            return
+        previous = INSTALLED.read_bytes()
+        config["release_serial"] = serial
+        try:
+            replace_file(INSTALLED, data, 0o755)
+            replace_file(HELPER_CONFIG, json.dumps(config).encode(), 0o600)
+            ready.unlink(missing_ok=True)
+            subprocess.run(["systemctl", "restart", UNIT.name], timeout=35, check=True)
+            for _ in range(20):
+                if ready.exists() and ready.read_text() == nonce + ":" + str(
+                    config["release_serial"]
+                ):
+                    print(f"activated signed GPU pool helper release {serial}")
+                    return
+                time.sleep(1)
+            raise Failure("new helper did not start")
+        except (Failure, OSError, subprocess.SubprocessError):
+            replace_file(INSTALLED, previous, 0o755)
+            replace_file(HELPER_CONFIG, config_data, 0o600)
+            subprocess.run(["systemctl", "restart", UNIT.name], check=False)
+            raise
+    finally:
+        marker.unlink(missing_ok=True)
+        ready.unlink(missing_ok=True)
+
+
 def install(upgrade: bool = False) -> None:
     config = json.load(sys.stdin)
     if upgrade:
+        if update_requested():
+            raise Failure("an update is in progress")
         if not HELPER_CONFIG.exists():
             raise Failure("no helper is installed")
         if (
@@ -1959,10 +2151,19 @@ def install(upgrade: bool = False) -> None:
             raise Failure("unlend before changing the hub, machine, owner or GPU")
         config = {**old, **config}
     source = Path(__file__).resolve()
+    candidate = source.read_bytes()
+    if config.get("release_key"):
+        version, candidate = signed_release(
+            config["url"],
+            config["release_key"],
+            config.get("release_serial", 0),
+            source,
+        )
+        config["release_serial"] = version
     HELPER_CONFIG.parent.mkdir(mode=0o700, exist_ok=True)
     STATE.mkdir(mode=0o755, exist_ok=True)
     files = {
-        INSTALLED: (source.read_bytes(), 0o755),
+        INSTALLED: (candidate, 0o755),
         HELPER_CONFIG: (json.dumps(config).encode(), 0o600),
         UNIT: (UNIT_TEXT.encode(), 0o644),
     }
@@ -1986,6 +2187,8 @@ def install(upgrade: bool = False) -> None:
 
 
 def uninstall() -> None:
+    if update_requested():
+        raise Failure("an update is in progress")
     subprocess.run(["systemctl", "disable", "--now", UNIT.name], check=True)
     with contextlib.suppress(FileNotFoundError, ValueError):
         for image in json.loads((STATE / "images.json").read_text()):
@@ -2041,6 +2244,7 @@ HIDDEN = {
     "_lease": pod_lease,
     "_upload": pod_upload,
     "_helper": lambda: Helper().serve(),
+    "_update": apply_update,
     "_check": check_host,
     "_benchmark": lambda: print(json.dumps(benchmark(json.load(sys.stdin)))),
     "_install": install,
@@ -2062,6 +2266,10 @@ def main(argv: list[str]) -> int:
     commands = parser.add_subparsers(dest="action", required=True, metavar="COMMAND")
     commands.add_parser("login").add_argument("--url", default=DEFAULT_URL)
     commands.add_parser("upgrade")
+    verify = commands.add_parser("verify")
+    verify.add_argument("--key", type=Path, required=True)
+    verify.add_argument("--url", default=DEFAULT_URL)
+    verify.add_argument("--file", type=Path, default=Path(__file__))
     commands.add_parser("wake").add_argument("name")
     bench = commands.add_parser("benchmark").add_mutually_exclusive_group(required=True)
     bench.add_argument("--local", action="store_true")
@@ -2131,6 +2339,10 @@ def main(argv: list[str]) -> int:
         if minutes is not None and not 1 <= minutes <= 525600:
             parser.error("choose 1 to 525600 minutes")
         pause(args.action != "resume", minutes, args.action == "drain")
+        return 0
+    if args.action == "verify":
+        version, _ = signed_release(args.url, release_key(args.key), 0, args.file)
+        print(f"Verified GPU pool release {version}")
         return 0
     if args.action == "benchmark":
         if args.print_code:
