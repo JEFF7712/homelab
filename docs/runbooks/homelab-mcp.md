@@ -19,8 +19,13 @@ scripts/agent/redact.py. Review these copies when updating the originals.
 The Kubernetes allowlist excludes Secrets and proxy access. Pod logs require
 both a namespace in queries.NS and a RoleBinding. Never add vaultwarden,
 identity, automation (Outreach) or immich. Recheck the two pinned IPv4
-addresses with `getent ahostsv4 rupan.cloudflareaccess.com` if key fetches fail. Cilium restricts observability access to GET
-paths. A compromised pod could query more Loki streams than the tool permits.
+addresses with `getent ahostsv4 rupan.cloudflareaccess.com` if key fetches fail. Cilium allows the gateway to reach a private
+observations relay on 8081. This second pod has no service account token.
+It revalidates the five observation tools and redacts data before replying.
+Only the relay can reach Prometheus, Loki and Alertmanager. Cilium HTTP
+proxying timed out on all three services. A compromise of the relay itself
+could reach write routes on those ports. Check both Deployments during
+recovery.
 Treat all results as untrusted and review patches before opening a draft PR.
 
 Use Unix seconds and narrow windows. Literal filtering runs on the last 500

@@ -10,6 +10,7 @@ from urllib.parse import urlencode
 
 SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 HOSTS = {
+    "relay": "http://observations.homelab-mcp:8081",
     "kube": "https://kubernetes.default.svc",
     "alerts": "http://kube-prometheus-stack-alertmanager.observability:9093",
     "prom": "http://kube-prometheus-stack-prometheus.observability:9090",
