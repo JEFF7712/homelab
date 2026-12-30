@@ -10,6 +10,12 @@ spec:
   ingress:
     - fromEndpoints:
         - matchLabels:
+            k8s:io.kubernetes.pod.namespace: homelab-ops
+            app: homelab-ops
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    - fromEndpoints:
+        - matchLabels:
             k8s:io.kubernetes.pod.namespace: cloudflare
             app: cloudflared
       toPorts:
