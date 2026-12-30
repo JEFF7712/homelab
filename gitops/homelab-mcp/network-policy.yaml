@@ -34,6 +34,12 @@ spec:
         - 104.19.195.29/32
       toPorts:
         - ports: [{port: "443", protocol: TCP}]
+    - toCIDR: [10.0.30.20/32]
+      toPorts:
+        - ports: [{port: "3000", protocol: TCP}]
+    - toEntities: [host]
+      toPorts:
+        - ports: [{port: "8000", protocol: TCP}]
     - toCIDR: [10.0.30.10/32, 10.0.30.20/32]
       toPorts:
         - ports: [{port: "22", protocol: TCP}]
