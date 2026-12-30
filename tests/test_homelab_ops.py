@@ -106,7 +106,7 @@ class OpsTest(unittest.TestCase):
                         "jobs",
                     },
                 )
-                if ops.TARGETS["force_dry_run"]:
+                if rule["resources"] == ["replicasets"]:
                     self.assertEqual(rule["verbs"], ["get"])
 
     def test_admission(self) -> None:
@@ -127,3 +127,25 @@ class OpsTest(unittest.TestCase):
                 ref = binding["paramRef"]
                 self.assertIn(ref["name"], ops.TARGETS["cronjob"][ref["namespace"]])
                 self.assertEqual(ref["parameterNotFoundAction"], "Deny")
+
+    def test_write_roles(self) -> None:
+        rendered = subprocess.check_output(["kubectl", "kustomize", str(APP)])
+        for obj in yaml.safe_load_all(rendered):
+            if obj["kind"] != "Role":
+                continue
+            ns = obj["metadata"]["namespace"]
+            for rule in obj["rules"]:
+                resource = rule["resources"][0]
+                self.assertLessEqual(
+                    set(rule["verbs"]), {"get", "patch", "create", "delete"}
+                )
+                if "patch" in rule["verbs"]:
+                    self.assertEqual(
+                        set(rule["resourceNames"]),
+                        set(ops.TARGETS[resource.split("/")[0][:-1]][ns]),
+                    )
+                if "create" in rule["verbs"]:
+                    self.assertEqual(resource, "jobs")
+                    self.assertIn(ns, ops.TARGETS["cronjob"])
+                if "delete" in rule["verbs"]:
+                    self.assertEqual((ns, resource), ("homelab-mcp", "pods"))
