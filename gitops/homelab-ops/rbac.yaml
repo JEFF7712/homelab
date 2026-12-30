@@ -13,14 +13,18 @@ metadata:
 rules:
   - apiGroups: ["apps"]
     resources: [deployments]
-    verbs: [get]
+    verbs: [get, patch]
+    resourceNames: [homelab-mcp, observations]
+  - apiGroups: ["apps"]
+    resources: [deployments/scale]
+    verbs: [patch]
     resourceNames: [homelab-mcp, observations]
   - apiGroups: ["apps"]
     resources: [replicasets]
     verbs: [get]
   - apiGroups: [""]
     resources: [pods]
-    verbs: [get]
+    verbs: [get, delete]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -44,7 +48,7 @@ metadata:
 rules:
   - apiGroups: ["helm.toolkit.fluxcd.io"]
     resources: [helmreleases]
-    verbs: [get]
+    verbs: [get, patch]
     resourceNames: [ntfy]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
@@ -67,6 +71,9 @@ metadata:
   name: homelab-ops
   namespace: backups
 rules:
+  - apiGroups: ["batch"]
+    resources: [jobs]
+    verbs: [create]
   - apiGroups: ["batch"]
     resources: [cronjobs]
     verbs: [get]
@@ -92,6 +99,9 @@ metadata:
   name: homelab-ops
   namespace: immich
 rules:
+  - apiGroups: ["batch"]
+    resources: [jobs]
+    verbs: [create]
   - apiGroups: ["batch"]
     resources: [cronjobs]
     verbs: [get]
