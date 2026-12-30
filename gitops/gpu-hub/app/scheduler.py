@@ -49,6 +49,8 @@ class Machine:
     compute_capability: str = ""
     driver: str = ""
     profile: str = "desktop"
+    gflops: float = 0.0
+    server_probe: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -69,6 +71,7 @@ class Job:
     gpu_name: str = ""
     min_compute: str = ""
     min_driver: str = ""
+    fastest: bool = False
 
 
 @dataclasses.dataclass(frozen=True)
@@ -113,6 +116,8 @@ def version(value: str) -> tuple[int, ...]:
 
 
 def blocker(job: Job, machine: Machine) -> str:
+    if job.owner == "probe-health" and not machine.server_probe:
+        return "health checks run on cluster servers only"
     if machine.reserved_for and job.owner != machine.reserved_for:
         return f"reserved for {machine.reserved_for}"
     if job.target and job.target != machine.name:
@@ -237,6 +242,7 @@ def plan(
                     ranks.running.get(current.id, 0) if current else 0,
                     machine.owner != job.owner,
                     machine.outside_rank is not None,
+                    -machine.gflops if job.fastest else 0,
                     PROFILES.index(machine.profile),
                     machine.gpu_gib,
                 )

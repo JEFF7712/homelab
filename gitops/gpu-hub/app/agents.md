@@ -83,3 +83,31 @@ A Job stops when a more urgent one needs the card, or when the machine's owner w
 ## If something fails
 
 `gpu-pool logs JOB` shows the output, and `gpu-pool status` the reason. "Needed more memory than it asked for" means a higher `--memory`. A Job waiting for a big card runs when one is free: leave it in the queue.
+
+## Benchmarks and API examples
+
+Add `--fastest` to prefer a measured GPU before the default stability
+and size tie-breakers. Ownership, interruption and eligibility still apply.
+`gpu-pool plan --json` includes `estimated_wait_seconds` when available and
+a per-card `credits_per_hour`. Rates depend on measured FP32 performance or
+fall back to VRAM size. Benchmarks expire after 30 days. Pool health checks
+do not contribute to member balances or rankings.
+
+In the dashboard, open Setup & keys → Explore the API. To make a placement
+request from a script, send JSON using an isolated bearer key. Keep the
+key out of commands, logs and job payloads.
+
+```python
+import json, os, urllib.request
+
+request = urllib.request.Request(
+    "https://gpu.rupan.dev/api/plan",
+    data=json.dumps({"gpu_gib": 4, "memory_gib": 1}).encode(),
+    headers={
+        "Authorization": "Bearer " + os.environ["GPU_POOL_KEY"],
+        "Content-Type": "application/json",
+    },
+)
+with urllib.request.urlopen(request, timeout=15) as response:
+    print(json.load(response)["machines"])
+```

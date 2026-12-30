@@ -13,6 +13,7 @@ SENSORS = {
     "power_w": 5000,
     "utilization_pct": 100,
     "free_vram_mib": 1048576,
+    "gpu_total_mib": 1048576,
 }
 
 
@@ -79,6 +80,12 @@ def metrics(hub: Any, total_quota: int) -> bytes:
         for sensor, value in sanitize(json.loads(row["readings"])).items():
             if sensor in SENSORS:
                 gauges[f'lender_{sensor}{{machine="{row["machine"]}"}}'] = value
+    for check in hub.all("select machine,submitted,passed,state from health_checks"):
+        label = f'{{machine="{check["machine"]}"}}'
+        gauges["probe_failed" + label] = int(check["state"] == "failed")
+        gauges["probe_age_seconds" + label] = max(
+            0, now - (check["passed"] or check["submitted"])
+        )
     for outcome in ("done", "failed", "interrupted", "canceled"):
         gauges[f'attempts_hour{{outcome="{outcome}"}}'] = hub.one(
             "select count(*) n from attempts where ended>? and outcome=?",

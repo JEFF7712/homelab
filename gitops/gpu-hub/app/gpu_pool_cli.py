@@ -539,6 +539,10 @@ def show_plan(api: Api, args: argparse.Namespace) -> None:
         print(json.dumps(report))
         return
     machines = report["machines"]
+    wait = report.get("estimated_wait_seconds")
+    print(
+        "Estimated wait:", "insufficient history" if wait is None else f"{wait} seconds"
+    )
     print(
         f"{sum(m['eligible'] for m in machines)} of {len(machines)} machines eligible, {report['queued']} Jobs queued"
     )

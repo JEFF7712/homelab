@@ -33,6 +33,7 @@ OPTIONS = {
     "machine",
     "priority",
     "prefer_idle",
+    "fastest",
     "after",
     "inputs",
 }
@@ -147,7 +148,12 @@ class Client:
                 )
             options["machine"] = min(
                 eligible,
-                key=lambda node: (node["interrupts"], node["gpu_gib"], node["name"]),
+                key=lambda node: (
+                    node["interrupts"],
+                    -(node.get("gflops") or 0) if options.get("fastest") else 0,
+                    node["gpu_gib"],
+                    node["name"],
+                ),
             )["name"]
         body = {"image": image, "command": command, **options}
         return self.job(self.api.call("POST", "jobs", body)["id"])

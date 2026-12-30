@@ -14,6 +14,7 @@ STRINGS = {"type": "array", "items": TEXT}
 NUMBER = {"type": "number"}
 PLACEMENT = {
     "gpu_gib": NUMBER,
+    "fastest": {"type": "boolean"},
     "memory_gib": NUMBER,
     "machine": TEXT,
     "priority": TEXT,
@@ -70,7 +71,8 @@ def invoke(client: Client, name: str, args: dict[str, Any]) -> Any:
     for key, value in args.items():
         kind = properties[key]["type"]
         if not (
-            (kind == "string" and isinstance(value, str))
+            (kind == "boolean" and isinstance(value, bool))
+            or (kind == "string" and isinstance(value, str))
             or (kind == "number" and type(value) in (float, int))
             or (kind == "integer" and type(value) is int and value >= 0)
             or (

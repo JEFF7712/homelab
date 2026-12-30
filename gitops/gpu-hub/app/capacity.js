@@ -36,8 +36,8 @@ async function renderCapacity() {
     graph.append(element("h2","Pool activity"),legend,bars,info);
     const hardware = element("section");
     hardware.append(element("h2","Device inventory"),table(
-      ["Machine","GPU","VRAM","Compute","Driver","Job RAM","State","Note"],
-      fleet.map(m => [m.name,m.gpu,m.gpu_gib+" GiB",m.compute_capability||"—",m.driver||"—",m.memory_gib+" GiB",m.state,m.note])
+      ["Machine","GPU","VRAM","Compute","Driver","Job RAM","GFLOP/s","Credits/h","State","Note"],
+      fleet.map(m => [m.name,m.gpu,m.gpu_gib+" GiB",m.compute_capability||"—",m.driver||"—",m.memory_gib+" GiB",m.gflops||"—",m.credits_per_hour,m.state,m.note])
     ));
     const history = element("section");
     history.append(element("h2","Availability over seven days"),
@@ -104,6 +104,10 @@ async function renderCapacity() {
           }
         }) : "—"
       ])) : element("p","No current or upcoming reservations.","empty soft"));
-    page.append(hardware,booking,graph,history);
+    const ledger=element("section");
+    ledger.append(element("h2","Lending credits · past seven days"),
+      element("p","Non-cash credits earned from other members. Hours are GPU execution time.","soft"),
+      report.contributions.length ? table(["Machine","Day (UTC)","Hours","Credits"],report.contributions.map(r=>[r.machine,r.day,r.hours,r.credits])) : element("p","No lending activity yet."));
+    page.append(hardware,booking,graph,history,ledger);
   } catch (e) { if (key===session) page.append(element("p",e.message,"error")); }
 }
