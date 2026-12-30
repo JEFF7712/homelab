@@ -20,6 +20,12 @@ spec:
         - ports: [{port: "22", protocol: TCP}]
     - toEndpoints:
         - matchLabels:
+            k8s:io.kubernetes.pod.namespace: homelab-mcp
+            app: homelab-mcp
+      toPorts:
+        - ports: [{port: "8080", protocol: TCP}]
+    - toEndpoints:
+        - matchLabels:
             k8s:io.kubernetes.pod.namespace: kube-system
             k8s-app: kube-dns
       toPorts:

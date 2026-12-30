@@ -1,6 +1,7 @@
 # Homelab MCP
 
-In Claude, add a custom connector at `https://homelab-mcp.rupan.dev/mcp`.
+For interactive use, add only the [combined Homelab connector](homelab-ops.md).
+For read-only automation, add a custom connector at `https://homelab-mcp.rupan.dev/mcp`.
 Leave the OAuth client settings blank, sign in through Access as the owner,
 then try `alerts_active` and `alert_rule`. Only the Claude web callback is
 registered. Revoke sessions in Access. When recreating the Access app, pin

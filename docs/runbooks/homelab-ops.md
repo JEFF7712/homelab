@@ -1,7 +1,11 @@
 # Homelab operations
 
-Connect Claude to `https://homelab-mcp.rupan.dev/ops/mcp` with blank OAuth
-client settings. This route shares the owner Access app with the reader.
+For interactive sessions connect Claude to `https://homelab-mcp.rupan.dev/ops/mcp` with blank OAuth
+client settings. This one connector includes both diagnostic and operations
+tools. It calls the reader's fixed internal Service for reads, forwarding the
+Access assertion for independent verification. Keep scheduled tasks on
+`https://homelab-mcp.rupan.dev/mcp` with no interactive connector enabled.
+The interactive route shares the owner Access app with the reader.
 The deployments, service accounts, network policies and mounted keys differ.
 Claude must preview first, name the target and reason and get Rupan's
 explicit approval before **every** call with dry_run=false. Approval is a
