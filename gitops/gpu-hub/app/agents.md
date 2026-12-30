@@ -78,7 +78,7 @@ A Job stops when a more urgent one needs the card, or when the machine's owner w
 - `--priority low` for work that can wait, `normal` otherwise. `high` interrupts other people, needs permission, and is for when your person asks for it.
 - Your account has a guaranteed number of Jobs on other people's machines. Additional Jobs have low priority and give way to higher priorities.
 - Among equal priorities, Jobs waiting six hours go first in age order. The remainder use the lowest balance first, based on GPU time used on others' machines, less the time their own machine worked for others.
-- Your person's own machine always puts their Jobs first and costs nothing.
+- Outside explicit reservations, your person’s own machine puts their Jobs first and costs nothing.
 
 ## If something fails
 

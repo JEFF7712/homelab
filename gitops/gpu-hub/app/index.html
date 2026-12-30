@@ -134,6 +134,16 @@ select,textarea { padding:10px; border:1px solid var(--control); background:var(
 #details td {white-space:normal;overflow-wrap:anywhere;min-width:95px}
 #details td:last-child {min-width:200px}
 @media(max-width:520px){#submit-form label {grid-column:1/-1}}
+.history {display:grid;grid-template-columns:repeat(24,1fr);gap:4px;height:130px;align-items:end}
+.history div {display:flex;flex-direction:column-reverse;height:100%;background:var(--track)}
+.history i {background:var(--blue)}
+.history i+i {background:var(--lent)}
+.history .missing {opacity:.25}
+#capacity form label {display:grid;gap:5px;max-width:100%}
+#capacity form {align-items:flex-end}
+#capacity input, #capacity select {min-width:0;max-width:100%}
+#capacity .chart {background:var(--surface);border:1px solid var(--line);padding:20px}
+#capacity .line {flex-wrap:wrap}
 </style>
 </head>
 <body>
@@ -142,6 +152,7 @@ select,textarea { padding:10px; border:1px solid var(--control); background:var(
   <nav id="nav" hidden>
     <button data-page="overview" aria-current="page">Overview</button>
     <button data-page="submit">New job</button>
+    <button data-page="capacity">Machines</button>
     <button data-page="storage">Storage</button>
     <button data-page="workflows">Workflows</button>
     <button data-page="members">Members</button>
@@ -269,6 +280,7 @@ select,textarea { padding:10px; border:1px solid var(--control); background:var(
       </form>
       <p id="transfer" role="status"></p><div id="files"></div>
     </div>
+    <div id="capacity" hidden></div>
     <div id="workflows" hidden></div>
     <div id="members" hidden>
       <h1>Members</h1>
@@ -318,5 +330,6 @@ select,textarea { padding:10px; border:1px solid var(--control); background:var(
 </main>
 <script src="/app.js"></script>
 <script src="/workflows.js"></script>
+<script src="/capacity.js"></script>
 </body>
 </html>

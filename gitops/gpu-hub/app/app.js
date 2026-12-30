@@ -115,7 +115,7 @@ function selectPage(page) {
 }
 
 document.querySelectorAll("nav button").forEach((button) => {
-  button.addEventListener("click", () => { selectPage(button.dataset.page); if(button.dataset.page==="storage") browse(); if(button.dataset.page==="workflows") renderWorkflows(); });
+  button.addEventListener("click", () => { selectPage(button.dataset.page); if(button.dataset.page==="storage") browse(); if(button.dataset.page==="workflows") renderWorkflows(); if(button.dataset.page==="capacity") renderCapacity(); });
 });
 function closeLog() {
   openLog = null;
@@ -268,7 +268,7 @@ async function refresh() {
 
 function logout() {
   previous=latest=selectedJob=null; listing++; serial++;
-  for(const id of ["details","files","transfer","preview","workflows"]) $(id).replaceChildren();
+  for(const id of ["details","files","transfer","preview","workflows","capacity"]) $(id).replaceChildren();
   show("details",false); $("submit-form").reset(); preset(); $("browse").reset();
   key = ""; closeLog(); $("job-filters").reset(); localStorage.removeItem(store);
   $("who").textContent = "";

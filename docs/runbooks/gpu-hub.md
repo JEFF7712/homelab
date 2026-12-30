@@ -165,3 +165,25 @@ freshness. No sensor readings are expected from lenders without opt-in.
 
 A Job that stays queued: `gpu-pool status` shows whether a card that fits is
 free. On a friend's PC, `journalctl -u gpu-pool-helper`.
+
+## Device matching and reservations
+
+Refresh the three configured cluster records in `workload.yaml` after changing
+a card or its driver. On each device use
+`nvidia-smi --query-gpu=name,driver_version,compute_cap --format=csv`.
+Helper driver and compute requirements need opt-in telemetry. Missing version
+information does not match an explicit minimum. Attempt history captures
+placement details, runtime image IDs and registry digests when reported.
+See [the CLI guide](../../gitops/gpu-hub/app/agents.md) for placement flags.
+
+Machines shows seven days of five-minute observations. Same-hour idle is
+historical availability, with no prediction for new machines. Estimated
+power costs use the rate entered locally and whole-device telemetry, not a
+charge. Missing readings contribute no samples.
+
+With a personal key a machine owner can reserve a card for an active member
+up to 30 days ahead for one minute to 24 hours. At the start, the hub asks
+other work on the card to checkpoint and requeue, including the owner's own
+jobs. The reservation blocks other members until expiry or release. It
+does not override pauses, local allowlists, resource limits, or external work.
+Select the reserved machine explicitly in the job form to target it.
