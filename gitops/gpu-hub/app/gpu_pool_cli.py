@@ -1124,6 +1124,87 @@ def available(hours: tuple[int, int] | None, now: time.struct_time) -> bool:
     return start <= minute < end if start < end else minute >= start or minute < end
 
 
+def gpu_readings(uuid: str) -> dict[str, Any]:
+    """Read the selected device only. Older drivers omit some columns."""
+    columns = [
+        ("temperature.gpu", "temperature_c", int),
+        ("power.draw", "power_w", float),
+        ("utilization.gpu", "utilization_pct", int),
+        ("memory.free", "free_vram_mib", int),
+        ("driver_version", "driver", str),
+        ("compute_cap", "compute_capability", str),
+    ]
+    for fields in (columns, columns[:-1]):
+        query = ",".join(item[0] for item in fields)
+        try:
+            result = subprocess.run(
+                [
+                    "nvidia-smi",
+                    f"--id={uuid}",
+                    f"--query-gpu={query}",
+                    "--format=csv,noheader,nounits",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=2,
+                check=False,
+            )
+        except (OSError, subprocess.TimeoutExpired, UnicodeError):
+            return {}
+        if result.returncode:
+            continue
+        values = result.stdout.strip().split(",")
+        if len(values) != len(fields):
+            return {}
+        sample: dict[str, Any] = {}
+        for (_, key, convert), value in zip(fields, values):
+            raw = value.strip()
+            if not re.fullmatch(r"[0-9]+(?:[.][0-9]+)*", raw):
+                continue
+            with contextlib.suppress(ValueError):
+                sample[key] = convert(raw)
+        return sample
+    return {}
+
+
+def battery_ready(supplies: Path = Path("/sys/class/power_supply")) -> bool:
+    """An explicit battery guard requires a readable system battery."""
+    found = False
+    try:
+        for path in supplies.iterdir():
+            if (path / "type").read_text().strip() != "Battery":
+                continue
+            if (path / "scope").exists() and (
+                path / "scope"
+            ).read_text().strip() == "Device":
+                continue
+            if (path / "status").read_text().strip() not in (
+                "Charging",
+                "Full",
+                "Not charging",
+            ):
+                return False
+            found = True
+    except OSError:
+        return False
+    return found
+
+
+def guard_reason(config: dict[str, Any], stats: dict[str, Any]) -> str:
+    if config.get("pause_on_battery") and not battery_ready():
+        return "on battery or battery status unavailable"
+    for setting, field, label in (
+        ("max_temp", "temperature_c", "temperature"),
+        ("max_power", "power_w", "power"),
+    ):
+        if config.get(setting) is not None:
+            if field not in stats:
+                return f"GPU {label} unavailable"
+            if stats[field] >= config[setting]:
+                return f"GPU {label} reached owner limit"
+    return ""
+
+
 class Helper:
     def __init__(self) -> None:
         self.config = json.loads(HELPER_CONFIG.read_text())
@@ -1131,6 +1212,7 @@ class Helper:
         self.lock = threading.Lock()
         self.attempt: Attempt | None = None
         self.paused = "starting"
+        self.telemetry: dict[str, Any] = {}
         self.ending = threading.Event()
 
     def done(self, attempt: Attempt) -> None:
@@ -1161,11 +1243,21 @@ class Helper:
 
     def watch_owner(self) -> None:
         last_game = float("-inf")
+        cooldown = 0.0
+        monitor = any(
+            self.config.get(name) for name in ("telemetry", "max_temp", "max_power")
+        )
         while not self.ending.is_set():
             now = time.monotonic()
             game = game_running()
             if game:
                 last_game = now
+            stats = gpu_readings(self.config["gpu_uuid"]) if monitor else {}
+            if self.config.get("telemetry"):
+                self.telemetry = stats
+            guard = guard_reason(self.config, stats)
+            if guard:
+                cooldown = now + 60
             paused = STATE / "paused"
             try:
                 until = float(paused.read_text() or "inf")
@@ -1177,6 +1269,10 @@ class Helper:
                 reason = "paused by its owner"
             elif not available(self.config.get("hours"), time.localtime()):
                 reason = "outside lending hours"
+            elif guard:
+                reason = guard
+            elif now < cooldown:
+                reason = "waiting a minute after automatic pause"
             elif game:
                 reason = "its owner is gaming"
             elif now - last_game < RESUME_AFTER_SECONDS:
@@ -1229,6 +1325,8 @@ class Helper:
                 if attempt
                 else [],
             }
+            if self.config.get("telemetry"):
+                body["telemetry"] = self.telemetry
             sent = boot_seconds()
             try:
                 orders = self.api.call(
@@ -1368,6 +1466,25 @@ def lend(api: Api, argv: list[str]) -> None:
         help="local lending hours, including overnight",
     )
     parser.add_argument("--gpu", type=int, default=0, help="GPU index from nvidia-smi")
+    parser.add_argument(
+        "--telemetry",
+        action="store_true",
+        help="share GPU temperature, power, load, free VRAM, driver and compute capability with the pool",
+    )
+    parser.add_argument(
+        "--max-temp", type=int, metavar="CELSIUS", help="pause at this GPU temperature"
+    )
+    parser.add_argument(
+        "--max-power",
+        type=float,
+        metavar="WATTS",
+        help="pause at this measured draw without changing the GPU power cap",
+    )
+    parser.add_argument(
+        "--pause-on-battery",
+        action="store_true",
+        help="pause on battery or if Linux cannot read the system battery",
+    )
     args = parser.parse_args(argv)
     if (
         args.gpu < 0
@@ -1377,6 +1494,10 @@ def lend(api: Api, argv: list[str]) -> None:
         parser.error(
             "choose an available GPU and positive resources within this PC's limits"
         )
+    if args.max_temp is not None and not 1 <= args.max_temp <= 125:
+        parser.error("--max-temp must be between 1 and 125 degrees Celsius")
+    if args.max_power is not None and not 0 < args.max_power <= 10000:
+        parser.error("--max-power must be positive and at most 10000 watts")
     uuid, gpu, gib = find_gpu(args.gpu)
     if args.cache_gib < 0:
         parser.error("--cache-gib cannot be negative")
@@ -1393,6 +1514,10 @@ def lend(api: Api, argv: list[str]) -> None:
         "owner": owner,
         "gpu_uuid": uuid,
         "hours": args.hours,
+        "telemetry": args.telemetry,
+        "max_temp": args.max_temp,
+        "max_power": args.max_power,
+        "pause_on_battery": args.pause_on_battery,
         "memory_gib": args.memory,
         "cpus": args.cpus,
         "accepts": accepts,
