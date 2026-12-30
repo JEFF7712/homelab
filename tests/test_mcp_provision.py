@@ -40,3 +40,36 @@ class ProvisionTest(unittest.TestCase):
             run.return_value.stdout = b"sops: " + b"x" * 40
             with self.assertRaises(SystemExit):
                 provision.seal({"token": "x" * 40})
+
+
+class BranchTest(unittest.TestCase):
+    def test_no_relaxation(self) -> None:
+        from scripts.verifier import claude_branches as bot
+
+        for rule in (
+            {},
+            {"enable_push": True},
+            {"enable_push": False, "unprotected_file_patterns": "*"},
+        ):
+            with self.assertRaises(SystemExit):
+                bot.check_rule(rule)
+        bot.check_rule({"enable_push": False})
+
+    def test_unprotected_release_denied(self) -> None:
+        from scripts.verifier import claude_branches as bot
+
+        with patch.object(bot.org, "Forgejo") as api:
+            api.call.side_effect = [
+                {"permissions": {"admin": False, "push": True}},
+                [
+                    {"name": "main", "protected": True, "user_can_push": False},
+                    {"name": "release/v1", "protected": False, "user_can_push": True},
+                ],
+                [],
+            ]
+            with self.assertRaises(SystemExit):
+                bot.verify_bot(api, "homelab")
+            api.call.reset_mock()
+            with self.assertRaises(SystemExit):
+                bot.protect(api, "other")
+            api.call.assert_not_called()
