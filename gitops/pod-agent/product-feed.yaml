@@ -52,7 +52,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: export
-              image: registry.rupan.dev/apps/pod-agent@sha256:9686a2845446320f358ffd83d8a135e2cd6e7601fca3e0ba882a36547aedb5e6  # yamllint disable-line rule:line-length
+              image: registry.rupan.dev/apps/pod-agent@sha256:229c96d8753d1a4ff8a0895ee67422d542a75ae2ce4b02e0a3d18214e3f42179  # yamllint disable-line rule:line-length
               args:
                 - feed
                 - export
@@ -118,7 +118,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: feed
-          image: registry.rupan.dev/apps/pod-agent@sha256:9686a2845446320f358ffd83d8a135e2cd6e7601fca3e0ba882a36547aedb5e6  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/apps/pod-agent@sha256:229c96d8753d1a4ff8a0895ee67422d542a75ae2ce4b02e0a3d18214e3f42179  # yamllint disable-line rule:line-length
           command: [python, -m, pod_agent.feeds.server]
           args: [--directory, /feeds]
           ports:
