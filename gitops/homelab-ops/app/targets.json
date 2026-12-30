@@ -4,6 +4,9 @@
     "homelab-mcp": [
       "homelab-mcp",
       "observations"
+    ],
+    "pod-agent": [
+      "pod-agent-mcp"
     ]
   },
   "helmrelease": {
