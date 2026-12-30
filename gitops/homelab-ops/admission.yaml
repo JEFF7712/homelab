@@ -1,0 +1,263 @@
+# yamllint disable rule:line-length
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: homelab-ops-restart
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - apps
+        apiVersions:
+          - v1
+        resources:
+          - deployments
+        operations:
+          - UPDATE
+  matchConditions:
+    - name: connector
+      expression: request.userInfo.username == 'system:serviceaccount:homelab-ops:homelab-ops'
+  validations:
+    - expression: has(object.spec.template.spec) == has(oldObject.spec.template.spec) && (!has(object.spec.template.spec)
+        || object.spec.template.spec == oldObject.spec.template.spec)
+    - expression: has(object.spec.template.metadata.labels) == has(oldObject.spec.template.metadata.labels)
+        && (!has(object.spec.template.metadata.labels) || object.spec.template.metadata.labels == oldObject.spec.template.metadata.labels)
+    - expression: has(object.spec.replicas) == has(oldObject.spec.replicas) && (!has(object.spec.replicas)
+        || object.spec.replicas == oldObject.spec.replicas)
+    - expression: has(object.spec.selector) == has(oldObject.spec.selector) && (!has(object.spec.selector)
+        || object.spec.selector == oldObject.spec.selector)
+    - expression: has(object.spec.strategy) == has(oldObject.spec.strategy) && (!has(object.spec.strategy)
+        || object.spec.strategy == oldObject.spec.strategy)
+    - expression: has(object.spec.minReadySeconds) == has(oldObject.spec.minReadySeconds) && (!has(object.spec.minReadySeconds)
+        || object.spec.minReadySeconds == oldObject.spec.minReadySeconds)
+    - expression: has(object.spec.revisionHistoryLimit) == has(oldObject.spec.revisionHistoryLimit) &&
+        (!has(object.spec.revisionHistoryLimit) || object.spec.revisionHistoryLimit == oldObject.spec.revisionHistoryLimit)
+    - expression: has(object.spec.paused) == has(oldObject.spec.paused) && (!has(object.spec.paused) ||
+        object.spec.paused == oldObject.spec.paused)
+    - expression: has(object.spec.progressDeadlineSeconds) == has(oldObject.spec.progressDeadlineSeconds)
+        && (!has(object.spec.progressDeadlineSeconds) || object.spec.progressDeadlineSeconds == oldObject.spec.progressDeadlineSeconds)
+    - expression: has(object.metadata.labels) == has(oldObject.metadata.labels) && (!has(object.metadata.labels)
+        || object.metadata.labels == oldObject.metadata.labels)
+    - expression: has(object.metadata.annotations) == has(oldObject.metadata.annotations) && (!has(object.metadata.annotations)
+        || object.metadata.annotations == oldObject.metadata.annotations)
+    - expression: (!has(object.spec.template.metadata.annotations) || object.spec.template.metadata.annotations.all(k,
+        k == 'kubectl.kubernetes.io/restartedAt' || (has(oldObject.spec.template.metadata.annotations)
+        && k in oldObject.spec.template.metadata.annotations && object.spec.template.metadata.annotations[k]
+        == oldObject.spec.template.metadata.annotations[k])))
+    - expression: (!has(oldObject.spec.template.metadata.annotations) || oldObject.spec.template.metadata.annotations.all(k,
+        has(object.spec.template.metadata.annotations) && k in object.spec.template.metadata.annotations))
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: homelab-ops-restart
+spec:
+  policyName: homelab-ops-restart
+  validationActions:
+    - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: homelab-ops-scale
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - apps
+        apiVersions:
+          - v1
+        resources:
+          - deployments/scale
+        operations:
+          - UPDATE
+  matchConditions:
+    - name: connector
+      expression: request.userInfo.username == 'system:serviceaccount:homelab-ops:homelab-ops'
+  validations:
+    - expression: object.spec.replicas in [0, 1]
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: homelab-ops-scale
+spec:
+  policyName: homelab-ops-scale
+  validationActions:
+    - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: homelab-ops-flux
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - helm.toolkit.fluxcd.io
+        apiVersions:
+          - v2
+        resources:
+          - helmreleases
+        operations:
+          - UPDATE
+  matchConditions:
+    - name: connector
+      expression: request.userInfo.username == 'system:serviceaccount:homelab-ops:homelab-ops'
+  validations:
+    - expression: dyn(object.spec).all(k, k == 'suspend' || (k in dyn(oldObject.spec) && dyn(object.spec)[k] == dyn(oldObject.spec)[k]))
+    - expression: dyn(oldObject.spec).all(k, k in dyn(object.spec))
+    - expression: has(object.metadata.labels) == has(oldObject.metadata.labels) && (!has(object.metadata.labels)
+        || object.metadata.labels == oldObject.metadata.labels)
+    - expression: (!has(object.metadata.annotations) || object.metadata.annotations.all(k, k == 'reconcile.fluxcd.io/requestedAt'
+        || (has(oldObject.metadata.annotations) && k in oldObject.metadata.annotations && object.metadata.annotations[k]
+        == oldObject.metadata.annotations[k])))
+    - expression: (!has(oldObject.metadata.annotations) || oldObject.metadata.annotations.all(k, has(object.metadata.annotations)
+        && k in object.metadata.annotations))
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: homelab-ops-flux
+spec:
+  policyName: homelab-ops-flux
+  validationActions:
+    - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: homelab-ops-pod
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - ''
+        apiVersions:
+          - v1
+        resources:
+          - pods
+        operations:
+          - DELETE
+  matchConditions:
+    - name: connector
+      expression: request.userInfo.username == 'system:serviceaccount:homelab-ops:homelab-ops'
+  validations:
+    - expression: oldObject.metadata.ownerReferences.exists(o, o.controller && o.kind == 'ReplicaSet'
+        && o.name.matches('^(homelab-mcp|observations)-[a-z0-9]+$'))
+    - expression: has(oldObject.metadata.deletionTimestamp) || oldObject.status.phase == 'Unknown' ||
+        (has(oldObject.status.containerStatuses) && oldObject.status.containerStatuses.exists(c, has(c.state.waiting)
+        && c.state.waiting.reason == 'CrashLoopBackOff')) || (has(oldObject.status.initContainerStatuses)
+        && oldObject.status.initContainerStatuses.exists(c, has(c.state.waiting) && c.state.waiting.reason
+        == 'CrashLoopBackOff'))
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: homelab-ops-pod
+spec:
+  policyName: homelab-ops-pod
+  validationActions:
+    - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: homelab-ops-backups
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - batch
+        apiVersions:
+          - v1
+        resources:
+          - jobs
+        operations:
+          - CREATE
+  matchConditions:
+    - name: connector
+      expression: request.userInfo.username == 'system:serviceaccount:homelab-ops:homelab-ops'
+  validations:
+    - expression: object.metadata.name.startsWith(params.metadata.name + '-manual-')
+    - expression: dyn(object.spec.template.spec) == dyn(params.spec.jobTemplate.spec.template.spec)
+    - expression: '!has(object.spec.template.metadata.annotations)'
+    - expression: object.spec.parallelism == 1 && object.spec.completions == 1
+    - expression: object.spec.activeDeadlineSeconds == params.spec.jobTemplate.spec.activeDeadlineSeconds
+        && object.spec.backoffLimit == params.spec.jobTemplate.spec.backoffLimit
+    - expression: object.metadata.ownerReferences.size() == 1 && object.metadata.ownerReferences[0].uid
+        == params.metadata.uid && object.metadata.ownerReferences[0].controller
+  paramKind:
+    apiVersion: batch/v1
+    kind: CronJob
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: homelab-ops-backups
+spec:
+  policyName: homelab-ops-backups
+  validationActions:
+    - Deny
+  paramRef:
+    name: restore-drill
+    namespace: backups
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: backups
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: homelab-ops-immich
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - batch
+        apiVersions:
+          - v1
+        resources:
+          - jobs
+        operations:
+          - CREATE
+  matchConditions:
+    - name: connector
+      expression: request.userInfo.username == 'system:serviceaccount:homelab-ops:homelab-ops'
+  validations:
+    - expression: object.metadata.name.startsWith(params.metadata.name + '-manual-')
+    - expression: dyn(object.spec.template.spec) == dyn(params.spec.jobTemplate.spec.template.spec)
+    - expression: '!has(object.spec.template.metadata.annotations)'
+    - expression: object.spec.parallelism == 1 && object.spec.completions == 1
+    - expression: object.spec.activeDeadlineSeconds == params.spec.jobTemplate.spec.activeDeadlineSeconds
+        && object.spec.backoffLimit == params.spec.jobTemplate.spec.backoffLimit
+    - expression: object.metadata.ownerReferences.size() == 1 && object.metadata.ownerReferences[0].uid
+        == params.metadata.uid && object.metadata.ownerReferences[0].controller
+  paramKind:
+    apiVersion: batch/v1
+    kind: CronJob
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: homelab-ops-immich
+spec:
+  policyName: homelab-ops-immich
+  validationActions:
+    - Deny
+  paramRef:
+    name: library-restore-drill
+    namespace: immich
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: immich

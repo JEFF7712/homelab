@@ -51,6 +51,9 @@ spec:
             requests: {cpu: 25m, memory: 48Mi}
             limits: {cpu: "1", memory: 384Mi}
           volumeMounts:
+            - name: sources
+              mountPath: /sources
+              readOnly: true
             - name: key
               mountPath: /keys
               readOnly: true
@@ -58,6 +61,10 @@ spec:
               mountPath: /app
               readOnly: true
       volumes:
+        - name: sources
+          secret:
+            secretName: homelab-mcp-sources
+            defaultMode: 288
         - name: key
           secret:
             secretName: mcp-reader

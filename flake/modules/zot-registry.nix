@@ -25,6 +25,7 @@ let
   upstreamRegistries = {
     "docker.io" = "https://registry-1.docker.io";
     "ghcr.io" = "https://ghcr.io";
+    "git.b4mad.industries" = "https://git.b4mad.industries";
     "lscr.io" = "https://lscr.io";
     "nvcr.io" = "https://nvcr.io";
     "quay.io" = "https://quay.io";

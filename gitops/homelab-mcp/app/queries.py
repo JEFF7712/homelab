@@ -1,5 +1,7 @@
 """The same closed schemas drive discovery and validation. Times are Unix seconds."""
 
+import base64
+import difflib
 import json
 import re
 import time
@@ -88,6 +90,12 @@ GROUPS = {
 }
 NAME = r"[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*"
 FIELDS = {
+    "repo": ["homelab"],
+    "id": (1, 2147483647),
+    "status": ["failure"],
+    "path": r"(?:gitops|config|flake|tofu|inventory|scripts)/[a-zA-Z0-9_./@+-]+[.](?:nix|py|yaml|yml|json|toml|tf|sh)",
+    "ref_a": r"(?:main|[0-9a-f]{40})",
+    "ref_b": r"(?:main|[0-9a-f]{40})",
     "pool": r"[a-zA-Z][a-zA-Z0-9_.-]{0,63}",
     "priority": (0, 7),
     "host": HOSTS,
@@ -113,6 +121,16 @@ FIELDS = {
 }
 TOOLS = {
     **hosts.HOST_TOOLS,
+    "ci_pipeline": (
+        "Woodpecker pipeline number or latest failure in last 50 homelab runs. Last 300 lines of first failed step.",
+        "",
+        "repo status id",
+    ),
+    "config_diff": (
+        "Compare a homelab config file between main and full commit SHAs.",
+        "path ref_a ref_b",
+        "",
+    ),
     "alerts_active": (
         "Firing alerts including fingerprints. Optional since filters startsAt.",
         "",
@@ -207,6 +225,15 @@ def validate(tool: str, args: dict) -> None:
         ):
             raise ValueError
         if type(value) is int and not prop["minimum"] <= value <= prop["maximum"]:
+            raise ValueError
+    if tool == "ci_pipeline" and "id" in args and "status" in args:
+        raise ValueError
+    if tool == "config_diff":
+        path = args["path"].lower()
+        if any(
+            x in path
+            for x in ("secret", "sops", "credential", "token", "private", "password")
+        ) or any(not k or k.startswith(".") for k in path.split("/")):
             raise ValueError
     if tool == "journal" and not time.time() - 86400 <= args["since"] <= time.time():
         raise ValueError
@@ -411,10 +438,62 @@ def observe(tool: str, a: dict) -> Any:
     raise ValueError
 
 
+def pipeline(a: dict) -> dict:
+    number = a.get("id")
+    if number is None:
+        recent = read("woodpecker", "/pipelines", perPage=50)
+        number = next(
+            (p["number"] for p in recent if p["status"] in ("failure", "error")), None
+        )
+        if number is None:
+            return {"message": "No failures in the last 50 pipelines"}
+    number = int(number)
+    p = read("woodpecker", f"/pipelines/{number}")
+    result = {
+        k: p.get(k)
+        for k in ("number", "status", "commit", "branch", "started", "finished")
+    }
+    for workflow in p.get("workflows") or []:
+        for step in workflow.get("children") or []:
+            if step.get("state") in ("failure", "error", "killed"):
+                entries = read("woodpecker", f"/logs/{number}/{int(step['id'])}")
+                lines = "\n".join(
+                    base64.b64decode(e.get("data") or "").decode(errors="replace")
+                    for e in entries or []
+                ).splitlines()
+                return {**result, "step": step["name"], "tail": lines[-300:]}
+    return result
+
+
+def config_diff(a: dict) -> str:
+    files = []
+    for key in ("ref_a", "ref_b"):
+        content = read("forgejo", "/raw/" + a["path"], raw=True, ref=a[key])
+        if (
+            len(content) > 131072
+            or len(content.splitlines()) > 4000
+            or "\x00" in content
+        ):
+            raise ValueError
+        files.append(content.splitlines())
+    return (
+        "\n".join(
+            difflib.unified_diff(
+                *files, fromfile=a["ref_a"], tofile=a["ref_b"], lineterm=""
+            )
+        )
+        or "No line changes"
+    )
+
+
 def run(tool: str, a: dict) -> Any:
     validate(tool, a)
     ns = a.get("namespace", "")
     name = a.get("name", "")
+    if tool == "ci_pipeline":
+        return pipeline(a)
+    if tool == "config_diff":
+        return config_diff(a)
     if tool in hosts.HOST_TOOLS:
         return hosts.query(tool, a)
     if tool in OBSERVATIONS:
@@ -461,6 +540,7 @@ def run(tool: str, a: dict) -> Any:
         return flux(**a)
     if tool == "deployed_revisions":
         return {
+            "main": read("forgejo", "/branches/main")["commit"]["id"],
             "source": flux("gitrepositories", "flux-system"),
             "applied": flux("kustomizations", name),
         }
