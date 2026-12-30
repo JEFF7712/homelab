@@ -1,0 +1,93 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: forgejo-mcp
+  namespace: forgejo-mcp
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: forgejo-mcp
+  template:
+    metadata:
+      labels:
+        app: forgejo-mcp
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        fsGroup: 65534
+        runAsUser: 65534
+        runAsGroup: 65534
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: forgejo
+          image: registry.rupan.dev/upstream/git.b4mad.industries/agentic-forges/forgejo-mcp@sha256:a994aa5100a5dba31b90840c963e67f7c6896d1349a077ddbbeb0e515588bba4  # yamllint disable-line rule:line-length
+          args:
+            - --transport
+            - http
+            - --host
+            - 127.0.0.1
+            - --http-port
+            - "8081"
+            - --allow-operator-token-fallback
+            - --url
+            - http://forgejo.cloudflare.svc:3000
+          env:
+            - name: FORGEJO_ACCESS_TOKEN
+              valueFrom:
+                secretKeyRef: {name: forgejo-mcp, key: token}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          resources:
+            requests: {cpu: 25m, memory: 48Mi}
+            limits: {cpu: "1", memory: 384Mi}
+        - name: gateway
+          image: registry.rupan.dev/upstream/docker.io/library/python@sha256:be8ccd085666c34273c9dc5607c9842f8b2e3116128aae45148ce164c07ce09d  # yamllint disable-line rule:line-length
+          command: [python, -B, /app/gateway.py]
+          env:
+            - name: ACCESS_EMAIL
+              value: rupanpandyan@gmail.com
+            - name: ACCESS_AUD
+              value: f250c3d08071ea626f5e1e8a0737dd7b1c7681fe4ea1bb82e3fd275cdc2241d1
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          ports:
+            - {name: http, containerPort: 8080}
+          readinessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            requests: {cpu: 25m, memory: 48Mi}
+            limits: {cpu: "1", memory: 384Mi}
+          volumeMounts:
+            - name: code
+              mountPath: /app
+              readOnly: true
+      volumes:
+        - name: code
+          configMap:
+            name: forgejo-mcp-code
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: forgejo-mcp
+  namespace: forgejo-mcp
+  labels:
+    app: forgejo-mcp
+spec:
+  selector:
+    app: forgejo-mcp
+  ports:
+    - {name: http, port: 8080, targetPort: http}

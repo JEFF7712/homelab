@@ -116,7 +116,8 @@ Cloudflare Access public bypass configured.
 71. `homelab-mcp.rupan.dev -> http://homelab-ops.homelab-ops:8080` (only `^/ops/mcp$`, separate operations identity)
 72. `homelab-mcp.rupan.dev -> http://homelab-mcp.homelab-mcp:8080` (owner OAuth, see [homelab MCP](homelab-mcp.md))
 73. `pod-mcp.rupan.dev -> http://pod-agent-mcp.pod-agent:80` (owner-only Access managed OAuth for Claude, application `pod_mcp`)
-74. `http_status:404`
+74. `forgejo-mcp.rupan.dev -> http://forgejo-mcp.forgejo-mcp:8080` (owner OAuth)
+75. `http_status:404`
 
 
 Removed 2026-09-15 (v72):
