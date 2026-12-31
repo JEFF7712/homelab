@@ -1,2 +1,2 @@
 10.0.30.10 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILljH4QOiAAugeFZwc5pMjB3Lj6fwiiDNA81OIaAgqkR
-# TODO(rupan): add nas-01 as "10.0.30.20 ssh-ed25519 <key>" from /persist/etc/ssh/ssh_host_ed25519_key.pub on nas-01. Until then deploy_host to nas-01 fails closed.
+10.0.30.20 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILmHU+GOXCzFU9I9gbkcDROg0SZSk0ZfLbrQ4LpV8g/C

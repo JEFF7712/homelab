@@ -118,7 +118,10 @@
   homelab.logShipping.enable = true;
 
   # deploy_host from the Homelab MCP (needs mcp-deploy-source-token in sops).
-  homelab.mcpHostDeploy.enable = true;
+  homelab.mcpHostDeploy = {
+    enable = true;
+    sourceUser = "homelab-mcp-reader";
+  };
 
   sops.defaultSopsFile = ../../../secrets/hosts/nas-01.sops.yaml;
 
