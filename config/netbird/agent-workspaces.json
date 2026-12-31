@@ -14,6 +14,7 @@
       "peer": "laptop-nixos",
       "policy": "rupan-to-workspace",
       "ports": ["22", "443"],
+      "udp_policy": "rupan-to-workspace-udp",
       "udp_port_ranges": [{ "start": 60000, "end": 61000 }]
     },
     {

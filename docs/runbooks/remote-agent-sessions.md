@@ -93,9 +93,11 @@ one-time seed transfer stay on SSH. `HOMELAB_AGENT_TRANSPORT=ssh` forces the
 old SSH transport, `=mosh` requires Mosh, and an unset value falls back to SSH
 when `mosh` is absent. Mosh has no connect timeout, so if its UDP path is
 blocked it waits on screen instead of falling back; use the SSH override then.
-The UDP range is admitted only for Rupan's workspace: NetBird policy
-`rupan-to-workspace` (UDP rule in `scripts/netbird_agent_workspaces.py`), the
-homelab-04 forward chain (`udpIngressPorts.rupan`), and the guest firewall
+The UDP range is admitted only for Rupan's workspace: the separate NetBird
+policy `rupan-to-workspace-udp` (UDP `port_ranges` rule reconciled by
+`scripts/netbird_agent_workspaces.py`; policy PUT updates drop new rules on
+this NetBird version, so the UDP grant is its own policy), the homelab-04
+forward chain (`udpIngressPorts.rupan`), and the guest firewall
 (`programs.mosh.openFirewall` in nixos-config).
 
 Every launch of either client creates a fresh process and tmux session,

@@ -69,6 +69,7 @@ class NetBirdPlanTests(unittest.TestCase):
             [
                 ("create-resource", "rupan-workspace"),
                 ("create-policy", "rupan-to-workspace"),
+                ("create-policy", "rupan-to-workspace-udp"),
             ],
         )
         self.assertEqual(plan[0][2]["address"], "172.31.10.2/32")
@@ -80,9 +81,9 @@ class NetBirdPlanTests(unittest.TestCase):
             rule["destinationResource"],
             {"id": "planned:rupan-workspace", "type": "host"},
         )
-        udp_rule = plan[1][2]["rules"][1]
+        udp_rule = plan[2][2]["rules"][0]
         self.assertEqual(udp_rule["protocol"], "udp")
-        self.assertEqual(udp_rule["portRanges"], [{"start": 60000, "end": 61000}])
+        self.assertEqual(udp_rule["port_ranges"], [{"start": 60000, "end": 61000}])
         self.assertNotIn("ports", udp_rule)
 
     def test_plan_rejects_a_router_peer_drift(self) -> None:
@@ -127,16 +128,18 @@ class NetBirdPlanTests(unittest.TestCase):
         )
         return networks, peers, routers, resources, policies
 
-    def test_plan_updates_policy_when_only_the_udp_rule_is_missing(self) -> None:
+    def test_plan_creates_udp_policy_when_missing(self) -> None:
         plan = build_plan(MANIFEST, *self._rupan_tcp_only_state())
 
         self.assertEqual(
             [action[:2] for action in plan],
-            [("update-policy", "rupan-to-workspace")],
+            [("create-policy", "rupan-to-workspace-udp")],
         )
         body = plan[0][2]
-        self.assertEqual(body["id"], "rupan-policy-id")
-        self.assertEqual([rule["protocol"] for rule in body["rules"]], ["tcp", "udp"])
+        self.assertEqual(body["rules"][0]["protocol"], "udp")
+        self.assertEqual(
+            body["rules"][0]["port_ranges"], [{"start": 60000, "end": 61000}]
+        )
 
     def test_plan_rejects_policy_with_an_undeclared_extra_rule(self) -> None:
         state = self._rupan_tcp_only_state()
