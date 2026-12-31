@@ -6,6 +6,10 @@
       "observations"
     ],
     "pod-agent": [
+      "pod-agent-antigravity-keyring",
+      "pod-agent-dashboard",
+      "pod-agent-discord-bot",
+      "pod-agent-feed",
       "pod-agent-mcp"
     ]
   },
