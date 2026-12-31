@@ -15,6 +15,9 @@
 
   homelab.base.tmpfsSize = "2G";
 
+  # deploy_host from the Homelab MCP (needs mcp-deploy-source-token in sops).
+  homelab.mcpHostDeploy.enable = true;
+
   # Journal to Loki, kept small on this 8 GB appliance.
   homelab.logShipping = {
     enable = true;
