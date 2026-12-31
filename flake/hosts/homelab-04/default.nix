@@ -208,6 +208,9 @@ in
   homelab.agentWorkspaceBackup.enable = true;
   services.agent-workspace-network = {
     enable = true;
+    # Mosh data plane for the laptop's interactive agent sessions
+    # (docs/runbooks/remote-agent-sessions.md). Bootstrap stays on TCP 22.
+    udpIngressPorts.rupan = [ "60000-61000" ];
     # Rupan's personal VM is a full development environment: Forgejo Git and
     # API, the signed niks3 cache, Woodpecker and approvals, the Kubernetes API
     # (kubernetes_api below), and SSH to every fleet host, as

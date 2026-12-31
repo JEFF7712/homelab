@@ -20,6 +20,7 @@ from scripts.agent.remote_session import (
     serve,
     server_available,
     ssh_command,
+    transport_command,
 )
 
 
@@ -409,7 +410,7 @@ class RemoteSessionTests(unittest.TestCase):
             ),
             patch("scripts.agent.remote_session.server_available", return_value=True),
             patch("os.execvp", side_effect=OSError("SSH launch failed")) as execute,
-            patch.dict("os.environ"),
+            patch.dict("os.environ", {"HOMELAB_AGENT_TRANSPORT": "ssh"}),
             patch("sys.stderr"),
         ):
             with self.assertRaisesRegex(OSError, "SSH launch failed"):
@@ -515,6 +516,66 @@ class RemoteSessionTests(unittest.TestCase):
                 *args,
             ],
         )
+
+    def test_transport_selects_mosh_by_default_and_ssh_on_request(self) -> None:
+        remote, relative = Path("/server/repo"), Path("services")
+        mosh = [
+            "mosh",
+            "--family=inet",
+            "--bind-server=any",
+            "--",
+            "agent-rupan",
+            "exec",
+            "$HOME/.local/bin/homelab-agent",
+            "--serve",
+            "/server/repo",
+            "services",
+            "codex",
+            "--yolo",
+        ]
+        with (
+            patch(
+                "scripts.agent.remote_session.shutil.which", return_value="/bin/mosh"
+            ),
+            patch.dict("os.environ", {"HOMELAB_AGENT_TRANSPORT": ""}),
+        ):
+            self.assertEqual(
+                transport_command("agent-rupan", remote, relative, "codex", ["--yolo"]),
+                mosh,
+            )
+        with (
+            patch(
+                "scripts.agent.remote_session.shutil.which", return_value="/bin/mosh"
+            ),
+            patch.dict("os.environ", {"HOMELAB_AGENT_TRANSPORT": "ssh"}),
+        ):
+            self.assertEqual(
+                transport_command("agent-rupan", remote, relative, "codex", ["--yolo"])[
+                    0
+                ],
+                "ssh",
+            )
+        with (
+            patch("scripts.agent.remote_session.shutil.which", return_value=None),
+            patch.dict("os.environ", {"HOMELAB_AGENT_TRANSPORT": ""}),
+        ):
+            self.assertEqual(
+                transport_command("agent-rupan", remote, relative, "codex", ["--yolo"])[
+                    0
+                ],
+                "ssh",
+            )
+        with (
+            patch("scripts.agent.remote_session.shutil.which", return_value=None),
+            patch.dict("os.environ", {"HOMELAB_AGENT_TRANSPORT": "mosh"}),
+            self.assertRaisesRegex(ValueError, "mosh is not installed"),
+        ):
+            transport_command("agent-rupan", remote, relative, "codex", ["--yolo"])
+        with (
+            patch.dict("os.environ", {"HOMELAB_AGENT_TRANSPORT": "telnet"}),
+            self.assertRaisesRegex(ValueError, "must be ssh or mosh"),
+        ):
+            transport_command("agent-rupan", remote, relative, "codex", ["--yolo"])
 
     def test_metadata_automation_and_override_keep_native_behavior(self) -> None:
         with (
