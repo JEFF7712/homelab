@@ -332,7 +332,14 @@ let
 
         FJ_REPOS="$NAS_MOUNT/forgejo/repositories"
         if [ -L "$FJ_REPOS" ]; then
-          [ "$(${pkgs.coreutils}/bin/readlink "$FJ_REPOS")" = ../forgejo-nvme/seed/repositories ] || fail "Unexpected Forgejo link"
+          # Read over SFTP, so the server's own form of the target comes back.
+          # Accept the cutover's relative link and its absolute NAS path; the
+          # repositories are always read from the mirror inside this mount.
+          FJ_LINK=$(${pkgs.coreutils}/bin/readlink "$FJ_REPOS")
+          case "''${FJ_LINK%/}" in
+            ../forgejo-nvme/seed/repositories | /tank/forgejo-nvme/seed/repositories) ;;
+            *) fail "Unexpected Forgejo link: repositories -> '$FJ_LINK'" ;;
+          esac
           FJ_REPOS="$NAS_MOUNT/forgejo-nvme/seed/repositories"
         fi
         if [ ! -d "$FJ_REPOS/jeff7712/homelab.git" ]; then
