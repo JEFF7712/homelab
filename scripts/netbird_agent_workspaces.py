@@ -101,38 +101,47 @@ def _policy_body(
     workspace: dict[str, Any], peer_id: str, resource_id: str
 ) -> dict[str, Any]:
     policy_name = workspace["policy"]
-    rules = [
-        {
-            "name": policy_name,
-            "description": "agent-workspaces",
-            "enabled": True,
-            "action": "accept",
-            "bidirectional": False,
-            "protocol": "tcp",
-            "ports": workspace["ports"],
-            "sourceResource": {"id": peer_id, "type": "peer"},
-            "destinationResource": {"id": resource_id, "type": "host"},
-        }
-    ]
-    if workspace.get("udp_port_ranges"):
-        rules.append(
+    return {
+        "name": policy_name,
+        "description": "agent-workspaces",
+        "enabled": True,
+        "rules": [
             {
-                "name": f"{policy_name}-udp",
+                "name": policy_name,
+                "description": "agent-workspaces",
+                "enabled": True,
+                "action": "accept",
+                "bidirectional": False,
+                "protocol": "tcp",
+                "ports": workspace["ports"],
+                "sourceResource": {"id": peer_id, "type": "peer"},
+                "destinationResource": {"id": resource_id, "type": "host"},
+            }
+        ],
+    }
+
+
+def _udp_policy_body(
+    workspace: dict[str, Any], peer_id: str, resource_id: str
+) -> dict[str, Any]:
+    policy_name = workspace["udp_policy"]
+    return {
+        "name": policy_name,
+        "description": "agent-workspaces",
+        "enabled": True,
+        "rules": [
+            {
+                "name": policy_name,
                 "description": "agent-workspaces",
                 "enabled": True,
                 "action": "accept",
                 "bidirectional": False,
                 "protocol": "udp",
-                "portRanges": workspace["udp_port_ranges"],
+                "port_ranges": workspace["udp_port_ranges"],
                 "sourceResource": {"id": peer_id, "type": "peer"},
                 "destinationResource": {"id": resource_id, "type": "host"},
             }
-        )
-    return {
-        "name": policy_name,
-        "description": "agent-workspaces",
-        "enabled": True,
-        "rules": rules,
+        ],
     }
 
 
@@ -152,7 +161,7 @@ def _rule_matches(actual_rule: dict[str, Any], expected_rule: dict[str, Any]) ->
         return False
     if (actual_rule.get("ports") or []) != expected_rule.get("ports", []):
         return False
-    if (actual_rule.get("portRanges") or []) != expected_rule.get("portRanges", []):
+    if (actual_rule.get("port_ranges") or []) != expected_rule.get("port_ranges", []):
         return False
     return True
 
@@ -243,26 +252,32 @@ def build_plan(
                 )
             resource_id = actual_resource["id"]
 
-        expected_policy = _policy_body(workspace, peer["id"], resource_id)
-        matching_policies = [
-            row for row in policies if row.get("name") == workspace["policy"]
+        expected_policies = [
+            _policy_body(workspace, peer["id"], resource_id),
         ]
-        if len(matching_policies) > 1:
-            raise ReconcileError(f"duplicate policy named {workspace['policy']}")
-        if not matching_policies:
-            actions.append(("create-policy", workspace["policy"], expected_policy))
-        elif _policy_matches(matching_policies[0], expected_policy):
-            pass
-        elif resource_id.startswith("planned:") or not _policy_is_additive_update(
-            matching_policies[0], expected_policy
-        ):
-            raise ReconcileError(
-                f"policy {workspace['policy']} differs from the manifest"
+        if workspace.get("udp_policy"):
+            expected_policies.append(
+                _udp_policy_body(workspace, peer["id"], resource_id)
             )
-        else:
-            update_body = dict(expected_policy)
-            update_body["id"] = matching_policies[0]["id"]
-            actions.append(("update-policy", workspace["policy"], update_body))
+        for expected_policy in expected_policies:
+            policy_name = expected_policy["name"]
+            matching_policies = [
+                row for row in policies if row.get("name") == policy_name
+            ]
+            if len(matching_policies) > 1:
+                raise ReconcileError(f"duplicate policy named {policy_name}")
+            if not matching_policies:
+                actions.append(("create-policy", policy_name, expected_policy))
+            elif _policy_matches(matching_policies[0], expected_policy):
+                pass
+            elif resource_id.startswith("planned:") or not _policy_is_additive_update(
+                matching_policies[0], expected_policy
+            ):
+                raise ReconcileError(f"policy {policy_name} differs from the manifest")
+            else:
+                update_body = dict(expected_policy)
+                update_body["id"] = matching_policies[0]["id"]
+                actions.append(("update-policy", policy_name, update_body))
     return actions
 
 
