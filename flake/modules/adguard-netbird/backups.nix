@@ -335,11 +335,17 @@ let
           # Read over SFTP, so the server's own form of the target comes back.
           # Accept the cutover's relative link and its absolute NAS path; the
           # repositories are always read from the mirror inside this mount.
-          FJ_LINK=$(${pkgs.coreutils}/bin/readlink "$FJ_REPOS")
-          case "''${FJ_LINK%/}" in
-            ../forgejo-nvme/seed/repositories | /tank/forgejo-nvme/seed/repositories) ;;
-            *) fail "Unexpected Forgejo link: repositories -> '$FJ_LINK'" ;;
-          esac
+          # SSHFS can refuse readlink outright (silent exit 1, 2026-12-31),
+          # which set -e turned into an unexplained failure; the mirror's
+          # homelab.git is still required below.
+          if FJ_LINK=$(${pkgs.coreutils}/bin/readlink "$FJ_REPOS"); then
+            case "''${FJ_LINK%/}" in
+              ../forgejo-nvme/seed/repositories | /tank/forgejo-nvme/seed/repositories) ;;
+              *) fail "Unexpected Forgejo link: repositories -> '$FJ_LINK'" ;;
+            esac
+          else
+            echo "WARNING: cannot read the Forgejo repositories link over SFTP; using the NVMe mirror" >&2
+          fi
           FJ_REPOS="$NAS_MOUNT/forgejo-nvme/seed/repositories"
         fi
         if [ ! -d "$FJ_REPOS/jeff7712/homelab.git" ]; then
