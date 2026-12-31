@@ -187,6 +187,7 @@
           kubernetes-helm
           nixfmt
           nix-eval-jobs
+          iets
           (import ../nix/ci-providers.nix { inherit pkgs; })
           pyright
           python
