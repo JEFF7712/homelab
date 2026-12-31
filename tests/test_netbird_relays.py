@@ -29,7 +29,7 @@ class NetbirdRelayTest(unittest.TestCase):
                     "nix",
                     "eval",
                     "--json",
-                    f"path:{ROOT}?dir=flake#nixosConfigurations.adguard-netbird-01.config",
+                    f"git+file://{ROOT}?dir=flake#nixosConfigurations.adguard-netbird-01.config",
                     "--apply",
                     apply,
                 ],

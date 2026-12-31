@@ -87,7 +87,7 @@ def evaluated_hosts() -> dict[str, dict[str, Any]]:
             "nix",
             "eval",
             "--json",
-            f"path:{REPO_ROOT}?dir=flake#nixosConfigurations",
+            f"git+file://{REPO_ROOT}?dir=flake#nixosConfigurations",
             "--apply",
             SHIPPING_APPLY,
         ],

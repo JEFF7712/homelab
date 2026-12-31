@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-FLAKE = f"path:{ROOT}?dir=flake#nixosConfigurations"
+FLAKE = f"git+file://{ROOT}?dir=flake#nixosConfigurations"
 
 
 def evaluate(attribute: str, apply: str) -> dict:

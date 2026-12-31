@@ -20,7 +20,7 @@ class CiContainerDnsTest(unittest.TestCase):
                     "nix",
                     "eval",
                     "--json",
-                    f"path:{ROOT}?dir=flake#{config}",
+                    f"git+file://{ROOT}?dir=flake#{config}",
                     "--apply",
                     "c: { docker = c.virtualisation.docker.daemon.settings.dns;"
                     ' options = c.virtualisation.docker.daemon.settings."dns-opts";'
@@ -51,7 +51,7 @@ class CiContainerDnsTest(unittest.TestCase):
                     "nix",
                     "eval",
                     "--json",
-                    f"path:{ROOT}?dir=flake#nixosConfigurations.adguard-netbird-01"
+                    f"git+file://{ROOT}?dir=flake#nixosConfigurations.adguard-netbird-01"
                     ".config.services.adguardhome.settings.dns",
                     "--apply",
                     "d: { inherit (d) ratelimit ratelimit_subnet_len_ipv4"

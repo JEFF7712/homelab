@@ -36,7 +36,7 @@ class HomePc01Test(unittest.TestCase):
                     "nix",
                     "eval",
                     "--json",
-                    f"path:{ROOT}?dir=flake#nixosConfigurations.home-pc-01.config",
+                    f"git+file://{ROOT}?dir=flake#nixosConfigurations.home-pc-01.config",
                     "--apply",
                     apply,
                 ],

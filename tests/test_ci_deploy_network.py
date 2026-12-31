@@ -20,7 +20,7 @@ class CiDeployNetworkTest(unittest.TestCase):
                     "nix",
                     "eval",
                     "--json",
-                    f"path:{ROOT}?dir=flake#nixosConfigurations.homelab-04.config",
+                    f"git+file://{ROOT}?dir=flake#nixosConfigurations.homelab-04.config",
                     "--apply",
                     "c: { prune = c.virtualisation.docker.autoPrune;"
                     " timer = c.systemd.timers.docker-prune.timerConfig;"
