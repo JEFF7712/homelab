@@ -180,6 +180,9 @@ metadata:
   name: pod-agent-cycle
   namespace: pod-agent
 spec:
+  # Suspended 2026-12-31: pod-agent is becoming a tool layer only, with
+  # schedules owned by the calling agents, not an autonomous governor here.
+  suspend: true
   schedule: "30 7 * * *"
   timeZone: America/Chicago
   concurrencyPolicy: Forbid
