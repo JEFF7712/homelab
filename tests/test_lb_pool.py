@@ -21,7 +21,7 @@ class LoadBalancerPoolTest(unittest.TestCase):
                     "nix",
                     "eval",
                     "--json",
-                    f"path:{ROOT}?dir=flake#nixosConfigurations.homelab-01.config",
+                    f"git+file://{ROOT}?dir=flake#nixosConfigurations.homelab-01.config",
                     "--apply",
                     "c: { blocks = c.services.k3s.manifests.lb-pool.content.spec.blocks;"
                     " cidr = c.homelab.networks.load-balancers.cidr or null; }",

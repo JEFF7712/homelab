@@ -79,7 +79,7 @@ check-python:
 check-nix target="all":
     bash scripts/checks/nix.sh {{target}}
 
-# Evaluate Git-tracked files only. check-nix also sees untracked files and runs lint and build planning.
+# Evaluate Git-tracked files only. check-nix also runs lint and build planning.
 eval-nix target="all":
     bash scripts/checks/nix.sh {{target}} --eval-only
 

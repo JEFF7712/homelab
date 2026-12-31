@@ -12,6 +12,13 @@ hosts=(
   homelab-05
 )
 if [[ $target != all ]]; then hosts=("$target"); fi
+if [[ ${2:-} == --eval-only || ${SKIP_NIX_EVAL:-0} != 1 ]]; then
+  untracked=$(git ls-files --others --exclude-standard -- '*.nix' 'flake/flake.lock')
+  if [[ -n $untracked ]]; then
+    printf 'Git flake evaluation would omit untracked files. Stage them first:\n%s\n' "$untracked" >&2
+    exit 1
+  fi
+fi
 if [[ ${2:-} == --eval-only ]]; then
   command -v iets >/dev/null || { echo "missing iets, run nix develop ./flake" >&2; exit 127; }
   for host in "${hosts[@]}"; do
@@ -34,7 +41,7 @@ if [[ "${SKIP_NIX_EVAL:-0}" != "1" ]]; then
   eval_targets=()
   for host in "${hosts[@]}"; do
     eval_targets+=(
-      "path:.?dir=flake#nixosConfigurations.${host}.config.system.build.toplevel"
+      "./flake#nixosConfigurations.${host}.config.system.build.toplevel"
     )
   done
   plan_err="$(mktemp)"

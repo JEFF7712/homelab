@@ -193,7 +193,7 @@ class UptimeWiringTest(unittest.TestCase):
                     "nix",
                     "eval",
                     "--json",
-                    f"path:{ROOT}?dir=flake#nixosConfigurations.{attribute}",
+                    f"git+file://{ROOT}?dir=flake#nixosConfigurations.{attribute}",
                     "--apply",
                     apply,
                 ],
@@ -241,7 +241,7 @@ class UptimeWiringTest(unittest.TestCase):
     def test_public_instance_serves_only_public_hosts_without_metrics(self) -> None:
         unit = "gatus-public.service"
         attribute = (
-            f"path:{ROOT}?dir=flake#nixosConfigurations.home-pc-01.config"
+            f"git+file://{ROOT}?dir=flake#nixosConfigurations.home-pc-01.config"
             f'.systemd.units."{unit}".unit'
         )
         out = subprocess.run(

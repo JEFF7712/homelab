@@ -74,9 +74,17 @@ let
           name = "authority-source";
           filter =
             path: type:
-            type == "directory"
-            || lib.hasSuffix ".nix" (relative path)
-            || lib.any (prefix: lib.hasPrefix prefix (relative path)) authorityPrefixes;
+            !(builtins.elem (baseNameOf path) [
+              ".git"
+              ".worktrees"
+              ".agent-state"
+              "__pycache__"
+            ])
+            && (
+              type == "directory"
+              || lib.hasSuffix ".nix" (relative path)
+              || lib.any (prefix: lib.hasPrefix prefix (relative path)) authorityPrefixes
+            );
         }
       );
     };

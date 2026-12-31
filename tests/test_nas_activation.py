@@ -22,7 +22,7 @@ class NasActivationTest(unittest.TestCase):
                     "nix",
                     "eval",
                     "--json",
-                    f"path:{ROOT}?dir=flake#nixosConfigurations.nas-01.config",
+                    f"git+file://{ROOT}?dir=flake#nixosConfigurations.nas-01.config",
                     "--apply",
                     "c: { local = c.systemd.services.nas-backup-local.restartIfChanged;"
                     " platform = c.systemd.services.platform-backup.restartIfChanged;"
