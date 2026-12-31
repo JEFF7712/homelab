@@ -136,6 +136,27 @@ def _policy_body(
     }
 
 
+_RULE_KEYS = (
+    "name",
+    "enabled",
+    "action",
+    "bidirectional",
+    "protocol",
+    "sourceResource",
+    "destinationResource",
+)
+
+
+def _rule_matches(actual_rule: dict[str, Any], expected_rule: dict[str, Any]) -> bool:
+    if any(actual_rule.get(key) != expected_rule.get(key) for key in _RULE_KEYS):
+        return False
+    if (actual_rule.get("ports") or []) != expected_rule.get("ports", []):
+        return False
+    if (actual_rule.get("portRanges") or []) != expected_rule.get("portRanges", []):
+        return False
+    return True
+
+
 def _policy_matches(actual: dict[str, Any], expected: dict[str, Any]) -> bool:
     if any(actual.get(key) != expected[key] for key in ("name", "enabled")):
         return False
@@ -143,24 +164,24 @@ def _policy_matches(actual: dict[str, Any], expected: dict[str, Any]) -> bool:
     expected_rules = {rule.get("name"): rule for rule in expected.get("rules", [])}
     if set(actual_rules) != set(expected_rules):
         return False
-    keys = (
-        "name",
-        "enabled",
-        "action",
-        "bidirectional",
-        "protocol",
-        "sourceResource",
-        "destinationResource",
+    return all(
+        _rule_matches(actual_rules[name], expected_rule)
+        for name, expected_rule in expected_rules.items()
     )
-    for name, expected_rule in expected_rules.items():
-        actual_rule = actual_rules[name]
-        if any(actual_rule.get(key) != expected_rule.get(key) for key in keys):
-            return False
-        if (actual_rule.get("ports") or []) != expected_rule.get("ports", []):
-            return False
-        if (actual_rule.get("portRanges") or []) != expected_rule.get("portRanges", []):
-            return False
-    return True
+
+
+def _policy_is_additive_update(
+    actual: dict[str, Any], expected: dict[str, Any]
+) -> bool:
+    if any(actual.get(key) != expected[key] for key in ("name", "enabled")):
+        return False
+    actual_rules = {rule.get("name"): rule for rule in actual.get("rules", [])}
+    expected_rules = {rule.get("name"): rule for rule in expected.get("rules", [])}
+    if not set(actual_rules) < set(expected_rules):
+        return False
+    return all(
+        _rule_matches(actual_rules[name], expected_rules[name]) for name in actual_rules
+    )
 
 
 def build_plan(
@@ -230,12 +251,18 @@ def build_plan(
             raise ReconcileError(f"duplicate policy named {workspace['policy']}")
         if not matching_policies:
             actions.append(("create-policy", workspace["policy"], expected_policy))
-        elif resource_id.startswith("planned:") or not _policy_matches(
+        elif _policy_matches(matching_policies[0], expected_policy):
+            pass
+        elif resource_id.startswith("planned:") or not _policy_is_additive_update(
             matching_policies[0], expected_policy
         ):
             raise ReconcileError(
                 f"policy {workspace['policy']} differs from the manifest"
             )
+        else:
+            update_body = dict(expected_policy)
+            update_body["id"] = matching_policies[0]["id"]
+            actions.append(("update-policy", workspace["policy"], update_body))
     return actions
 
 
@@ -290,6 +317,10 @@ def reconcile(manifest: dict[str, Any], api: NetBirdApi, apply: bool) -> list[st
                     )
                 destination["id"] = created_resource_ids[planned_name]
             api.request("POST", "policies", policy_body)
+        elif apply and operation == "update-policy":
+            update_body = json.loads(json.dumps(body))
+            policy_id = update_body.pop("id")
+            api.request("PUT", f"policies/{policy_id}", update_body)
     if apply:
         networks = _get_list(api, "networks")
         resources = _get_list(api, f"networks/{network_id}/resources")

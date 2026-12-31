@@ -92,6 +92,75 @@ class NetBirdPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(ReconcileError, "router"):
             build_plan(MANIFEST, networks, peers, routers, resources, policies)
 
+    def _rupan_tcp_only_state(self) -> tuple[list[dict[str, Any]], ...]:
+        networks, peers, routers, resources, policies = api_state()
+        resources.append(
+            {
+                "id": "rupan-resource-id",
+                "name": "rupan-workspace",
+                "address": "172.31.10.2/32",
+                "enabled": True,
+                "groups": [],
+            }
+        )
+        policies.append(
+            {
+                "id": "rupan-policy-id",
+                "name": "rupan-to-workspace",
+                "enabled": True,
+                "rules": [
+                    {
+                        "name": "rupan-to-workspace",
+                        "enabled": True,
+                        "action": "accept",
+                        "bidirectional": False,
+                        "protocol": "tcp",
+                        "ports": ["22", "443"],
+                        "sourceResource": {"id": "rupan-peer-id", "type": "peer"},
+                        "destinationResource": {
+                            "id": "rupan-resource-id",
+                            "type": "host",
+                        },
+                    }
+                ],
+            }
+        )
+        return networks, peers, routers, resources, policies
+
+    def test_plan_updates_policy_when_only_the_udp_rule_is_missing(self) -> None:
+        plan = build_plan(MANIFEST, *self._rupan_tcp_only_state())
+
+        self.assertEqual(
+            [action[:2] for action in plan],
+            [("update-policy", "rupan-to-workspace")],
+        )
+        body = plan[0][2]
+        self.assertEqual(body["id"], "rupan-policy-id")
+        self.assertEqual([rule["protocol"] for rule in body["rules"]], ["tcp", "udp"])
+
+    def test_plan_rejects_policy_with_an_undeclared_extra_rule(self) -> None:
+        state = self._rupan_tcp_only_state()
+        state[4][1]["rules"].append(
+            {
+                "name": "rupan-to-workspace-extra",
+                "enabled": True,
+                "action": "accept",
+                "bidirectional": False,
+                "protocol": "tcp",
+                "ports": ["22"],
+                "sourceResource": {"id": "rupan-peer-id", "type": "peer"},
+                "destinationResource": {
+                    "id": "rupan-resource-id",
+                    "type": "host",
+                },
+            }
+        )
+
+        with self.assertRaisesRegex(
+            ReconcileError, "policy rupan-to-workspace differs"
+        ):
+            build_plan(MANIFEST, *state)
+
     def test_plan_rejects_broader_existing_workspace_policy(self) -> None:
         networks, peers, routers, resources, policies = api_state()
         resources.append(
