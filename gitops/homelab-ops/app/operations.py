@@ -39,8 +39,14 @@ HOST_OPS = {
     "restart_unit": ("unit", "service", "restart"),
     "start_timer": ("timer", "timer", "start"),
 }
+DEPLOY = "deploy_host"
+REV = re.compile("[0-9a-f]{40}")
+# Host phases that mean a deploy of the requested revision is still running.
+ACTIVE = {"checking", "activating", "awaiting-confirm"}
+DONE = {"current", "switched", "rolled-back", "failed"}
 OPS = {
     **{key: [value[0]] for key, value in HOST_OPS.items()},
+    DEPLOY: ["host"],
     "rollout_restart": WORK,
     "scale": WORK[:2],
     "delete_pod": ["pod"],
@@ -74,12 +80,28 @@ def schema(op: str) -> dict:
         del fields["namespace"], fields["name"]
         fields["host"] = {"type": "string", "enum": ["adguard-netbird-01"]}
         fields[HOST_OPS[op][0]] = {"type": "string"}
+    if op == DEPLOY:
+        del fields["namespace"], fields["name"]
+        fields["host"] = {
+            "type": "string",
+            "enum": sorted(TARGETS.get("deploy_hosts", {})),
+        }
     if len(OPS[op]) > 1:
         fields["kind"] = {"type": "string", "enum": OPS[op]}
     if op == "scale":
         fields["replicas"] = {"type": "integer", "enum": [0, 1]}
     required = list(fields)
     fields["dry_run"] = {"type": "boolean", "default": True}
+    if op == DEPLOY:
+        # Only a precondition: the host deploys main's tip and refuses any
+        # other revision. Copy it from the preview.
+        fields["rev"] = {
+            "type": "string",
+            "pattern": REV.pattern,
+            "description": "Required with dry_run=false: the rev from a preview. "
+            "Show Rupan the preview's rev and closure diff and get his explicit "
+            "approval for this host before every dry_run=false call.",
+        }
     if op == "flux_reconcile":
         fields["with_source"] = {"type": "boolean", "default": False}
     return {
@@ -108,6 +130,14 @@ def validate(op: str, a: dict) -> str:
         or not a["reason"].isprintable()
     ):
         raise Refused("Supply a short printable reason")
+    if op == DEPLOY:
+        if a["host"] not in TARGETS.get("deploy_hosts", {}):
+            raise Refused("Host is not allowed")
+        if "rev" in a and not REV.fullmatch(a["rev"]):
+            raise Refused("rev must be the 40-character main revision from the preview")
+        if a.get("dry_run", True) is False and "rev" not in a:
+            raise Refused("Preview first and pass its rev")
+        return "host"
     if op in HOST_OPS:
         field, suffix, _ = HOST_OPS[op]
         if a[field] not in [
@@ -190,6 +220,10 @@ def check_pod(ns: str, obj: dict) -> str:
 
 def plan(op: str, a: dict) -> tuple[str, str, dict, dict]:
     kind = validate(op, a)
+    if op == DEPLOY:
+        host = a["host"]
+        details = {"host": host, "source": "main", "rev": a.get("rev")}
+        return "DEPLOY", "deploy/" + host, details, details
     if op in HOST_OPS:
         host = a["host"]
         unit = a[kind]
@@ -302,6 +336,93 @@ def host_write(op: str, args: dict) -> None:
         raise OSError("Host operation failed") from exc
 
 
+def deploy_ssh(host: str, command: str, timeout: float) -> dict:
+    """Run one fixed command through the host's mcp-deploy forced command."""
+    try:
+        done = subprocess.run(
+            [
+                "/usr/bin/ssh",
+                "-F",
+                "/dev/null",
+                "-T",
+                "-a",
+                "-x",
+                "-oBatchMode=yes",
+                "-oIdentitiesOnly=yes",
+                "-oStrictHostKeyChecking=yes",
+                "-oGlobalKnownHostsFile=/dev/null",
+                "-oUserKnownHostsFile=/app/known_hosts",
+                "-oConnectTimeout=4",
+                "-oClearAllForwardings=yes",
+                "-i",
+                "/keys/id_ed25519",
+                "mcp-deploy@" + TARGETS["deploy_hosts"][host],
+                command,
+            ],
+            check=True,
+            timeout=timeout,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+        )
+        result = json.loads(done.stdout[:65536] or b"{}")
+    except (subprocess.SubprocessError, ValueError) as exc:
+        raise OSError("Host deploy command failed") from exc
+    if not isinstance(result, dict):
+        raise OSError("Host deploy command failed")
+    return result
+
+
+def deploy_preview(host: str) -> dict:
+    """main's tip, its CI-built closure and the diff against the running system.
+
+    The host refuses a tip without successful CI and builds nothing locally,
+    so the closure must already be in the binary cache."""
+    preview = deploy_ssh(host, "preview", 85)
+    return {
+        k: clean(v) if isinstance(v, str) else v
+        for k, v in preview.items()
+        if k in ("rev", "current", "target", "changed", "diff", "error")
+    }
+
+
+def wait_phase(
+    host: str, rev: str, phases: set[str], seconds: float, since: float = 0
+) -> dict:
+    """Poll until this rev reaches a phase, ignoring state older than `since`."""
+    deadline = time.monotonic() + seconds
+    while True:
+        status = deploy_ssh(host, "status", 10)
+        fresh = isinstance(status.get("time"), int) and status["time"] >= since
+        if fresh and status.get("rev") == rev and status.get("phase") in phases:
+            return status
+        if time.monotonic() > deadline:
+            return status
+        time.sleep(3)
+
+
+def deploy_apply(host: str, rev: str, start: bool) -> dict:
+    """Start (or resume) the host-side deploy and confirm reachability.
+
+    The host activates with `switch-to-configuration test` and keeps the old
+    boot entry. It makes the new system permanent only after this server
+    confirms over SSH, and restores the previous system on its own when the
+    confirmation does not arrive or health checks fail."""
+    since = 0
+    if start:
+        # Allow for a little clock skew; older state belongs to an earlier run.
+        since = int(time.time()) - 5
+        deploy_ssh(host, "apply " + rev, 15)
+    status = wait_phase(host, rev, {"awaiting-confirm"} | DONE, 60, since)
+    if status.get("rev") == rev and status.get("phase") == "awaiting-confirm":
+        deploy_ssh(host, "confirm " + rev, 10)
+        status = wait_phase(host, rev, DONE, 25, since)
+    return {
+        k: clean(v) if isinstance(v, str) else v
+        for k, v in status.items()
+        if k in ("rev", "phase", "target", "previous", "reason", "deadline")
+    }
+
+
 def reserve(target: str) -> None:
     with LOCK:
         now = time.monotonic()
@@ -345,22 +466,43 @@ def invoke(caller: str, op: str, args: dict) -> dict:
         method, path, body, details = plan(op, args)
         dry = TARGETS.get("force_dry_run") is not False or args.get("dry_run", True)
         result = {"dry_run": dry, "method": method, "path": path, "action": details}
+        if method == "DEPLOY" and dry:
+            result["preview"] = deploy_preview(args["host"])
+            if "error" in result["preview"]:
+                result["error"] = "Host refused the preview: " + str(
+                    result["preview"]["error"]
+                )
+        resume = False
+        if method == "DEPLOY" and not dry:
+            status = deploy_ssh(args["host"], "status", 10)
+            resume = status.get("rev") == args["rev"] and status.get("phase") in ACTIVE
         if not dry:
-            reserve(
-                path.removesuffix("/scale")
-                if method != "POST"
-                else path + "/" + args["name"]
-            )
+            if not resume:
+                reserve(
+                    path.removesuffix("/scale")
+                    if method != "POST"
+                    else path + "/" + args["name"]
+                )
             if not audit({**event, "result": "requested"}):
                 raise Refused("Audit unavailable. No change made.")
             result = {
                 "error": "Write did not return success. Check live state before retrying."
             }
+            outcome = None
             if method == "SSH":
                 host_write(op, args)
+            elif method == "DEPLOY":
+                outcome = deploy_apply(args["host"], args["rev"], not resume)
             else:
                 kube(path, method, body)
             result = {"dry_run": False, "action": details}
+            if outcome is not None:
+                result["outcome"] = outcome
+                if outcome.get("phase") not in ("switched", "current"):
+                    result["error"] = (
+                        "Deploy did not finish as switched. Unless confirmed, the "
+                        "host restores its previous system. Check before retrying."
+                    )
         event["result"] = "preview" if dry else "applied"
     except Refused as exc:
         result = {"error": str(exc)}

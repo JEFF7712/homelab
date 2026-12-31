@@ -5,6 +5,7 @@
     ./hardware-configuration.nix
     ../../modules/common-base.nix
     ../../modules/mcp-host-ops.nix
+    ../../modules/mcp-host-deploy.nix
     ../../modules/adguard-netbird-appliance.nix
     ../../modules/switch-tofu.nix
     ../../modules/host-log-shipping.nix

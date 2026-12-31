@@ -15,7 +15,9 @@ spec:
       toPorts:
         - ports: [{port: "8080", protocol: TCP}]
   egress:
-    - toCIDR: [10.0.30.10/32]
+    # adguard-netbird-01 (host operations and deploy_host) and nas-01
+    # (deploy_host). Both pin the source to homelab-04 and a forced command.
+    - toCIDR: [10.0.30.10/32, 10.0.30.20/32]
       toPorts:
         - ports: [{port: "22", protocol: TCP}]
     - toEndpoints:
