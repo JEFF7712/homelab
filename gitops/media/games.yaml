@@ -314,7 +314,7 @@ spec:
               mountPath: /state
       containers:
         - name: gameyfin
-          image: registry.rupan.dev/upstream/ghcr.io/gameyfin/gameyfin@sha256:c5645e82904cf86b291eb31ecc72441b88e2774fc2a49d9619d0601971180503  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/upstream/ghcr.io/gameyfin/gameyfin@sha256:d94e263b56401b8a208571f6b349bce76f51d638a22949e16b80553b1ad417f2  # yamllint disable-line rule:line-length
           # The entrypoint starts as root only to gosu to the gameyfin user
           # (1337) before launching the JVM.
           securityContext:
