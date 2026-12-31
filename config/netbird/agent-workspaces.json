@@ -13,7 +13,8 @@
       "address": "172.31.10.2/32",
       "peer": "laptop-nixos",
       "policy": "rupan-to-workspace",
-      "ports": ["22", "443"]
+      "ports": ["22", "443"],
+      "udp_port_ranges": [{ "start": 60000, "end": 61000 }]
     },
     {
       "id": "sam",

@@ -101,45 +101,66 @@ def _policy_body(
     workspace: dict[str, Any], peer_id: str, resource_id: str
 ) -> dict[str, Any]:
     policy_name = workspace["policy"]
-    return {
-        "name": policy_name,
-        "description": "agent-workspaces",
-        "enabled": True,
-        "rules": [
+    rules = [
+        {
+            "name": policy_name,
+            "description": "agent-workspaces",
+            "enabled": True,
+            "action": "accept",
+            "bidirectional": False,
+            "protocol": "tcp",
+            "ports": workspace["ports"],
+            "sourceResource": {"id": peer_id, "type": "peer"},
+            "destinationResource": {"id": resource_id, "type": "host"},
+        }
+    ]
+    if workspace.get("udp_port_ranges"):
+        rules.append(
             {
-                "name": policy_name,
+                "name": f"{policy_name}-udp",
                 "description": "agent-workspaces",
                 "enabled": True,
                 "action": "accept",
                 "bidirectional": False,
-                "protocol": "tcp",
-                "ports": workspace["ports"],
+                "protocol": "udp",
+                "portRanges": workspace["udp_port_ranges"],
                 "sourceResource": {"id": peer_id, "type": "peer"},
                 "destinationResource": {"id": resource_id, "type": "host"},
             }
-        ],
+        )
+    return {
+        "name": policy_name,
+        "description": "agent-workspaces",
+        "enabled": True,
+        "rules": rules,
     }
 
 
 def _policy_matches(actual: dict[str, Any], expected: dict[str, Any]) -> bool:
     if any(actual.get(key) != expected[key] for key in ("name", "enabled")):
         return False
-    actual_rules = actual.get("rules", [])
-    if len(actual_rules) != 1:
+    actual_rules = {rule.get("name"): rule for rule in actual.get("rules", [])}
+    expected_rules = {rule.get("name"): rule for rule in expected.get("rules", [])}
+    if set(actual_rules) != set(expected_rules):
         return False
-    actual_rule = actual_rules[0]
-    expected_rule = expected["rules"][0]
     keys = (
         "name",
         "enabled",
         "action",
         "bidirectional",
         "protocol",
-        "ports",
         "sourceResource",
         "destinationResource",
     )
-    return all(actual_rule.get(key) == expected_rule[key] for key in keys)
+    for name, expected_rule in expected_rules.items():
+        actual_rule = actual_rules[name]
+        if any(actual_rule.get(key) != expected_rule.get(key) for key in keys):
+            return False
+        if (actual_rule.get("ports") or []) != expected_rule.get("ports", []):
+            return False
+        if (actual_rule.get("portRanges") or []) != expected_rule.get("portRanges", []):
+            return False
+    return True
 
 
 def build_plan(

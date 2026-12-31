@@ -8,7 +8,12 @@ Forgejo main, without copying the laptop's uncommitted or untracked files.
 `scripts/agent/remote_session.py` is installed as `~/.local/bin/homelab-agent`
 on the laptop and VM. Install the functions from `scripts/agent/fish/` into
 the laptop's `~/.config/fish/functions/`. These `codex` and `claude` functions
-invoke the helper; they do not replace the CLI binaries in `PATH`.
+invoke the helper; they do not replace the CLI binaries in `PATH`. None of
+this glue is Nix-managed on either side: the laptop also has the `agent-rupan`
+alias in `~/.ssh/config` and the mapping in `~/.config/homelab-agent/repos.json`.
+When `remote_session.py` changes, copy it to both `~/.local/bin/homelab-agent`
+files; the VM copy has drifted behind before (2026-12-30), missing client-side
+mapping fixes that are harmless server-side but leave the two copies unequal.
 
 The laptop mapping is `~/.config/homelab-agent/repos.json`:
 
@@ -79,6 +84,19 @@ conversation history. Once a remote session is connected, losing SSH does not
 start another client locally. Launch again to reconnect when the server is
 available, or to start locally if it remains unavailable. A local fallback
 session stays local when the server recovers; the next launch checks again.
+
+The final attach uses Mosh when a `mosh` client is installed on the laptop:
+SSH (through the `agent-rupan` jump alias) bootstraps `mosh-server` on the VM,
+then the session runs over UDP 60000-61000, so laptop sleep and network
+changes resume in place instead of needing a reattach. The probe and the
+one-time seed transfer stay on SSH. `HOMELAB_AGENT_TRANSPORT=ssh` forces the
+old SSH transport, `=mosh` requires Mosh, and an unset value falls back to SSH
+when `mosh` is absent. Mosh has no connect timeout, so if its UDP path is
+blocked it waits on screen instead of falling back; use the SSH override then.
+The UDP range is admitted only for Rupan's workspace: NetBird policy
+`rupan-to-workspace` (UDP rule in `scripts/netbird_agent_workspaces.py`), the
+homelab-04 forward chain (`udpIngressPorts.rupan`), and the guest firewall
+(`programs.mosh.openFirewall` in nixos-config).
 
 Every launch of either client creates a fresh process and tmux session,
 started from the same server project directory with the client's native

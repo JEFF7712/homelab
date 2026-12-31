@@ -80,6 +80,10 @@ class NetBirdPlanTests(unittest.TestCase):
             rule["destinationResource"],
             {"id": "planned:rupan-workspace", "type": "host"},
         )
+        udp_rule = plan[1][2]["rules"][1]
+        self.assertEqual(udp_rule["protocol"], "udp")
+        self.assertEqual(udp_rule["portRanges"], [{"start": 60000, "end": 61000}])
+        self.assertNotIn("ports", udp_rule)
 
     def test_plan_rejects_a_router_peer_drift(self) -> None:
         networks, peers, routers, resources, policies = api_state()
