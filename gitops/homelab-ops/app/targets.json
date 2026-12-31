@@ -27,5 +27,9 @@
       "immich-external-backup",
       "immich-external-backup-check"
     ]
+  },
+  "deploy_hosts": {
+    "adguard-netbird-01": "10.0.30.10",
+    "nas-01": "10.0.30.20"
   }
 }
