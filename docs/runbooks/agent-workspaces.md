@@ -186,7 +186,7 @@ virsh start agent-rupan
 
 ## Access and acceptance
 
-Each recovery guest is narrowly routed: `adguard-netbird-01` has host routes to `172.31.10.2/32` and `172.31.10.6/32` via `homelab-04`, and the host permits that router as an ingress source. NetBird grants each workspace only to its owner's specific peer on TCP 22 and 443. The account configuration is reconciled from `config/netbird/agent-workspaces.json`.
+Each recovery guest is narrowly routed: `adguard-netbird-01` has host routes to `172.31.10.2/32` and `172.31.10.6/32` via `homelab-04`, and the host permits that router as an ingress source. NetBird grants each workspace only to its owner on TCP 22 and 443: Rupan's single `laptop-nixos` peer, and Sam's `Sam` source group whose membership is declared by peer ID in `config/netbird/agent-workspaces.json` and verified by the reconciler. The account configuration is reconciled from `config/netbird/agent-workspaces.json`.
 
 For LAN access, use the host as an SSH jump:
 

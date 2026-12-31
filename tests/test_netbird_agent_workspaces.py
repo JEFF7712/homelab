@@ -19,7 +19,9 @@ def api_state() -> tuple[list[dict[str, Any]], ...]:
     peers = [
         {"id": "router-id", "name": "adguard-netbird-01"},
         {"id": "rupan-peer-id", "name": "laptop-nixos"},
-        {"id": "sam-peer-id", "name": "HPSPECTRE - Sam"},
+        {"id": "dalh81rl0ubs73c198v0", "name": "HPSPECTRE - Sam"},
+        {"id": "dbv2eq5kf8rc73eem090", "name": "pop-os"},
+        {"id": "dcpi4lo4fkgc73d1dv20", "name": "pop-os"},
     ]
     routers = [
         {
@@ -51,13 +53,26 @@ def api_state() -> tuple[list[dict[str, Any]], ...]:
                     "bidirectional": False,
                     "protocol": "tcp",
                     "ports": ["22", "443"],
-                    "sourceResource": {"id": "sam-peer-id", "type": "peer"},
+                    "sources": [
+                        {"id": "sam-group-id", "name": "Sam", "peers_count": 3}
+                    ],
                     "destinationResource": {"id": "sam-resource-id", "type": "host"},
                 }
             ],
         }
     ]
-    return networks, peers, routers, resources, policies
+    groups = [
+        {
+            "id": "sam-group-id",
+            "name": "Sam",
+            "peers": [
+                {"id": "dalh81rl0ubs73c198v0"},
+                {"id": "dbv2eq5kf8rc73eem090"},
+                {"id": "dcpi4lo4fkgc73d1dv20"},
+            ],
+        }
+    ]
+    return networks, peers, routers, resources, policies, groups
 
 
 class NetBirdPlanTests(unittest.TestCase):
@@ -87,14 +102,21 @@ class NetBirdPlanTests(unittest.TestCase):
         self.assertNotIn("ports", udp_rule)
 
     def test_plan_rejects_a_router_peer_drift(self) -> None:
-        networks, peers, routers, resources, policies = api_state()
+        networks, peers, routers, resources, policies, groups = api_state()
         routers[0]["peer"] = "unexpected-peer"
 
         with self.assertRaisesRegex(ReconcileError, "router"):
-            build_plan(MANIFEST, networks, peers, routers, resources, policies)
+            build_plan(MANIFEST, networks, peers, routers, resources, policies, groups)
+
+    def test_plan_rejects_source_group_membership_drift(self) -> None:
+        state = list(api_state())
+        state[5][0]["peers"] = state[5][0]["peers"][:2]
+
+        with self.assertRaisesRegex(ReconcileError, "membership differs"):
+            build_plan(MANIFEST, *state)
 
     def _rupan_tcp_only_state(self) -> tuple[list[dict[str, Any]], ...]:
-        networks, peers, routers, resources, policies = api_state()
+        networks, peers, routers, resources, policies, groups = api_state()
         resources.append(
             {
                 "id": "rupan-resource-id",
@@ -126,7 +148,7 @@ class NetBirdPlanTests(unittest.TestCase):
                 ],
             }
         )
-        return networks, peers, routers, resources, policies
+        return networks, peers, routers, resources, policies, groups
 
     def test_plan_creates_udp_policy_when_missing(self) -> None:
         plan = build_plan(MANIFEST, *self._rupan_tcp_only_state())
@@ -165,7 +187,7 @@ class NetBirdPlanTests(unittest.TestCase):
             build_plan(MANIFEST, *state)
 
     def test_plan_rejects_broader_existing_workspace_policy(self) -> None:
-        networks, peers, routers, resources, policies = api_state()
+        networks, peers, routers, resources, policies, groups = api_state()
         resources.append(
             {
                 "id": "rupan-resource-id",
@@ -201,4 +223,4 @@ class NetBirdPlanTests(unittest.TestCase):
         with self.assertRaisesRegex(
             ReconcileError, "policy rupan-to-workspace differs"
         ):
-            build_plan(MANIFEST, networks, peers, routers, resources, policies)
+            build_plan(MANIFEST, networks, peers, routers, resources, policies, groups)
