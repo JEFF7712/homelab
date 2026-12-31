@@ -848,10 +848,10 @@
       ],
       "destination_repository": "apps/pod-agent",
       "destination_tags": [
-        "0.0.1000119",
-        "retention-deployed-dae65f4c2d3aeebe"
+        "0.0.1000138",
+        "retention-deployed-a40d5f57d8945869"
       ],
-      "digest": "sha256:dae65f4c2d3aeebe772d94371d8f6dd137e35d2e8c73d9dbfdb7d15127574a77",
+      "digest": "sha256:a40d5f57d8945869cbc5f73cc68a4f00b5ea2006e5fc5b68b44e017d2ef2aaab",
       "id": "first-party-jeff7712-pod-agent-8e7963a1b6d1",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -871,11 +871,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:dae65f4c2d3aeebe772d94371d8f6dd137e35d2e8c73d9dbfdb7d15127574a77",
-        "reference": "registry.rupan.dev/apps/pod-agent:0.0.1000119@sha256:dae65f4c2d3aeebe772d94371d8f6dd137e35d2e8c73d9dbfdb7d15127574a77",
+        "digest": "sha256:a40d5f57d8945869cbc5f73cc68a4f00b5ea2006e5fc5b68b44e017d2ef2aaab",
+        "reference": "registry.rupan.dev/apps/pod-agent:0.0.1000138@sha256:a40d5f57d8945869cbc5f73cc68a4f00b5ea2006e5fc5b68b44e017d2ef2aaab",
         "registry": "registry.rupan.dev",
         "repository": "apps/pod-agent",
-        "tag": "0.0.1000119"
+        "tag": "0.0.1000138"
       }
     },
     {
@@ -1238,6 +1238,41 @@
         "registry": "ghcr.io",
         "repository": "advplyr/audiobookshelf",
         "tag": "2.39.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
+        "gitops/forgejo-mcp/registry-sources.yaml:2"
+      ],
+      "destination_repository": "upstream/git.b4mad.industries/agentic-forges/forgejo-mcp",
+      "destination_tags": [
+        "retention-deployed-a994aa5100a5dba3",
+        "v3.7.1"
+      ],
+      "digest": "sha256:a994aa5100a5dba31b90840c963e67f7c6896d1349a077ddbbeb0e515588bba4",
+      "id": "upstream-agentic-forges-forgejo-mcp-4cd19a1f25e0",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.manifest.v1+json",
+      "platforms": [],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:a994aa5100a5dba31b90840c963e67f7c6896d1349a077ddbbeb0e515588bba4",
+        "reference": "git.b4mad.industries/agentic-forges/forgejo-mcp:v3.7.1@sha256:a994aa5100a5dba31b90840c963e67f7c6896d1349a077ddbbeb0e515588bba4",
+        "registry": "git.b4mad.industries",
+        "repository": "agentic-forges/forgejo-mcp",
+        "tag": "v3.7.1"
       }
     },
     {
@@ -10829,41 +10864,6 @@
         "registry": "docker.io",
         "repository": "woodpeckerci/plugin-git",
         "tag": "2.12.1"
-      }
-    },
-    {
-      "authenticity": {
-        "reason": "no source verification policy is declared for this inventory record",
-        "status": "unsupported"
-      },
-      "consumers": [
-        "gitops/forgejo-mcp/registry-sources.yaml:2"
-      ],
-      "destination_repository": "upstream/git.b4mad.industries/agentic-forges/forgejo-mcp",
-      "destination_tags": [
-        "retention-deployed-a994aa5100a5dba3",
-        "v3.7.1"
-      ],
-      "digest": "sha256:a994aa5100a5dba31b90840c963e67f7c6896d1349a077ddbbeb0e515588bba4",
-      "id": "upstream-agentic-forges-forgejo-mcp-4cd19a1f25e0",
-      "kind": "upstream",
-      "media_type": "application/vnd.oci.image.manifest.v1+json",
-      "platforms": [],
-      "producer": null,
-      "referrers": {
-        "required": [],
-        "source_status": "not-enumerated"
-      },
-      "resolution": {
-        "status": "source-registry-verified"
-      },
-      "retention_class": "deployed",
-      "source": {
-        "digest": "sha256:a994aa5100a5dba31b90840c963e67f7c6896d1349a077ddbbeb0e515588bba4",
-        "reference": "git.b4mad.industries/agentic-forges/forgejo-mcp:v3.7.1@sha256:a994aa5100a5dba31b90840c963e67f7c6896d1349a077ddbbeb0e515588bba4",
-        "registry": "git.b4mad.industries",
-        "repository": "agentic-forges/forgejo-mcp",
-        "tag": "v3.7.1"
       }
     }
   ],
