@@ -13,6 +13,7 @@ import os
 import re
 import shutil
 import subprocess
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -66,10 +67,14 @@ class AuthorityPrefixesTest(unittest.TestCase):
 class AuthoritySourceTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
+        cls.evaluated = cls.evaluate()
+
+    @staticmethod
+    def evaluate(directory: Path | None = None) -> dict:
         expression = """
           let
             flake = builtins.getFlake __FLAKE__;
-            root = flake.sourceInfo.outPath;
+            root = __ROOT__;
             module = import (root + "/flake/modules/woodpecker.nix") {
               config.homelab.woodpecker = { };
               lib = flake.inputs.nixpkgs.lib;
@@ -82,6 +87,12 @@ class AuthoritySourceTest(unittest.TestCase):
             prefixes = authority.prefixes;
           }
         """.replace("__FLAKE__", json.dumps(f"git+file://{ROOT}?dir=flake"))
+        expression = expression.replace(
+            "__ROOT__",
+            "flake.sourceInfo.outPath"
+            if directory is None
+            else "builtins.toPath " + json.dumps(str(directory)),
+        )
         result = subprocess.run(
             ["nix", "eval", "--impure", "--json", "--expr", expression],
             capture_output=True,
@@ -91,7 +102,27 @@ class AuthoritySourceTest(unittest.TestCase):
         )
         if result.returncode != 0:
             raise RuntimeError(result.stderr)
-        cls.evaluated = json.loads(result.stdout)
+        return json.loads(result.stdout)
+
+    def test_local_state_does_not_change_authority_source(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            for name in (
+                "flake/modules/woodpecker.nix",
+                "scripts/ci/deployment_risk.py",
+                "scripts/verifier/enforcement.py",
+            ):
+                (root / name).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, root / name)
+            for name in (".git", ".agent-state", ".worktrees", "nested/__pycache__"):
+                (root / name).mkdir(parents=True)
+                (root / name / "ignored.nix").touch()
+            result = self.evaluate(root)
+            self.assertEqual(
+                deployment_risk.snapshot(root),
+                deployment_risk.snapshot(Path(result["source"])),
+            )
+            self.assertFalse(list(Path(result["source"]).rglob("ignored.nix")))
 
     def test_prefixes_match_snapshot(self) -> None:
         self.assertEqual(tuple(self.evaluated["prefixes"]), deployment_risk.ALL_PATHS)
