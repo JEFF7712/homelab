@@ -79,6 +79,10 @@ check-python:
 check-nix target="all":
     bash scripts/checks/nix.sh {{target}}
 
+# Evaluate Git-tracked files only. check-nix also sees untracked files and runs lint and build planning.
+eval-nix target="all":
+    bash scripts/checks/nix.sh {{target}} --eval-only
+
 cache-populate:
     nix build --no-link --print-out-paths \
       ./flake#nixosConfigurations.nas-01.config.system.build.toplevel \
