@@ -73,3 +73,20 @@ class BranchTest(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 bot.protect(api, "other")
             api.call.assert_not_called()
+
+
+class DeploySourceTest(unittest.TestCase):
+    def test_existing_values_and_recipients_must_be_preserved(self) -> None:
+        from scripts.ci.mcp_deploy_source import verify
+
+        before = b"existing: original\nsops: {age: [host]}\n"
+        after = before + b"mcp-deploy-source-token: ENC[AES256_GCM,data:sealed]\n"
+        verify(before, after, "plaintext")
+        for bad in (
+            after.replace(b"original", b"other"),
+            after.replace(b"host", b"extra"),
+            after.replace(b"sealed", b"plaintext"),
+            after.replace(b"ENC[", b"bad["),
+        ):
+            with self.assertRaises(SystemExit):
+                verify(before, bad, "plaintext")

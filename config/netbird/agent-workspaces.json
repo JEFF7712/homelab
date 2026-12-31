@@ -13,12 +13,19 @@
       "address": "172.31.10.2/32",
       "peer": "laptop-nixos",
       "policy": "rupan-to-workspace",
-      "ports": ["22", "443"]
+      "ports": ["22", "443"],
+      "udp_policy": "rupan-to-workspace-udp",
+      "udp_port_ranges": [{ "start": 60000, "end": 61000 }]
     },
     {
       "id": "sam",
       "address": "172.31.10.6/32",
-      "peer": "HPSPECTRE - Sam",
+      "source_group": "Sam",
+      "peer_ids": [
+        "dalh81rl0ubs73c198v0",
+        "dbv2eq5kf8rc73eem090",
+        "dcpi4lo4fkgc73d1dv20"
+      ],
       "policy": "sam-to-workspace",
       "ports": ["22", "443"]
     }

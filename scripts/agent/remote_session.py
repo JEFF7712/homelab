@@ -378,6 +378,34 @@ def ssh_command(
     ]
 
 
+def transport_command(
+    host: str, remote: Path, relative: Path, client: str, args: list[str]
+) -> list[str]:
+    transport = os.environ.get("HOMELAB_AGENT_TRANSPORT", "").lower()
+    if transport not in {"", "ssh", "mosh"}:
+        raise ValueError("HOMELAB_AGENT_TRANSPORT must be ssh or mosh")
+    if transport == "mosh" and not shutil.which("mosh"):
+        raise ValueError("HOMELAB_AGENT_TRANSPORT=mosh but mosh is not installed")
+    if transport == "ssh" or (transport == "" and not shutil.which("mosh")):
+        return ssh_command(host, remote, relative, client, args)
+    return [
+        "mosh",
+        "--family=inet",
+        "--bind-server=any",
+        "--",
+        host,
+        "sh",
+        "-c",
+        'exec "$HOME/.local/bin/homelab-agent" "$@"',
+        "homelab-agent",
+        "--serve",
+        str(remote),
+        str(relative),
+        client,
+        *args,
+    ]
+
+
 def server_available(host: str) -> bool:
     try:
         with subprocess.Popen(
@@ -534,7 +562,8 @@ def main(argv: list[str] | None = None) -> None:
         flush=True,
     )
     os.environ["TERM"] = "xterm-256color"
-    os.execvp("ssh", ssh_command(host, remote, relative, client, args))
+    command = transport_command(host, remote, relative, client, args)
+    os.execvp(command[0], command)
 
 
 if __name__ == "__main__":

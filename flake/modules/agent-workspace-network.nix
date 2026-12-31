@@ -45,6 +45,13 @@ let
     ${tcpEgressRules workspace}
     iifname "${workspace.network.bridge}" counter drop
   '';
+  udpIngressRules =
+    workspace:
+    lib.optionalString ((cfg.udpIngressPorts.${workspace.id} or [ ]) != [ ]) (''
+      oifname "${workspace.network.bridge}" ip daddr ${builtins.head (lib.splitString "/" workspace.network.address)} ip saddr { ${lib.concatStringsSep ", " workspace.network.ingress_sources} } udp dport { ${
+        lib.concatMapStringsSep ", " toString cfg.udpIngressPorts.${workspace.id}
+      } } ct state new accept
+    '');
   workspaceRules = workspace: ''
     iifname "${workspace.network.bridge}" ether saddr != ${workspace.network.mac} counter drop
     iifname "${workspace.network.bridge}" ip6 saddr ::/0 counter drop
@@ -70,6 +77,7 @@ let
     iifname "${workspace.network.bridge}" counter drop
     oifname "${workspace.network.bridge}" ct state established,related accept
     oifname "${workspace.network.bridge}" ip daddr ${builtins.head (lib.splitString "/" workspace.network.address)} ip saddr { ${lib.concatStringsSep ", " workspace.network.ingress_sources} } tcp dport { 22, 443 } ct state new accept
+    ${udpIngressRules workspace}
     oifname "${workspace.network.bridge}" counter drop
   '';
 in
@@ -95,6 +103,11 @@ in
       );
       default = { };
       description = "Host-owned destination TCP grants indexed by workspace ID, before private-network denial. A grant to one of the host's own addresses also admits the traffic on host input, including through the NixOS firewall.";
+    };
+    udpIngressPorts = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.listOf (lib.types.strMatching "[0-9]{1,5}-[0-9]{1,5}"));
+      default = { };
+      description = "UDP destination port ranges admitted from each workspace's declared ingress sources to the guest, indexed by workspace ID. Return traffic rides conntrack established,related.";
     };
     manifestFile = lib.mkOption {
       type = lib.types.path;
@@ -136,6 +149,27 @@ in
           destinations: builtins.all (destination: destination.ports != [ ]) destinations
         ) (builtins.attrValues cfg.tcpEgress);
         message = "Agent workspace TCP grants must include destination ports.";
+      }
+      {
+        assertion = builtins.all (id: builtins.any (workspace: workspace.id == id) enabledWorkspaces) (
+          builtins.attrNames cfg.udpIngressPorts
+        );
+        message = "Agent workspace UDP ingress grants must reference an enabled workspace on this host.";
+      }
+      {
+        assertion = builtins.all (
+          ranges:
+          builtins.all (
+            range:
+            let
+              parts = lib.splitString "-" range;
+              start = builtins.fromJSON (builtins.head parts);
+              end = builtins.fromJSON (builtins.elemAt parts 1);
+            in
+            start >= 1 && end <= 65535 && start <= end
+          ) ranges
+        ) (builtins.attrValues cfg.udpIngressPorts);
+        message = "Agent workspace UDP ingress ranges must be within 1-65535 with start at most end.";
       }
       {
         assertion = config.networking.useNetworkd;

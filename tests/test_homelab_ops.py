@@ -128,6 +128,34 @@ class OpsTest(unittest.TestCase):
                 self.assertIn(ref["name"], ops.TARGETS["cronjob"][ref["namespace"]])
                 self.assertEqual(ref["parameterNotFoundAction"], "Deny")
 
+    def test_pod_agent_deployments(self) -> None:
+        expected = {
+            "pod-agent-" + suffix
+            for suffix in (
+                "antigravity-keyring",
+                "dashboard",
+                "discord-bot",
+                "feed",
+                "mcp",
+            )
+        }
+        self.assertEqual(set(ops.TARGETS["deployment"]["pod-agent"]), expected)
+        for name in expected:
+            args = dict(self.args, namespace="pod-agent", name=name)
+            ops.validate("rollout_restart", args)
+            for replicas in (0, 1):
+                ops.validate("scale", dict(args, replicas=replicas))
+        with self.assertRaises(ops.Refused):
+            ops.validate(
+                "rollout_restart",
+                dict(self.args, namespace="pod-agent", name="pod-agent-other"),
+            )
+        with self.assertRaises(ops.Refused):
+            ops.validate(
+                "run_cronjob_now",
+                dict(namespace="pod-agent", name="pod-agent-feed", reason="test"),
+            )
+
     def test_write_roles(self) -> None:
         rendered = subprocess.check_output(["kubectl", "kustomize", str(APP)])
         for obj in yaml.safe_load_all(rendered):

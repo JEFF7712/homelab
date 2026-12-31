@@ -12,8 +12,10 @@ explicit approval before **every** call with dry_run=false. Approval is a
 client rule. An authenticated owner client can send a write directly.
 
 The reviewed targets.json controls discovery-time policy at startup. Restart
-or scale the two homelab-mcp Deployments to zero or one. Only stuck pods of
-those controllers qualify for normal deletion. Reconcile, suspend or resume
+or scale the two homelab-mcp Deployments or the five pod-agent Deployments
+(antigravity-keyring, dashboard, discord-bot, feed and mcp) to zero or one.
+Only stuck pods of the homelab-mcp controllers qualify for normal deletion.
+Pod-agent CronJobs remain outside the operations allowlist. Reconcile, suspend or resume
 observability/ntfy. Its source and all current Kustomizations are in
 flux-system, which is denied. Run backups/restore-drill or
 immich/library-restore-drill from the current CronJob template. Check the
@@ -85,3 +87,16 @@ Enabling a host is a reviewed change:
   (nas-01 is not there yet, so SSH to it fails closed).
 
 Revoke by removing the host from `deploy_hosts` or disabling the module.
+
+### Provisioning deploy credentials
+
+The manual CI operation `mcp-provision-deploy-source` issues separate
+read:repository tokens for the restricted homelab-mcp-reader collaborator.
+Use that account for sourceUser. The operation checks repository permissions
+and commit status access. Each host seals its own updated bundle in tmpfs
+and checks the new value. CI compares the persisted public key against the
+reader pin and checks existing ciphertext and age recipients before staging.
+Import only `/run/<host>.mcp-deploy.sops.yaml` and `/run/mcp-source-host.pub`
+through agent-observer. Compare against the current branch before committing.
+The operation skips staged or provisioned hosts. For revocation remove the
+corresponding mcp-deploy-<host> token in Forgejo.

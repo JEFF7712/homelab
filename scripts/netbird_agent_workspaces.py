@@ -98,48 +98,109 @@ def _normalized_group_ids(value: Any) -> list[str]:
 
 
 def _policy_body(
-    workspace: dict[str, Any], peer_id: str, resource_id: str
+    workspace: dict[str, Any], source: dict[str, Any], resource_id: str
 ) -> dict[str, Any]:
     policy_name = workspace["policy"]
+    rule = {
+        "name": policy_name,
+        "description": "agent-workspaces",
+        "enabled": True,
+        "action": "accept",
+        "bidirectional": False,
+        "protocol": "tcp",
+        "ports": workspace["ports"],
+        "destinationResource": {"id": resource_id, "type": "host"},
+    }
+    rule.update(source)
     return {
         "name": policy_name,
         "description": "agent-workspaces",
         "enabled": True,
-        "rules": [
-            {
-                "name": policy_name,
-                "description": "agent-workspaces",
-                "enabled": True,
-                "action": "accept",
-                "bidirectional": False,
-                "protocol": "tcp",
-                "ports": workspace["ports"],
-                "sourceResource": {"id": peer_id, "type": "peer"},
-                "destinationResource": {"id": resource_id, "type": "host"},
-            }
-        ],
+        "rules": [rule],
     }
+
+
+def _udp_policy_body(
+    workspace: dict[str, Any], source: dict[str, Any], resource_id: str
+) -> dict[str, Any]:
+    policy_name = workspace["udp_policy"]
+    rule = {
+        "name": policy_name,
+        "description": "agent-workspaces",
+        "enabled": True,
+        "action": "accept",
+        "bidirectional": False,
+        "protocol": "udp",
+        "port_ranges": workspace["udp_port_ranges"],
+        "destinationResource": {"id": resource_id, "type": "host"},
+    }
+    rule.update(source)
+    return {
+        "name": policy_name,
+        "description": "agent-workspaces",
+        "enabled": True,
+        "rules": [rule],
+    }
+
+
+_RULE_KEYS = (
+    "name",
+    "enabled",
+    "action",
+    "bidirectional",
+    "protocol",
+    "destinationResource",
+)
+
+
+def _source_key(rule: dict[str, Any]) -> tuple[str, Any]:
+    resource = rule.get("sourceResource")
+    if resource:
+        return ("peer", resource.get("id"))
+    sources = rule.get("sources") or []
+    ids: list[Any] = [
+        entry.get("id") if isinstance(entry, dict) else entry for entry in sources
+    ]
+    return ("group", tuple(sorted(ids)))
+
+
+def _rule_matches(actual_rule: dict[str, Any], expected_rule: dict[str, Any]) -> bool:
+    if _source_key(actual_rule) != _source_key(expected_rule):
+        return False
+    if any(actual_rule.get(key) != expected_rule.get(key) for key in _RULE_KEYS):
+        return False
+    if (actual_rule.get("ports") or []) != expected_rule.get("ports", []):
+        return False
+    if (actual_rule.get("port_ranges") or []) != expected_rule.get("port_ranges", []):
+        return False
+    return True
 
 
 def _policy_matches(actual: dict[str, Any], expected: dict[str, Any]) -> bool:
     if any(actual.get(key) != expected[key] for key in ("name", "enabled")):
         return False
-    actual_rules = actual.get("rules", [])
-    if len(actual_rules) != 1:
+    actual_rules = {rule.get("name"): rule for rule in actual.get("rules", [])}
+    expected_rules = {rule.get("name"): rule for rule in expected.get("rules", [])}
+    if set(actual_rules) != set(expected_rules):
         return False
-    actual_rule = actual_rules[0]
-    expected_rule = expected["rules"][0]
-    keys = (
-        "name",
-        "enabled",
-        "action",
-        "bidirectional",
-        "protocol",
-        "ports",
-        "sourceResource",
-        "destinationResource",
+    return all(
+        _rule_matches(actual_rules[name], expected_rule)
+        for name, expected_rule in expected_rules.items()
     )
-    return all(actual_rule.get(key) == expected_rule[key] for key in keys)
+
+
+def _policy_is_additive_update(
+    actual: dict[str, Any], expected: dict[str, Any]
+) -> bool:
+    if any(actual.get(key) != expected[key] for key in ("name", "enabled")):
+        return False
+    actual_rules = {rule.get("name"): rule for rule in actual.get("rules", [])}
+    expected_rules = {rule.get("name"): rule for rule in expected.get("rules", [])}
+    if not set(actual_rules) < set(expected_rules):
+        return False
+    return all(
+        _rule_matches(actual_rules[name], expected_rules[name]) for name in actual_rules
+    )
 
 
 def build_plan(
@@ -149,6 +210,7 @@ def build_plan(
     routers: list[dict[str, Any]],
     resources: list[dict[str, Any]],
     policies: list[dict[str, Any]],
+    netbird_groups: list[dict[str, Any]],
 ) -> list[tuple[str, str, dict[str, Any]]]:
     _one_named(networks, manifest["network"], "network")
     router_peer = _one_named(peers, manifest["router_peer"], "routing peer")
@@ -168,7 +230,28 @@ def build_plan(
 
     actions: list[tuple[str, str, dict[str, Any]]] = []
     for workspace in manifest["workspaces"]:
-        peer = _one_named(peers, workspace["peer"], "workspace peer")
+        if workspace.get("source_group"):
+            group = _one_named(
+                netbird_groups, workspace["source_group"], "source group"
+            )
+            member_ids = {
+                entry.get("id") if isinstance(entry, dict) else entry
+                for entry in group.get("peers", [])
+            }
+            if member_ids != set(workspace["peer_ids"]):
+                raise ReconcileError(
+                    f"group {workspace['source_group']} membership differs"
+                    " from the manifest"
+                )
+            unknown = set(workspace["peer_ids"]) - {row["id"] for row in peers}
+            if unknown:
+                raise ReconcileError(
+                    f"group {workspace['source_group']} declares unknown peers"
+                )
+            source: dict[str, Any] = {"sources": [group["id"]]}
+        else:
+            peer = _one_named(peers, workspace["peer"], "workspace peer")
+            source = {"sourceResource": {"id": peer["id"], "type": "peer"}}
         expected_resource = {
             "name": f"{workspace['id']}-workspace",
             "description": "agent-workspaces",
@@ -201,20 +284,30 @@ def build_plan(
                 )
             resource_id = actual_resource["id"]
 
-        expected_policy = _policy_body(workspace, peer["id"], resource_id)
-        matching_policies = [
-            row for row in policies if row.get("name") == workspace["policy"]
+        expected_policies = [
+            _policy_body(workspace, source, resource_id),
         ]
-        if len(matching_policies) > 1:
-            raise ReconcileError(f"duplicate policy named {workspace['policy']}")
-        if not matching_policies:
-            actions.append(("create-policy", workspace["policy"], expected_policy))
-        elif resource_id.startswith("planned:") or not _policy_matches(
-            matching_policies[0], expected_policy
-        ):
-            raise ReconcileError(
-                f"policy {workspace['policy']} differs from the manifest"
-            )
+        if workspace.get("udp_policy"):
+            expected_policies.append(_udp_policy_body(workspace, source, resource_id))
+        for expected_policy in expected_policies:
+            policy_name = expected_policy["name"]
+            matching_policies = [
+                row for row in policies if row.get("name") == policy_name
+            ]
+            if len(matching_policies) > 1:
+                raise ReconcileError(f"duplicate policy named {policy_name}")
+            if not matching_policies:
+                actions.append(("create-policy", policy_name, expected_policy))
+            elif _policy_matches(matching_policies[0], expected_policy):
+                pass
+            elif resource_id.startswith("planned:") or not _policy_is_additive_update(
+                matching_policies[0], expected_policy
+            ):
+                raise ReconcileError(f"policy {policy_name} differs from the manifest")
+            else:
+                update_body = dict(expected_policy)
+                update_body["id"] = matching_policies[0]["id"]
+                actions.append(("update-policy", policy_name, update_body))
     return actions
 
 
@@ -247,7 +340,10 @@ def reconcile(manifest: dict[str, Any], api: NetBirdApi, apply: bool) -> list[st
     routers = _get_list(api, f"networks/{network_id}/routers")
     resources = _get_list(api, f"networks/{network_id}/resources")
     policies = _get_list(api, "policies")
-    actions = build_plan(manifest, networks, peers, routers, resources, policies)
+    netbird_groups = _get_list(api, "groups")
+    actions = build_plan(
+        manifest, networks, peers, routers, resources, policies, netbird_groups
+    )
     created_resource_ids: dict[str, str] = {}
     for operation, name, body in actions:
         print(f"{operation}: {name}")
@@ -269,11 +365,18 @@ def reconcile(manifest: dict[str, Any], api: NetBirdApi, apply: bool) -> list[st
                     )
                 destination["id"] = created_resource_ids[planned_name]
             api.request("POST", "policies", policy_body)
+        elif apply and operation == "update-policy":
+            update_body = json.loads(json.dumps(body))
+            policy_id = update_body.pop("id")
+            api.request("PUT", f"policies/{policy_id}", update_body)
     if apply:
         networks = _get_list(api, "networks")
         resources = _get_list(api, f"networks/{network_id}/resources")
         policies = _get_list(api, "policies")
-        remaining = build_plan(manifest, networks, peers, routers, resources, policies)
+        netbird_groups = _get_list(api, "groups")
+        remaining = build_plan(
+            manifest, networks, peers, routers, resources, policies, netbird_groups
+        )
         if remaining:
             raise ReconcileError(
                 "NetBird API did not converge to the declared workspace resources"
