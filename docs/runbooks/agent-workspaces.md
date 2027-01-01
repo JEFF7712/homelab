@@ -36,8 +36,8 @@ package definitions. Its source is `hosts/vm/configuration.nix` and
 This guest is outside the Ubuntu cloud-image provisioning lifecycle. Do not
 add a guessed enrollment record or run `workspace-provision` against its disks.
 
-The domain keeps UUID `a73b5b41-f1b1-5719-a045-94a0fd2cce92`, 2 vCPUs, 10 GiB RAM,
-the 100 percent whole-domain CPU limit, and the existing bridge, tap, MAC and
+The domain keeps UUID `a73b5b41-f1b1-5719-a045-94a0fd2cce92`, 6 vCPUs, 10 GiB RAM,
+a 600 percent whole-domain CPU limit, and the existing bridge, tap, MAC and
 address. Its single 256 GiB disk is
 `/persist/agent-workspaces/rupan/disks/nixos.qcow2`. SSH remains
 `developer@172.31.10.2` through `homelab-04`. The guest has no shared laptop
@@ -71,8 +71,18 @@ The libvirt definition the host actually starts is
 `/persist/agent-workspaces/rupan/control/domain.xml`;
 `agent-workspace-domains.service` defines it only when the domain is missing.
 After changing `rupan-nixos.xml`, back up and replace that file, shut down only
-`agent-rupan`, `virsh define` it, and start it again. Memory and CPU changes
+`agent-rupan`, `virsh define` it, and start it again. Memory changes
 need this cold restart, which ends the guest's tmux sessions.
+
+CPU changes need no manual edit: `agent-rupan-cpu.service` on homelab-04 reads
+the vCPU count and quota from `rupan-nixos.xml` and writes them to the
+persistent definition and the control file. The quota applies to the running
+guest at deployment; a new vCPU count waits for the next cold start
+(`virsh shutdown agent-rupan`, wait for "shut off", `virsh start agent-rupan`,
+or a host reboot). A reboot from inside the guest does not apply it. Keep
+`aggregateCpuPercent` in `flake/hosts/homelab-04/default.nix` at or above the
+sum of the guests' quotas. Steal time in the guest (`vmstat`, `st`) means the
+quota is the limit.
 
 Installation is a Rupan-only authorized replacement:
 
