@@ -18,7 +18,8 @@ import learn_server  # noqa: E402
 import learn_store  # noqa: E402
 import learning_vault  # noqa: E402
 
-CARD = {"front": "What does a lag time set?", "back": "The time between frames"}
+CARD = {"fields": {"Front": "What does a lag time set?", "Back": "Frame spacing"}}
+TYPES = {"Basic": ["Front", "Back"], "Vocabulary": ["Word", "Meaning", "Example"]}
 
 
 class FakeAnki(learn_anki.Anki):
@@ -40,6 +41,19 @@ class FakeAnki(learn_anki.Anki):
                 return [int(query[4:])]
             tag = query.strip('"').removeprefix("tag:")
             return [i for i, note in self.notes.items() if tag in note["tags"]]
+        if name == "modelNames":
+            return list(TYPES)
+        if name == "modelFieldNames":
+            return TYPES[params["modelName"]]
+        if name == "deckNames":
+            return ["Default", "Vocab"]
+        if name == "canAddNotesWithErrorDetail":
+            (note,) = params["notes"]
+            first = next(iter(note["fields"].values()))
+            known = [next(iter(n["fields"].values())) for n in self.notes.values()]
+            if first in known:
+                return [{"canAdd": False, "error": "it is a duplicate"}]
+            return [{"canAdd": True}]
         if name == "addNote":
             front = next(iter(params["note"]["fields"].values()))
             if self.refuse and self.refuse in front:
@@ -114,7 +128,7 @@ class LearningTests(unittest.TestCase):
         self.assertEqual(len(self.anki.deck("Learning")), 1)
 
     def test_daily_limit_holds_however_many_are_approved(self):
-        cards = [{"front": f"Q{i}", "back": "A"} for i in range(8)]
+        cards = [{"fields": {"Front": f"Q{i}", "Back": "A"}} for i in range(8)]
         self.call("propose_cards", cards=cards)
         self.approve_all()
         self.app.tick()
@@ -126,7 +140,9 @@ class LearningTests(unittest.TestCase):
 
     def test_refused_card_returns_to_inbox_and_does_not_block_others(self):
         self.anki.refuse = "Bad"
-        self.call("propose_cards", cards=[{"front": "Bad", "back": "x"}, CARD])
+        self.call(
+            "propose_cards", cards=[{"fields": {"Front": "Bad", "Back": "x"}}, CARD]
+        )
         self.approve_all()
         self.app.tick()
         self.assertEqual(len(self.anki.notes), 1)
@@ -143,10 +159,37 @@ class LearningTests(unittest.TestCase):
         self.assertIn("unreachable", self.app.anki_problem)
         self.assertEqual(len(self.store.proposals("approved")), 1)
         self.anki.down = False
-        self.anki.notes[1] = {"deckName": "Learning", "tags": ["learn::card1"]}
+        (card,) = self.store.proposals("approved")
+        tag = learn_anki.row_tag("card", card)
+        self.anki.notes[1] = {"deckName": "Learning", "tags": [tag]}
+        self.anki.notes[1]["fields"] = CARD["fields"]
         self.app.tick()
         self.assertEqual(len(self.anki.notes), 1)
         self.assertEqual(len(self.store.proposals("released")), 1)
+
+    def test_cards_use_the_users_own_deck_and_note_type(self):
+        word = {
+            "deck": "Vocab",
+            "note_type": "Vocabulary",
+            "fields": {"Word": "Ostensible", "Meaning": "Apparent", "Example": "An"},
+        }
+        self.call("propose_cards", cards=[word])
+        edited = word["fields"] | {"Meaning": "Seemingly true"}
+        self.app.decide({"id": 1, "approve": True, "fields": edited})
+        self.app.tick()
+        (note,) = self.anki.deck("Vocab")
+        self.assertEqual(note["modelName"], "Vocabulary")
+        self.assertEqual(note["fields"], edited)
+        again = self.call("propose_cards", cards=[word])
+        self.assertEqual(again["skipped_duplicates"], ["Ostensible"])
+        for change, message in (
+            ({"deck": "Typo"}, "no deck"),
+            ({"note_type": "Typo"}, "no note type"),
+            ({"fields": {"Front": "x"}}, "has the fields Word"),
+        ):
+            with self.assertRaisesRegex(learn_store.StoreError, message):
+                self.call("propose_cards", cards=[CARD, word | change])
+        self.assertEqual(self.store.proposals("proposed"), [])
 
     def test_only_unassisted_delayed_work_counts_as_independent(self):
         self.call("log_session", topic="VAMPnets", summary="s", rubric="r")
