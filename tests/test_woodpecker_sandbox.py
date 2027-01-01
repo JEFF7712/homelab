@@ -24,6 +24,7 @@ class SandboxConfigurationTest(unittest.TestCase):
             worker = flake.nixosConfigurations.homelab-05.config;
           in {
             serverLabels = server.services.woodpecker-agents.agents.sandbox.environment.WOODPECKER_AGENT_LABELS;
+            history = server.systemd.services.woodpecker-policy.environment.CI_MODULE_HISTORY;
             collector = server.systemd.services.woodpecker-latency.serviceConfig;
             serverAgents = lib.mapAttrs (_: agent: agent.environment.WOODPECKER_MAX_WORKFLOWS) server.services.woodpecker-agents.agents;
             serverCpuQuota = lib.mapAttrs (_: agent: agent.environment.WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_QUOTA) server.services.woodpecker-agents.agents;
@@ -61,6 +62,10 @@ class SandboxConfigurationTest(unittest.TestCase):
             "backstop=", self.config["workerAgent"]["WOODPECKER_AGENT_LABELS"]
         )
         collector = self.config["collector"]
+        self.assertEqual(
+            self.config["history"],
+            "/var/lib/persist-usage-metrics/woodpecker_modules.json",
+        )
         self.assertTrue(collector["DynamicUser"])
         self.assertEqual(collector["IPAddressDeny"], "any")
         self.assertEqual(collector["IPAddressAllow"], "localhost")

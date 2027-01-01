@@ -353,6 +353,30 @@ class PolicyTest(unittest.TestCase):
             "workflows": [{"name": VALIDATION, "state": "success"}],
         }
 
+    def test_validation_receives_only_numeric_module_estimates(self) -> None:
+        self.request["pipeline"]["event"] = "push"
+        with tempfile.TemporaryDirectory() as root:
+            history = Path(root) / "modules.json"
+            history.write_text(
+                json.dumps(
+                    {
+                        "test_fast": 0.3,
+                        "test_bad": "text",
+                        "../bad": 2,
+                        "test_negative": -1,
+                    }
+                )
+            )
+            with patch.dict(os.environ, CI_MODULE_HISTORY=str(history)):
+                workflow = yaml.safe_load(
+                    configuration(self.request, self.catalog)["configs"][0]["data"]
+                )
+                env = workflow["steps"][0]["environment"]
+                self.assertEqual(
+                    json.loads(env["CI_MODULE_SECONDS"]), {"test_fast": 0.3}
+                )
+                self.assertNotIn("CI_MODULE_HISTORY", env)
+
     def test_repository_yaml_cannot_select_host_or_privileged_execution(self) -> None:
         self.request["configuration"] = [
             {
