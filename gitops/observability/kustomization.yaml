@@ -34,6 +34,7 @@ resources:
   - grafana/dashboard-hosts.yaml
   - grafana/dashboard-laptop.yaml
   - grafana/dashboard-repository-health.yaml
+  - grafana/dashboard-ci-latency.yaml
   - grafana/dashboard-autonomy.yaml
   - grafana/dashboard-zfs.yaml
   - grafana/dashboard-omarchy-vm.yaml

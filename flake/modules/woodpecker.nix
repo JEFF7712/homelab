@@ -159,7 +159,9 @@ let
       WOODPECKER_SERVER = "127.0.0.1:9000";
       WOODPECKER_BACKEND = "docker";
       DOCKER_HOST = "unix:///run/docker.sock";
-      WOODPECKER_AGENT_LABELS = "tier=${tier},type=docker,platform=linux/amd64";
+      WOODPECKER_AGENT_LABELS = "tier=${tier},type=docker,platform=linux/amd64${
+        lib.optionalString (tier == "sandbox") ",backstop=true"
+      }";
       WOODPECKER_MAX_WORKFLOWS = toString count;
       WOODPECKER_HEALTHCHECK = "false";
       WOODPECKER_BACKEND_DOCKER_LIMIT_MEM = "8589934592";
@@ -427,6 +429,42 @@ in
         NoNewPrivileges = true;
       };
     };
+    systemd.timers.woodpecker-latency = {
+      wantedBy = [ "timers.target" ];
+      timerConfig = {
+        OnBootSec = "2min";
+        OnUnitInactiveSec = "5min";
+      };
+    };
+    systemd.services.woodpecker-latency = {
+      description = "Collect branch validation latency and module estimates";
+      after = [ "woodpecker-server.service" ];
+      serviceConfig = {
+        Type = "oneshot";
+        DynamicUser = true;
+        RuntimeDirectory = "woodpecker-latency";
+        RuntimeDirectoryPreserve = "yes";
+        LoadCredential = "woodpecker-token:${config.sops.secrets.woodpecker-retention-token.path}";
+        ExecStart = "${pkgs.python3}/bin/python3 ${./woodpecker_latency.py} %d/woodpecker-token";
+        ExecStartPost = "+${pkgs.writeShellScript "publish-ci-latency" ''
+          set -eu
+          cd ${retention.textfileDirectory}
+          ${pkgs.coreutils}/bin/install -m 0644 /run/woodpecker-latency/latency.prom .latency.tmp
+          ${pkgs.coreutils}/bin/mv -f .latency.tmp woodpecker_latency.prom
+        ''}";
+        TimeoutStartSec = "2min";
+        MemoryMax = "384M";
+        Nice = 15;
+        NoNewPrivileges = true;
+        ProtectSystem = "strict";
+        ProtectHome = true;
+        PrivateTmp = true;
+        IPAddressAllow = "localhost";
+        IPAddressDeny = "any";
+        RestrictAddressFamilies = [ "AF_INET" ];
+      };
+    };
+
     # Woodpecker 3 keeps every pipeline's logs forever; this purges pipelines
     # older than 30 days in every repository it knows, keeping each
     # repository's newest 50 whatever their age. The server refuses to delete

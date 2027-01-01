@@ -23,6 +23,8 @@ class SandboxConfigurationTest(unittest.TestCase):
             server = flake.nixosConfigurations.homelab-04.config;
             worker = flake.nixosConfigurations.homelab-05.config;
           in {
+            serverLabels = server.services.woodpecker-agents.agents.sandbox.environment.WOODPECKER_AGENT_LABELS;
+            collector = server.systemd.services.woodpecker-latency.serviceConfig;
             serverAgents = lib.mapAttrs (_: agent: agent.environment.WOODPECKER_MAX_WORKFLOWS) server.services.woodpecker-agents.agents;
             serverCpuQuota = lib.mapAttrs (_: agent: agent.environment.WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_QUOTA) server.services.woodpecker-agents.agents;
             serverDevices = lib.mapAttrs (_: agent: agent.environment.WOODPECKER_BACKEND_DOCKER_DEVICES or null) server.services.woodpecker-agents.agents;
@@ -52,6 +54,17 @@ class SandboxConfigurationTest(unittest.TestCase):
         if result.returncode:
             raise RuntimeError(result.stderr)
         cls.config = json.loads(result.stdout)
+
+    def test_backstop_placement_and_local_collector(self) -> None:
+        self.assertIn("backstop=true", self.config["serverLabels"].split(","))
+        self.assertNotIn(
+            "backstop=", self.config["workerAgent"]["WOODPECKER_AGENT_LABELS"]
+        )
+        collector = self.config["collector"]
+        self.assertTrue(collector["DynamicUser"])
+        self.assertEqual(collector["IPAddressDeny"], "any")
+        self.assertEqual(collector["IPAddressAllow"], "localhost")
+        self.assertIn("%d/woodpecker-token", collector["ExecStart"])
 
     def test_sandbox_slots_are_one_per_host(self) -> None:
         self.assertEqual(

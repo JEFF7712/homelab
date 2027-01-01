@@ -11,7 +11,10 @@ hosts=(
   homelab-04
   homelab-05
 )
-if [[ $target != all ]]; then hosts=("$target"); fi
+if [[ $target != all ]]; then
+  hosts=("$@")
+  if [[ ${2:-} == --eval-only ]]; then hosts=("$target"); fi
+fi
 if [[ ${2:-} == --eval-only || ${SKIP_NIX_EVAL:-0} != 1 ]]; then
   untracked=$(git ls-files --others --exclude-standard -- '*.nix' 'flake/flake.lock')
   if [[ -n $untracked ]]; then

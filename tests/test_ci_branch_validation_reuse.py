@@ -210,6 +210,11 @@ class IndependentMergeTest(unittest.TestCase):
         self.assertNotIn(VALIDATION_COMMAND, validation["commands"])
         self.assertIn("merged branch head", validation["commands"][0])
         backstop = result[BACKSTOP]
+        self.assertEqual(
+            backstop["labels"],
+            {"tier": "sandbox", "type": "docker", "backstop": "true"},
+        )
+        self.assertNotIn("backstop", result[VALIDATION]["labels"])
         self.assertIn(VALIDATION_COMMAND, backstop["steps"][0]["commands"])
         self.assertNotIn("depends_on", backstop)
         # Nothing waits for the backstop: plans and deployments gate on

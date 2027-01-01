@@ -23,8 +23,8 @@ containers do not get it. `/dev/kvm` exposes the host kernel's KVM
 interface to job code; it grants no file, socket or credential access.
 Validation runs in the slim `ci` dev shell; protected operations run in
 the `ops` shell, which adds registry, cache, and release clients but leaves
-out the virtualization and GUI closure of the default shell. Every container
-copies its shell from niks3 before it does any work, so check the size after
+out the virtualization and GUI closure of the default shell. The local CI image includes both shell closures and libvirt for repository-contract.
+Containers copy missing paths from niks3, so check the size after
 adding a tool: `ci` is 1.3 GiB and `ops` 1.6 GiB (2026-12-23, down from 2.2
 and 2.9), measured with `nix path-info -Sh` on
 `nix build --no-link --print-out-paths ./flake#devShells.x86_64-linux.ops.inputDerivation`,
@@ -401,6 +401,31 @@ built output, flake source and build input to niks3, so devShell
 dependencies are cached locally; `just cache-populate` reads the push token
 from `NIKS3_TOKEN_FILE`. niks3 reports each path's result, and any error
 fails the publication with the rejected paths listed.
+
+### Branch latency
+
+The Grafana **CI latency** dashboard reads node exporter textfiles on
+homelab-04. Every five minutes woodpecker-latency collects successful branch
+pushes in the latest 500 repository pipelines. It caches numeric observations
+under /run, including module durations. Prometheus retains the rolling series.
+Check the collection age and sample counts before interpreting p95. A failed
+collection can leave the previous textfile in place. Runner IDs come from
+Woodpecker. Queue ends at validation workflow start. Bootstrap includes clone
+and shell startup. Substitutions count copied paths, regardless of size.
+Delivery measures branch creation to the main push that explicitly reused it
+and to that push's first successful deploy-* child. Unmatched pushes are omitted.
+
+Median and nearest-rank p95 targets in seconds are 25/60 scoped, 100/180 full
+and 2/15 queue across scopes. The over-budget series is advisory. Branch logs
+are untrusted. Only bounded module names and numeric median durations reach
+the parallel test scheduler, where they affect order alone. Cold starts and
+the offline repository-contract use the static slow-module list.
+
+Both sandbox agents take branch jobs. Only homelab-04 advertises backstop=true,
+leaving homelab-05 available during post-merge checks. If the local agent
+is down, restore it to drain queued backstops. Revert the backstop label
+selector before removing that agent label. Multi-host scoped changes evaluate
+their selected hosts in one Nix invocation.
 
 Timing visibility is provided by `scripts.ci.run` and `scripts.ci.timings_report`:
 - `[PIPELINE AGE]` measures creation to the first timed command, including

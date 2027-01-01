@@ -496,6 +496,15 @@ class ValidationLaneTest(unittest.TestCase):
     def names(self, scope: Scope) -> list[str]:
         return [lane.name for lane in lanes(scope)]
 
+    def test_multiple_hosts_share_one_evaluation(self) -> None:
+        selected = lanes(
+            Scope("scoped", "hosts", checks=("nix:homelab-01", "nix:homelab-05"))
+        )
+        self.assertEqual([lane.name for lane in selected], ["nix-hosts", "secrets"])
+        self.assertEqual(
+            selected[0].command, "bash scripts/checks/nix.sh homelab-01 homelab-05"
+        )
+
     def test_each_scope_runs_only_its_lanes_and_always_scans_for_secrets(self) -> None:
         for scope, expected in (
             (Scope("documentation", "test"), ["docs", "secrets"]),

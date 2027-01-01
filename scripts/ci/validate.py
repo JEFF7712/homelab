@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import shlex
 import subprocess
 import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
@@ -89,12 +90,19 @@ def lanes(scope: Scope) -> list[Lane]:
     elif scope.mode == "documentation":
         selected = [commands["docs"]]
     else:
-        selected = [
-            Lane(check, f"bash scripts/checks/nix.sh {check.partition(':')[2]}")
-            if check.startswith("nix:")
-            else commands[check]
-            for check in scope.checks
-        ]
+        hosts = [c[4:] for c in scope.checks if c.startswith("nix:")]
+        selected = []
+        for check in scope.checks:
+            if not check.startswith("nix:"):
+                selected.append(commands[check])
+            elif hosts:
+                selected.append(
+                    Lane(
+                        check if len(hosts) == 1 else "nix-hosts",
+                        "bash scripts/checks/nix.sh " + shlex.join(hosts),
+                    )
+                )
+                hosts = []
     if "flake" not in scope.checks and any(
         path.startswith(("flake/hosts/", "opnsense_reconciler/", "tofu/opnsense/"))
         for path in scope.paths
