@@ -48,15 +48,18 @@ class NetbirdRelayTest(unittest.TestCase):
         )
         self.assertTrue(self.config["dynamicUser"])
 
-    def test_only_ci_may_open_the_relay(self) -> None:
+    def test_only_ci_and_the_agent_vm_hosts_may_open_the_relay(self) -> None:
         rules = [
             line.strip()
             for line in self.config["input"].splitlines()
             if "dport 2201" in line
         ]
-        # The peer trusts this host's mesh address as CI; nothing else on the
-        # LAN may borrow it.
-        self.assertEqual(rules, ["ip saddr { 10.0.30.14 } tcp dport 2201 accept"])
+        # The peer trusts this host's mesh address as CI. homelab-04 is CI and
+        # an agent VM's hypervisor, homelab-05 the other VM's; nothing else on
+        # the LAN may borrow it, and sshd still requires an authorized key.
+        self.assertEqual(
+            rules, ["ip saddr { 10.0.30.14, 10.0.30.15 } tcp dport 2201 accept"]
+        )
 
     def test_no_lan_to_mesh_masquerade_remains(self) -> None:
         # NetBird's own forward rules dropped masqueraded flows anyway.

@@ -20,6 +20,10 @@ AGENT_VM_KEY = (
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICZzDfJQDvL6axeNiY0b+iObfhjkBxzut8cGfcxr9zva"
     " developer@agent-rupan"
 )
+AGENT_VM2_KEY = (
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMvM8zYQf4NGK5JpWAMmDZLD5cKDrozenTHGbDDkGqTv"
+    " developer@agent-rupan2"
+)
 LAPTOP_OBSERVER_KEY = (
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBGPgdA467aAFq4re73+3yM3Tws4F7GkecGh3LlN6S7/"
     " agent-observer@laptop-nixos"
@@ -31,6 +35,9 @@ OBSERVER = "agent-observer"
 # the VM's routed address, every other host sees homelab-04's masquerade.
 AGENT_VM_SOURCES = {"homelab-04": "172.31.10.2"}
 AGENT_VM_MASQUERADE = "10.0.30.14"
+# The second agent VM, behind homelab-05.
+AGENT_VM2_SOURCES = {"homelab-05": "172.31.10.10"}
+AGENT_VM2_MASQUERADE = "10.0.30.15"
 FLEET = {
     "adguard-netbird-01",
     "homelab-01",
@@ -113,10 +120,11 @@ class FleetSshAccessTest(unittest.TestCase):
         self.assertEqual(set(self.hosts), FLEET | set(REMOTE))
 
     def test_rupan_no_longer_trusts_the_agent_vm_key(self) -> None:
-        vm_key = AGENT_VM_KEY.split()[1]
+        vm_keys = [key.split()[1] for key in (AGENT_VM_KEY, AGENT_VM2_KEY)]
         for host, settings in self.hosts.items():
             with self.subTest(host=host):
-                self.assertFalse(any(vm_key in key for key in settings["keys"]))
+                for vm_key in vm_keys:
+                    self.assertFalse(any(vm_key in key for key in settings["keys"]))
                 self.assertEqual(settings["rupanKeyFiles"], [])
                 # Two operator keys, the CI fleet key and (LAN hosts only)
                 # the legacy NAS key.
@@ -160,6 +168,9 @@ class FleetSshAccessTest(unittest.TestCase):
                 source = REMOTE.get(
                     host, AGENT_VM_SOURCES.get(host, AGENT_VM_MASQUERADE)
                 )
+                source2 = REMOTE.get(
+                    host, AGENT_VM2_SOURCES.get(host, AGENT_VM2_MASQUERADE)
+                )
                 if host in REMOTE:
                     laptop_source = "100.64.0.0/10"
                 elif host == "adguard-netbird-01":
@@ -174,6 +185,7 @@ class FleetSshAccessTest(unittest.TestCase):
                     observer["keys"],
                     [
                         f'restrict,pty,from="{source}" {AGENT_VM_KEY}',
+                        f'restrict,pty,from="{source2}" {AGENT_VM2_KEY}',
                         f'restrict,pty,from="{laptop_source}" {LAPTOP_OBSERVER_KEY}',
                     ],
                 )
@@ -234,6 +246,7 @@ class FleetSshAccessTest(unittest.TestCase):
                     "10.0.30.15",
                     "10.0.30.20",
                     "172.31.10.2",
+                    "172.31.10.10",
                 ):
                     self.assertFalse(any(ip_address(excluded) in n for n in networks))
                 self.assertEqual(

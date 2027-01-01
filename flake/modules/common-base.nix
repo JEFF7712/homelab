@@ -24,12 +24,18 @@ let
   # read-only observer login, never root. Sources observed in sshd journals on
   # 2026-11-16: homelab-04 sees the VM's own address; every other host sees
   # homelab-04's masqueraded LAN address.
-  inherit (sshKeys) observerKey laptopObserverKey;
+  inherit (sshKeys) observerKey observerKey2 laptopObserverKey;
   observerSources =
     if config.networking.hostName == "homelab-04" then
       [ "172.31.10.2" ]
     else
       [ fleetInventory.hosts.homelab-04.address ];
+  # agent-rupan2, 172.31.10.10 behind homelab-05, by the same rule.
+  observerSources2 =
+    if config.networking.hostName == "homelab-05" then
+      [ "172.31.10.10" ]
+    else
+      [ fleetInventory.hosts.homelab-05.address ];
   # Operator workstation sessions (`just doctor --live`, interactive agents on
   # laptop-nixos) use a separate read-only observer key bounded to client/VPN
   # subnets rather than falling back to passwordless wheel access.
@@ -145,6 +151,7 @@ in
         extraGroups = [ "systemd-journal" ];
         openssh.authorizedKeys.keys = [
           ''restrict,pty,from="${lib.concatStringsSep "," observerSources}" ${observerKey}''
+          ''restrict,pty,from="${lib.concatStringsSep "," observerSources2}" ${observerKey2}''
           ''restrict,pty,from="${lib.concatStringsSep "," laptopObserverSources}" ${laptopObserverKey}''
         ];
       };

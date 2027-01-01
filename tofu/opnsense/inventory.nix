@@ -291,6 +291,15 @@
           "sams_pc_wifi"
         ];
       };
+      agent_vm_hosts = {
+        type = "host";
+        hosts = [
+          "homelab-04"
+          "homelab-05"
+        ];
+        description = "Hypervisors whose address the agent VMs use";
+        enabled = true;
+      };
       moonlight_clients = {
         type = "host";
         hosts = [
@@ -1098,7 +1107,7 @@
         };
       };
       infrastructure-allow-sams-pc-ssh = {
-        description = "Allow the agent VM (masqueraded by homelab-04) to SSH to Sam's PC";
+        description = "Allow the agent VMs (masqueraded by homelab-04 and homelab-05) to SSH to Sam's PC";
         enabled = true;
         sequence = 304;
         interface = {
@@ -1112,7 +1121,7 @@
           quick = true;
           log = false;
           source = {
-            net = "${fleetInventory.hosts.homelab-04.address}/32";
+            net = "agent_vm_hosts";
             port = "";
           };
           destination = {

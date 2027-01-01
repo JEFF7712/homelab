@@ -92,7 +92,7 @@ class SandboxConfigurationTest(unittest.TestCase):
         self.assertEqual(self.config["workerLimits"]["CPUQuota"], "600%")
         self.assertEqual(self.config["workerLimits"]["CPUWeight"], 50)
         self.assertIn(
-            "--kubelet-arg=system-reserved=cpu=4,memory=12288Mi",
+            "--kubelet-arg=system-reserved=cpu=8,memory=17920Mi",
             self.config["workerKubelet"],
         )
 

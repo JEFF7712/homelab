@@ -40,7 +40,7 @@ in
         ip saddr ${networks.management.cidr} tcp dport { 22, 3000 } accept
         ip saddr ${networks.management.cidr} tcp dport 53 accept
         ip saddr ${networks.management.cidr} udp dport 53 accept
-        ip saddr { ${hosts.homelab-04.address}, ${hosts.nas-01.address} } tcp dport 22 accept
+        ip saddr { ${hosts.homelab-04.address}, ${hosts.homelab-05.address}, ${hosts.nas-01.address} } tcp dport 22 accept
         ip saddr ${networks.infrastructure.cidr} tcp dport 53 accept
         ip saddr ${networks.infrastructure.cidr} udp dport 53 accept
         ip saddr { 10.0.20.120, ${hosts.homelab-01.address}, ${hosts.homelab-02.address}, ${hosts.homelab-03.address}, ${hosts.homelab-04.address}, ${hosts.homelab-05.address} } tcp dport 1883 accept
@@ -76,6 +76,10 @@ in
           {
             Destination = "172.31.10.6/32";
             Gateway = fleetInventory.hosts.homelab-04.address;
+          }
+          {
+            Destination = "172.31.10.10/32";
+            Gateway = fleetInventory.hosts.homelab-05.address;
           }
         ]
         ++ map (destination: {
