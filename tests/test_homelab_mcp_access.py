@@ -2,20 +2,39 @@ import json
 import unittest
 from pathlib import Path
 
+import yaml
+
+ROOT = Path(__file__).resolve().parents[1]
+
 
 class AccessTest(unittest.TestCase):
-    def test_owner_and_claude_only(self) -> None:
-        path = (
-            Path(__file__).resolve().parents[1]
-            / "tofu/cloudflare-access/applications.tf.json"
-        )
+    def test_owner_and_known_clients_only(self) -> None:
+        path = ROOT / "tofu/cloudflare-access/applications.tf.json"
         apps = json.loads(path.read_text())["resource"][
             "cloudflare_zero_trust_access_application"
         ]
-        for key in ("homelab_mcp", "forgejo_mcp"):
-            self.check_app(apps[key], key.replace("_", "-") + ".rupan.dev")
+        claude = ["https://claude.ai/api/mcp/auth_callback"]
+        chatgpt = [
+            "https://chatgpt.com/connector_platform_oauth_redirect",
+            "https://chatgpt.com/connector/oauth/*",
+        ]
+        self.check_app(apps["homelab_mcp"], "homelab-mcp.rupan.dev", claude)
+        self.check_app(apps["forgejo_mcp"], "forgejo-mcp.rupan.dev", chatgpt + claude)
 
-    def check_app(self, app: dict, domain: str) -> None:
+    def test_read_server_has_no_public_route(self) -> None:
+        config = yaml.safe_load(
+            (ROOT / "gitops/cloudflare/ingress-config.yaml").read_text()
+        )
+        routes = [
+            (r.get("path"), r["service"])
+            for r in yaml.safe_load(config["data"]["config.yaml"])["ingress"]
+            if r.get("hostname") == "homelab-mcp.rupan.dev"
+        ]
+        self.assertEqual(
+            routes, [("^/ops/mcp$", "http://homelab-ops.homelab-ops:8080")]
+        )
+
+    def check_app(self, app: dict, domain: str, callbacks: list[str]) -> None:
         self.assertEqual(app["destinations"], [{"type": "public", "uri": domain}])
         self.assertEqual(
             app["policies"],
@@ -35,6 +54,6 @@ class AccessTest(unittest.TestCase):
                 "enabled": True,
                 "allow_any_on_localhost": False,
                 "allow_any_on_loopback": False,
-                "allowed_uris": ["https://claude.ai/api/mcp/auth_callback"],
+                "allowed_uris": callbacks,
             },
         )

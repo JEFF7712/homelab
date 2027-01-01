@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from learn_access import AccessDenied, AccessVerifier
-from learn_anki import Anki, AnkiError, release_cards, sync_checks
+from learn_anki import CARD_DECK, Anki, AnkiError, release_cards, sync_checks
 from learn_store import ASSISTANCE, KINDS, RESULTS, Store, StoreError
 
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
@@ -158,12 +158,18 @@ TOOLS = [
         writes=True,
     ),
     tool(
+        "list_card_formats",
+        "List the user's Anki decks and note types with their exact field names and"
+        " an example note. Call before proposing cards for an existing deck.",
+        {},
+    ),
+    tool(
         "propose_cards",
         "Put 1 to 10 card drafts in the user's approval inbox. Nothing reaches Anki"
-        " until they approve it there. Plain text; `code`, **bold** and \\( \\) MathJax"
-        " work.",
+        " until they approve it there. Duplicates of existing notes are skipped and"
+        " reported. Plain text; `code`, **bold** and \\( \\) MathJax work.",
         {
-            "topic": TEXT,
+            "topic": {**TEXT, "description": "Concept learned; omit for vocabulary"},
             "cards": {
                 "type": "array",
                 "minItems": 1,
@@ -171,19 +177,25 @@ TOOLS = [
                 "items": {
                     "type": "object",
                     "properties": {
-                        "kind": {"type": "string", "enum": ["basic", "cloze"]},
-                        "front": {
+                        "deck": {
                             **TEXT,
-                            "description": "Question, or cloze text with {{c1::...}}",
+                            "description": f"An existing deck. Default: {CARD_DECK}",
                         },
-                        "back": TEXT,
+                        "note_type": {**TEXT, "description": "Default: Basic"},
+                        "fields": {
+                            "type": "object",
+                            "additionalProperties": TEXT,
+                            "description": "Field name to text, in the note type's"
+                            " order. Basic: Front, Back. Cloze: Text with"
+                            " {{c1::...}}, Back Extra.",
+                        },
                         "why": {
                             **TEXT,
                             "description": "Why it is worth years of reviews",
                         },
                         "source": TEXT,
                     },
-                    "required": ["front"],
+                    "required": ["fields"],
                     "additionalProperties": False,
                 },
             },
@@ -208,6 +220,26 @@ TOOLS = [
 ]
 TOOL_INDEX = {entry["name"]: entry for entry in TOOLS}
 JSON_TYPES = {"string": str, "integer": int, "array": list}
+CARD_KEYS = {"deck", "note_type", "fields", "why", "source"}
+
+
+def check_card(card: Any) -> dict[str, Any]:
+    if not isinstance(card, dict) or set(card) - CARD_KEYS:
+        raise StoreError(f"a card takes {', '.join(sorted(CARD_KEYS))}")
+    fields = card.get("fields")
+    if not isinstance(fields, dict) or not fields:
+        raise StoreError("a card needs fields, such as Front and Back")
+    texts = [card.get(key) for key in CARD_KEYS - {"fields"}]
+    if not all(isinstance(text, str | None) for text in texts) or not all(
+        isinstance(text, str) for text in fields.values()
+    ):
+        raise StoreError("card values must be text")
+    return {
+        **card,
+        "deck": card.get("deck") or CARD_DECK,
+        "note_type": card.get("note_type") or "Basic",
+        "fields": {name: text.strip() for name, text in fields.items()},
+    }
 
 
 def check_arguments(name: str, args: dict[str, Any]) -> dict[str, Any]:
@@ -223,9 +255,6 @@ def check_arguments(name: str, args: dict[str, Any]) -> dict[str, Any]:
         expected = JSON_TYPES[schema["properties"][key]["type"]]
         if not isinstance(value, expected) or isinstance(value, bool):
             raise StoreError(f"{key} must be {schema['properties'][key]['type']}")
-    for card in args.get("cards", []):
-        if not isinstance(card, dict):
-            raise StoreError("each card must be an object")
     return args
 
 
@@ -318,7 +347,34 @@ class App:
     def tool_propose_cards(
         self, cards: list[dict[str, Any]], topic: str | None = None
     ) -> dict[str, Any]:
-        return {**self.store.propose(cards, topic), "approve_at": self.public_url}
+        """Refuse the batch on a bad format, but only skip duplicates."""
+        if not 1 <= len(cards) <= 10:
+            raise StoreError("propose 1 to 10 cards at a time")
+        waiting = {
+            self.identity(card) for card in self.store.proposals("proposed", "approved")
+        }
+        fresh, skipped = [], []
+        for card in map(check_card, cards):
+            problem = self.anki.problem(card["deck"], card["note_type"], card["fields"])
+            if self.identity(card) in waiting or "duplicate" in (problem or ""):
+                skipped.append(next(iter(card["fields"].values())))
+            elif problem:
+                raise StoreError(f"nothing was proposed: {problem}")
+            else:
+                waiting.add(self.identity(card))
+                fresh.append(card)
+        return {
+            "proposal_ids": self.store.propose(fresh, topic) if fresh else [],
+            "skipped_duplicates": skipped,
+            "approve_at": self.public_url,
+        }
+
+    @staticmethod
+    def identity(card: dict[str, Any]) -> tuple[str, str]:
+        return card["note_type"], next(iter(card["fields"].values())).casefold()
+
+    def tool_list_card_formats(self) -> dict[str, Any]:
+        return self.anki.formats()
 
     def tool_save_capture(
         self, title: str, body: str, source: str | None = None, topic: str | None = None
@@ -345,16 +401,14 @@ class App:
             decision.get("approve"), bool
         ):
             raise StoreError("a decision needs an id and approve true or false")
-        for field in ("front", "back"):
-            if not isinstance(decision.get(field), str | None):
-                raise StoreError(f"{field} must be text")
+        fields = decision.get("fields")
+        if fields is not None and not (
+            isinstance(fields, dict)
+            and all(isinstance(v, str) for v in fields.values())
+        ):
+            raise StoreError("fields must be text")
         with self.lock:
-            self.store.decide(
-                decision["id"],
-                decision["approve"],
-                decision.get("front"),
-                decision.get("back"),
-            )
+            self.store.decide(decision["id"], decision["approve"], fields)
         self.wake.set()
 
 
@@ -372,7 +426,7 @@ def handle(app: App, message: dict[str, Any]) -> dict[str, Any] | None:
             if requested in PROTOCOL_VERSIONS
             else PROTOCOL_VERSIONS[0],
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "learning", "version": "1.0.0"},
+            "serverInfo": {"name": "learning", "version": "1.1.0"},
             "instructions": "The user's personal learning record. " + GUIDE,
         }
     elif method == "ping":

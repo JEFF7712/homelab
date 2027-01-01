@@ -159,8 +159,6 @@ data:
       - hostname: homelab-mcp.rupan.dev
         path: ^/ops/mcp$
         service: http://homelab-ops.homelab-ops:8080
-      - hostname: homelab-mcp.rupan.dev
-        service: http://homelab-mcp.homelab-mcp:8080
       - hostname: pod-mcp.rupan.dev
         service: http://pod-agent-mcp.pod-agent:80
       - hostname: forgejo-mcp.rupan.dev
