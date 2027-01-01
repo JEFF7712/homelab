@@ -1,0 +1,268 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: grafana-dashboard-cooperative-pool
+  namespace: observability
+  labels:
+    grafana_dashboard: '1'
+data:
+  cooperative-pool.json: |
+    {
+      "title": "Cooperative compute pool",
+      "uid": "cooperative-pool",
+      "schemaVersion": 38,
+      "version": 1,
+      "refresh": "30s",
+      "time": {
+        "from": "now-6h",
+        "to": "now"
+      },
+      "panels": [
+        {
+          "id": 1,
+          "title": "Coordinator readiness",
+          "type": "timeseries",
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "hub ready",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"hub_ready\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            }
+          ]
+        },
+        {
+          "id": 2,
+          "title": "Worker capacity",
+          "type": "timeseries",
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 0,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "workers available",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"workers_available\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "workers busy",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"workers_busy\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            },
+            {
+              "refId": "C",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "workers offline",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"workers_offline\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            },
+            {
+              "refId": "D",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "workers reserved",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"workers_reserved\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            }
+          ]
+        },
+        {
+          "id": 3,
+          "title": "Job states",
+          "type": "timeseries",
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 8,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "jobs queued",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"jobs_queued\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "jobs running",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"jobs_running\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            },
+            {
+              "refId": "C",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "jobs completed",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"jobs_completed\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            },
+            {
+              "refId": "D",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "jobs failed",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"jobs_failed\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            }
+          ]
+        },
+        {
+          "id": 4,
+          "title": "Attempt outcomes",
+          "type": "timeseries",
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 8,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "attempts completed",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"attempts_completed\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "attempts expired",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"attempts_expired\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            },
+            {
+              "refId": "C",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "attempts runtime failed",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"attempts_runtime_failed\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            },
+            {
+              "refId": "D",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "attempts timeout",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"attempts_timeout\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            }
+          ]
+        },
+        {
+          "id": 5,
+          "title": "Workload failures",
+          "type": "timeseries",
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "gridPos": {
+            "x": 0,
+            "y": 16,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "project nonzero exits",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"project_nonzero_exits\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            },
+            {
+              "refId": "B",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "expired leases",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"expired_leases\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            }
+          ]
+        },
+        {
+          "id": 6,
+          "title": "Free disk fraction",
+          "type": "timeseries",
+          "datasource": {
+            "type": "loki",
+            "uid": "P8E80F9AEF21F6940"
+          },
+          "gridPos": {
+            "x": 12,
+            "y": 16,
+            "w": 12,
+            "h": 8
+          },
+          "targets": [
+            {
+              "refId": "A",
+              "datasource": {
+                "type": "loki",
+                "uid": "P8E80F9AEF21F6940"
+              },
+              "legendFormat": "disk free ratio",
+              "expr": "last_over_time({job=\"cooperative-pool\",host=\"agent-rupan\"} | json value=\"disk_free_ratio\" | unwrap value | __error__=\"\" [90s]) by (host)"
+            }
+          ]
+        }
+      ]
+    }
