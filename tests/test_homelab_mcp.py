@@ -2,6 +2,8 @@ import importlib
 import subprocess
 import sys
 import unittest
+import urllib.error
+from email.message import Message
 from pathlib import Path
 from unittest.mock import patch
 
@@ -147,6 +149,17 @@ class GatewayTest(unittest.TestCase):
                     gateway.invoke(claims, "alerts_active", args)["isError"]
                 )
 
+    def test_missing_resource_is_named(self) -> None:
+        for status, text in ((404, "Not found"), (500, "Backend read failed")):
+            failure = urllib.error.HTTPError("", status, "", Message(), None)
+            with (
+                patch.object(gateway, "run", side_effect=failure),
+                patch("builtins.print"),
+            ):
+                result = gateway.invoke({"email": "owner"}, "ci_pipeline", {"id": 9})
+            self.assertTrue(result["isError"])
+            self.assertIn(text, result["content"][0]["text"])
+
     def test_no_token(self) -> None:
         verifier = gateway.AccessVerifier("example.test", {"me"}, "only")
         with self.assertRaises(gateway.AccessDenied):
@@ -213,7 +226,7 @@ class SourceTest(unittest.TestCase):
             side_effect=[tip, combined, [p], p, [{"data": "YQ=="}] * 301],
         ):
             result = queries.run("ci_pipeline", {})
-            self.assertEqual(result["tail"], ["a"] * 300)
+            self.assertEqual(result["tail"], ["a"] * queries.LOG_TAIL)
             self.assertEqual(result["main"]["sha"], "b" * 40)
             self.assertEqual(result["main"]["contexts"][0]["status"], "failure")
 

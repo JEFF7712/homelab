@@ -21,7 +21,8 @@ flux-system, which is denied. Run backups/restore-drill or
 immich/library-restore-drill from the current CronJob template. Check the
 returned Job name using the reader. GitOps can revert manual changes.
 
-Every invocation logs to stdout and publishes to homelab-alerts via ntfy.
+Every invocation logs to stdout. Calls with dry_run=false, refused ones
+included, also publish to homelab-alerts via ntfy.
 Writes fail closed on preflight notification failure. Check the live state
 before retrying an ambiguous failure. The single replica limits attempts
 per target to one per five minutes and overall to twenty per hour. Its
