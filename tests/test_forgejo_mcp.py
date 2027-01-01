@@ -39,6 +39,7 @@ class Scope(unittest.TestCase):
                 gateway.check("change_files", {**args, **extra})
         for op in (
             "merge_pull_request",
+            "close_pull_request",
             "delete_branch",
             "edit_branch_protection",
             "create_repo_hook",
@@ -70,3 +71,83 @@ class Scope(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 gateway.check("merge_pull_request", {**merge, **extra})
+
+
+CLOSE = {"owner": "JEFF7712", "repo": "homelab", "index": 7}
+
+
+class Close(unittest.TestCase):
+    close = CLOSE
+
+    def test_scope(self) -> None:
+        gateway.check("close_pull_request", self.close)
+        for extra in (
+            {"index": 0},
+            {"index": "7"},
+            {"index": 7.0},
+            {"index": True},
+            {"repo": "infra"},
+            {"owner": "else"},
+            {"state": "open"},
+            {"title": "t"},
+            {"body": "b"},
+            {"base": "other"},
+        ):
+            with self.assertRaises(ValueError):
+                gateway.check("close_pull_request", {**self.close, **extra})
+
+    def test_listed(self) -> None:
+        self.assertIn("close_pull_request", gateway.LOCAL)
+        self.assertNotIn("close_pull_request", gateway.ALLOWED)
+        self.assertNotIn("edit_pull_request", gateway.ALLOWED)
+
+    def test_closes_open_pr_only(self) -> None:
+        calls = []
+
+        def api(method, route, body=None):
+            calls.append((method, route, body))
+            if method == "GET":
+                return 200, {"number": 7, "state": "open", "merged": False}
+            return 201, {"number": 7, "state": "closed", "merged": False}
+
+        with patch.object(gateway, "api", api):
+            ok, _ = gateway.close_pull_request(self.close)
+        self.assertTrue(ok)
+        self.assertEqual(
+            calls,
+            [
+                ("GET", "/repos/JEFF7712/homelab/pulls/7", None),
+                ("PATCH", "/repos/JEFF7712/homelab/pulls/7", {"state": "closed"}),
+            ],
+        )
+
+    def test_leaves_closed_or_merged_pr(self) -> None:
+        for pr in (
+            {"number": 7, "state": "closed", "merged": False},
+            {"number": 7, "state": "closed", "merged": True},
+        ):
+            calls = []
+
+            def api(method, route, body=None, pr=pr, calls=calls):
+                calls.append(method)
+                return 200, pr
+
+            with patch.object(gateway, "api", api):
+                ok, _ = gateway.close_pull_request(self.close)
+            self.assertFalse(ok)
+            self.assertEqual(calls, ["GET"])
+
+    def test_tool_result_shape(self) -> None:
+        msg = {
+            "jsonrpc": "2.0",
+            "id": 3,
+            "method": "tools/call",
+            "params": {"name": "close_pull_request", "arguments": self.close},
+        }
+        with patch.object(gateway, "close_pull_request", lambda a: (True, "{}")):
+            status, body, session = gateway.local(msg, "abc-1")
+        self.assertEqual((status, session), (200, "abc-1"))
+        self.assertEqual(body["id"], 3)
+        self.assertFalse(body["result"]["isError"])
+        with self.assertRaises(ValueError):
+            gateway.local(msg, "bad session")
