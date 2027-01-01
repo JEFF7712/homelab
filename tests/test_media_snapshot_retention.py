@@ -52,6 +52,15 @@ class MediaSnapshotRetentionTest(unittest.TestCase):
         self.assertGreaterEqual(media["daily"], 1)
         self.assertTrue(media["autoprune"])
 
+    def test_cluster_keeps_two_weeks_of_dailies_only(self) -> None:
+        # 2026-12-31: 30 dailies plus inherited hourlies and monthlies pinned
+        # 353 GB; restic already keeps the long-term copies.
+        cluster = self.template("tank/cluster")
+        self.assertEqual(cluster["hourly"], 0)
+        self.assertEqual(cluster["monthly"], 0)
+        self.assertEqual(cluster["daily"], 14)
+        self.assertTrue(cluster["autoprune"])
+
 
 if __name__ == "__main__":
     unittest.main()
