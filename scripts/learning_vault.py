@@ -21,6 +21,7 @@ FOLDERS = {
     "Projects": "project",
     "Blogs": "writing",
 }
+META = ("url", "source", "author", "publication", "publish", "rating", "description")
 POD_COMMAND = [
     "kubectl",
     "-n",
@@ -69,6 +70,7 @@ def parse(path: Path, vault: Path) -> dict[str, Any]:
         "kind": "map" if "MOCs" in relative.parts else FOLDERS[relative.parts[0]],
         "status": str(meta["status"]) if meta.get("status") else None,
         "links": links(text),
+        "meta": {key: strings(meta[key]) for key in META if strings(meta.get(key))},
         "body": body.strip(),
     }
 

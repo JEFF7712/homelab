@@ -7,6 +7,7 @@ mastery number: callers get the dated evidence and judge it themselves.
 from __future__ import annotations
 
 import datetime as dt
+import difflib
 import json
 import re
 import sqlite3
@@ -51,14 +52,27 @@ CREATE TABLE IF NOT EXISTS notes (
 CREATE VIRTUAL TABLE IF NOT EXISTS search USING fts5(
   ref UNINDEXED, title, body, tokenize='porter unicode61');
 """
+# Columns added after the first release, for databases that predate them.
+ADDED_COLUMNS = {
+    "notes": "meta TEXT NOT NULL DEFAULT '{}'",
+    "card_proposals": "similar TEXT",
+    "captures": "archived_at TEXT",
+}
 
 ASSISTANCE = ("none", "hint", "guided", "shown_answer")
 RESULTS = ("correct", "partial", "incorrect")
 KINDS = ("recall", "explanation", "problem", "novel_problem", "application")
-DEFAULTS = {"daily_new_cards": 5, "first_check_days": 7, "goals": ""}
+DEFAULTS = {"daily_new_notes": 5, "first_check_days": 7, "goals": ""}
 MAX_INTERVAL = 180
 # A check taken this soon after studying measures the session, not retention.
 COLD_HOURS = 20
+# Search prefers the learner's own concepts to reading-list entries about them.
+KIND_WEIGHT = {"concept": 1.0, "capture": 1.0, "project": 0.7, "writing": 0.7}
+OTHER_WEIGHT = 0.5
+STOPWORDS = set(
+    "a an and are as at be by do does for from how i in is it of on or that the"
+    " this to was what when where which who why with".split()
+)
 # An import that drops this share of known notes is a broken vault path.
 MAX_IMPORT_LOSS = 0.3
 
@@ -80,9 +94,29 @@ def next_interval(result: str, previous: int) -> int:
     return 2
 
 
-def fts_query(text: str) -> str:
-    words = re.findall(r"\w+", text)[:12]
-    return " OR ".join(f'"{word}"' for word in words)
+def names_of(title: str, aliases: list[str]) -> set[str]:
+    """Every exact name: "Graph Neural Network (GNN)" also answers to each part."""
+    names = [title, *aliases]
+    match = re.fullmatch(r"(.+?)\s*\(([^()]+)\)", title)
+    if match:
+        names += match.groups()
+    return {topic_key(name) for name in names}
+
+
+def content_words(text: str) -> list[str]:
+    words = dict.fromkeys(re.findall(r"\w+", text.casefold()))
+    return ([w for w in words if w not in STOPWORDS] or list(words))[:12]
+
+
+def similar_names(name: str, others: list[str], cutoff: float = 0.8) -> list[str]:
+    """Close spellings, such as Ostensible and Ostensibly, best first."""
+    key = topic_key(name)
+    scored = []
+    for other in others:
+        matcher = difflib.SequenceMatcher(None, key, topic_key(other))
+        if matcher.quick_ratio() >= cutoff and matcher.ratio() >= cutoff:
+            scored.append((matcher.ratio(), other))
+    return [other for _, other in sorted(scored, reverse=True)[:3]]
 
 
 class Store:
@@ -101,6 +135,10 @@ class Store:
         # vault notes needs scratch space.
         self.db.execute("PRAGMA temp_store=MEMORY")
         self.db.executescript(SCHEMA)
+        for table, column in ADDED_COLUMNS.items():
+            known = {row["name"] for row in self.rows(f"PRAGMA table_info({table})")}
+            if column.split()[0] not in known:
+                self.db.execute(f"ALTER TABLE {table} ADD COLUMN {column}")
 
     def rows(self, sql: str, *args: Any) -> list[dict[str, Any]]:
         return [dict(row) for row in self.db.execute(sql, args)]
@@ -142,11 +180,27 @@ class Store:
 
     def find_note(self, name: str) -> dict[str, Any] | None:
         key = topic_key(name)
-        for note in self.rows("SELECT path, title, aliases FROM notes"):
-            names = [note["title"], *json.loads(note["aliases"])]
-            if key in {topic_key(n) for n in names}:
+        for note in self.rows(
+            "SELECT path, title, aliases FROM notes ORDER BY kind != 'concept', path"
+        ):
+            if key in names_of(note["title"], json.loads(note["aliases"])):
                 return note
         return None
+
+    def names(self, name: str) -> list[str]:
+        """The names a concept goes by, for looking it up in Anki."""
+        note = self.find_note(name)
+        if note is None:
+            return [name]
+        return sorted({name, *names_of(note["title"], json.loads(note["aliases"]))})
+
+    def related_topics(self, name: str) -> list[str]:
+        """Existing topics that may be the same concept under another name."""
+        topics = [r["name"] for r in self.rows("SELECT name FROM topics ORDER BY id")]
+        words = set(content_words(name))
+        shared = [t for t in topics if words & set(content_words(t))]
+        close = similar_names(name, topics)
+        return [t for t in dict.fromkeys(close + shared) if t != name][:5]
 
     def find_topic(self, name: str) -> dict[str, Any] | None:
         topic = self.one("SELECT * FROM topics WHERE key = ?", topic_key(name))
@@ -241,7 +295,19 @@ class Store:
             days = int(self.settings()["first_check_days"])
         if not 1 <= days <= MAX_INTERVAL:
             raise StoreError(f"check_in_days must be 1 to {MAX_INTERVAL}")
+        related = [] if self.find_topic(topic) else self.related_topics(topic)
         record = self.topic(topic)
+        repeat = self.one(
+            "SELECT id FROM sessions WHERE topic_id = ? AND summary = ?",
+            record["id"],
+            summary,
+        )
+        if repeat:
+            return {
+                "topic": record["name"],
+                "session_id": repeat["id"],
+                "already_saved": True,
+            }
         with self.db:
             session = self.db.execute(
                 "INSERT INTO sessions"
@@ -250,17 +316,28 @@ class Store:
                 (record["id"], summary, misconceptions, source, self.stamp()),
             ).lastrowid
             check = self._schedule(record["id"], session, rubric, days)
-        return {"topic": record["name"], "session_id": session, **check}
+        return {
+            "topic": record["name"],
+            "session_id": session,
+            **check,
+            **({"similar_existing_topics": related} if related else {}),
+        }
 
     def _schedule(
         self, topic_id: int, session_id: int | None, rubric: str, days: int
     ) -> dict[str, Any]:
-        """One pending check per topic: a new schedule replaces the old one."""
+        """One pending check per topic. Studying again updates what it covers but
+        never moves it later, or regular study would postpone it forever. It only
+        skips today, since a check right after studying is not cold."""
         due = (self.today() + dt.timedelta(days=days)).isoformat()
         pending = self.one(
-            "SELECT id FROM checks WHERE topic_id = ? AND status = 'pending'", topic_id
+            "SELECT * FROM checks WHERE topic_id = ? AND status = 'pending'", topic_id
         )
         if pending:
+            tomorrow = (self.today() + dt.timedelta(days=1)).isoformat()
+            if pending["due_on"] <= due:
+                due = max(pending["due_on"], tomorrow)
+                days = pending["interval_days"]
             self.db.execute(
                 "UPDATE checks SET session_id = COALESCE(?, session_id), rubric = ?,"
                 " due_on = ?, interval_days = ?, started_at = NULL, nagged_on = NULL"
@@ -300,7 +377,11 @@ class Store:
             else:
                 due = self.due_checks()
                 if not due:
-                    raise StoreError("no cold checks are due")
+                    upcoming = self.one(
+                        "SELECT MIN(due_on) AS next_due FROM checks"
+                        " WHERE status = 'pending'"
+                    )
+                    return {"status": "nothing_due", **(upcoming or {})}
                 check_id = due[0]["check_id"]
         check = self.one(
             "SELECT checks.*, topics.name AS topic FROM checks"
@@ -354,6 +435,18 @@ class Store:
             raise StoreError("prompt and the learner's response must not be empty")
         if next_check_days is not None and not 1 <= next_check_days <= MAX_INTERVAL:
             raise StoreError(f"next_check_days must be 1 to {MAX_INTERVAL}")
+        # A client that retries after a lost reply must not record twice.
+        repeat = self.one(
+            "SELECT id FROM evidence WHERE prompt = ? AND response = ?"
+            " AND assistance = ? AND check_id IS ? AND created_at >= ?",
+            prompt,
+            response,
+            assistance,
+            check_id,
+            (self.now() - dt.timedelta(hours=1)).isoformat(timespec="seconds"),
+        )
+        if repeat:
+            return {"evidence_id": repeat["id"], "already_saved": True}
         check = None
         if check_id is not None:
             check = self.one("SELECT * FROM checks WHERE id = ?", check_id)
@@ -423,6 +516,14 @@ class Store:
     ) -> dict[str, Any]:
         if not title.strip() or not body.strip():
             raise StoreError("title and body must not be empty")
+        repeat = self.one(
+            "SELECT id FROM captures WHERE title = ? AND body = ?"
+            " AND archived_at IS NULL",
+            title,
+            body,
+        )
+        if repeat:
+            return {"capture_id": repeat["id"], "already_saved": True}
         topic_id = self.topic(topic)["id"] if topic else None
         with self.db:
             capture = self.db.execute(
@@ -436,6 +537,36 @@ class Store:
             )
         return {"capture_id": capture}
 
+    def update_capture(
+        self,
+        capture_id: int,
+        title: str | None = None,
+        body: str | None = None,
+        archive: bool = False,
+    ) -> dict[str, Any]:
+        """Correct a capture, or archive it: kept in the table, out of search."""
+        capture = self.one(
+            "SELECT * FROM captures WHERE id = ? AND archived_at IS NULL", capture_id
+        )
+        if capture is None:
+            raise StoreError(f"no capture {capture_id}")
+        title = capture["title"] if title is None else title
+        body = capture["body"] if body is None else body
+        if not title.strip() or not body.strip():
+            raise StoreError("title and body must not be empty")
+        ref = f"capture:{capture_id}"
+        with self.db:
+            self.db.execute(
+                "UPDATE captures SET title = ?, body = ?, archived_at = ? WHERE id = ?",
+                (title, body, self.stamp() if archive else None, capture_id),
+            )
+            self.db.execute("DELETE FROM search WHERE ref = ?", (ref,))
+            if not archive:
+                self.db.execute(
+                    "INSERT INTO search VALUES (?, ?, ?)", (ref, title, body)
+                )
+        return {"capture_id": capture_id, "archived": archive}
+
     def propose(self, cards: list[dict[str, Any]], topic: str | None) -> list[int]:
         """Save drafts the caller has already checked against Anki."""
         topic_id = self.topic(topic)["id"] if topic else None
@@ -444,14 +575,15 @@ class Store:
             for card in cards:
                 row = self.db.execute(
                     "INSERT INTO card_proposals"
-                    " (deck, note_type, fields, why, source, topic_id, created_at)"
-                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    " (deck, note_type, fields, why, source, similar, topic_id,"
+                    " created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         card["deck"],
                         card["note_type"],
                         json.dumps(card["fields"]),
                         card.get("why"),
                         card.get("source"),
+                        ", ".join(card.get("similar", [])) or None,
                         topic_id,
                         self.stamp(),
                     ),
@@ -505,7 +637,7 @@ class Store:
             self.today().isoformat(),
         )
         assert used is not None
-        room = int(self.settings()["daily_new_cards"]) - used["n"]
+        room = int(self.settings()["daily_new_notes"]) - used["n"]
         return self.proposals("approved")[: max(0, room)]
 
     def mark_released(self, proposal_id: int, note_id: int) -> None:
@@ -540,7 +672,7 @@ class Store:
             self.db.execute("DELETE FROM search WHERE ref LIKE 'note:%'")
             for note in notes:
                 self.db.execute(
-                    "INSERT INTO notes VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO notes VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
                     (
                         note["path"],
                         note["title"],
@@ -550,6 +682,7 @@ class Store:
                         note["status"],
                         json.dumps(note["links"]),
                         note["body"],
+                        json.dumps(note.get("meta", {})),
                     ),
                 )
                 self.db.execute(
@@ -560,26 +693,75 @@ class Store:
                         note["body"],
                     ),
                 )
+            self.db.execute(
+                "INSERT OR REPLACE INTO settings VALUES ('vault_imported_at', ?)",
+                (json.dumps(self.stamp()),),
+            )
         return {"imported": len(notes), "removed": len(gone)}
 
-    def search(self, query: str, limit: int = 8) -> list[dict[str, Any]]:
-        match = fts_query(query)
-        if not match:
-            return []
-        return self.rows(
-            "SELECT ref, title, snippet(search, 2, '', '', ' ... ', 30) AS snippet"
-            " FROM search WHERE search MATCH ?"
-            " ORDER BY bm25(search, 0, 8.0, 1.0) LIMIT ?",
-            match,
-            limit,
-        )
+    def search(self, query: str, limit: int = 8, offset: int = 0) -> dict[str, Any]:
+        """Exact names first, then entries by share of query words matched."""
+        words = content_words(query)
+        matched: dict[str, int] = {}
+        for word in words:
+            for row in self.rows(
+                "SELECT ref FROM search WHERE search MATCH ?", f'"{word}"'
+            ):
+                matched[row["ref"]] = matched.get(row["ref"], 0) + 1
+        notes = {
+            f"note:{note['path']}": note
+            for note in self.rows(
+                "SELECT path, title, aliases, kind, status, LENGTH(body) AS size"
+                " FROM notes"
+            )
+        }
+        found = []
+        any_word = " OR ".join(f'"{word}"' for word in words)
+        for row in self.rows(
+            "SELECT ref, title, snippet(search, 2, '', '', ' ... ', 30) AS snippet,"
+            " bm25(search, 0, 8.0, 1.0) AS rank FROM search WHERE search MATCH ?",
+            any_word or '""',
+        ):
+            coverage = matched.get(row["ref"], 0) / len(words)
+            note = notes.get(row["ref"])
+            kind = note["kind"] if note else "capture"
+            title = note["title"] if note else row["title"]
+            aliases = json.loads(note["aliases"]) if note else []
+            exact = topic_key(query) in names_of(title, aliases)
+            if coverage < 0.5 and not exact:
+                continue
+            entry = {
+                "ref": row["ref"],
+                "title": title,
+                "kind": kind,
+                "match": "exact_name"
+                if exact
+                else f"{matched.get(row['ref'], 0)}/{len(words)} words",
+                "snippet": row["snippet"],
+            }
+            if note and not note["size"]:
+                entry["empty"] = "only metadata, no notes written"
+            if note and note["status"]:
+                entry["status"] = note["status"]
+            weight = KIND_WEIGHT.get(kind, OTHER_WEIGHT)
+            order = (not exact, -coverage, row["rank"] * weight)
+            if exact:
+                order = (False, -weight, 0.0)
+            found.append((order, row["ref"], entry))
+        found.sort(key=lambda item: item[:2])
+        return {
+            "total": len(found),
+            "offset": offset,
+            "truncated": offset + limit < len(found),
+            "results": [entry for _, _, entry in found[offset : offset + limit]],
+        }
 
     def read(self, ref: str) -> dict[str, Any]:
         kind, _, key = ref.partition(":")
         if kind == "note":
             note = self.one("SELECT * FROM notes WHERE path = ?", key)
             if note:
-                for field in ("aliases", "tags", "links"):
+                for field in ("aliases", "tags", "links", "meta"):
                     note[field] = json.loads(note[field])
                 return note
         elif kind == "capture":
@@ -646,6 +828,39 @@ class Store:
             "calibration": calibration
             if calibration and calibration["answers"]
             else None,
-            "cards_waiting_for_approval": len(self.proposals("proposed")),
-            "cards_approved_and_queued": len(self.proposals("approved")),
+            "notes_waiting_for_approval": len(self.proposals("proposed")),
+            "notes_approved_and_queued": len(self.proposals("approved")),
+        }
+
+    def status(self) -> dict[str, Any]:
+        imported = self.one(
+            "SELECT value FROM settings WHERE key = 'vault_imported_at'"
+        )
+        notes = self.one("SELECT COUNT(*) AS n FROM notes")
+        released = self.one(
+            "SELECT COUNT(*) AS n FROM card_proposals WHERE released_on = ?",
+            self.today().isoformat(),
+        )
+        health = self.one("PRAGMA quick_check")
+        assert notes and released and health
+        return {
+            "database": health["quick_check"],
+            "vault": {
+                "notes": notes["n"],
+                "imported_at": imported and json.loads(imported["value"]),
+            },
+            "settings": self.settings(),
+            "notes_added_to_anki_today": released["n"],
+            "proposals": [
+                {
+                    key: card[key]
+                    for key in ("id", "status", "deck", "note_type", "fields", "error")
+                }
+                for card in self.proposals("proposed", "approved")
+            ],
+            "pending_checks": self.rows(
+                "SELECT checks.id AS check_id, topics.name AS topic, due_on FROM checks"
+                " JOIN topics ON topics.id = topic_id"
+                " WHERE checks.status = 'pending' ORDER BY due_on"
+            ),
         }

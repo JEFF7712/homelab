@@ -7,6 +7,7 @@ is not reachable through any MCP tool.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
 import sys
@@ -18,11 +19,13 @@ from typing import Any
 
 from learn_access import AccessDenied, AccessVerifier
 from learn_anki import CARD_DECK, Anki, AnkiError, release_cards, sync_checks
-from learn_store import ASSISTANCE, KINDS, RESULTS, Store, StoreError
+from learn_store import ASSISTANCE, KINDS, RESULTS, Store, StoreError, similar_names
 
+VERSION = "1.2.0"
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 TICK_SECONDS = 600
+SYNC_SECONDS = 60
 HERE = Path(__file__).resolve().parent
 GUIDE = (HERE / "guide.md").read_text()
 JSON_TYPE = {"Content-Type": "application/json"}
@@ -35,6 +38,11 @@ PAGE_HEADERS = {
 
 TEXT = {"type": "string"}
 COUNT = {"type": "integer"}
+OFFSET = {"type": "integer", "minimum": 0, "default": 0}
+
+
+def count(maximum: int, default: int) -> dict[str, Any]:
+    return {"type": "integer", "minimum": 1, "maximum": maximum, "default": default}
 
 
 def tool(
@@ -65,23 +73,31 @@ TOOLS = [
     tool(
         "get_context",
         "Call first in any learning conversation. Returns tutoring guidance, goals,"
-        " due cold checks, and for a topic: prior evidence, misconceptions and"
-        " related vault notes.",
+        " due cold checks, and for a topic: prior evidence, misconceptions, related"
+        " Anki cards with memory metrics, and related vault notes.",
         {"topic": {**TEXT, "description": "What the user wants to learn now"}},
     ),
     tool(
         "overview",
         "What to study next: due cold checks, topics whose latest result was weak,"
-        " vault concepts never tested (most linked first), and calibration.",
+        " vault concepts never tested (most linked first), and calibration. Link"
+        " count is not importance: weigh the user's goals first.",
         {
             "tag": {**TEXT, "description": "Vault tag prefix, such as cs/ai/ml"},
-            "limit": COUNT,
+            "limit": count(50, 12),
         },
     ),
     tool(
+        "get_status",
+        "Server version, Anki sync, vault import time, settings, pending cold checks"
+        " and every card proposal waiting or queued.",
+        {},
+    ),
+    tool(
         "search_knowledge",
-        "Full-text search over the user's Obsidian vault and saved captures.",
-        {"query": TEXT, "limit": COUNT},
+        "Full-text search over the user's Obsidian vault and saved captures. Exact"
+        " names rank first. Entries of kind reading may be unread.",
+        {"query": TEXT, "limit": count(50, 8), "offset": OFFSET},
         ("query",),
     ),
     tool(
@@ -92,14 +108,16 @@ TOOLS = [
     ),
     tool(
         "search_cards",
-        "Search the user's Anki cards (Anki search syntax) with intervals, lapses"
-        " and FSRS memory metrics. Without a query, returns struggling cards.",
-        {"query": TEXT, "limit": COUNT},
+        "Search the user's Anki cards (Anki search syntax) with lapses, recent"
+        " ratings and FSRS memory metrics. Without a query, returns struggling cards."
+        " Check truncated and use offset for the rest.",
+        {"query": TEXT, "limit": count(50, 15), "offset": OFFSET},
     ),
     tool(
         "log_session",
         "Save what a learning session covered and schedule its delayed cold check."
-        " Replaces any pending check on the same topic.",
+        " A check already pending on the topic takes the new rubric but is never moved"
+        " later.",
         {
             "topic": {
                 **TEXT,
@@ -124,7 +142,7 @@ TOOLS = [
     ),
     tool(
         "start_cold_check",
-        "Begin a delayed check. Returns the rubric and prompts already used, so you"
+        "Begin a delayed check, or report nothing_due. Returns the rubric and prompts already used, so you"
         " can write a new problem. Without arguments, takes the most overdue one.",
         {"check_id": COUNT, "topic": TEXT},
         writes=True,
@@ -211,15 +229,35 @@ TOOLS = [
         writes=True,
     ),
     tool(
+        "update_capture",
+        "Correct a saved capture, or archive it so searches no longer return it.",
+        {
+            "capture_id": COUNT,
+            "title": TEXT,
+            "body": TEXT,
+            "archive": {"type": "boolean"},
+        },
+        ("capture_id",),
+        writes=True,
+    ),
+    tool(
         "update_settings",
-        "Change the user's learning goals, daily new-card limit or default days"
+        "Change the user's learning goals, daily new-note limit or default days"
         " until a first cold check. Only when they ask.",
-        {"goals": TEXT, "daily_new_cards": COUNT, "first_check_days": COUNT},
+        {
+            "goals": TEXT,
+            "daily_new_notes": {
+                **COUNT,
+                "description": "Notes released to Anki a day. One note can make"
+                " several cards.",
+            },
+            "first_check_days": COUNT,
+        },
         writes=True,
     ),
 ]
 TOOL_INDEX = {entry["name"]: entry for entry in TOOLS}
-JSON_TYPES = {"string": str, "integer": int, "array": list}
+JSON_TYPES = {"string": str, "integer": int, "array": list, "boolean": bool}
 CARD_KEYS = {"deck", "note_type", "fields", "why", "source"}
 
 
@@ -252,9 +290,14 @@ def check_arguments(name: str, args: dict[str, Any]) -> dict[str, Any]:
     for key, value in args.items():
         if key not in schema["properties"]:
             raise StoreError(f"unknown argument {key}")
-        expected = JSON_TYPES[schema["properties"][key]["type"]]
-        if not isinstance(value, expected) or isinstance(value, bool):
-            raise StoreError(f"{key} must be {schema['properties'][key]['type']}")
+        rule = schema["properties"][key]
+        if not isinstance(value, JSON_TYPES[rule["type"]]) or (
+            isinstance(value, bool) and rule["type"] != "boolean"
+        ):
+            raise StoreError(f"{key} must be {rule['type']}")
+        if value < rule.get("minimum", value) or value > rule.get("maximum", value):
+            high = f" to {rule['maximum']}" if "maximum" in rule else " or more"
+            raise StoreError(f"{key} must be {rule['minimum']}{high}")
     return args
 
 
@@ -267,6 +310,7 @@ class App:
         self.lock = threading.RLock()
         self.wake = threading.Event()
         self.anki_problem: str | None = None
+        self.synced_at: dt.datetime | None = None
 
     def tick(self) -> None:
         """Push approved cards and due checks into Anki."""
@@ -274,11 +318,21 @@ class App:
             try:
                 changed = release_cards(self.store, self.anki)
                 changed += sync_checks(self.store, self.anki, self.chat_url)
-                self.anki_problem = self.anki.sync() if changed else None
+                self.anki_problem = self.sync(0) if changed else None
             except AnkiError as error:
                 self.anki_problem = str(error)
             if self.anki_problem:
                 print(f"anki: {self.anki_problem}", file=sys.stderr, flush=True)
+
+    def sync(self, max_age: int) -> str | None:
+        """Sync unless a good one is recent enough. Returns a problem, if any."""
+        now = self.store.now()
+        if self.synced_at and (now - self.synced_at).total_seconds() < max_age:
+            return None
+        problem = self.anki.sync()
+        if problem is None:
+            self.synced_at = now
+        return problem
 
     def run_ticks(self) -> None:
         while True:
@@ -306,37 +360,68 @@ class App:
             "today": self.store.today().isoformat(),
             "goals": settings["goals"] or "not set; ask once, then update_settings",
             "due_cold_checks": self.store.due_checks(),
-            "cards_waiting_for_approval": len(self.store.proposals("proposed")),
+            "notes_waiting_for_approval": len(self.store.proposals("proposed")),
             "inbox": self.public_url,
         }
         if topic:
-            context["record"] = self.store.topic_record(topic) or "no history yet"
+            context["record"] = self.store.topic_record(topic)
+            if context["record"] is None:
+                context["similar_topics_with_history"] = self.store.related_topics(
+                    topic
+                )
             context["related_knowledge"] = self.store.search(topic, 6)
+            # Anki being down must not stop a lesson.
+            try:
+                self.sync(SYNC_SECONDS)
+                context["related_cards"] = self.anki.about(self.store.names(topic), 8)
+            except AnkiError as error:
+                context["related_cards"] = {"problem": str(error)}
         return context
 
     def tool_overview(self, tag: str | None = None, limit: int = 12) -> dict[str, Any]:
-        return self.store.overview(tag, max(1, min(limit, 50)))
+        return self.store.overview(tag, limit)
 
-    def tool_search_knowledge(self, query: str, limit: int = 8) -> dict[str, Any]:
-        return {"results": self.store.search(query, max(1, min(limit, 25)))}
+    def tool_get_status(self) -> dict[str, Any]:
+        problem = self.sync(SYNC_SECONDS)
+        return {
+            "version": VERSION,
+            "anki": {
+                "ok": problem is None,
+                "problem": problem or self.anki_problem,
+                "last_sync": self.synced_at
+                and self.synced_at.isoformat("T", "seconds"),
+            },
+            **self.store.status(),
+        }
+
+    def tool_search_knowledge(
+        self, query: str, limit: int = 8, offset: int = 0
+    ) -> dict[str, Any]:
+        return self.store.search(query, limit, offset)
 
     def tool_read_knowledge(self, ref: str) -> dict[str, Any]:
         return self.store.read(ref)
 
     def tool_search_cards(
-        self, query: str | None = None, limit: int = 15
+        self, query: str | None = None, limit: int = 15, offset: int = 0
     ) -> dict[str, Any]:
-        problem = self.anki.sync()
-        limit = max(1, min(limit, 30))
-        cards = self.anki.search(query, limit) if query else self.anki.struggling(limit)
-        return {"cards": cards, **({"sync_problem": problem} if problem else {})}
+        problem = self.sync(SYNC_SECONDS)
+        found = (
+            self.anki.search(query, limit, offset)
+            if query
+            else self.anki.struggling(limit, offset)
+        )
+        return {**found, **({"sync_problem": problem} if problem else {})}
 
     def tool_log_session(self, **args: Any) -> dict[str, Any]:
         return self.store.log_session(**args)
 
     def tool_start_cold_check(self, **args: Any) -> dict[str, Any]:
+        check = self.store.start_check(**args)
+        if "check_id" not in check:
+            return check
         return {
-            **self.store.start_check(**args),
+            **check,
             "instructions": "Write a new problem. Do not teach, hint or reveal the"
             " rubric before the answer and a confidence rating.",
         }
@@ -347,25 +432,53 @@ class App:
     def tool_propose_cards(
         self, cards: list[dict[str, Any]], topic: str | None = None
     ) -> dict[str, Any]:
-        """Refuse the batch on a bad format, but only skip duplicates."""
+        """Save the good drafts and say why each of the others was left out."""
         if not 1 <= len(cards) <= 10:
             raise StoreError("propose 1 to 10 cards at a time")
         waiting = {
             self.identity(card) for card in self.store.proposals("proposed", "approved")
         }
-        fresh, skipped = [], []
-        for card in map(check_card, cards):
-            problem = self.anki.problem(card["deck"], card["note_type"], card["fields"])
+        fresh, duplicates, refused, warnings = [], [], [], []
+        known: dict[str, list[str]] = {}
+        for number, draft in enumerate(cards, 1):
+            try:
+                card = check_card(draft)
+            except StoreError as error:
+                refused.append({"card": number, "error": str(error)})
+                continue
+            first = next(iter(card["fields"].values()))
+            kind = card["note_type"]
+            problem = self.anki.problem(card["deck"], kind, card["fields"])
             if self.identity(card) in waiting or "duplicate" in (problem or ""):
-                skipped.append(next(iter(card["fields"].values())))
-            elif problem:
-                raise StoreError(f"nothing was proposed: {problem}")
-            else:
-                waiting.add(self.identity(card))
-                fresh.append(card)
+                duplicates.append(first)
+                continue
+            if problem:
+                refused.append({"card": number, "first_field": first, "error": problem})
+                continue
+            if kind not in known:
+                known[kind] = self.anki.first_fields(kind)
+            card["similar"] = similar_names(first, known[kind])
+            blank = [
+                name
+                for name in self.anki.action("modelFieldNames", modelName=kind)
+                if not card["fields"].get(name)
+            ]
+            if card["similar"] or blank:
+                warnings.append(
+                    {
+                        "card": number,
+                        "similar_existing": card["similar"],
+                        "blank_fields": blank,
+                    }
+                )
+            waiting.add(self.identity(card))
+            known[kind].append(first)
+            fresh.append(card)
         return {
             "proposal_ids": self.store.propose(fresh, topic) if fresh else [],
-            "skipped_duplicates": skipped,
+            "skipped_duplicates": duplicates,
+            "refused": refused,
+            "warnings": warnings,
             "approve_at": self.public_url,
         }
 
@@ -381,6 +494,9 @@ class App:
     ) -> dict[str, Any]:
         return self.store.save_capture(title, body, source, topic)
 
+    def tool_update_capture(self, **args: Any) -> dict[str, Any]:
+        return self.store.update_capture(**args)
+
     def tool_update_settings(self, **args: Any) -> dict[str, Any]:
         return self.store.update_settings(**args)
 
@@ -391,7 +507,7 @@ class App:
             return {
                 "proposed": self.store.proposals("proposed"),
                 "queued": self.store.proposals("approved"),
-                "daily_new_cards": self.store.settings()["daily_new_cards"],
+                "daily_new_notes": self.store.settings()["daily_new_notes"],
                 "due_checks": self.store.due_checks(),
                 "anki_problem": self.anki_problem,
             }
@@ -426,7 +542,7 @@ def handle(app: App, message: dict[str, Any]) -> dict[str, Any] | None:
             if requested in PROTOCOL_VERSIONS
             else PROTOCOL_VERSIONS[0],
             "capabilities": {"tools": {"listChanged": False}},
-            "serverInfo": {"name": "learning", "version": "1.1.0"},
+            "serverInfo": {"name": "learning", "version": VERSION},
             "instructions": "The user's personal learning record. " + GUIDE,
         }
     elif method == "ping":
