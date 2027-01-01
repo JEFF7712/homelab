@@ -38,6 +38,7 @@ SWITCH_UNIT = "mcp-host-deploy-switch"
 FLEET_SWITCH_UNIT = "homelab-fleet-switch.service"
 NIX = ["nix", "--extra-experimental-features", "nix-command flakes"]
 DIFF_LIMIT = 8000
+DATA_MARK = "etc/homelab/data-layout"
 
 
 class Refusal(Exception):
@@ -117,7 +118,31 @@ def resolve() -> tuple[str, str]:
     )
     if realised.returncode:
         raise Refusal(f"main {tip[:12]} is not in the binary cache yet")
+    check_data_layout(current(), target)
     return tip, target
+
+
+def data_layout(system: str) -> str:
+    """Digest of the disk and NAS data modules a system was built from."""
+    try:
+        with open(os.path.join(system, DATA_MARK)) as handle:
+            value = handle.read().strip()
+    except OSError:
+        value = ""
+    if not re.fullmatch("[0-9a-f]{64}", value):
+        raise Refusal("the data layout digest is missing; deploy through the fleet")
+    return value
+
+
+def check_data_layout(running: str, target: str) -> None:
+    """The fleet deployment gate holds these files for the operator's passkey.
+
+    A system without the digest is refused rather than assumed unchanged."""
+    if data_layout(target) != data_layout(running):
+        raise Refusal(
+            "main changes disk or NAS data config on this host: deliver it with "
+            "the deploy-fleet operation, which asks Rupan for a passkey"
+        )
 
 
 def current() -> str:

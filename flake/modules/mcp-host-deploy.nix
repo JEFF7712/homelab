@@ -28,6 +28,16 @@ let
     MCP_DEPLOY_CONFIRM_SECONDS = toString cfg.confirmSeconds;
     MCP_DEPLOY_SYSTEMCTL = systemctl;
   };
+  # The files DATA_PATHS in scripts/verifier/enforcement.py holds for the
+  # operator. deploy_host refuses a system whose digest differs.
+  diskModules = lib.filter (lib.hasPrefix "disko") (lib.attrNames (builtins.readDir ./.));
+  dataFiles =
+    map (name: ./. + "/${name}") diskModules
+    ++ lib.optionals (builtins.pathExists ../disks) (lib.filesystem.listFilesRecursive ../disks)
+    ++ lib.optional (config.networking.hostName == "nas-01") ./nas-data.nix;
+  dataLayout = builtins.hashString "sha256" (
+    lib.concatMapStrings (file: builtins.hashFile "sha256" file) dataFiles
+  );
   dispatcher = pkgs.writeShellScript "mcp-host-deploy-dispatch" ''
     ${lib.concatStringsSep "\n" (
       lib.mapAttrsToList (name: value: "export ${name}=${lib.escapeShellArg value}") environment
@@ -53,6 +63,7 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    environment.etc."homelab/data-layout".text = dataLayout;
     users.groups.mcp-deploy = { };
     users.users.mcp-deploy = {
       isSystemUser = true;
