@@ -432,9 +432,11 @@ def reserve(target: str) -> None:
         writes.append((now, target))
 
 
-def audit(event: dict) -> bool:
+def audit(event: dict, notify: bool = True) -> bool:
     line = json.dumps(event, separators=(",", ":"))
     print(line, flush=True)
+    if not notify:
+        return False
     try:
         request = urllib.request.Request(
             NTFY,
@@ -508,7 +510,9 @@ def invoke(caller: str, op: str, args: dict) -> dict:
         result = {"error": str(exc)}
     except (KeyError, ValueError, OSError, TypeError, AttributeError):
         event["result"] = "backend_error"
-    result["notified"] = audit(event)
+    # Previews change nothing, so they stay in the log and off the phone.
+    write = isinstance(args, dict) and args.get("dry_run", True) is False
+    result["notified"] = audit(event, write)
     return {
         "isError": "error" in result,
         "content": [{"type": "text", "text": json.dumps(result)}],

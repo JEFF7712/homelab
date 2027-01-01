@@ -16,7 +16,7 @@ server for ChatGPT and Claude, and `/` is the card inbox. Code is in
    edits or deletes cards. A draft names an existing deck, note type and fields
    (`list_card_formats` shows them; the default is a Basic card in `Learning`),
    and Anki checks it for duplicates when it is proposed. Approved notes enter
-   Anki at `daily_new_cards` a day (default 5) across all decks. One note can
+   Anki at `daily_new_notes` a day (default 5) across all decks. One note can
    make several cards.
 4. **Check.** Each pending cold check is a card in `Learning::Cold checks`, due
    with the check. Rating the card does not complete the check, so an
@@ -24,6 +24,9 @@ server for ChatGPT and Claude, and `/` is the card inbox. Code is in
    next: 2.5 times the interval (at least 14 days) when correct, half (at least
    3) when partial or assisted, 2 days when incorrect. These intervals are a
    heuristic, not a fitted model.
+
+Logging another session on a topic updates the pending check's rubric but never
+moves the check later.
 
 Evidence counts as independent only if it was unassisted and at least 20 hours
 after the last logged session. The server computes the delay, but the

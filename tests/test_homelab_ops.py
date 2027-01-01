@@ -192,6 +192,20 @@ class OpsTest(unittest.TestCase):
             self.assertTrue(ops.invoke("owner", "rollout_restart", args)["isError"])
             self.assertEqual(kube.call_count, 4)
 
+    def test_only_writes_notify(self) -> None:
+        with (
+            patch.object(ops, "kube", return_value=self.obj),
+            patch.object(ops.urllib.request, "build_opener") as opener,
+            patch.object(ops.Path, "read_text", return_value="token"),
+            patch("builtins.print"),
+        ):
+            opener.return_value.open.return_value.__enter__.return_value.status = 200
+            ops.invoke("owner", "rollout_restart", self.args)
+            opener.assert_not_called()
+            refused = dict(self.args, name="other", dry_run=False)
+            self.assertTrue(ops.invoke("owner", "rollout_restart", refused)["isError"])
+            opener.assert_called_once()
+
     def test_host_operations(self) -> None:
         with (
             patch.object(ops.subprocess, "run") as run,

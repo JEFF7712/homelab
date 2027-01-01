@@ -169,7 +169,8 @@ def invoke(claims: dict, tool: str, args: dict) -> dict:
             for k, v in args.items()
         }
         delay = reserve(tool)
-        if delay or not slots.acquire(False):
+        # Agents call tools in parallel, so wait for a slot before refusing.
+        if delay or not slots.acquire(timeout=5):
             code = "limited"
             result = error(f"Rate limited. Retry after {delay or 1} seconds.")
         else:
@@ -198,8 +199,11 @@ def invoke(claims: dict, tool: str, args: dict) -> dict:
         AttributeError,
         IndexError,
         subprocess.TimeoutExpired,
-    ):
-        if code == "backend":
+    ) as exc:
+        if code == "backend" and getattr(exc, "code", None) == 404:
+            code = "missing"
+            result = error("Not found. Check the name, namespace or number.")
+        elif code == "backend":
             result = error(
                 "Backend read failed. Check the resource or narrow the query."
             )

@@ -20,6 +20,8 @@ from learn_store import Store
 
 CARD_DECK = "Learning"
 CHECK_DECK = "Learning::Cold checks"
+CARD_STATES = {0: "new", 1: "learning", 2: "review", 3: "relearning"}
+RATINGS = {1: "again", 2: "hard", 3: "good", 4: "easy"}
 
 
 class AnkiError(Exception):
@@ -127,7 +129,11 @@ class Anki:
                 }
             types.append(entry)
         types.sort(key=lambda entry: -entry["notes"])
-        return {"decks": self.action("deckNames"), "note_types": types}
+        return {
+            "decks": self.action("deckNames"),
+            "default_deck": f"{CARD_DECK} (created with its first card)",
+            "note_types": types,
+        }
 
     def problem(self, deck: str, note_type: str, fields: dict[str, str]) -> str | None:
         """Why Anki would refuse this note, or None."""
@@ -149,38 +155,69 @@ class Anki:
         (verdict,) = self.action("canAddNotesWithErrorDetail", notes=[note])
         return None if verdict["canAdd"] else verdict["error"]
 
-    def search(self, query: str, limit: int) -> list[dict[str, Any]]:
-        ids = self.action("findCards", query=query)[:limit]
-        cards = self.action("cardsInfo", cards=ids) if ids else []
-        found = []
-        for card in cards:
-            entry = {
-                "card_id": card["cardId"],
-                "deck": card["deckName"],
-                "fields": {
-                    name: to_text(field["value"])[:600]
-                    for name, field in card["fields"].items()
-                    if field["value"]
-                },
-                "state": "new" if card["type"] == 0 else "studied",
-                "interval_days": max(0, card["interval"]),
-                "reviews": card["reps"],
-                "lapses": card["lapses"],
-            }
-            if card["type"] != 0:
-                memory = self.rpc("cards.info", id=str(card["cardId"]))
-                state = memory.get("memoryState") or {}
-                if state.get("stability") is not None:
-                    entry["stability_days"] = round(state["stability"], 1)
-                if memory.get("fsrsRetrievability") is not None:
-                    entry["recall_probability"] = round(memory["fsrsRetrievability"], 2)
-            found.append(entry)
-        return found
+    def search(self, query: str, limit: int, offset: int = 0) -> dict[str, Any]:
+        ids = sorted(self.action("findCards", query=query))
+        page = ids[offset : offset + limit]
+        cards = self.action("cardsInfo", cards=page) if page else []
+        return {
+            "total": len(ids),
+            "offset": offset,
+            "truncated": offset + limit < len(ids),
+            "cards": [self.describe(card) for card in cards],
+        }
 
-    def struggling(self, limit: int) -> list[dict[str, Any]]:
-        return self.search(
-            f'(prop:lapses>=3 OR rated:14:1) -is:suspended -"deck:{CHECK_DECK}"', limit
-        )
+    def describe(self, card: dict[str, Any]) -> dict[str, Any]:
+        entry = {
+            "card_id": card["cardId"],
+            "deck": card["deckName"],
+            "fields": {
+                name: to_text(field["value"])[:600]
+                for name, field in card["fields"].items()
+                if field["value"]
+            },
+            "state": CARD_STATES.get(card["type"], "review"),
+            "reviews": card["reps"],
+            "lapses": card["lapses"],
+        }
+        if card["type"] == 0:
+            return entry
+        entry["interval_days"] = max(0, card["interval"])
+        info = self.rpc("cards.info", id=str(card["cardId"]))
+        memory = info.get("memoryState") or {}
+        if memory.get("stability") is not None:
+            entry["stability_days"] = round(memory["stability"], 1)
+        if info.get("fsrsRetrievability") is not None:
+            entry["recall_probability"] = round(info["fsrsRetrievability"], 2)
+        entry["recent_ratings"] = [
+            {
+                "on": dt.datetime.fromtimestamp(int(review["time"])).date().isoformat(),
+                "rating": RATINGS[review["buttonChosen"]],
+            }
+            for review in info.get("revlog", [])
+            if review.get("buttonChosen")
+        ][:6]
+        return entry
+
+    def about(self, names: list[str], limit: int) -> dict[str, Any]:
+        """Cards that mention any of a concept's names as whole words."""
+        words = [re.sub(r'([\\"*_:])', r"\\\1", name) for name in names]
+        either = " OR ".join(f'"w:{word}"' for word in words)
+        return self.search(f'({either}) -"deck:{CHECK_DECK}"', limit)
+
+    def struggling(self, limit: int, offset: int = 0) -> dict[str, Any]:
+        return {
+            "criterion": "3 or more lapses, or rated Again in the last 14 days",
+            **self.search(
+                f'(prop:lapses>=3 OR rated:14:1) -is:suspended -"deck:{CHECK_DECK}"',
+                limit,
+                offset,
+            ),
+        }
+
+    def first_fields(self, note_type: str) -> list[str]:
+        ids = self.action("findNotes", query=f'"note:{note_type}"')
+        notes = self.action("notesInfo", notes=ids) if ids else []
+        return [to_text(next(iter(note["fields"].values()))["value"]) for note in notes]
 
 
 def row_tag(kind: str, row: dict[str, Any]) -> str:

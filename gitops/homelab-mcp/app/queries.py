@@ -122,7 +122,7 @@ FIELDS = {
 TOOLS = {
     **hosts.HOST_TOOLS,
     "ci_pipeline": (
-        "Woodpecker pipeline number, or main's combined commit status with its failed or killed run (else the latest failure in the last 50 homelab runs). Last 300 lines of first failed step.",
+        "Woodpecker pipeline number, or main's combined commit status with its failed or killed run (else the latest failure in the last 50 homelab runs). Last 100 lines of first failed step.",
         "",
         "repo status id",
     ),
@@ -146,7 +146,11 @@ TOOLS = {
         "promql",
         "range step",
     ),
-    "backup_status": ("Backup and restore metrics and drill evidence.", "", "dataset"),
+    "backup_status": (
+        "Last success and status of every backup, plus restore drill evidence. With dataset: that restore drill only.",
+        "",
+        "dataset",
+    ),
     "logs": (
         "Loki journal by host and optional unit or pod by namespace and pod. Literal contains. Max 24 hours.",
         "since",
@@ -373,9 +377,14 @@ def observe(tool: str, a: dict) -> Any:
             inhibited="false",
             unprocessed="false",
         )
+        # Links and bookkeeping times make up most of the payload.
         return sorted(
             [
-                x
+                {
+                    k: v
+                    for k, v in x.items()
+                    if k not in ("generatorURL", "endsAt", "updatedAt")
+                }
                 for x in items
                 if x["status"]["state"] == "active"
                 and (
@@ -410,7 +419,9 @@ def observe(tool: str, a: dict) -> Any:
         return metric(a["promql"], a.get("range", 0), a.get("step", 60))
     if tool == "backup_status":
         return metric(
-            '{__name__=~"(homelab_restore_drill|immich_backup)_last_(result|status|success_timestamp_seconds)"}'
+            '{__name__=~"homelab_restore_drill_last_(result|success_timestamp_seconds)'
+            "|.+_backup_last_(status|success_timestamp_seconds)"
+            '|barman_cloud_cloudnative_pg_io_last_(available|failed)_backup_timestamp"}'
         )
     if tool == "logs":
         labels = {
@@ -439,6 +450,7 @@ def observe(tool: str, a: dict) -> Any:
 
 
 FAILED = ("failure", "error")
+LOG_TAIL = 100
 
 
 def main_status() -> dict:
@@ -497,7 +509,7 @@ def pipeline(a: dict) -> dict:
                     base64.b64decode(e.get("data") or "").decode(errors="replace")
                     for e in entries or []
                 ).splitlines()
-                return {**result, "step": step["name"], "tail": lines[-300:]}
+                return {**result, "step": step["name"], "tail": lines[-LOG_TAIL:]}
     return result
 
 

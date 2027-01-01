@@ -39,8 +39,20 @@ class FakeAnki(learn_anki.Anki):
             query = params["query"]
             if query.startswith("nid:"):
                 return [int(query[4:])]
+            if query.startswith('"note:'):
+                name = query.strip('"').removeprefix("note:")
+                return [i for i, n in self.notes.items() if n["modelName"] == name]
             tag = query.strip('"').removeprefix("tag:")
             return [i for i, note in self.notes.items() if tag in note["tags"]]
+        if name == "notesInfo":
+            return [
+                {
+                    "fields": {
+                        k: {"value": v} for k, v in self.notes[i]["fields"].items()
+                    }
+                }
+                for i in params["notes"]
+            ]
         if name == "modelNames":
             return list(TYPES)
         if name == "modelFieldNames":
@@ -187,9 +199,69 @@ class LearningTests(unittest.TestCase):
             ({"note_type": "Typo"}, "no note type"),
             ({"fields": {"Front": "x"}}, "has the fields Word"),
         ):
-            with self.assertRaisesRegex(learn_store.StoreError, message):
-                self.call("propose_cards", cards=[CARD, word | change])
+            reply = self.call("propose_cards", cards=[word | change])
+            self.assertEqual(reply["refused"][0]["card"], 1)
+            self.assertRegex(reply["refused"][0]["error"], message)
         self.assertEqual(self.store.proposals("proposed"), [])
+        near = word | {"fields": {"Word": "Ostensibly", "Meaning": "Apparently"}}
+        reply = self.call("propose_cards", cards=[near, near])
+        self.assertEqual(reply["skipped_duplicates"], ["Ostensibly"])
+        self.assertEqual(
+            reply["warnings"],
+            [
+                {
+                    "card": 1,
+                    "similar_existing": ["Ostensible"],
+                    "blank_fields": ["Example"],
+                }
+            ],
+        )
+
+    def test_studying_again_never_postpones_a_cold_check(self):
+        first = self.call("log_session", topic="T", summary="a", rubric="r")
+        for day in range(1, 6):
+            self.clock += dt.timedelta(days=1)
+            again = self.call(
+                "log_session", topic="T", summary=f"{day}", rubric="r", check_in_days=30
+            )
+            self.assertEqual(again["check_due"], first["check_due"])
+        sooner = self.call(
+            "log_session", topic="T", summary="b", rubric="r", check_in_days=1
+        )
+        self.assertLess(sooner["check_due"], first["check_due"])
+        self.clock += dt.timedelta(days=3)
+        overdue = self.call("log_session", topic="T", summary="c", rubric="r")
+        self.assertEqual(overdue["check_due"], "2027-01-13")
+
+    def test_retried_writes_are_saved_once(self):
+        session = {"topic": "T", "summary": "s", "rubric": "r"}
+        self.call("log_session", **session)
+        self.assertTrue(self.call("log_session", **session)["already_saved"])
+        self.clock += dt.timedelta(days=7)
+        check = self.call("start_cold_check")["check_id"]
+        saved = self.attempt(check_id=check)
+        retry = self.attempt(check_id=check)
+        self.assertEqual(retry["evidence_id"], saved["evidence_id"])
+        self.assertEqual(len(self.store.rows("SELECT id FROM evidence")), 1)
+        waiting = self.call("start_cold_check")
+        self.assertEqual(waiting, {"status": "nothing_due", "next_due": "2027-01-29"})
+
+    def test_limits_are_refused_not_silently_changed(self):
+        for limit in (0, 51):
+            with self.assertRaisesRegex(learn_store.StoreError, "must be 1 to 50"):
+                self.call("search_knowledge", query="x", limit=limit)
+
+    def test_context_survives_an_anki_outage(self):
+        self.anki.down = True
+        context = self.call("get_context", topic="Specious")
+        self.assertIn("unreachable", context["related_cards"]["problem"])
+
+    def test_archived_capture_leaves_search(self):
+        saved = self.call("save_capture", title="Caps", body="Silent caps mislead")
+        found = self.call("search_knowledge", query="caps")
+        self.assertEqual(found["total"], 1)
+        self.call("update_capture", capture_id=saved["capture_id"], archive=True)
+        self.assertEqual(self.call("search_knowledge", query="caps")["total"], 0)
 
     def test_only_unassisted_delayed_work_counts_as_independent(self):
         self.call("log_session", topic="VAMPnets", summary="s", rubric="r")
@@ -246,9 +318,10 @@ class LearningTests(unittest.TestCase):
         self.store.import_notes([note(f"n{i}") for i in range(10)])
         with self.assertRaisesRegex(learn_store.StoreError, "would drop"):
             self.store.import_notes([note("n0")])
-        self.assertEqual(len(self.store.search("text", 20)), 10)
+        self.assertEqual(self.store.search("text")["total"], 10)
         self.store.import_notes([note(f"n{i}") for i in range(9)])
-        self.assertEqual(len(self.store.search("text", 20)), 9)
+        page = self.store.search("text", 4, 4)
+        self.assertEqual((page["total"], page["truncated"]), (9, True))
         # 2 is MEMORY: the read-only container cannot spill to a temporary file.
         self.assertEqual(self.store.one("PRAGMA temp_store"), {"temp_store": 2})
 
