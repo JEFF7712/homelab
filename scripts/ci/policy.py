@@ -796,8 +796,8 @@ def configuration(
             # temp file vanishing mid-copy fails the gate (pipeline #3089).
             "PYTHONDONTWRITEBYTECODE": "1",
         }
-        history = Path("/run/woodpecker-latency/modules.json")
         try:
+            history = Path(os.environ["CI_MODULE_HISTORY"])
             estimates = json.loads(history.read_text())
             if isinstance(estimates, dict):
                 validation_env["CI_MODULE_SECONDS"] = json.dumps(
@@ -809,7 +809,7 @@ def configuration(
                         and 0 < v < 10800
                     }
                 )
-        except (OSError, ValueError):
+        except (KeyError, OSError, ValueError):
             pass
         if event in {"cron", "tag"}:
             validation_env["CI_FULL_VALIDATION"] = "1"

@@ -407,7 +407,9 @@ fails the publication with the rejected paths listed.
 The Grafana **CI latency** dashboard reads node exporter textfiles on
 homelab-04. Every five minutes woodpecker-latency collects successful branch
 pushes in the latest 500 repository pipelines. It caches numeric observations
-under /run, including module durations. Prometheus retains the rolling series.
+in its private runtime directory. It publishes only aggregate module estimates
+to woodpecker_modules.json beside the node exporter textfile so the separate
+policy user can read them. Prometheus retains the rolling series.
 Check the collection age and sample counts before interpreting p95. A failed
 collection can leave the previous textfile in place. Runner IDs come from
 Woodpecker. Queue ends at validation workflow start. Bootstrap includes clone

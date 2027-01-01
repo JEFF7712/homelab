@@ -180,6 +180,7 @@ let
     # The host node exporter's textfile collector (persist-capacity.nix).
     textfileDirectory = "/var/lib/persist-usage-metrics";
   };
+  moduleHistory = "${retention.textfileDirectory}/woodpecker_modules.json";
   publishRetentionMetrics = pkgs.writeShellScript "woodpecker-retention-publish" ''
     set -eu
     ${pkgs.coreutils}/bin/install -m 0644 ${retention.runtimeDirectory}/woodpecker_retention.prom \
@@ -355,6 +356,7 @@ in
       after = [ "network-online.target" ];
       wants = [ "network-online.target" ];
       environment.PYTHONPATH = toString policySource;
+      environment.CI_MODULE_HISTORY = moduleHistory;
       path = [ pkgs.git ];
       serviceConfig = {
         ExecStart = "${python}/bin/python -m scripts.ci.policy --catalog ${../../config/ci/operations.json} --applications ${../../config/ci/applications.json} --projects ${../../config/ci/projects.json} --public-key %d/signature-public.pem --mirror %S/woodpecker-policy/homelab.git --authority-baseline ${policySource}/authority-baseline.json";
@@ -449,6 +451,9 @@ in
         ExecStartPost = "+${pkgs.writeShellScript "publish-ci-latency" ''
           set -eu
           cd ${retention.textfileDirectory}
+          # DynamicUser hides the preserved runtime directory from the policy service.
+          ${pkgs.coreutils}/bin/install -m 0644 /run/woodpecker-latency/modules.json .modules.tmp
+          ${pkgs.coreutils}/bin/mv -f .modules.tmp ${moduleHistory}
           ${pkgs.coreutils}/bin/install -m 0644 /run/woodpecker-latency/latency.prom .latency.tmp
           ${pkgs.coreutils}/bin/mv -f .latency.tmp woodpecker_latency.prom
         ''}";
