@@ -308,10 +308,23 @@ in
     # Bulk media is replaceable; snapshots only cover recent mistakes. Unset
     # periods fall back to sanoid's defaults (48 hourly, 6 monthly), which
     # pinned months of replaced files and, with a full-library beets retag,
-    # nearly filled tank on 2026-11-15.
+    # nearly filled tank on 2026-11-15. Seven dailies still pinned 625 GB on
+    # 2026-12-31, so three cover a bad import or retag.
     templates.media = {
       hourly = 0;
-      daily = 7;
+      daily = 3;
+      monthly = 0;
+      autosnap = true;
+      autoprune = true;
+    };
+    # nas-backup-local already keeps 7 daily, 5 weekly and 6 monthly restic
+    # copies of tank/cluster on the local backup disk, so snapshots only need
+    # to cover a fast rollback. The operational template (30 dailies plus
+    # sanoid's default 48 hourlies and 6 monthlies) pinned 353 GB of tank on
+    # 2026-12-31.
+    templates.cluster = {
+      hourly = 0;
+      daily = 14;
       monthly = 0;
       autosnap = true;
       autoprune = true;
@@ -330,7 +343,7 @@ in
       "tank/documents".useTemplate = [ "personal" ];
       "tank/backups".useTemplate = [ "operational" ];
       "tank/backups/syncthing".useTemplate = [ "operational" ];
-      "tank/cluster".useTemplate = [ "operational" ];
+      "tank/cluster".useTemplate = [ "cluster" ];
       "zroot/forgejo".useTemplate = [ "operational" ];
       "tank/forgejo".useTemplate = [ "operational" ];
       "tank/media".useTemplate = [ "media" ];
