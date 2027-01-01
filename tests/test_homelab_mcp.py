@@ -202,7 +202,55 @@ class SourceTest(unittest.TestCase):
                 {"children": [{"state": "failure", "id": 44, "name": "test"}]}
             ],
         }
+        tip = {"commit": {"id": "b" * 40}}
+        combined = {
+            "state": "failure",
+            "statuses": [{"context": "ci/woodpecker/push/build", "status": "failure"}],
+        }
         with patch.object(
-            queries, "read", side_effect=[[p], p, [{"data": "YQ=="}] * 301]
+            queries,
+            "read",
+            side_effect=[tip, combined, [p], p, [{"data": "YQ=="}] * 301],
         ):
-            self.assertEqual(queries.run("ci_pipeline", {})["tail"], ["a"] * 300)
+            result = queries.run("ci_pipeline", {})
+            self.assertEqual(result["tail"], ["a"] * 300)
+            self.assertEqual(result["main"]["sha"], "b" * 40)
+            self.assertEqual(result["main"]["contexts"][0]["status"], "failure")
+
+    def test_pipeline_prefers_main_tip(self) -> None:
+        killed = {
+            "number": 5,
+            "status": "killed",
+            "commit": "b" * 40,
+            "workflows": [
+                {"children": [{"state": "killed", "id": 7, "name": "build"}]}
+            ],
+        }
+        recent = [killed, {"number": 4, "status": "failure", "commit": "c" * 40}]
+        with patch.object(
+            queries,
+            "read",
+            side_effect=[
+                {"commit": {"id": "b" * 40}},
+                {"state": "failure", "statuses": []},
+                recent,
+                killed,
+                [{"data": "YQ=="}],
+            ],
+        ) as read:
+            result = queries.run("ci_pipeline", {})
+        self.assertEqual(result["number"], 5)
+        self.assertEqual(result["step"], "build")
+        self.assertEqual(read.call_args_list[3].args, ("woodpecker", "/pipelines/5"))
+        with patch.object(
+            queries,
+            "read",
+            side_effect=[
+                {"commit": {"id": "b" * 40}},
+                {"state": "success", "statuses": []},
+                [{"number": 3, "status": "success", "commit": "b" * 40}],
+            ],
+        ):
+            result = queries.run("ci_pipeline", {})
+        self.assertEqual(result["main"]["state"], "success")
+        self.assertIn("No failures", result["message"])
