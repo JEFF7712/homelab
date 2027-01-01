@@ -122,7 +122,7 @@ FIELDS = {
 TOOLS = {
     **hosts.HOST_TOOLS,
     "ci_pipeline": (
-        "Woodpecker pipeline number or latest failure in last 50 homelab runs. Last 300 lines of first failed step.",
+        "Woodpecker pipeline number, or main's combined commit status with its failed or killed run (else the latest failure in the last 50 homelab runs). Last 300 lines of first failed step.",
         "",
         "repo status id",
     ),
@@ -438,21 +438,57 @@ def observe(tool: str, a: dict) -> Any:
     raise ValueError
 
 
+FAILED = ("failure", "error")
+
+
+def main_status() -> dict:
+    """main's tip and each context of the combined status deploy_host gates on."""
+    tip = read("forgejo", "/branches/main")["commit"]["id"]
+    combined = read("forgejo", f"/commits/{tip}/status")
+    return {
+        "sha": tip,
+        "state": combined.get("state"),
+        "contexts": [
+            {
+                k: s.get(k)
+                for k in (
+                    "context",
+                    "status",
+                    "description",
+                    "target_url",
+                    "updated_at",
+                )
+            }
+            for s in combined.get("statuses") or []
+        ],
+    }
+
+
 def pipeline(a: dict) -> dict:
     number = a.get("id")
+    main = None
     if number is None:
+        main = main_status()
         recent = read("woodpecker", "/pipelines", perPage=50)
+        # A killed run on main's tip fails its status as surely as a failed one.
         number = next(
-            (p["number"] for p in recent if p["status"] in ("failure", "error")), None
+            (
+                p["number"]
+                for p in recent
+                if p.get("commit") == main["sha"] and p["status"] in (*FAILED, "killed")
+            ),
+            next((p["number"] for p in recent if p["status"] in FAILED), None),
         )
         if number is None:
-            return {"message": "No failures in the last 50 pipelines"}
+            return {"message": "No failures in the last 50 pipelines", "main": main}
     number = int(number)
     p = read("woodpecker", f"/pipelines/{number}")
     result = {
         k: p.get(k)
         for k in ("number", "status", "commit", "branch", "started", "finished")
     }
+    if main is not None:
+        result["main"] = main
     for workflow in p.get("workflows") or []:
         for step in workflow.get("children") or []:
             if step.get("state") in ("failure", "error", "killed"):
