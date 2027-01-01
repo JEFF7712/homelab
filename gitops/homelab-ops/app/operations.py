@@ -23,6 +23,13 @@ DENIED = {
     "cilium",
     "kube-public",
     "kube-node-lease",
+    "external-secrets",
+    "secret-source",
+    "cnpg-system",
+    "storage",
+    "cloudflare",
+    "identity",
+    "vaultwarden",
 }
 KINDS = {
     "deployment": "apps/v1",
@@ -146,16 +153,25 @@ def validate(op: str, a: dict) -> str:
             raise Refused("Forbidden host unit")
         return field
     ns, name = a["namespace"], a["name"]
-    if ns in DENIED or not all(
+    kind = a.get("kind", OPS[op][0])
+    # App Kustomizations live in flux-system. Retrying one re-applies main;
+    # nothing else in that namespace is reachable.
+    retry = op == "flux_reconcile" and (kind, ns) == ("kustomization", "flux-system")
+    if kind == "kustomization" and not retry:
+        raise Refused("Kustomizations can only be reconciled, in flux-system")
+    if (ns in DENIED and not retry) or not all(
         re.fullmatch("[a-z0-9][a-z0-9-]{0,62}", v) for v in (ns, name)
     ):
         raise Refused("Forbidden target")
-    kind = a.get("kind", OPS[op][0])
+    allowed = TARGETS.get("scale" if op == "scale" else kind, {})
+    if op == "scale" and kind != "deployment":
+        raise Refused("Only deployments can be scaled")
     if kind == "pod":
         if not any(TARGETS.get(k, {}).get(ns) for k in WORK):
             raise Refused("Forbidden namespace")
-    elif name not in TARGETS.get(kind, {}).get(ns, []):
-        raise Refused("Target is not allowed")
+    elif name not in allowed.get(ns, []):
+        known = ", ".join(allowed.get(ns, [])) or "nothing"
+        raise Refused(f"Target is not allowed. {op} can target in {ns}: {known}")
     if a.get("with_source"):
         raise Refused("No source is allowlisted. flux-system is denied.")
     return kind

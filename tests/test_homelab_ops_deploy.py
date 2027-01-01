@@ -301,6 +301,23 @@ class HostScriptTest(unittest.TestCase):
         self.assertEqual(switches[-1], (PREVIOUS, "test"))
         self.assertIn("netbird.service", self.state()["reason"])
 
+    def test_changed_or_unknown_data_layout_is_refused(self) -> None:
+        def system(name: str, digest: str | None) -> str:
+            mark = self.base / name / host.DATA_MARK
+            mark.parent.mkdir(parents=True)
+            if digest:
+                mark.write_text(digest + "\n")
+            return str(self.base / name)
+
+        running = system("running", "a" * 64)
+        host.check_data_layout(running, system("same", "a" * 64))
+        with self.assertRaisesRegex(host.Refusal, "deploy-fleet"):
+            host.check_data_layout(running, system("changed", "b" * 64))
+        unknown = system("unknown", None)
+        for pair in ((running, unknown), (unknown, running)):
+            with self.assertRaisesRegex(host.Refusal, "missing"):
+                host.check_data_layout(*pair)
+
     def test_main_moved_refuses_before_activation(self) -> None:
         switches = self.run_host(OTHER, [], [set()], confirm=True)
         self.assertEqual(switches, [])

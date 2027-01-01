@@ -17,6 +17,7 @@ if ((${#sourced_configs[@]})); then
 fi
 python -m scripts.websites.render --check
 python -m scripts.lan_gateway --check
+python -m scripts.homelab_ops_access --check
 schema_root="$PWD/schemas/kubernetes"
 core_schema_root="$PWD/schemas/kubernetes-core/v1.35.7-standalone-strict"
 if [[ ! -d "$schema_root" ]]; then

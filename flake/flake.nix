@@ -421,7 +421,7 @@
             ${
               if
                 # system 2048 + agent workspaces 14336 + typical CI 8192
-                builtins.elem "--kubelet-arg=system-reserved=cpu=3,memory=24576Mi" host.services.k3s.extraFlags
+                builtins.elem "--kubelet-arg=system-reserved=cpu=8,memory=24576Mi" host.services.k3s.extraFlags
               then
                 "true"
               else
@@ -429,7 +429,7 @@
             }
             test ${
               nixpkgs.lib.escapeShellArg host.systemd.slices."machine-agent\\x2dworkspaces".sliceConfig.CPUQuota
-            } = 200%
+            } = 700%
             test ${
               nixpkgs.lib.escapeShellArg host.systemd.slices."machine-agent\\x2dworkspaces".sliceConfig.MemoryMax
             } = 14336M

@@ -8,6 +8,8 @@ from unittest.mock import patch
 
 import yaml
 
+from scripts import homelab_ops_access
+
 ROOT = Path(__file__).resolve().parents[1]
 APP = ROOT / "gitops/homelab-ops"
 with patch.dict(sys.modules), patch.object(sys, "path", [str(APP / "app"), *sys.path]):
@@ -92,7 +94,14 @@ class OpsTest(unittest.TestCase):
         for obj in docs:
             self.assertNotIn(obj["kind"], ("ClusterRole", "ClusterRoleBinding"))
             if obj["kind"] in ("RoleBinding", "Role"):
-                self.assertNotIn(obj["metadata"]["namespace"], ops.DENIED)
+                namespace = obj["metadata"]["namespace"]
+                if namespace != "flux-system":
+                    self.assertNotIn(namespace, ops.DENIED)
+                elif obj["kind"] == "Role":
+                    self.assertEqual(
+                        [rule["resources"] for rule in obj["rules"]],
+                        [["kustomizations"]],
+                    )
             for rule in obj.get("rules", []):
                 self.assertLessEqual(
                     set(rule["resources"]),
@@ -102,6 +111,7 @@ class OpsTest(unittest.TestCase):
                         "pods",
                         "replicasets",
                         "helmreleases",
+                        "kustomizations",
                         "cronjobs",
                         "jobs",
                     },
@@ -116,7 +126,7 @@ class OpsTest(unittest.TestCase):
             for obj in docs
             if obj["kind"].endswith("Binding")
         }
-        self.assertEqual(len(bindings), 6)
+        self.assertEqual(len(bindings), 5)
         for obj in docs:
             if obj["kind"].endswith("Binding"):
                 continue
@@ -155,6 +165,58 @@ class OpsTest(unittest.TestCase):
                 dict(namespace="pod-agent", name="pod-agent-feed", reason="test"),
             )
 
+    def test_rendered_permissions_are_current(self) -> None:
+        self.assertEqual(
+            homelab_ops_access.OUTPUT.read_text(), homelab_ops_access.render()
+        )
+
+    def test_databases_and_core_services_stay_out(self) -> None:
+        for ns, names in ops.TARGETS["deployment"].items():
+            self.assertNotIn(ns, {*ops.DENIED, "homelab-ops", "automation"})
+            for name in names:
+                self.assertNotRegex(
+                    name, "mariadb|postgres|valkey|redis|couchdb|meilisearch"
+                )
+        self.assertFalse(
+            set(ops.TARGETS["kustomization"]["flux-system"])
+            & {
+                "flux-system",
+                "secrets",
+                "platform",
+                "storage",
+                "eso",
+                "cloudflare",
+                "identity",
+                "vaultwarden",
+                "outreach",
+                "homelab-ops",
+            }
+        )
+
+    def test_apps_restart_but_do_not_scale(self) -> None:
+        jellyfin = dict(self.args, namespace="media", name="jellyfin")
+        ops.validate("rollout_restart", jellyfin)
+        with self.assertRaises(ops.Refused):
+            ops.validate("scale", dict(jellyfin, replicas=0))
+        with self.assertRaisesRegex(ops.Refused, "jellyfin"):
+            ops.validate("rollout_restart", dict(jellyfin, name="nope"))
+
+    def test_kustomizations_only_reconcile(self) -> None:
+        args = dict(
+            self.args, kind="kustomization", namespace="flux-system", name="media"
+        )
+        ops.validate("flux_reconcile", args)
+        for op, change in (
+            ("flux_suspend", {}),
+            ("flux_resume", {}),
+            ("flux_reconcile", {"name": "secrets"}),
+            ("flux_reconcile", {"kind": "helmrelease"}),
+            ("flux_reconcile", {"namespace": "media"}),
+            ("rollout_restart", {"kind": "deployment"}),
+        ):
+            with self.assertRaises(ops.Refused):
+                ops.validate(op, {**args, **change})
+
     def test_write_roles(self) -> None:
         rendered = subprocess.check_output(["kubectl", "kustomize", str(APP)])
         for obj in yaml.safe_load_all(rendered):
@@ -167,15 +229,18 @@ class OpsTest(unittest.TestCase):
                     set(rule["verbs"]), {"get", "patch", "create", "delete"}
                 )
                 if "patch" in rule["verbs"]:
+                    kind = (
+                        "scale" if resource.endswith("/scale") else resource.rstrip("s")
+                    )
                     self.assertEqual(
-                        set(rule["resourceNames"]),
-                        set(ops.TARGETS[resource.split("/")[0][:-1]][ns]),
+                        set(rule["resourceNames"]), set(ops.TARGETS[kind][ns])
                     )
                 if "create" in rule["verbs"]:
                     self.assertEqual(resource, "jobs")
                     self.assertIn(ns, ops.TARGETS["cronjob"])
                 if "delete" in rule["verbs"]:
-                    self.assertEqual((ns, resource), ("homelab-mcp", "pods"))
+                    self.assertEqual(resource, "pods")
+                    self.assertIn(ns, ops.TARGETS["deployment"])
 
     def test_write_requires_audit_and_opt_in(self) -> None:
         args = dict(self.args, dry_run=False)

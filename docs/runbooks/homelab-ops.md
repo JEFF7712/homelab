@@ -11,15 +11,21 @@ Claude must preview first, name the target and reason and get Rupan's
 explicit approval before **every** call with dry_run=false. Approval is a
 client rule. An authenticated owner client can send a write directly.
 
-The reviewed targets.json controls discovery-time policy at startup. Restart
-or scale the two homelab-mcp Deployments or the four pod-agent Deployments
-(dashboard, discord-bot, feed and mcp) to zero or one.
-Only stuck pods of the homelab-mcp controllers qualify for normal deletion.
-Pod-agent CronJobs remain outside the operations allowlist. Reconcile, suspend or resume
-observability/ntfy. Its source and all current Kustomizations are in
-flux-system, which is denied. Run backups/restore-drill or
-immich/library-restore-drill from the current CronJob template. Check the
-returned Job name using the reader. GitOps can revert manual changes.
+`app/targets.json` is the one allowlist. `python -m scripts.homelab_ops_access`
+renders the matching Roles and admission policies to `apps.yaml`; the gitops
+check fails when it is stale.
+
+- `deployment`: restart these apps and delete their stuck pods (crash looping,
+  terminating or unknown). Databases and caches, Vaultwarden, Authentik, the
+  tunnel and system namespaces are left out on purpose.
+- `scale`: zero or one replica, only homelab-mcp and pod-agent.
+- `kustomization`: retry an app's Flux deploy. The request only re-applies
+  main; admission rejects any other edit, suspend included.
+- `helmrelease`: reconcile, suspend or resume observability/ntfy.
+- `cronjob`: run the two restore drills from their current template. Check the
+  returned Job name using the reader.
+
+GitOps can revert manual changes.
 
 Every invocation logs to stdout. Calls with dry_run=false, refused ones
 included, also publish to homelab-alerts via ntfy.
@@ -54,6 +60,11 @@ command that accepts only `preview`, `status`, `apply <rev>` and
 commit status is success, evaluates its own toplevel from that exact revision
 and realises it with `nix-store --realise`. An opaque output path can only be
 substituted, so a closure CI has not pushed to the cache fails closed.
+
+It also refuses when main changes the disk modules, or `nas-data.nix` on nas-01,
+compared with the running system: both carry a digest of those files in
+`/etc/homelab/data-layout`. Deliver those with `deploy-fleet`, which holds for
+the operator's passkey.
 
 1. Preview (default): returns the rev, running and target systems and
    `nix store diff-closures`. Nothing activates.
