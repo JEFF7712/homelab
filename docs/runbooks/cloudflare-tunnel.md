@@ -117,7 +117,8 @@ Cloudflare Access public bypass configured.
 72. `homelab-mcp.rupan.dev -> http://homelab-mcp.homelab-mcp:8080` (owner OAuth, see [homelab MCP](homelab-mcp.md))
 73. `pod-mcp.rupan.dev -> http://pod-agent-mcp.pod-agent:80` (owner-only Access managed OAuth for Claude, application `pod_mcp`)
 74. `forgejo-mcp.rupan.dev -> http://forgejo-mcp.forgejo-mcp:8080` (owner OAuth)
-75. `http_status:404`
+75. `anki.rupan.dev -> http://ankibase.ankibase:80` (AnkiBase web app, Anki engine and optional sync server, added 2027-01-01; Access app `Bypass - AnkiBase` because Anki clients and the sync server cannot complete an Access login; country-restricted in `tofu/cloudflare/personal-apps.nix`. See [ankibase](ankibase.md))
+76. `http_status:404`
 
 
 Removed 2026-09-15 (v72):
@@ -314,7 +315,7 @@ remove:
 Access applications are declared in `tofu/cloudflare-access/`, separately
 from the tunnel stack; see [Access management](cloudflare-access.md). The inventory below was read back on 2026-10-28.
 
-All 13 bypass applications reference the single reusable `Bypass` policy
+All 14 bypass applications reference the single reusable `Bypass` policy
 (`7015eaad-fad5-462b-905c-43d74bd648aa`): Include Everyone, no Require or
 Exclude conditions. Four identical application-scoped bypass rules were replaced
 with this policy. Application IDs, destinations, cookies, and session settings
@@ -328,6 +329,7 @@ were preserved; this cleanup did not change who can reach a hostname.
 | `Bypass - UWagent` | `uwagent.rupan.dev` |
 | `Bypass - Authentik issuer` | `auth.rupan.dev` (direct identity provider, see [identity](identity.md)) |
 | `Bypass - Vaultwarden` | `vault.rupan.dev` (added 2026-11-21; Vaultwarden's own login gates it) |
+| `Bypass - AnkiBase` | `anki.rupan.dev` (added 2027-01-01; AnkiBase's own login and sync server need direct access) |
 | `Bypass - Arcade controller` | `arcade.rupan.dev` |
 | `Bypass - Music Assistant` | `ma.rupan.dev` |
 | `Bypass - Flux webhook` | `flux-wh-33b0c8004348.rupan.dev` |

@@ -109,6 +109,72 @@ class PersonalAppsBackupTests(unittest.TestCase):
                 load("atuin").backup(root / "missing.db", root)
             self.assertEqual(old.read_bytes(), b"previous backup")
 
+    def test_ankibase_recovers_committed_wal_data_and_media(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data = root / "data"
+            data.mkdir()
+            global_db = data / "ankibase.db"
+            collection = data / "anki/Default/collection.anki2"
+            collection.parent.mkdir(parents=True)
+            media = collection.parent / "collection.media"
+            media.mkdir()
+            (media / "voice.mp3").write_bytes(b"audio")
+            with sqlite3.connect(global_db) as connection:
+                connection.execute("PRAGMA journal_mode=WAL")
+                connection.execute("CREATE TABLE users (username TEXT)")
+                connection.execute("INSERT INTO users VALUES ('rupan')")
+                connection.commit()
+                with sqlite3.connect(collection) as cards:
+                    cards.execute("PRAGMA journal_mode=WAL")
+                    cards.execute("CREATE TABLE notes (id INTEGER)")
+                    cards.execute("INSERT INTO notes VALUES (42)")
+                    cards.commit()
+                    archive = load("ankibase").backup(data, root / "backups")
+            restored = root / "restored"
+            with tarfile.open(archive) as source:
+                names = source.getnames()
+                source.extractall(restored, filter="data")
+            self.assertNotIn("data/anki/Default/collection.anki2-wal", names)
+            self.assertNotIn("data/anki/Default/collection.anki2-shm", names)
+            with sqlite3.connect(restored / "data/ankibase.db") as recovered:
+                self.assertEqual(
+                    recovered.execute("SELECT username FROM users").fetchall(),
+                    [("rupan",)],
+                )
+            with sqlite3.connect(
+                restored / "data/anki/Default/collection.anki2"
+            ) as recovered:
+                self.assertEqual(
+                    recovered.execute("SELECT id FROM notes").fetchall(), [(42,)]
+                )
+            self.assertEqual(
+                (
+                    restored / "data/anki/Default/collection.media/voice.mp3"
+                ).read_bytes(),
+                b"audio",
+            )
+
+    def test_ankibase_failed_backup_preserves_previous_archive(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            old = root / "ankibase-old.tar.gz"
+            old.write_bytes(b"previous backup")
+            os.utime(old, (0, 0))
+            with self.assertRaises(FileNotFoundError):
+                load("ankibase").backup(root / "missing", root)
+            self.assertEqual(old.read_bytes(), b"previous backup")
+
+    def test_ankibase_rejects_archive_without_global_database(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data = root / "data"
+            (data / "app/Default").mkdir(parents=True)
+            (data / "app/Default/stories.db").write_bytes(b"not the global database")
+            with self.assertRaisesRegex(RuntimeError, "ankibase.db"):
+                load("ankibase").backup(data, root / "backups")
+            self.assertFalse(list((root / "backups").glob("ankibase-*.tar.gz")))
+
     def test_romm_archive_contains_sql_and_saves_but_not_rom_library(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
