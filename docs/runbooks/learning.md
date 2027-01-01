@@ -13,8 +13,11 @@ server for ChatGPT and Claude, and `/` is the card inbox. Code is in
    confidence, the help given and the result. `log_session` stores a rubric and
    schedules a delayed cold check.
 3. **Approve.** `propose_cards` only fills the inbox. No MCP tool approves,
-   edits or deletes cards. Approved cards enter the `Learning` deck at
-   `daily_new_cards` a day (default 5).
+   edits or deletes cards. A draft names an existing deck, note type and fields
+   (`list_card_formats` shows them; the default is a Basic card in `Learning`),
+   and Anki checks it for duplicates when it is proposed. Approved notes enter
+   Anki at `daily_new_cards` a day (default 5) across all decks. One note can
+   make several cards.
 4. **Check.** Each pending cold check is a card in `Learning::Cold checks`, due
    with the check. Rating the card does not complete the check, so an
    unfinished one returns the next day. Recording the result schedules the

@@ -33,7 +33,7 @@ const fail = error => { $("problem").textContent = error.message; };
 
 async function decide(card, approve) {
   const body = { id: card.id, approve };
-  if (approve) { body.front = card.frontBox.value; body.back = card.backBox.value; }
+  if (approve) body.fields = Object.fromEntries(Object.entries(card.boxes).map(([name, box]) => [name, box.value]));
   const reply = await fetch("/api/decide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
   if (!reply.ok) throw new Error((await reply.json()).error);
 }
@@ -48,16 +48,14 @@ async function act(button, work) {
 }
 
 function show(card) {
-  card.frontBox = make("textarea", { value: card.front });
-  card.backBox = make("textarea", { value: card.back });
+  card.boxes = Object.fromEntries(Object.entries(card.fields).map(([name, value]) => [name, make("textarea", { value })]));
   const approve = make("button", { className: "go", textContent: "Approve" });
   const reject = make("button", { textContent: "Reject" });
   approve.onclick = () => act(approve, () => decide(card, true));
   reject.onclick = () => act(reject, () => decide(card, false));
-  const details = [card.topic, card.why, card.source].filter(Boolean).join(" · ");
+  const details = [card.deck, card.topic, card.why, card.source].filter(Boolean).join(" · ");
   return make("article", {}, make("p", { textContent: details }),
-    make("label", {}, card.kind === "cloze" ? "Cloze text" : "Front", card.frontBox),
-    make("label", {}, card.kind === "cloze" ? "Extra" : "Back", card.backBox),
+    ...Object.entries(card.boxes).map(([name, box]) => make("label", {}, name, box)),
     make("p", { className: "problem", textContent: card.error ? "Anki refused this card: " + card.error : "" }),
     make("div", { className: "row" }, approve, reject));
 }
