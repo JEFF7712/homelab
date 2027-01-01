@@ -14,6 +14,7 @@ from backend import metric, read
 
 NS = [
     "analytics",
+    "ankibase",
     "apolline",
     "atuin",
     "backups",
@@ -29,10 +30,12 @@ NS = [
     "distrojeff",
     "external-secrets",
     "flux-system",
+    "forgejo-mcp",
     "gpu-hub",
     "gpu-sam",
     "home-assistant",
     "homelab-mcp",
+    "homelab-ops",
     "inference",
     "ism",
     "karakeep",
