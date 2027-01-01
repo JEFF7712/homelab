@@ -926,9 +926,13 @@ def publish(
         if read_blob(root, item) != layer:
             raise ValueError("Artifact layer bytes differ from build contract")
     tag = f"0.0.{1000000 + number}"
-    status, _, prior = registry.request("GET", f"/v2/{repository}/manifests/{tag}")
-    if status == 200 and digest(prior) != digest(manifest_raw):
-        raise ValueError("Immutable release tag already names another image")
+    kept = earlier_release(registry, repository, tag, manifest_raw, commit, base)
+    if kept is not None:
+        print(
+            f"Kept {repository}:{tag}@{kept}: an earlier run already published "
+            f"source={commit}"
+        )
+        return kept
     for item in [manifest["config"], *manifest["layers"]]:
         registry.push_blob(repository, read_blob(root, item))
     status, _, _ = registry.request(
@@ -939,6 +943,42 @@ def publish(
     registry.get(repository, "manifests", digest(manifest_raw))
     print(f"Published {repository}:{tag}@{digest(manifest_raw)} source={commit}")
     return digest(manifest_raw)
+
+
+def earlier_release(
+    registry: Registry,
+    repository: str,
+    tag: str,
+    manifest_raw: bytes,
+    commit: str,
+    base: str,
+) -> str | None:
+    """The digest to keep when the release tag is already taken, else None.
+
+    A Woodpecker restart renders the release again for the original pipeline
+    (server/pipeline/restart.go passes the old pipeline to the config
+    extension), so the rerun targets the tag its first run wrote. Node builds
+    are not byte-reproducible (Next.js stamps a random build ID), so the rerun's
+    image differs. The first image stays when it was built from the same commit
+    and base; any other occupant is refused, and the tag is never rewritten.
+    """
+    status, _, prior = registry.request("GET", f"/v2/{repository}/manifests/{tag}")
+    if status != 200 or digest(prior) == digest(manifest_raw):
+        return None
+    try:
+        existing = json.loads(prior)
+        config_digest = check_digest(existing["config"]["digest"])
+    except (ValueError, KeyError, TypeError) as error:
+        raise ValueError("Immutable release tag already names another image") from error
+    config = json.loads(registry.get(repository, "blobs", config_digest))
+    labels = (config.get("config") or {}).get("Labels") or {}
+    if (
+        existing.get("mediaType") != MANIFEST
+        or labels.get("org.opencontainers.image.revision") != commit
+        or labels.get("org.opencontainers.image.base.name") != base
+    ):
+        raise ValueError("Immutable release tag already names another image")
+    return digest(prior)
 
 
 def publish_user(repository: str) -> str:
