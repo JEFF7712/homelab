@@ -56,6 +56,7 @@ function show(card) {
   const details = [card.deck, card.topic, card.why, card.source].filter(Boolean).join(" · ");
   return make("article", {}, make("p", { textContent: details }),
     ...Object.entries(card.boxes).map(([name, box]) => make("label", {}, name, box)),
+    make("p", { textContent: card.similar ? "You already have: " + card.similar : "" }),
     make("p", { className: "problem", textContent: card.error ? "Anki refused this card: " + card.error : "" }),
     make("div", { className: "row" }, approve, reject));
 }
@@ -65,7 +66,7 @@ async function load() {
   if (!reply.ok) throw new Error("Could not load the inbox. Reload to sign in again.");
   const data = await reply.json();
   const parts = [data.proposed.length ? `${data.proposed.length} to review` : "Nothing to review"];
-  if (data.queued.length) parts.push(`${data.queued.length} approved, added to Anki at ${data.daily_new_cards} a day`);
+  if (data.queued.length) parts.push(`${data.queued.length} approved, added to Anki at ${data.daily_new_notes} notes a day`);
   if (data.due_checks.length) parts.push(`Cold checks due: ${data.due_checks.map(c => c.topic).join(", ")}`);
   $("status").textContent = parts.join(". ") + ".";
   if (data.anki_problem) $("problem").textContent = "Anki: " + data.anki_problem;
