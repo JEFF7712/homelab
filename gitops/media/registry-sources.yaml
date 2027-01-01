@@ -31,7 +31,7 @@ items:
   # Prowlarr (arr.yaml)
   - image: lscr.io/linuxserver/prowlarr:3.2.1.5871-ls175@sha256:1e7ebf860496bf38d1fd2886a8589ec13b833f56f41e5a02f2ced826292673ae  # yamllint disable-line rule:line-length
   # Bazarr (arr.yaml)
-  - image: lscr.io/linuxserver/bazarr:v1.6.3-ls379@sha256:492fc7168d647b0e01d4b1ebe4189f5d860aa67f58672cb91ea92bfd450831d9  # yamllint disable-line rule:line-length
+  - image: lscr.io/linuxserver/bazarr:v1.6.3-ls380@sha256:8407a4208d7588b6dea994dec1e51268cf749c88d2931239d720fe01f0c44966  # yamllint disable-line rule:line-length
   # FlareSolverr (arr.yaml)
   - image: ghcr.io/flaresolverr/flaresolverr:v3.5.2@sha256:c80ae007ce2ccdcd217a12426e4f039ef763ff90738c808d38810c3e59323767  # yamllint disable-line rule:line-length
   # Calibre-Web Automated (books.yaml)

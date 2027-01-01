@@ -7812,11 +7812,11 @@
       ],
       "destination_repository": "upstream/lscr.io/linuxserver/bazarr",
       "destination_tags": [
-        "retention-deployed-80949d78aac6b9b1",
-        "v1.6.3-ls378"
+        "retention-deployed-8407a4208d7588b6",
+        "v1.6.3-ls380"
       ],
-      "digest": "sha256:80949d78aac6b9b1fb7a242b480e74b0370a80be966fc14bdd2133ecd93098fa",
-      "id": "upstream-linuxserver-bazarr-35c377e9fe04",
+      "digest": "sha256:8407a4208d7588b6dea994dec1e51268cf749c88d2931239d720fe01f0c44966",
+      "id": "upstream-linuxserver-bazarr-a0921333f6a2",
       "kind": "upstream",
       "media_type": "application/vnd.oci.image.index.v1+json",
       "platforms": [
@@ -7834,11 +7834,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:80949d78aac6b9b1fb7a242b480e74b0370a80be966fc14bdd2133ecd93098fa",
-        "reference": "lscr.io/linuxserver/bazarr:v1.6.3-ls378@sha256:80949d78aac6b9b1fb7a242b480e74b0370a80be966fc14bdd2133ecd93098fa",
+        "digest": "sha256:8407a4208d7588b6dea994dec1e51268cf749c88d2931239d720fe01f0c44966",
+        "reference": "lscr.io/linuxserver/bazarr:v1.6.3-ls380@sha256:8407a4208d7588b6dea994dec1e51268cf749c88d2931239d720fe01f0c44966",
         "registry": "lscr.io",
         "repository": "linuxserver/bazarr",
-        "tag": "v1.6.3-ls378"
+        "tag": "v1.6.3-ls380"
       }
     },
     {
