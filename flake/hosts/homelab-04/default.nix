@@ -15,6 +15,7 @@ in
 {
   imports = [
     ./hardware-configuration.nix
+    ./compute-pilot.nix
     ../../modules/common-base.nix
     ../../modules/kubernetes-ci-credentials.nix
     ../../modules/disko-single-disk.nix
