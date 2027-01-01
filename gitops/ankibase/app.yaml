@@ -91,7 +91,60 @@ spec:
               mountPath: /data
             - name: tmp
               mountPath: /tmp
+        # Learning MCP server and card inbox (docs/runbooks/learning.md). It
+        # shares this pod because the Anki engine listens on loopback only. No
+        # readiness probe: a fault here must not take the study app offline.
+        - name: learn
+          image: registry.rupan.dev/upstream/docker.io/library/python@sha256:be8ccd085666c34273c9dc5607c9842f8b2e3116128aae45148ce164c07ce09d  # yamllint disable-line rule:line-length
+          command:
+            - python
+            - /app/learn_server.py
+          env:
+            - name: LEARN_PUBLIC_URL
+              value: https://learn.rupan.dev/
+            - name: LEARN_CHAT_URL
+              value: https://chatgpt.com/?q=
+            - name: LEARN_ACCESS_TEAM
+              value: rupan.cloudflareaccess.com
+            - name: LEARN_ACCESS_EMAILS
+              value: rupanpandyan@gmail.com
+            - name: PYTHONDONTWRITEBYTECODE
+              value: "1"
+            - name: TZ
+              value: America/Chicago
+          ports:
+            - name: learn
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: learn
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: 10m
+              memory: 48Mi
+            limits:
+              memory: 256Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            # Writes /data/learn and reads the engine key in /data/anki/.env.
+            - name: data
+              mountPath: /data
+            - name: learn-code
+              mountPath: /app
+              readOnly: true
       volumes:
+        - name: learn-code
+          configMap:
+            name: learn-code
         - name: data
           persistentVolumeClaim:
             claimName: data
@@ -113,3 +166,17 @@ spec:
     - name: http
       port: 80
       targetPort: http
+---
+# Tunnel origin for https://learn.rupan.dev (Access app learn).
+apiVersion: v1
+kind: Service
+metadata:
+  name: learn
+  namespace: ankibase
+spec:
+  selector:
+    app: ankibase
+  ports:
+    - name: learn
+      port: 8080
+      targetPort: learn

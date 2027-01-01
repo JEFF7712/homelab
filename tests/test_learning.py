@@ -1,0 +1,274 @@
+"""The learning server: who may write cards, and what counts as evidence."""
+
+import base64
+import datetime as dt
+import hashlib
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(ROOT / "gitops/ankibase/learn"), str(ROOT / "scripts")]
+
+import learn_access  # noqa: E402
+import learn_anki  # noqa: E402
+import learn_server  # noqa: E402
+import learn_store  # noqa: E402
+import learning_vault  # noqa: E402
+
+CARD = {"front": "What does a lag time set?", "back": "The time between frames"}
+
+
+class FakeAnki(learn_anki.Anki):
+    """Anki's note, tag and due-date behaviour, without an engine."""
+
+    def __init__(self):
+        self.notes, self.due, self.suspended = {}, {}, set()
+        self.down, self.refuse = False, None
+
+    def sync(self):
+        return None
+
+    def action(self, name, **params):
+        if self.down:
+            raise learn_anki.AnkiError("Anki is unreachable: refused")
+        if name in ("findNotes", "findCards"):
+            query = params["query"]
+            if query.startswith("nid:"):
+                return [int(query[4:])]
+            tag = query.strip('"').removeprefix("tag:")
+            return [i for i, note in self.notes.items() if tag in note["tags"]]
+        if name == "addNote":
+            front = next(iter(params["note"]["fields"].values()))
+            if self.refuse and self.refuse in front:
+                raise learn_anki.AnkiError("cannot create note")
+            self.notes[len(self.notes) + 1] = params["note"]
+            return len(self.notes)
+        if name == "setDueDate":
+            self.due.update(dict.fromkeys(params["cards"], int(params["days"])))
+        elif name == "suspend":
+            self.suspended.update(params["cards"])
+        elif name == "unsuspend":
+            self.suspended.difference_update(params["cards"])
+        elif name != "createDeck":
+            raise AssertionError(f"unexpected Anki action {name}")
+        return None
+
+    def deck(self, name):
+        return [n for n in self.notes.values() if n["deckName"] == name]
+
+
+class LearningTests(unittest.TestCase):
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        self.clock = dt.datetime(2027, 1, 4, 12, tzinfo=dt.UTC)
+        self.store = learn_store.Store(
+            Path(temporary.name) / "learn.db", now=lambda: self.clock
+        )
+        self.addCleanup(self.store.db.close)
+        self.anki = FakeAnki()
+        self.app = learn_server.App(
+            self.store, self.anki, "https://learn.example/", "https://chat.example/?q="
+        )
+
+    def call(self, name, **arguments):
+        message = {
+            "id": 1,
+            "method": "tools/call",
+            "params": {"name": name, "arguments": arguments},
+        }
+        result = learn_server.handle(self.app, message)["result"]
+        if result.get("isError"):
+            raise learn_store.StoreError(result["content"][0]["text"])
+        return result["structuredContent"]
+
+    def attempt(self, **changes):
+        return self.call(
+            "record_evidence",
+            **{
+                "kind": "novel_problem",
+                "prompt": "p",
+                "response": "my answer",
+                "assistance": "none",
+                "result": "correct",
+                "feedback": "f",
+                **changes,
+            },
+        )
+
+    def approve_all(self):
+        for card in self.store.proposals("proposed"):
+            self.app.decide({"id": card["id"], "approve": True})
+
+    def test_no_tool_can_put_a_card_in_anki_without_approval(self):
+        self.call("propose_cards", cards=[CARD])
+        self.app.tick()
+        self.assertEqual(self.anki.notes, {})
+        for name in learn_server.TOOL_INDEX:
+            self.assertNotRegex(name, "approve|decide|add_|delete")
+        self.approve_all()
+        self.app.tick()
+        self.assertEqual(len(self.anki.deck("Learning")), 1)
+
+    def test_daily_limit_holds_however_many_are_approved(self):
+        cards = [{"front": f"Q{i}", "back": "A"} for i in range(8)]
+        self.call("propose_cards", cards=cards)
+        self.approve_all()
+        self.app.tick()
+        self.app.tick()
+        self.assertEqual(len(self.anki.notes), 5)
+        self.clock += dt.timedelta(days=1)
+        self.app.tick()
+        self.assertEqual(len(self.anki.notes), 8)
+
+    def test_refused_card_returns_to_inbox_and_does_not_block_others(self):
+        self.anki.refuse = "Bad"
+        self.call("propose_cards", cards=[{"front": "Bad", "back": "x"}, CARD])
+        self.approve_all()
+        self.app.tick()
+        self.assertEqual(len(self.anki.notes), 1)
+        self.assertEqual(
+            [c["error"] for c in self.store.proposals("proposed")],
+            ["cannot create note"],
+        )
+
+    def test_outage_keeps_cards_queued_and_a_lost_reply_adds_no_duplicate(self):
+        self.call("propose_cards", cards=[CARD])
+        self.approve_all()
+        self.anki.down = True
+        self.app.tick()
+        self.assertIn("unreachable", self.app.anki_problem)
+        self.assertEqual(len(self.store.proposals("approved")), 1)
+        self.anki.down = False
+        self.anki.notes[1] = {"deckName": "Learning", "tags": ["learn::card1"]}
+        self.app.tick()
+        self.assertEqual(len(self.anki.notes), 1)
+        self.assertEqual(len(self.store.proposals("released")), 1)
+
+    def test_only_unassisted_delayed_work_counts_as_independent(self):
+        self.call("log_session", topic="VAMPnets", summary="s", rubric="r")
+        same_day = self.attempt(topic="vampnets")
+        self.clock += dt.timedelta(days=7)
+        hinted = self.attempt(topic="VAMPnets", assistance="hint")
+        cold = self.attempt(topic="VAMPnets")
+        self.assertFalse(same_day["independent_and_delayed"])
+        self.assertFalse(hinted["independent_and_delayed"])
+        self.assertTrue(cold["independent_and_delayed"])
+
+    def test_cold_check_reminds_daily_until_done_then_reschedules(self):
+        logged = self.call("log_session", topic="Koopman", summary="s", rubric="r")
+        self.app.tick()
+        self.assertEqual(self.anki.due, {1: 7})
+        self.clock += dt.timedelta(days=7)
+        self.app.tick()
+        self.assertEqual(self.anki.due, {1: 0})
+        self.anki.due[1] = 30  # rated in Anki without doing the check
+        self.app.tick()
+        self.assertEqual(self.anki.due, {1: 30})
+        self.clock += dt.timedelta(days=1)
+        self.app.tick()
+        self.assertEqual(self.anki.due, {1: 0})
+        with self.assertRaisesRegex(learn_store.StoreError, "start_cold_check"):
+            self.attempt(check_id=logged["check_id"])
+        self.call("start_cold_check")
+        done = self.attempt(check_id=logged["check_id"])
+        self.app.tick()
+        self.assertIn(1, self.anki.suspended)
+        self.assertEqual(done["next_check"]["check_due"], "2027-01-30")
+        self.assertEqual(self.anki.due[2], 18)
+
+    def test_help_on_a_cold_check_shortens_the_next_interval(self):
+        self.call("log_session", topic="T", summary="s", rubric="r", check_in_days=20)
+        self.clock += dt.timedelta(days=20)
+        check = self.call("start_cold_check")["check_id"]
+        reply = self.attempt(check_id=check, assistance="hint")
+        self.assertEqual(reply["next_check"]["check_due"], "2027-02-03")
+
+    def test_import_refuses_to_lose_most_of_the_vault(self):
+        def note(name):
+            return {
+                "path": name,
+                "title": name,
+                "aliases": [],
+                "tags": [],
+                "kind": "concept",
+                "status": None,
+                "links": [],
+                "body": "text",
+            }
+
+        self.store.import_notes([note(f"n{i}") for i in range(10)])
+        with self.assertRaisesRegex(learn_store.StoreError, "would drop"):
+            self.store.import_notes([note("n0")])
+        self.assertEqual(len(self.store.search("text", 20)), 10)
+
+    def test_requests_need_an_owner_token_and_decisions_the_page(self):
+        n, d = _key()
+        verifier = learn_access.AccessVerifier(
+            "team.example", {"me@example.com"}, fetch=lambda _: {"k": (n, 65537)}
+        )
+        for path in ("/", "/api/inbox", "/mcp", "/api/decide"):
+            status, _, _ = learn_server.exchange(
+                self.app, verifier, "POST", path, {}, b"{}"
+            )
+            self.assertEqual(status, 401)
+        owner = {"cf-access-jwt-assertion": _token(n, d, "me@example.com")}
+        other = {"cf-access-jwt-assertion": _token(n, d, "you@example.com")}
+
+        def post(path, headers, body):
+            return learn_server.exchange(
+                self.app, verifier, "POST", path, headers, json.dumps(body).encode()
+            )
+
+        ping = {"jsonrpc": "2.0", "id": 1, "method": "ping"}
+        self.assertEqual(post("/mcp", other, ping)[0], 401)
+        self.assertEqual(post("/mcp", owner, ping)[0], 200)
+        self.call("propose_cards", cards=[CARD])
+        decision = {"id": 1, "approve": True}
+        self.assertEqual(post("/api/decide", owner, decision)[0], 403)
+        page = owner | {"sec-fetch-site": "same-origin"}
+        self.assertEqual(post("/api/decide", page, decision)[0], 200)
+
+    def test_vault_parser_reads_obsidian_metadata(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            vault = Path(temporary)
+            (vault / "Notes").mkdir()
+            (vault / "Notes/VAMPnets.md").write_text(
+                "---\naliases:\n  - VAMPnet\ntags:\n  - cs/ai\nstatus:\n---\n"
+                "Uses the [[Koopman Operator|operator]]. ![[x.png]]\n"
+            )
+            (note,) = learning_vault.collect(vault)
+        self.assertEqual(note["aliases"], ["VAMPnet"])
+        self.assertEqual(note["links"], ["Koopman Operator"])
+        self.assertTrue(note["body"].startswith("Uses"))
+        self.store.import_notes([note])
+        self.assertEqual(self.store.topic("vampnet")["name"], "VAMPnets")
+
+
+def _key():
+    """A fixed RSA key from two Mersenne primes: enough to sign test tokens."""
+    p, q = 2**1279 - 1, 2**2203 - 1
+    return p * q, pow(65537, -1, (p - 1) * (q - 1))
+
+
+def _token(n, d, email):
+    def encode(data):
+        return base64.urlsafe_b64encode(data).rstrip(b"=").decode()
+
+    claims = {"iss": "https://team.example", "exp": 2**40, "email": email}
+    signed = ".".join(
+        encode(json.dumps(part).encode())
+        for part in ({"alg": "RS256", "kid": "k"}, claims)
+    )
+    size = (n.bit_length() + 7) // 8
+    info = learn_access.SHA256_PREFIX + hashlib.sha256(signed.encode()).digest()
+    block = b"\x00\x01" + b"\xff" * (size - len(info) - 3) + b"\x00" + info
+    signature = pow(int.from_bytes(block, "big"), d, n).to_bytes(size, "big")
+    return f"{signed}.{encode(signature)}"
+
+
+if __name__ == "__main__":
+    unittest.main()

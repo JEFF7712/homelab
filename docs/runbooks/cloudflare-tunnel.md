@@ -118,7 +118,8 @@ Cloudflare Access public bypass configured.
 73. `pod-mcp.rupan.dev -> http://pod-agent-mcp.pod-agent:80` (owner-only Access managed OAuth for Claude, application `pod_mcp`)
 74. `forgejo-mcp.rupan.dev -> http://forgejo-mcp.forgejo-mcp:8080` (owner OAuth)
 75. `anki.rupan.dev -> http://ankibase.ankibase:80` (AnkiBase web app, Anki engine and optional sync server, added 2027-01-01; Access app `Bypass - AnkiBase` because Anki clients and the sync server cannot complete an Access login; country-restricted in `tofu/cloudflare/personal-apps.nix`. See [ankibase](ankibase.md))
-76. `http_status:404`
+76. `learn.rupan.dev -> http://learn.ankibase:8080` (learning MCP server and card inbox, added 2027-01-01; Access app `learn` allows only the owner and has managed OAuth; the pod also verifies the Access JWT. See [learning](learning.md))
+77. `http_status:404`
 
 
 Removed 2026-09-15 (v72):

@@ -4,7 +4,8 @@ Self-hosted [AnkiBase](https://github.com/Macro002/AnkiBase) at
 `https://anki.rupan.dev`, owned by `gitops/ankibase/` (Flux Kustomization
 `ankibase`). It runs a real Anki collection in the browser, plays Quizlet sets
 and can generate AI stories from vocabulary. One container holds the FastAPI
-web app, Anki's engine (`anki-cli`) and the optional Anki sync server.
+web app, Anki's engine (`anki-cli`) and the optional Anki sync server. A second
+container, `learn`, is the [learning MCP server](learning.md).
 
 ## Architecture
 

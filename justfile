@@ -38,6 +38,10 @@ task-gc *args:
 canvas-token *args:
     python -m scripts.canvas_token {{args}}
 
+# Copy the Obsidian vault's notes to the learning server.
+learning-vault *args:
+    scripts/dev python scripts/learning_vault.py {{args}}
+
 # Vendor a tagged JEFF7712/canvas-mcp release into gitops/canvas.
 canvas-vendor tag *args:
     python -m scripts.canvas_vendor {{tag}} {{args}}

@@ -696,6 +696,48 @@
       ];
       type = "self_hosted";
     };
+    # MCP server and card inbox on one host (docs/runbooks/learning.md).
+    learn = {
+      app_launcher_visible = false;
+      auto_redirect_to_identity = false;
+      destinations = [
+        {
+          type = "public";
+          uri = "learn.rupan.dev";
+        }
+      ];
+      domain = "learn.rupan.dev";
+      enable_binding_cookie = false;
+      http_only_cookie_attribute = true;
+      name = "Learning - owner";
+      oauth_configuration = {
+        enabled = true;
+        dynamic_client_registration = {
+          enabled = true;
+          allow_any_on_localhost = false;
+          allow_any_on_loopback = false;
+          # Access does not advertise RFC 9207 issuer identification, so
+          # ChatGPT uses its per-connection callback, not the stable one.
+          allowed_uris = [
+            "https://chatgpt.com/connector_platform_oauth_redirect"
+            "https://chatgpt.com/connector/oauth/*"
+            "https://claude.ai/api/mcp/auth_callback"
+          ];
+        };
+        grant = {
+          access_token_lifetime = "15m";
+          session_duration = "336h";
+        };
+      };
+      options_preflight_bypass = false;
+      policies = [
+        {
+          id = "\${cloudflare_zero_trust_access_policy.main_rupan.id}";
+          precedence = 1;
+        }
+      ];
+      type = "self_hosted";
+    };
     default = {
       app_launcher_visible = true;
       allowed_idps = [ "b634ec6c-c46c-485e-9fcc-fe996f3bb5b7" ];

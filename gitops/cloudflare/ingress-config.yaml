@@ -167,4 +167,6 @@ data:
         service: http://forgejo-mcp.forgejo-mcp:8080
       - hostname: anki.rupan.dev
         service: http://ankibase.ankibase:80
+      - hostname: learn.rupan.dev
+        service: http://learn.ankibase:8080
       - service: http_status:404

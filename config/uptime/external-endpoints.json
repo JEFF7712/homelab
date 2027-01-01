@@ -6,6 +6,7 @@
     "flux-wh-33b0c8004348.rupan.dev": "Flux webhook receiver: POST-only, nothing to load",
     "forgejo-mcp.rupan.dev": "Owner Access challenge is independent of connector availability.",
     "homelab-mcp.rupan.dev": "Access answers 401 independently of origin health. HomelabMcpDown monitors the pod.",
+    "learn.rupan.dev": "Access answers unauthenticated requests at the edge, so a probe says nothing about the pod; the kubelet liveness probe restarts it",
     "canvas-mcp.rupan.dev": "MCP endpoint behind Access managed OAuth: Cloudflare's edge answers 401 even when the pod is down, so a probe proves nothing; CanvasCacheDown covers the pod"
   },
   "public_comment": "Shown on the public page at uptime.rupan.dev: only hosts anyone can already open (no Cloudflare Access login), one entry per site (no www. aliases). Admin and private tools stay on the NetBird-only page, which still probes the aliases.",

@@ -1,5 +1,6 @@
 # The web app, engine and sync server all run in this pod. Only the tunnel
-# (cloudflared and the LAN gateway, both in cloudflare) reaches port 8000.
+# (cloudflared and the LAN gateway, both in cloudflare) reaches port 8000, and
+# only cloudflared reaches the learning server on 8080.
 # Egress is DNS, the shared local model server, and public HTTP(S) for AnkiWeb,
 # Quizlet, dictionaries and update checks. Pods in this namespace run untrusted
 # third-party pages in the Quizlet/AnkiWeb browser, so never admit the private
@@ -22,6 +23,16 @@ spec:
       ports:
         - protocol: TCP
           port: 8000
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cloudflare
+          podSelector:
+            matchLabels:
+              app: cloudflared
+      ports:
+        - protocol: TCP
+          port: 8080
   egress:
     - to:
         - namespaceSelector:

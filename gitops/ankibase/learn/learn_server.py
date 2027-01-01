@@ -1,0 +1,526 @@
+"""Learning MCP server and card inbox (docs/runbooks/learning.md).
+
+Runs beside AnkiBase in its pod, because Anki's engine listens on loopback.
+AI clients can only propose cards: approval happens on the inbox page, which
+is not reachable through any MCP tool.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import sys
+import threading
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any
+
+from learn_access import AccessDenied, AccessVerifier
+from learn_anki import Anki, AnkiError, release_cards, sync_checks
+from learn_store import ASSISTANCE, KINDS, RESULTS, Store, StoreError
+
+PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
+MAX_REQUEST_BYTES = 4 * 1024 * 1024
+TICK_SECONDS = 600
+HERE = Path(__file__).resolve().parent
+GUIDE = (HERE / "guide.md").read_text()
+JSON_TYPE = {"Content-Type": "application/json"}
+PAGE_HEADERS = {
+    "Content-Type": "text/html; charset=utf-8",
+    "Cache-Control": "no-store",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline';"
+    " script-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'",
+}
+
+TEXT = {"type": "string"}
+COUNT = {"type": "integer"}
+
+
+def tool(
+    name: str,
+    description: str,
+    properties: dict[str, Any],
+    required: tuple[str, ...] = (),
+    writes: bool = False,
+) -> dict[str, Any]:
+    return {
+        "name": name,
+        "description": description,
+        "inputSchema": {
+            "type": "object",
+            "properties": properties,
+            "required": list(required),
+            "additionalProperties": False,
+        },
+        "annotations": {
+            "readOnlyHint": not writes,
+            "destructiveHint": False,
+            "openWorldHint": False,
+        },
+    }
+
+
+TOOLS = [
+    tool(
+        "get_context",
+        "Call first in any learning conversation. Returns tutoring guidance, goals,"
+        " due cold checks, and for a topic: prior evidence, misconceptions and"
+        " related vault notes.",
+        {"topic": {**TEXT, "description": "What the user wants to learn now"}},
+    ),
+    tool(
+        "overview",
+        "What to study next: due cold checks, topics whose latest result was weak,"
+        " vault concepts never tested (most linked first), and calibration.",
+        {
+            "tag": {**TEXT, "description": "Vault tag prefix, such as cs/ai/ml"},
+            "limit": COUNT,
+        },
+    ),
+    tool(
+        "search_knowledge",
+        "Full-text search over the user's Obsidian vault and saved captures.",
+        {"query": TEXT, "limit": COUNT},
+        ("query",),
+    ),
+    tool(
+        "read_knowledge",
+        "Read a vault note or capture in full by the ref from a search result.",
+        {"ref": TEXT},
+        ("ref",),
+    ),
+    tool(
+        "search_cards",
+        "Search the user's Anki cards (Anki search syntax) with intervals, lapses"
+        " and FSRS memory metrics. Without a query, returns struggling cards.",
+        {"query": TEXT, "limit": COUNT},
+    ),
+    tool(
+        "log_session",
+        "Save what a learning session covered and schedule its delayed cold check."
+        " Replaces any pending check on the same topic.",
+        {
+            "topic": {
+                **TEXT,
+                "description": "Short concept name; reuse existing names",
+            },
+            "summary": TEXT,
+            "rubric": {
+                **TEXT,
+                "description": "What a strong answer to a future unseen problem must"
+                " contain. Not shown to the user.",
+            },
+            "misconceptions": TEXT,
+            "source": {**TEXT, "description": "Paper, URL, course or project"},
+            "check_in_days": {
+                **COUNT,
+                "description": "Defaults to the user's setting; use 2 to 3 before a"
+                " near deadline",
+            },
+        },
+        ("topic", "summary", "rubric"),
+        writes=True,
+    ),
+    tool(
+        "start_cold_check",
+        "Begin a delayed check. Returns the rubric and prompts already used, so you"
+        " can write a new problem. Without arguments, takes the most overdue one.",
+        {"check_id": COUNT, "topic": TEXT},
+        writes=True,
+    ),
+    tool(
+        "record_evidence",
+        "Record one graded attempt. With a check_id it completes that cold check and"
+        " schedules the next one.",
+        {
+            "topic": {**TEXT, "description": "Required unless check_id is given"},
+            "check_id": COUNT,
+            "kind": {"type": "string", "enum": list(KINDS)},
+            "prompt": TEXT,
+            "response": {**TEXT, "description": "The user's answer, verbatim"},
+            "assistance": {
+                "type": "string",
+                "enum": list(ASSISTANCE),
+                "description": "Most help given before the answer, in this chat",
+            },
+            "confidence": {
+                **COUNT,
+                "description": "0-100, asked before grading. Omit if not asked.",
+            },
+            "result": {"type": "string", "enum": list(RESULTS)},
+            "feedback": TEXT,
+            "rubric": TEXT,
+            "grader": {**TEXT, "description": "Your model name"},
+            "next_check_days": COUNT,
+        },
+        ("kind", "prompt", "response", "assistance", "result", "feedback"),
+        writes=True,
+    ),
+    tool(
+        "propose_cards",
+        "Put 1 to 10 card drafts in the user's approval inbox. Nothing reaches Anki"
+        " until they approve it there. Plain text; `code`, **bold** and \\( \\) MathJax"
+        " work.",
+        {
+            "topic": TEXT,
+            "cards": {
+                "type": "array",
+                "minItems": 1,
+                "maxItems": 10,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {"type": "string", "enum": ["basic", "cloze"]},
+                        "front": {
+                            **TEXT,
+                            "description": "Question, or cloze text with {{c1::...}}",
+                        },
+                        "back": TEXT,
+                        "why": {
+                            **TEXT,
+                            "description": "Why it is worth years of reviews",
+                        },
+                        "source": TEXT,
+                    },
+                    "required": ["front"],
+                    "additionalProperties": False,
+                },
+            },
+        },
+        ("cards",),
+        writes=True,
+    ),
+    tool(
+        "save_capture",
+        "Save a durable insight, term or lesson from an ordinary conversation.",
+        {"title": TEXT, "body": TEXT, "source": TEXT, "topic": TEXT},
+        ("title", "body"),
+        writes=True,
+    ),
+    tool(
+        "update_settings",
+        "Change the user's learning goals, daily new-card limit or default days"
+        " until a first cold check. Only when they ask.",
+        {"goals": TEXT, "daily_new_cards": COUNT, "first_check_days": COUNT},
+        writes=True,
+    ),
+]
+TOOL_INDEX = {entry["name"]: entry for entry in TOOLS}
+JSON_TYPES = {"string": str, "integer": int, "array": list}
+
+
+def check_arguments(name: str, args: dict[str, Any]) -> dict[str, Any]:
+    """Refuse unknown, missing or mistyped arguments; drop explicit nulls."""
+    schema = TOOL_INDEX[name]["inputSchema"]
+    args = {key: value for key, value in args.items() if value is not None}
+    for key in schema["required"]:
+        if key not in args:
+            raise StoreError(f"missing argument {key}")
+    for key, value in args.items():
+        if key not in schema["properties"]:
+            raise StoreError(f"unknown argument {key}")
+        expected = JSON_TYPES[schema["properties"][key]["type"]]
+        if not isinstance(value, expected) or isinstance(value, bool):
+            raise StoreError(f"{key} must be {schema['properties'][key]['type']}")
+    for card in args.get("cards", []):
+        if not isinstance(card, dict):
+            raise StoreError("each card must be an object")
+    return args
+
+
+class App:
+    def __init__(self, store: Store, anki: Anki, public_url: str, chat_url: str):
+        self.store = store
+        self.anki = anki
+        self.public_url = public_url
+        self.chat_url = chat_url
+        self.lock = threading.RLock()
+        self.wake = threading.Event()
+        self.anki_problem: str | None = None
+
+    def tick(self) -> None:
+        """Push approved cards and due checks into Anki."""
+        with self.lock:
+            try:
+                changed = release_cards(self.store, self.anki)
+                changed += sync_checks(self.store, self.anki, self.chat_url)
+                self.anki_problem = self.anki.sync() if changed else None
+            except AnkiError as error:
+                self.anki_problem = str(error)
+            if self.anki_problem:
+                print(f"anki: {self.anki_problem}", file=sys.stderr, flush=True)
+
+    def run_ticks(self) -> None:
+        while True:
+            try:
+                self.tick()
+            except Exception:  # noqa: BLE001 - the loop must outlive one bad pass
+                traceback.print_exc(file=sys.stderr)
+            self.wake.wait(TICK_SECONDS)
+            self.wake.clear()
+
+    def call(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
+        if name not in TOOL_INDEX:
+            raise StoreError(f"unknown tool {name}")
+        args = check_arguments(name, args)
+        with self.lock:
+            result = getattr(self, f"tool_{name}")(**args)
+        if TOOL_INDEX[name]["annotations"]["readOnlyHint"] is False:
+            self.wake.set()
+        return result
+
+    def tool_get_context(self, topic: str | None = None) -> dict[str, Any]:
+        settings = self.store.settings()
+        context: dict[str, Any] = {
+            "guide": GUIDE,
+            "today": self.store.today().isoformat(),
+            "goals": settings["goals"] or "not set; ask once, then update_settings",
+            "due_cold_checks": self.store.due_checks(),
+            "cards_waiting_for_approval": len(self.store.proposals("proposed")),
+            "inbox": self.public_url,
+        }
+        if topic:
+            context["record"] = self.store.topic_record(topic) or "no history yet"
+            context["related_knowledge"] = self.store.search(topic, 6)
+        return context
+
+    def tool_overview(self, tag: str | None = None, limit: int = 12) -> dict[str, Any]:
+        return self.store.overview(tag, max(1, min(limit, 50)))
+
+    def tool_search_knowledge(self, query: str, limit: int = 8) -> dict[str, Any]:
+        return {"results": self.store.search(query, max(1, min(limit, 25)))}
+
+    def tool_read_knowledge(self, ref: str) -> dict[str, Any]:
+        return self.store.read(ref)
+
+    def tool_search_cards(
+        self, query: str | None = None, limit: int = 15
+    ) -> dict[str, Any]:
+        problem = self.anki.sync()
+        limit = max(1, min(limit, 30))
+        cards = self.anki.search(query, limit) if query else self.anki.struggling(limit)
+        return {"cards": cards, **({"sync_problem": problem} if problem else {})}
+
+    def tool_log_session(self, **args: Any) -> dict[str, Any]:
+        return self.store.log_session(**args)
+
+    def tool_start_cold_check(self, **args: Any) -> dict[str, Any]:
+        return {
+            **self.store.start_check(**args),
+            "instructions": "Write a new problem. Do not teach, hint or reveal the"
+            " rubric before the answer and a confidence rating.",
+        }
+
+    def tool_record_evidence(self, topic: str | None = None, **args: Any) -> dict:
+        return self.store.record_evidence(topic, **args)
+
+    def tool_propose_cards(
+        self, cards: list[dict[str, Any]], topic: str | None = None
+    ) -> dict[str, Any]:
+        return {**self.store.propose(cards, topic), "approve_at": self.public_url}
+
+    def tool_save_capture(
+        self, title: str, body: str, source: str | None = None, topic: str | None = None
+    ) -> dict[str, Any]:
+        return self.store.save_capture(title, body, source, topic)
+
+    def tool_update_settings(self, **args: Any) -> dict[str, Any]:
+        return self.store.update_settings(**args)
+
+    # Inbox page
+
+    def inbox(self) -> dict[str, Any]:
+        with self.lock:
+            return {
+                "proposed": self.store.proposals("proposed"),
+                "queued": self.store.proposals("approved"),
+                "daily_new_cards": self.store.settings()["daily_new_cards"],
+                "due_checks": self.store.due_checks(),
+                "anki_problem": self.anki_problem,
+            }
+
+    def decide(self, decision: dict[str, Any]) -> None:
+        if not isinstance(decision.get("id"), int) or not isinstance(
+            decision.get("approve"), bool
+        ):
+            raise StoreError("a decision needs an id and approve true or false")
+        for field in ("front", "back"):
+            if not isinstance(decision.get(field), str | None):
+                raise StoreError(f"{field} must be text")
+        with self.lock:
+            self.store.decide(
+                decision["id"],
+                decision["approve"],
+                decision.get("front"),
+                decision.get("back"),
+            )
+        self.wake.set()
+
+
+def handle(app: App, message: dict[str, Any]) -> dict[str, Any] | None:
+    if "id" not in message:
+        return None
+    reply: dict[str, Any] = {"jsonrpc": "2.0", "id": message["id"]}
+    method, params = message.get("method"), message.get("params") or {}
+    if not isinstance(params, dict):
+        reply["error"] = {"code": -32602, "message": "invalid params"}
+    elif method == "initialize":
+        requested = params.get("protocolVersion")
+        reply["result"] = {
+            "protocolVersion": requested
+            if requested in PROTOCOL_VERSIONS
+            else PROTOCOL_VERSIONS[0],
+            "capabilities": {"tools": {"listChanged": False}},
+            "serverInfo": {"name": "learning", "version": "1.0.0"},
+            "instructions": "The user's personal learning record. " + GUIDE,
+        }
+    elif method == "ping":
+        reply["result"] = {}
+    elif method == "tools/list":
+        reply["result"] = {"tools": TOOLS}
+    elif method == "tools/call":
+        arguments = params.get("arguments") or {}
+        try:
+            if not isinstance(arguments, dict):
+                raise StoreError("arguments must be an object")
+            result = app.call(str(params.get("name")), arguments)
+            reply["result"] = {
+                "content": [{"type": "text", "text": json.dumps(result)}],
+                "structuredContent": result,
+            }
+        except (StoreError, AnkiError) as error:
+            reply["result"] = {
+                "content": [{"type": "text", "text": str(error)}],
+                "isError": True,
+            }
+        except Exception as error:  # noqa: BLE001 - one bad call must not end the session
+            traceback.print_exc(file=sys.stderr)
+            text = f"{params.get('name')} failed unexpectedly: {type(error).__name__}"
+            reply["result"] = {
+                "content": [{"type": "text", "text": text}],
+                "isError": True,
+            }
+    else:
+        reply["error"] = {"code": -32601, "message": f"method not found: {method}"}
+    return reply
+
+
+def exchange(
+    app: App,
+    verifier: AccessVerifier,
+    method: str,
+    path: str,
+    headers: dict[str, str],
+    body: bytes,
+) -> tuple[int, dict[str, str], bytes]:
+    route = path.split("?", 1)[0]
+    if route == "/healthz" and method == "GET":
+        return 200, {"Content-Type": "text/plain"}, b"ok\n"
+    try:
+        verifier.verify(headers.get("cf-access-jwt-assertion"))
+    except AccessDenied as error:
+        denied = {"error": "unauthorized", "detail": str(error)}
+        return 401, JSON_TYPE, json.dumps(denied).encode()
+    if len(body) > MAX_REQUEST_BYTES:
+        return 413, JSON_TYPE, b'{"error": "request too large"}'
+    if method == "GET" and route == "/":
+        return 200, PAGE_HEADERS, (HERE / "inbox.html").read_bytes()
+    if method == "GET" and route == "/api/inbox":
+        return 200, JSON_TYPE, json.dumps(app.inbox()).encode()
+    if route not in ("/mcp", "/api/decide"):
+        return 404, JSON_TYPE, b'{"error": "not found"}'
+    if method != "POST":
+        return 405, {"Allow": "POST"}, b""
+    try:
+        message = json.loads(body)
+    except ValueError:
+        return 400, JSON_TYPE, b'{"error": "invalid JSON"}'
+    if route == "/api/decide":
+        # The Access cookie rides along on cross-site posts; the page does not.
+        if headers.get("sec-fetch-site") != "same-origin":
+            return 403, JSON_TYPE, b'{"error": "cross-site request refused"}'
+        try:
+            app.decide(message if isinstance(message, dict) else {})
+        except StoreError as error:
+            return 400, JSON_TYPE, json.dumps({"error": str(error)}).encode()
+        return 200, JSON_TYPE, b"{}"
+    messages = message if isinstance(message, list) else [message]
+    replies = [
+        reply
+        for item in messages
+        if isinstance(item, dict) and (reply := handle(app, item)) is not None
+    ]
+    if not replies:
+        return 202, {}, b""
+    payload = replies if isinstance(message, list) else replies[0]
+    return 200, JSON_TYPE, json.dumps(payload).encode()
+
+
+def serve(app: App, verifier: AccessVerifier, port: int) -> None:
+    class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def respond(self) -> None:
+            length = int(self.headers.get("Content-Length") or 0)
+            body = self.rfile.read(min(length, MAX_REQUEST_BYTES + 1))
+            if length > MAX_REQUEST_BYTES:
+                self.close_connection = True
+            headers = {key.lower(): value for key, value in self.headers.items()}
+            status, extra, payload = exchange(
+                app, verifier, self.command, self.path, headers, body
+            )
+            self.send_response(status)
+            for key, value in extra.items():
+                self.send_header(key, value)
+            self.send_header("Content-Length", str(len(payload)))
+            self.end_headers()
+            self.wfile.write(payload)
+
+        do_GET = do_POST = do_DELETE = respond
+
+        def log_message(self, format: str, *args: Any) -> None:
+            if not self.path.startswith("/healthz"):
+                print(f"{self.command} {self.path.split('?')[0]} {args[1]}", flush=True)
+
+    threading.Thread(target=app.run_ticks, daemon=True).start()
+    ThreadingHTTPServer(("0.0.0.0", port), Handler).serve_forever()
+
+
+def engine_key(path: Path) -> str:
+    """AnkiBase generates this key; read it per call so a rotation just works."""
+    try:
+        lines = path.read_text().splitlines()
+    except OSError as error:
+        raise AnkiError(f"Anki is unreachable: no engine key ({error})") from error
+    for line in lines:
+        name, _, value = line.partition("=")
+        if name.strip() == "ANKICLI_API_KEY":
+            return value.strip().strip("\"'")
+    raise AnkiError("Anki is unreachable: no engine key")
+
+
+def main(argv: list[str]) -> None:
+    env = os.environ
+    database = Path(env.get("LEARN_DB", "/data/learn/learn.db"))
+    database.parent.mkdir(parents=True, exist_ok=True)
+    store = Store(database)
+    if argv[1:2] == ["import-notes"]:
+        result = store.import_notes(json.load(sys.stdin), force="--force" in argv)
+        print(json.dumps(result))
+        return
+    key_file = Path(env.get("LEARN_ANKI_ENV", "/data/anki/.env"))
+    anki = Anki(
+        env.get("LEARN_ANKI_URL", "http://127.0.0.1:8745"),
+        env.get("LEARN_ANKI_PROFILE", "Default"),
+        lambda: engine_key(key_file),
+    )
+    app = App(store, anki, env["LEARN_PUBLIC_URL"], env["LEARN_CHAT_URL"])
+    verifier = AccessVerifier(
+        env["LEARN_ACCESS_TEAM"], set(env["LEARN_ACCESS_EMAILS"].split(","))
+    )
+    serve(app, verifier, int(env.get("LEARN_PORT", "8080")))
+
+
+if __name__ == "__main__":
+    main(sys.argv)
