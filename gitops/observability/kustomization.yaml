@@ -15,7 +15,6 @@ resources:
   # - kube-prometheus-stack/jarvis-rules.yaml
   - kube-prometheus-stack/persist-space-rules.yaml
   - kube-prometheus-stack/media-rules.yaml
-  - kube-prometheus-stack/omarchy-vm-rules.yaml
   - kube-prometheus-stack/repo-monitor-rules.yaml
   - kube-prometheus-stack/laptop-rules.yaml
   - loki/repository.yaml
@@ -38,7 +37,6 @@ resources:
   - grafana/dashboard-ci-latency.yaml
   - grafana/dashboard-autonomy.yaml
   - grafana/dashboard-zfs.yaml
-  - grafana/dashboard-omarchy-vm.yaml
   - grafana/dashboard-ups-energy.yaml
   - ntfy/repository.yaml
   - ntfy/release.yaml

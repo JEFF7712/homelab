@@ -92,8 +92,7 @@ Installation is a Rupan-only authorized replacement:
    `0660`. Expand only that installed copy with `qemu-img resize` to `256G`
    before boot. NixOS grows the root partition and filesystem on first boot.
    Refuse an occupied destination unless its destruction is explicitly authorized.
-2. Record Sam's inactive XML, domain UUID, and QEMU PID, and Akshath's service
-   configuration hash, PID, and start timestamp. Retain Rupan's prior inactive
+2. Record Sam's inactive XML, domain UUID, and QEMU PID. Retain Rupan's prior inactive
    XML until replacement boot acceptance.
 3. Shut down only `agent-rupan`, verify its UUID, then define only the
    Rupan-specific XML with `virsh define`. Start that domain and enable its

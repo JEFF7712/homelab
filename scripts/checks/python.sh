@@ -31,7 +31,7 @@ ruff check --select E,F,I,UP --ignore E501 "${ruff_paths[@]}" "${ruff_lint_only_
 pyright_paths=(
   scripts/agent scripts/ci scripts/registry scripts/cloudflare scripts/websites
   scripts/verifier scripts/home_assistant
-  scripts/agent_workspaces scripts/checks scripts/omarchy_vm scripts/switches scripts/voice
+  scripts/agent_workspaces scripts/checks scripts/switches scripts/voice
   scripts/deploy_fleet.py scripts/opnsense_config.py scripts/tofu_config.py
   scripts/fleet_reboot.py scripts/jarvis_acoustic_eval.py scripts/jarvis_eval.py
   scripts/jev_decision_gate.py scripts/k3s_backup_source.py scripts/nemotron_bench.py
@@ -45,7 +45,7 @@ pyright_paths=(
   flake/modules/moonlight-autostart.py flake/modules/repo_monitor.py flake/modules/kiosk-rotate.py
   flake/modules/kiosk-frame-watchdog.py
   flake/modules/kiosk-ha-token-seed.py flake/modules/jarvis-spectrum.py
-  flake/modules/bedroom-bluetooth.py flake/modules/omarchy_vm
+  flake/modules/bedroom-bluetooth.py
   gitops/observability/network-monitor/monitor.py gitops/media/spotify-sync/sync.py
   gitops/automation/forgejo-dashboard/dashboard.py
   gitops/automation/renovate-reviewer/renovate-agent.py
