@@ -33,7 +33,7 @@ spec:
             - -c
             - |
               set -eu
-              mkdir -p /data/memory/learnings /data/cliauth /data/assets
+              mkdir -p /data/memory/learnings /data/assets
               cp -rn /app/repo-memory/strategies /data/memory/ 2>/dev/null || true
           volumeMounts:
             - name: data

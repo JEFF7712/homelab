@@ -58,6 +58,26 @@ spec:
       remoteRef:
         key: homelab-pod-agent-values
         property: DISCORD_WEBHOOK_APPROVALS
+    - secretKey: DISCORD_WEBHOOK_ORDERS
+      remoteRef:
+        key: homelab-pod-agent-values
+        property: DISCORD_WEBHOOK_ORDERS
+    - secretKey: DISCORD_WEBHOOK_ERRORS
+      remoteRef:
+        key: homelab-pod-agent-values
+        property: DISCORD_WEBHOOK_ERRORS
+    - secretKey: DISTROJEFF_RESEND_API_KEY
+      remoteRef:
+        key: homelab-pod-agent-values
+        property: DISTROJEFF_RESEND_API_KEY
+    - secretKey: DISTROJEFF_BUYER_EMAIL_FROM
+      remoteRef:
+        key: homelab-pod-agent-values
+        property: DISTROJEFF_BUYER_EMAIL_FROM
+    - secretKey: MERCURY_API_TOKEN
+      remoteRef:
+        key: homelab-pod-agent-values
+        property: MERCURY_API_TOKEN
     - secretKey: MCP_ACCESS_AUD
       remoteRef:
         key: homelab-pod-agent-values

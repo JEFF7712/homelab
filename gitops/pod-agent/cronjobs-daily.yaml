@@ -177,12 +177,9 @@ spec:
 apiVersion: batch/v1
 kind: CronJob
 metadata:
-  name: pod-agent-cycle
+  name: pod-agent-scan
   namespace: pod-agent
 spec:
-  # Suspended 2026-12-31: pod-agent is becoming a tool layer only, with
-  # schedules owned by the calling agents, not an autonomous governor here.
-  suspend: true
   schedule: "30 7 * * *"
   timeZone: America/Chicago
   concurrencyPolicy: Forbid
@@ -191,7 +188,7 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 0
-      activeDeadlineSeconds: 3600
+      activeDeadlineSeconds: 1200
       template:
         spec:
           automountServiceAccountToken: false
@@ -223,33 +220,25 @@ spec:
                 runAsNonRoot: true
                 runAsUser: 101
           containers:
-            - name: cycle
+            - name: scan
               image: registry.rupan.dev/apps/pod-agent@sha256:a40d5f57d8945869cbc5f73cc68a4f00b5ea2006e5fc5b68b44e017d2ef2aaab  # yamllint disable-line rule:line-length
               imagePullPolicy: IfNotPresent
               args:
-                - governor
-                - cycle
+                - scan
                 - --shop
                 - distrojeff
               workingDir: /data
-              env:
-                - name: PLANNER_AGY_MODEL
-                  value: gemini-helium-high
-                - name: PLANNER_MODEL
-                  value: gpt-5.6-luna
-                - name: STORE_CONTROL
-                  value: "true"
               envFrom:
                 - secretRef:
-                    name: pod-agent-cycle-env
+                    name: pod-agent-scan-env
                 - configMapRef:
                     name: pod-agent-config
               resources:
                 requests:
-                  cpu: 250m
-                  memory: 512Mi
+                  cpu: 100m
+                  memory: 256Mi
                 limits:
-                  memory: 2Gi
+                  memory: 1Gi
               volumeMounts:
                 - name: data
                   mountPath: /data

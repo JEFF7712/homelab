@@ -180,10 +180,8 @@ class ClusterSecretIsolation(unittest.TestCase):
                 self.assertNotEqual(secret, "pod-agent-env")
                 for key in secrets[secret] if keys is None else keys:
                     exposure.setdefault(key, set()).add(name)
-        self.assertEqual(exposure["MERCURY_API_TOKEN"], {"observe", "cycle"})
-        self.assertEqual(
-            exposure["DISTROJEFF_ZOHO_IMAP_PASSWORD"], {"email-watch", "cycle"}
-        )
+        self.assertEqual(exposure["MERCURY_API_TOKEN"], {"observe", "scan", "mcp"})
+        self.assertEqual(exposure["DISTROJEFF_ZOHO_IMAP_PASSWORD"], {"email-watch"})
         self.assertEqual(exposure["MCP_ACCESS_AUD"], {"mcp"})
         self.assertEqual(exposure["DASHBOARD_TOKEN"], {"dashboard"})
         self.assertEqual(exposure["POD_AGENT_BACKUP_RECIPIENTS"], {"backup"})
@@ -194,29 +192,9 @@ class ClusterSecretIsolation(unittest.TestCase):
             "DARKBIT_ETSY_KEYSTRING",
             "DARKBIT_ETSY_SHARED_SECRET",
         ):
-            self.assertEqual(exposure[key], {"cycle", "mcp"})
+            self.assertEqual(exposure[key], {"mcp"})
         self.assertEqual(exposure["DISCORD_OWNER_USER_IDS"], {"discord-bot"})
-        self.assertEqual(exposure["password"], {"antigravity-keyring"})
         self.assertEqual(exposure["backup-age.key"], {"backup"})
-
-    def test_keyring_pod_gets_no_egress_from_namespace_allow_policies(self) -> None:
-        # Cilium allow rules are additive over the keyring's deny-all policy.
-        egress = next(
-            doc
-            for doc in self.pod
-            if doc["kind"] == "CiliumNetworkPolicy"
-            and doc["metadata"]["name"] == "external-api-egress"
-        )
-        self.assertEqual(
-            egress["spec"]["endpointSelector"]["matchExpressions"],
-            [
-                {
-                    "key": "app",
-                    "operator": "NotIn",
-                    "values": ["pod-agent-antigravity-keyring"],
-                }
-            ],
-        )
 
     def test_public_product_feed_has_no_credentials_or_database_mount(self) -> None:
         deployment = next(
