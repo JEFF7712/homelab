@@ -12,3 +12,12 @@ configMapGenerator:
       - backup.py
     options:
       disableNameSuffixHash: true
+  - name: learn-code
+    namespace: ankibase
+    files:
+      - learn/guide.md
+      - learn/inbox.html
+      - learn/learn_access.py
+      - learn/learn_anki.py
+      - learn/learn_server.py
+      - learn/learn_store.py

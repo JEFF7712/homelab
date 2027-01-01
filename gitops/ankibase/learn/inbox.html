@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card inbox</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#d8d8d2, #3a3d40); --soft: light-dark(#666a66, #a2a8a4);
+    --bg: light-dark(#fbfbf8, #17191a); --field: light-dark(#fff, #202325); --go: light-dark(#1d6b4f, #6fcfa5); --go-text: light-dark(#fff, #0d1f18); }
+  * { box-sizing: border-box; }
+  body { margin: 0 auto; max-width: 42rem; padding: 1.5rem 1rem 5rem; background: var(--bg); font: 1rem/1.5 system-ui, sans-serif; }
+  header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; }
+  h1 { font-size: 1.35rem; margin: 0; }
+  p { color: var(--soft); margin: .4rem 0; }
+  article { border-top: 1px solid var(--line); padding: 1.1rem 0; }
+  label { display: block; font-size: .85rem; color: var(--soft); margin-top: .5rem; }
+  textarea { width: 100%; field-sizing: content; min-height: 2.9rem; padding: .6rem .7rem; font: inherit; color: CanvasText;
+    background: var(--field); border: 1px solid var(--line); border-radius: .4rem; resize: vertical; }
+  .row { display: flex; gap: .6rem; margin-top: .8rem; }
+  button { min-height: 2.75rem; padding: 0 1.1rem; font: inherit; border-radius: .4rem; border: 1px solid var(--line); background: none; color: inherit; cursor: pointer; }
+  button.go { background: var(--go); border-color: var(--go); color: var(--go-text); font-weight: 600; }
+  button:disabled { opacity: .5; }
+  :focus-visible { outline: 2px solid var(--go); outline-offset: 2px; }
+  .problem { color: light-dark(#a3330f, #ff9d7a); }
+</style>
+<header><h1>Card inbox</h1><button id="all" class="go" hidden>Approve all</button></header>
+<p id="status" role="status">Loading</p>
+<p id="problem" class="problem" role="alert"></p>
+<main id="cards"></main>
+<script>
+const $ = id => document.getElementById(id);
+const make = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const fail = error => { $("problem").textContent = error.message; };
+
+async function decide(card, approve) {
+  const body = { id: card.id, approve };
+  if (approve) { body.front = card.frontBox.value; body.back = card.backBox.value; }
+  const reply = await fetch("/api/decide", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+  if (!reply.ok) throw new Error((await reply.json()).error);
+}
+
+async function act(button, work) {
+  button.disabled = true;
+  $("problem").textContent = "";
+  let error;
+  try { await work(); } catch (caught) { error = caught; }
+  button.disabled = false;
+  if (!error) await load().catch(fail); else fail(error);
+}
+
+function show(card) {
+  card.frontBox = make("textarea", { value: card.front });
+  card.backBox = make("textarea", { value: card.back });
+  const approve = make("button", { className: "go", textContent: "Approve" });
+  const reject = make("button", { textContent: "Reject" });
+  approve.onclick = () => act(approve, () => decide(card, true));
+  reject.onclick = () => act(reject, () => decide(card, false));
+  const details = [card.topic, card.why, card.source].filter(Boolean).join(" · ");
+  return make("article", {}, make("p", { textContent: details }),
+    make("label", {}, card.kind === "cloze" ? "Cloze text" : "Front", card.frontBox),
+    make("label", {}, card.kind === "cloze" ? "Extra" : "Back", card.backBox),
+    make("p", { className: "problem", textContent: card.error ? "Anki refused this card: " + card.error : "" }),
+    make("div", { className: "row" }, approve, reject));
+}
+
+async function load() {
+  const reply = await fetch("/api/inbox");
+  if (!reply.ok) throw new Error("Could not load the inbox. Reload to sign in again.");
+  const data = await reply.json();
+  const parts = [data.proposed.length ? `${data.proposed.length} to review` : "Nothing to review"];
+  if (data.queued.length) parts.push(`${data.queued.length} approved, added to Anki at ${data.daily_new_cards} a day`);
+  if (data.due_checks.length) parts.push(`Cold checks due: ${data.due_checks.map(c => c.topic).join(", ")}`);
+  $("status").textContent = parts.join(". ") + ".";
+  if (data.anki_problem) $("problem").textContent = "Anki: " + data.anki_problem;
+  $("cards").replaceChildren(...data.proposed.map(show));
+  $("all").hidden = data.proposed.length < 2;
+  $("all").onclick = () => act($("all"), async () => { for (const card of data.proposed) await decide(card, true); });
+}
+load().catch(fail);
+</script>
+</html>
