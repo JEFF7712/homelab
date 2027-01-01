@@ -24,6 +24,24 @@
   # First-gen Ryzen (1700) can freeze solid in the deep C6 idle state, which
   # acpi_idle exposes as C2 here; a boot froze ~15s in with no log. Keep C1.
   boot.kernelParams = [ "processor.max_cstate=1" ];
+  # The C-state limit alone did not stop the freezes. It only limits what Linux
+  # asks for, so clear the CPU's own C6 enable bits too.
+  hardware.cpu.x86.msr.enable = true;
+  systemd.services.disable-ryzen-c6 = {
+    description = "Disable Ryzen core and package C6";
+    wantedBy = [ "sysinit.target" ];
+    before = [ "sysinit.target" ];
+    after = [ "systemd-modules-load.service" ];
+    unitConfig.DefaultDependencies = false;
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+      ExecStart = [
+        "${pkgs.zenstates}/bin/zenstates --c6-disable"
+        "${pkgs.zenstates}/bin/zenstates --list"
+      ];
+    };
+  };
   # Remote host: reboot on lockups instead of hanging.
   boot.kernel.sysctl = {
     "kernel.softlockup_panic" = 1;
@@ -45,6 +63,15 @@
     RuntimeWatchdogSec = "30s";
     RebootWatchdogSec = "5min";
   };
+  # Arm it in the initrd: udev loads the driver only ~45 s into boot, and a
+  # freeze before that hangs until someone power-cycles the PC, with no log.
+  boot.initrd.kernelModules = [ "sp5100_tco" ];
+  boot.initrd.systemd.settings.Manager.RuntimeWatchdogSec = "30s";
+  # Panic dumps go to the journal, where the read-only observer can read them.
+  environment.etc."systemd/pstore.conf".text = ''
+    [PStore]
+    Storage=journal
+  '';
   hardware.graphics = {
     enable = true;
     enable32Bit = true;

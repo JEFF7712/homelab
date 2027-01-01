@@ -21,6 +21,10 @@ class HomePc01Test(unittest.TestCase):
             "c: {"
             " params = c.boot.kernelParams;"
             " watchdog = c.systemd.settings.Manager.RuntimeWatchdogSec;"
+            " initrdWatchdog ="
+            " c.boot.initrd.systemd.settings.Manager.RuntimeWatchdogSec;"
+            " initrdModules = c.boot.initrd.kernelModules;"
+            " c6 = c.systemd.services.disable-ryzen-c6.wantedBy;"
             ' panic = c.boot.kernel.sysctl."kernel.panic";'
             " sleep = map (t: c.systemd.targets.${t}.enable)"
             ' [ "sleep" "suspend" "hibernate" "hybrid-sleep" ];'
@@ -51,6 +55,10 @@ class HomePc01Test(unittest.TestCase):
         self.assertIn("processor.max_cstate=1", self.config["params"])
         self.assertEqual(self.config["watchdog"], "30s")
         self.assertEqual(self.config["panic"], 10)
+        self.assertEqual(self.config["c6"], ["sysinit.target"])
+        # A freeze early in boot must also reset the PC.
+        self.assertEqual(self.config["initrdWatchdog"], "30s")
+        self.assertIn("sp5100_tco", self.config["initrdModules"])
         # A suspended PC drops off NetBird.
         self.assertEqual(self.config["sleep"], [False, False, False, False])
         self.assertIn("nofail", self.config["home"])
