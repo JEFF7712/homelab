@@ -231,7 +231,8 @@ class TestNightlyRunner(unittest.TestCase):
             patch.object(MOD["subprocess"], "Popen", side_effect=popen),
             patch.dict(MOD["run"].__globals__, free_bytes=lambda _: next(reads)),
         ):
-            code = MOD["run"](self.config, [])
+            # Any day but the monthly retry day, which runs no new-album import.
+            code = MOD["run"](self.config, [], today=15)
         summary = json.loads((self.database.parent / "last-run.json").read_text())
         self.assertEqual(process.signals, [MOD["signal"].SIGINT])
         self.assertEqual(code, 0)
@@ -268,7 +269,7 @@ class TestNightlyRunner(unittest.TestCase):
                 MOD["run"].__globals__, free_bytes=lambda _: MOD["MIN_FREE_BYTES"] * 2
             ),
         ):
-            code = MOD["run"](self.config, [])
+            code = MOD["run"](self.config, [], today=15)
         summary = json.loads((self.database.parent / "last-run.json").read_text())
         self.assertEqual(process.signals, [MOD["signal"].SIGINT])
         self.assertEqual(code, 0)
