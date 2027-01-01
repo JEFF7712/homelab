@@ -5,7 +5,7 @@
     "pod-mcp.rupan.dev": "Access handles unauthenticated requests at the edge. Flux checks the MCP deployment and its HTTP readiness probe.",
     "flux-wh-33b0c8004348.rupan.dev": "Flux webhook receiver: POST-only, nothing to load",
     "forgejo-mcp.rupan.dev": "Owner Access challenge is independent of connector availability.",
-    "homelab-mcp.rupan.dev": "Access answers 401 independently of origin health. HomelabMcpDown monitors the pod.",
+    "homelab-mcp.rupan.dev": "Access answers 401 independently of origin health. HomelabMcpDown monitors the reader behind it.",
     "learn.rupan.dev": "Access answers unauthenticated requests at the edge, so a probe says nothing about the pod; the kubelet liveness probe restarts it",
     "canvas-mcp.rupan.dev": "MCP endpoint behind Access managed OAuth: Cloudflare's edge answers 401 even when the pod is down, so a probe proves nothing; CanvasCacheDown covers the pod"
   },
