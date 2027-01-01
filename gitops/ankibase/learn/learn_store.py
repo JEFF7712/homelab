@@ -97,6 +97,9 @@ class Store:
         self.db.row_factory = sqlite3.Row
         self.db.execute("PRAGMA journal_mode=WAL")
         self.db.execute("PRAGMA foreign_keys=ON")
+        # The container has no writable temporary directory, and replacing the
+        # vault notes needs scratch space.
+        self.db.execute("PRAGMA temp_store=MEMORY")
         self.db.executescript(SCHEMA)
 
     def rows(self, sql: str, *args: Any) -> list[dict[str, Any]]:
