@@ -27,7 +27,7 @@ TCP6 segmentation, generic segmentation, and EEE must be off. Verify gigabit
 full duplex, node Ready, VM access, and no new hardware hangs in the journal.
 Repeat read-back after a scheduled host reboot to establish persistence. Observe
 normal VM and cluster traffic over several days; short checks cannot prove the
-failure will never recur. Coordinate any guest reboot test with Akshath.
+failure will never recur.
 
 If the failure recurs, capture the kernel journal locally. Review Dell BIOS/NIC
 firmware and kernel driver fixes against this exact hardware. A replacement NIC

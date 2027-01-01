@@ -9,11 +9,9 @@ let
   # Jarvis is disabled and its QuadCast microphone removed (2026-12-06). Set
   # true together with the gitops/voice replica patch to bring Jarvis back.
   jarvisMicrophone = false;
-  vm = config.homelab.omarchyVm;
   ci = config.homelab.woodpeckerSandbox;
-  reservedCpu = 1 + (if vm.enable then vm.vcpus else 0) + (if ci.enable then 3 else 0);
-  reservedMemoryMiB =
-    2048 + (if vm.enable then vm.memoryMiB + 1024 else 0) + (if ci.enable then 10240 else 0);
+  reservedCpu = 1 + (if ci.enable then 3 else 0);
+  reservedMemoryMiB = 2048 + (if ci.enable then 10240 else 0);
 in
 {
   imports = [
@@ -29,7 +27,6 @@ in
     ../../modules/sendspin-player.nix
     ../../modules/soundbar-eq.nix
     ../../modules/apollo-ble-bridge.nix
-    ../../modules/omarchy-vm.nix
     ../../modules/woodpecker-sandbox.nix
   ];
 
@@ -76,9 +73,6 @@ in
     '';
   };
 
-  homelab.omarchyVm.enable = true;
-  # 4G guest: at the 8G default homelab-05's pods ran at 191% of allocatable.
-  homelab.omarchyVm.memoryMiB = 4096;
   homelab.woodpeckerSandbox.enable = true;
 
   homelab.disk.device = "/dev/disk/by-id/nvme-KXG70ZNV1T02_NVMe_KIOXIA_1024GB_42MFC3FQFTC5";

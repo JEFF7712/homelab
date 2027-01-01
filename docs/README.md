@@ -68,7 +68,7 @@ evidence from that time, not permanent health or capacity guarantees.
 - [Pod Security](runbooks/pod-security.md)
 - [Secret handling](runbooks/secrets.md)
 - [PostgreSQL Disaster Recovery](runbooks/postgres-disaster-recovery.md)
-- [Akshath Omarchy VM](runbooks/omarchy-vm.md)
+- [Akshath Omarchy VM (decommissioned)](runbooks/omarchy-vm.md)
 
 ### Applications and devices
 
