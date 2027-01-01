@@ -130,43 +130,6 @@ spec:
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
-  name: homelab-ops-pod
-spec:
-  failurePolicy: Fail
-  matchConstraints:
-    resourceRules:
-      - apiGroups:
-          - ''
-        apiVersions:
-          - v1
-        resources:
-          - pods
-        operations:
-          - DELETE
-  matchConditions:
-    - name: connector
-      expression: request.userInfo.username == 'system:serviceaccount:homelab-ops:homelab-ops'
-  validations:
-    - expression: oldObject.metadata.ownerReferences.exists(o, o.controller && o.kind == 'ReplicaSet'
-        && o.name.matches('^(homelab-mcp|observations)-[a-z0-9]+$'))
-    - expression: has(oldObject.metadata.deletionTimestamp) || oldObject.status.phase == 'Unknown' ||
-        (has(oldObject.status.containerStatuses) && oldObject.status.containerStatuses.exists(c, has(c.state.waiting)
-        && c.state.waiting.reason == 'CrashLoopBackOff')) || (has(oldObject.status.initContainerStatuses)
-        && oldObject.status.initContainerStatuses.exists(c, has(c.state.waiting) && c.state.waiting.reason
-        == 'CrashLoopBackOff'))
----
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicyBinding
-metadata:
-  name: homelab-ops-pod
-spec:
-  policyName: homelab-ops-pod
-  validationActions:
-    - Deny
----
-apiVersion: admissionregistration.k8s.io/v1
-kind: ValidatingAdmissionPolicy
-metadata:
   name: homelab-ops-backups
 spec:
   failurePolicy: Fail

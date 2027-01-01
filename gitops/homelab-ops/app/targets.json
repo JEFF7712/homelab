@@ -1,6 +1,165 @@
 {
   "force_dry_run": false,
   "deployment": {
+    "analytics": [
+      "umami"
+    ],
+    "ankibase": [
+      "ankibase"
+    ],
+    "apolline": [
+      "website-deploy"
+    ],
+    "atuin": [
+      "atuin"
+    ],
+    "bus-display": [
+      "website-deploy"
+    ],
+    "canvas": [
+      "canvas"
+    ],
+    "cr-demo": [
+      "website-deploy"
+    ],
+    "darkbit": [
+      "website-deploy"
+    ],
+    "distrojeff": [
+      "website-deploy"
+    ],
+    "forgejo-mcp": [
+      "forgejo-mcp"
+    ],
+    "gpu-hub": [
+      "gpu-hub"
+    ],
+    "gpu-sam": [
+      "inbox"
+    ],
+    "home-assistant": [
+      "home-assistant"
+    ],
+    "homelab-mcp": [
+      "homelab-mcp",
+      "observations"
+    ],
+    "immich": [
+      "immich-machine-learning",
+      "immich-server"
+    ],
+    "inference": [
+      "llm"
+    ],
+    "ism": [
+      "website-deploy"
+    ],
+    "karakeep": [
+      "chrome",
+      "karakeep"
+    ],
+    "led-matrix": [
+      "led-matrix"
+    ],
+    "majorfinder": [
+      "website-deploy"
+    ],
+    "media": [
+      "audiobookshelf",
+      "bazarr",
+      "bindery",
+      "calibre-web",
+      "filebrowser",
+      "flaresolverr",
+      "gameyfin",
+      "jellyfin",
+      "jellyfin-subtitles",
+      "lidarr",
+      "navidrome",
+      "prowlarr",
+      "qbittorrent",
+      "questarr",
+      "radarr",
+      "recommender-backend",
+      "recommender-frontend",
+      "seerr",
+      "slskd",
+      "sonarr",
+      "song-timeline"
+    ],
+    "minecraft": [
+      "join",
+      "minecraft"
+    ],
+    "music-assistant": [
+      "ledfx",
+      "music-assistant"
+    ],
+    "music-studio": [
+      "room-show",
+      "website-deploy"
+    ],
+    "nix": [
+      "website-deploy"
+    ],
+    "nixagent": [
+      "website-deploy"
+    ],
+    "observability": [
+      "kube-prometheus-stack-grafana",
+      "ntfy-ntfy"
+    ],
+    "obsidian": [
+      "quartz-notes"
+    ],
+    "offline": [
+      "kiwix",
+      "maps-routing",
+      "maps-search",
+      "offline-web"
+    ],
+    "photography": [
+      "website-deploy"
+    ],
+    "pod-agent": [
+      "pod-agent-dashboard",
+      "pod-agent-discord-bot",
+      "pod-agent-feed",
+      "pod-agent-mcp"
+    ],
+    "pulse": [
+      "website-deploy"
+    ],
+    "reels": [
+      "inbox"
+    ],
+    "residue": [
+      "website-deploy"
+    ],
+    "romm": [
+      "romm"
+    ],
+    "rupan-dev": [
+      "website-deploy"
+    ],
+    "rupanism": [
+      "website-deploy"
+    ],
+    "soluble-rupan": [
+      "website-deploy"
+    ],
+    "sovereign": [
+      "sovereign-inquiry",
+      "website-deploy"
+    ],
+    "spatia": [
+      "website-deploy"
+    ],
+    "uwagent": [
+      "website-deploy"
+    ]
+  },
+  "scale": {
     "homelab-mcp": [
       "homelab-mcp",
       "observations"
@@ -10,6 +169,31 @@
       "pod-agent-discord-bot",
       "pod-agent-feed",
       "pod-agent-mcp"
+    ]
+  },
+  "kustomization": {
+    "flux-system": [
+      "analytics",
+      "ankibase",
+      "atuin",
+      "canvas",
+      "forgejo-mcp",
+      "gpu-hub",
+      "gpu-sam",
+      "home-assistant",
+      "immich",
+      "inference",
+      "karakeep",
+      "led-matrix",
+      "media",
+      "minecraft",
+      "music-assistant",
+      "obsidian",
+      "offline",
+      "pod-agent",
+      "reels",
+      "romm",
+      "websites"
     ]
   },
   "helmrelease": {

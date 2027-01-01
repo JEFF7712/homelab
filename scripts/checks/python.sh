@@ -39,6 +39,7 @@ pyright_paths=(
   scripts/record_jev_decisions.py scripts/recovery_guest.py scripts/recovery_host.py
   scripts/recovery_pack.py scripts/score_l1_acceptance.py
   scripts/lan_gateway.py
+  scripts/homelab_ops_access.py
   scripts/voice_stt_switch.py scripts/voice_topology.py scripts/canvas_token.py scripts/canvas_vendor.py scripts/gpu_run.py scripts/gpu_pool.py scripts/gpu_node/gpu_pool_guard.py
   gitops/canvas/app gitops/gpu-hub/app gitops/inference/gateway.py
   flake/modules/moonlight-autostart.py flake/modules/repo_monitor.py flake/modules/kiosk-rotate.py
