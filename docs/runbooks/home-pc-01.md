@@ -15,8 +15,10 @@ reconnects from `100.94.249.145`: the source `flake/hosts/home-pc-01/access.nix`
 admits for the CI deploy key (`rupan`) and the agent VM observer key. The
 NetBird policy `homelab-to-home-pc-01` admits `adguard-netbird-01` on TCP 22;
 it is dashboard state, managed through the NetBird API. Operator keys stay
-unrestricted on `rupan` and work directly from NetBird devices. Users are
-mutable: family members manage their own passwords with `passwd`.
+unrestricted on `rupan`. The policy `homelab-admins-to-home-pc-01-ssh` admits
+`homelab-admins` devices directly on TCP 22 (`ssh rupan@100.94.53.129`), so
+operator access does not depend on the homelab. Users are mutable: family
+members manage their own passwords with `passwd`.
 
 ```sh
 ssh -p 2201 agent-observer@10.0.30.10   # read-only, from the agent VM
