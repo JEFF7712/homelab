@@ -1,6 +1,7 @@
 {
   "address": "10.0.40.19",
   "hosts": [
+    { "name": "anki.rupan.dev", "enabled": true },
     { "name": "arcade.rupan.dev", "enabled": true },
     { "name": "auth.rupan.dev", "enabled": true },
     { "name": "books.rupan.dev", "enabled": true },

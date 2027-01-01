@@ -71,7 +71,8 @@
       "books.rupan.dev",
       "media.rupan.dev",
       "atuin.rupan.dev",
-      "gpu.rupan.dev"
+      "gpu.rupan.dev",
+      "anki.rupan.dev"
     ],
     "media": [
       "jellyfin.rupan.dev",

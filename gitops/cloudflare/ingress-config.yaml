@@ -165,4 +165,6 @@ data:
         service: http://pod-agent-mcp.pod-agent:80
       - hostname: forgejo-mcp.rupan.dev
         service: http://forgejo-mcp.forgejo-mcp:8080
+      - hostname: anki.rupan.dev
+        service: http://ankibase.ankibase:80
       - service: http_status:404

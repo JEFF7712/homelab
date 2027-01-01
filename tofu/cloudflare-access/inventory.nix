@@ -400,6 +400,30 @@
       ];
       type = "self_hosted";
     };
+    # AnkiBase's own login gates the web app, and Anki's sync server plus the
+    # mobile/desktop clients cannot complete an Access login (docs/runbooks/ankibase.md).
+    bypass_ankibase = {
+      app_launcher_visible = true;
+      auto_redirect_to_identity = false;
+      destinations = [
+        {
+          type = "public";
+          uri = "anki.rupan.dev";
+        }
+      ];
+      domain = "anki.rupan.dev";
+      enable_binding_cookie = false;
+      http_only_cookie_attribute = true;
+      name = "Bypass - AnkiBase";
+      options_preflight_bypass = false;
+      policies = [
+        {
+          id = "\${cloudflare_zero_trust_access_policy.bypass.id}";
+          precedence = 1;
+        }
+      ];
+      type = "self_hosted";
+    };
     bypass_websites_and_automation = {
       app_launcher_visible = true;
       auto_redirect_to_identity = false;

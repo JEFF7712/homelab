@@ -1,0 +1,115 @@
+# AnkiBase (https://github.com/Macro002/AnkiBase), docs/runbooks/ankibase.md.
+# One replica: the web app, Anki's engine (anki-cli) and the optional Anki sync
+# server all run in this container and share the SQLite collections on the data
+# claim. A second replica or an overlapping rollout would corrupt them, so
+# rollouts are Recreate.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ankibase
+  namespace: ankibase
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      app: ankibase
+  template:
+    metadata:
+      labels:
+        app: ankibase
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: ankibase
+          image: registry.rupan.dev/upstream/ghcr.io/macro002/ankibase@sha256:a7dc107f89b0631d64aafeafd475e6a391259a8f085be060563b2a3ea81aeb88  # yamllint disable-line rule:line-length
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8000
+          env:
+            - name: APP_PORT
+              value: "8000"
+            - name: CORS_ORIGINS
+              value: https://anki.rupan.dev
+            - name: UPDATE_CHANNEL
+              value: release
+            # The image bakes Firefox and the invisible-playwright engine into
+            # /home/ankibase/.cache. Keep that read-only engine store and put the
+            # runtime-writable state under the /tmp emptyDir.
+            - name: INVISIBLE_PLAYWRIGHT_ENGINE_DIR
+              value: /home/ankibase/.cache/invisible-playwright
+            - name: INVISIBLE_PLAYWRIGHT_CACHE_DIR
+              value: /tmp/invisible-playwright
+            # Optional AI stories use the shared in-cluster model server
+            # (docs/runbooks/inference.md); no paid provider is configured.
+            - name: CUSTOM_AI_BASE_URL
+              value: http://llm.inference.svc.cluster.local:8080/v1
+          startupProbe:
+            httpGet:
+              path: /api/setup/status
+              port: http
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /api/setup/status
+              port: http
+            periodSeconds: 10
+            timeoutSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /api/setup/status
+              port: http
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 5
+          resources:
+            requests:
+              cpu: 100m
+              memory: 256Mi
+            limits:
+              memory: 2Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - name: data
+              mountPath: /data
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: data
+          persistentVolumeClaim:
+            claimName: data
+        - name: tmp
+          emptyDir:
+            sizeLimit: 2Gi
+      nodeSelector:
+        kubernetes.io/hostname: homelab-01
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: ankibase
+  namespace: ankibase
+spec:
+  selector:
+    app: ankibase
+  ports:
+    - name: http
+      port: 80
+      targetPort: http

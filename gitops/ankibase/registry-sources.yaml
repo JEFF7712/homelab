@@ -1,0 +1,10 @@
+# Inventory-only upstream image declarations for gitops/ankibase consumers.
+# Renovate tracks these tagged references; the workloads pin the mirrored
+# digest. Not listed in kustomization.yaml: never applied to the cluster.
+apiVersion: v1
+kind: List
+metadata:
+  name: ankibase-registry-sources
+items:
+  # AnkiBase web app, Anki engine and sync server (app.yaml)
+  - image: ghcr.io/macro002/ankibase:v1.5.0@sha256:a7dc107f89b0631d64aafeafd475e6a391259a8f085be060563b2a3ea81aeb88  # yamllint disable-line rule:line-length

@@ -28,4 +28,5 @@
   "approvals.rupan.dev"
   "vault.rupan.dev"
   "atuin.rupan.dev"
+  "anki.rupan.dev"
 ]

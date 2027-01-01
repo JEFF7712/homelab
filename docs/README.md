@@ -92,6 +92,7 @@ evidence from that time, not permanent health or capacity guarantees.
 - [Web analytics (Umami)](runbooks/analytics.md)
 - [Vaultwarden password manager](runbooks/vaultwarden.md)
 - [Atuin shell-history sync](runbooks/atuin.md)
+- [AnkiBase study app](runbooks/ankibase.md)
 - [Scrutiny drive health](runbooks/scrutiny.md)
 - [Media download-chain credentials](runbooks/arr-credentials.md)
 - [Lidarr queue hygiene](runbooks/arr-queue-hygiene.md)

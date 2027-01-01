@@ -8276,6 +8276,44 @@
         "status": "unsupported"
       },
       "consumers": [
+        "gitops/ankibase/registry-sources.yaml:10"
+      ],
+      "destination_repository": "upstream/ghcr.io/macro002/ankibase",
+      "destination_tags": [
+        "retention-deployed-a7dc107f89b0631d",
+        "v1.5.0"
+      ],
+      "digest": "sha256:a7dc107f89b0631d64aafeafd475e6a391259a8f085be060563b2a3ea81aeb88",
+      "id": "upstream-macro002-ankibase-526c6c216cb5",
+      "kind": "upstream",
+      "media_type": "application/vnd.oci.image.index.v1+json",
+      "platforms": [
+        "linux/amd64",
+        "unknown/unknown"
+      ],
+      "producer": null,
+      "referrers": {
+        "required": [],
+        "source_status": "not-enumerated"
+      },
+      "resolution": {
+        "status": "source-registry-verified"
+      },
+      "retention_class": "deployed",
+      "source": {
+        "digest": "sha256:a7dc107f89b0631d64aafeafd475e6a391259a8f085be060563b2a3ea81aeb88",
+        "reference": "ghcr.io/macro002/ankibase:v1.5.0@sha256:a7dc107f89b0631d64aafeafd475e6a391259a8f085be060563b2a3ea81aeb88",
+        "registry": "ghcr.io",
+        "repository": "macro002/ankibase",
+        "tag": "v1.5.0"
+      }
+    },
+    {
+      "authenticity": {
+        "reason": "no source verification policy is declared for this inventory record",
+        "status": "unsupported"
+      },
+      "consumers": [
         "gitops/home-assistant/registry-sources.yaml:21"
       ],
       "destination_repository": "upstream/ghcr.io/matter-js/matterjs-server",
