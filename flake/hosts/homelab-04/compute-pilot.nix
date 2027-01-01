@@ -1,26 +1,9 @@
 { pkgs, lib, ... }:
 let
   name = "compute-pilot";
-  # Arm only during a dedicated GPU allocation. The reservation record holds
-  # the podUid, podIP and reviewed bundle sha256 for that single run.
-  allocation = {
-    podUid = "036ba23a-1865-4600-aa92-46ada898c3a8";
-    podIP = "10.42.3.207";
-    sha256 = "2cd151046032ab888c4b23bd7c433cf97b89830299d6671b20fcf6561f373211";
-    ca = pkgs.writeText "pilot-ca.pem" ''
-      -----BEGIN CERTIFICATE-----
-      MIIBhjCCASygAwIBAgIUeS5jbwX3yQF5V5JHFa0XAfH0LRswCgYIKoZIzj0EAwIw
-      EDEOMAwGA1UEAwwFcGlsb3QwHhcNMjcwMTAxMTc0NTUxWhcNMjcwMTAyMTc0NTUx
-      WjAQMQ4wDAYDVQQDDAVwaWxvdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABOrM
-      mc1G5GVXCrW/AOQ+xk8cHAyLKr/+tVBM3pYOLmoEPymW97F772cjvyncYhwfU/Ku
-      lVh4d9sYZ5ZwtrY/tpmjZDBiMB0GA1UdDgQWBBQi2tyA0Y434dhMY15XZ8vgZuFg
-      MjAfBgNVHSMEGDAWgBQi2tyA0Y434dhMY15XZ8vgZuFgMjAPBgNVHRMBAf8EBTAD
-      AQH/MA8GA1UdEQQIMAaHBAoqA88wCgYIKoZIzj0EAwIDSAAwRQIgC9wtKhxcS7ne
-      19FqklRTfThBSlR+5xZrJFUyNBtjkOECIQC+MU38tQlA+zx7l1830N/SzmJuwXSK
-      xIeQgx7UF4RHSQ==
-      -----END CERTIFICATE-----
-    '';
-  };
+  # An active reservation supplies podUid, podIP, the pinned public ca file
+  # and the reviewed bundle sha256. Retire it as soon as the run finishes.
+  allocation = null;
   armed = allocation != null;
   pod = lib.replaceStrings [ "-" ] [ "_" ] allocation.podUid;
   reservation = "/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod${pod}.slice/cgroup.events";
