@@ -204,6 +204,10 @@ class LearningTests(unittest.TestCase):
         with self.assertRaisesRegex(learn_store.StoreError, "would drop"):
             self.store.import_notes([note("n0")])
         self.assertEqual(len(self.store.search("text", 20)), 10)
+        self.store.import_notes([note(f"n{i}") for i in range(9)])
+        self.assertEqual(len(self.store.search("text", 20)), 9)
+        # 2 is MEMORY: the read-only container cannot spill to a temporary file.
+        self.assertEqual(self.store.one("PRAGMA temp_store"), {"temp_store": 2})
 
     def test_requests_need_an_owner_token_and_decisions_the_page(self):
         n, d = _key()
