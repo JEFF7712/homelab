@@ -38,9 +38,9 @@ CREATE TABLE IF NOT EXISTS evidence (
 CREATE TABLE IF NOT EXISTS captures (
   id INTEGER PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL,
   source TEXT, topic_id INTEGER REFERENCES topics(id), created_at TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS proposals (
-  id INTEGER PRIMARY KEY, kind TEXT NOT NULL, front TEXT NOT NULL,
-  back TEXT NOT NULL, why TEXT, source TEXT,
+CREATE TABLE IF NOT EXISTS card_proposals (
+  id INTEGER PRIMARY KEY, deck TEXT NOT NULL, note_type TEXT NOT NULL,
+  fields TEXT NOT NULL, why TEXT, source TEXT,
   topic_id INTEGER REFERENCES topics(id),
   status TEXT NOT NULL DEFAULT 'proposed', note_id INTEGER, error TEXT,
   created_at TEXT NOT NULL, decided_at TEXT, released_on TEXT);
@@ -436,82 +436,64 @@ class Store:
             )
         return {"capture_id": capture}
 
-    def propose(self, cards: list[dict[str, Any]], topic: str | None) -> dict[str, Any]:
-        if not 1 <= len(cards) <= 10:
-            raise StoreError("propose 1 to 10 cards at a time")
-        for card in cards:
-            kind = card.get("kind", "basic")
-            front, back = str(card.get("front", "")), str(card.get("back", ""))
-            if kind not in ("basic", "cloze"):
-                raise StoreError("kind must be basic or cloze")
-            if not front.strip() or (kind == "basic" and not back.strip()):
-                raise StoreError("a basic card needs a front and a back")
-            if kind == "cloze" and not re.search(r"\{\{c\d+::.+?\}\}", front, re.S):
-                raise StoreError("a cloze front needs a {{c1::...}} deletion")
+    def propose(self, cards: list[dict[str, Any]], topic: str | None) -> list[int]:
+        """Save drafts the caller has already checked against Anki."""
         topic_id = self.topic(topic)["id"] if topic else None
-        saved, skipped = [], []
+        saved = []
         with self.db:
             for card in cards:
-                front = str(card["front"]).strip()
-                if self.one(
-                    "SELECT id FROM proposals WHERE front = ? AND status != 'rejected'",
-                    front,
-                ):
-                    skipped.append(front)
-                    continue
-                saved.append(
-                    self.db.execute(
-                        "INSERT INTO proposals"
-                        " (kind, front, back, why, source, topic_id, created_at)"
-                        " VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (
-                            card.get("kind", "basic"),
-                            front,
-                            str(card.get("back", "")).strip(),
-                            card.get("why"),
-                            card.get("source"),
-                            topic_id,
-                            self.stamp(),
-                        ),
-                    ).lastrowid
+                row = self.db.execute(
+                    "INSERT INTO card_proposals"
+                    " (deck, note_type, fields, why, source, topic_id, created_at)"
+                    " VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    (
+                        card["deck"],
+                        card["note_type"],
+                        json.dumps(card["fields"]),
+                        card.get("why"),
+                        card.get("source"),
+                        topic_id,
+                        self.stamp(),
+                    ),
                 )
-        return {"proposal_ids": saved, "skipped_duplicates": skipped}
+                assert row.lastrowid is not None
+                saved.append(row.lastrowid)
+        return saved
 
     def proposals(self, *statuses: str) -> list[dict[str, Any]]:
         marks = ", ".join("?" * len(statuses))
-        return self.rows(
-            "SELECT proposals.*, topics.name AS topic FROM proposals"
+        cards = self.rows(
+            "SELECT card_proposals.*, topics.name AS topic FROM card_proposals"
             f" LEFT JOIN topics ON topics.id = topic_id WHERE status IN ({marks})"
-            " ORDER BY proposals.id",
+            " ORDER BY card_proposals.id",
             *statuses,
         )
+        for card in cards:
+            card["fields"] = json.loads(card["fields"])
+        return cards
 
     def decide(
-        self,
-        proposal_id: int,
-        approve: bool,
-        front: str | None = None,
-        back: str | None = None,
+        self, proposal_id: int, approve: bool, fields: dict[str, str] | None = None
     ) -> None:
-        card = self.one("SELECT * FROM proposals WHERE id = ?", proposal_id)
+        card = self.one("SELECT * FROM card_proposals WHERE id = ?", proposal_id)
         if card is None or card["status"] not in ("proposed", "approved"):
             raise StoreError("this card was already decided")
-        front = card["front"] if front is None else front.strip()
-        back = card["back"] if back is None else back.strip()
-        if approve and not front:
-            raise StoreError("the front must not be empty")
-        if approve and card["kind"] == "basic" and not back:
-            raise StoreError("the back must not be empty")
-        if approve and card["kind"] == "cloze" and "{{c" not in front:
-            raise StoreError("the cloze text lost its {{c1::...}} deletion")
+        saved = json.loads(card["fields"])
+        if fields is None:
+            fields = saved
+        if set(fields) != set(saved):
+            raise StoreError("the card's fields do not match its note type")
+        fields = {name: fields[name].strip() for name in saved}
+        first = next(iter(fields))
+        if approve and not fields[first]:
+            raise StoreError(f"{first} must not be empty")
         with self.db:
             self.db.execute(
-                "UPDATE proposals SET status = ?, front = ?, back = ?, error = NULL,"
+                "UPDATE card_proposals SET status = ?, fields = ?, error = NULL,"
                 " decided_at = ? WHERE id = ?",
                 (
                     "approved" if approve else "rejected",
-                    front,
-                    back,
+                    json.dumps(fields),
                     self.stamp(),
                     proposal_id,
                 ),
@@ -519,7 +501,7 @@ class Store:
 
     def releasable(self) -> list[dict[str, Any]]:
         used = self.one(
-            "SELECT COUNT(*) AS n FROM proposals WHERE released_on = ?",
+            "SELECT COUNT(*) AS n FROM card_proposals WHERE released_on = ?",
             self.today().isoformat(),
         )
         assert used is not None
@@ -529,7 +511,7 @@ class Store:
     def mark_released(self, proposal_id: int, note_id: int) -> None:
         with self.db:
             self.db.execute(
-                "UPDATE proposals SET status = 'released', note_id = ?, error = NULL,"
+                "UPDATE card_proposals SET status = 'released', note_id = ?, error = NULL,"
                 " released_on = ? WHERE id = ?",
                 (note_id, self.today().isoformat(), proposal_id),
             )
@@ -538,7 +520,7 @@ class Store:
         """Back to the inbox, so one bad card never blocks the queue."""
         with self.db:
             self.db.execute(
-                "UPDATE proposals SET status = 'proposed', error = ? WHERE id = ?",
+                "UPDATE card_proposals SET status = 'proposed', error = ? WHERE id = ?",
                 (error, proposal_id),
             )
 

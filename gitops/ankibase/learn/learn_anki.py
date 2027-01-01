@@ -88,7 +88,10 @@ class Anki:
         existing = self.action("findNotes", query=f'"tag:{tag}"')
         if existing:
             return existing[0]
-        self.action("createDeck", deck=deck)
+        # Only this server's own decks are created; another deck that has since
+        # been deleted is an error the user sees, not a silent new deck.
+        if deck in (CARD_DECK, CHECK_DECK):
+            self.action("createDeck", deck=deck)
         return self.action(
             "addNote",
             note={
@@ -99,6 +102,52 @@ class Anki:
                 "options": {"allowDuplicate": False},
             },
         )
+
+    def formats(self) -> dict[str, Any]:
+        """Decks, and each note type's fields with one of the user's own notes."""
+        types = []
+        for name in self.action("modelNames"):
+            fields = self.action("modelFieldNames", modelName=name)
+            notes = self.action("findNotes", query=f'"note:{name}"')
+            entry: dict[str, Any] = {
+                "note_type": name,
+                "fields": fields,
+                "notes": len(notes),
+            }
+            if notes:
+                sample = self.action("notesInfo", notes=notes[-1:])[0]
+                cards = self.action("cardsInfo", cards=sample["cards"])
+                entry["cards_per_note"] = len(cards)
+                entry["example"] = {
+                    "deck": cards[0]["deckName"],
+                    "fields": {
+                        field: to_text(value["value"])[:400]
+                        for field, value in sample["fields"].items()
+                    },
+                }
+            types.append(entry)
+        types.sort(key=lambda entry: -entry["notes"])
+        return {"decks": self.action("deckNames"), "note_types": types}
+
+    def problem(self, deck: str, note_type: str, fields: dict[str, str]) -> str | None:
+        """Why Anki would refuse this note, or None."""
+        known = self.action("modelNames")
+        if note_type not in known:
+            return f"no note type {note_type!r}; choose from {', '.join(known)}"
+        names = self.action("modelFieldNames", modelName=note_type)
+        if set(fields) - set(names):
+            return f"{note_type} has the fields {', '.join(names)}"
+        decks = self.action("deckNames")
+        if deck not in decks and deck != CARD_DECK:
+            return f"no deck {deck!r}; choose from {', '.join(decks)}"
+        note = {
+            "deckName": deck if deck in decks else "Default",
+            "modelName": note_type,
+            "fields": {name: to_html(text) for name, text in fields.items()},
+            "tags": [],
+        }
+        (verdict,) = self.action("canAddNotesWithErrorDetail", notes=[note])
+        return None if verdict["canAdd"] else verdict["error"]
 
     def search(self, query: str, limit: int) -> list[dict[str, Any]]:
         ids = self.action("findCards", query=query)[:limit]
@@ -134,6 +183,12 @@ class Anki:
         )
 
 
+def row_tag(kind: str, row: dict[str, Any]) -> str:
+    """Ties a note to its row. The timestamp keeps a reused id, as after restoring
+    an older database, from matching another card's note."""
+    return f"learn::{kind}{row['id']}-{re.sub(r'[^0-9]', '', row['created_at'][:19])}"
+
+
 def topic_tag(topic: str) -> str:
     return "topic::" + (re.sub(r"[^\w+#-]+", "-", topic).strip("-") or "untitled")
 
@@ -142,20 +197,14 @@ def release_cards(store: Store, anki: Anki) -> int:
     """Move approved proposals into Anki, up to the daily limit."""
     released = 0
     for card in store.releasable():
-        front, back = to_html(card["front"]), to_html(card["back"])
-        cloze = card["kind"] == "cloze"
-        fields = (
-            {"Text": front, "Back Extra": back}
-            if cloze
-            else {"Front": front, "Back": back}
-        )
         tags = [topic_tag(card["topic"])] if card["topic"] else []
+        fields = {name: to_html(text) for name, text in card["fields"].items()}
         try:
             note = anki.add_note(
-                CARD_DECK,
-                "Cloze" if cloze else "Basic",
+                card["deck"],
+                card["note_type"],
                 fields,
-                f"learn::card{card['id']}",
+                row_tag("card", card),
                 tags,
             )
         except AnkiError as error:
@@ -196,7 +245,7 @@ def sync_checks(store: Store, anki: Anki, chat_url: str) -> int:
                 "Back": "Rate Good once the check is recorded. An unfinished check "
                 "comes back tomorrow.",
             },
-            f"learn::check{check['id']}",
+            row_tag("check", check),
             [],
         )
         cards = anki.action("findCards", query=f"nid:{note}")
@@ -210,9 +259,9 @@ def sync_checks(store: Store, anki: Anki, chat_url: str) -> int:
             )
         changed += 1
     for check in store.rows(
-        "SELECT id FROM checks WHERE status = 'done' AND card_due IS NOT NULL"
+        "SELECT id, created_at FROM checks WHERE status = 'done' AND card_due IS NOT NULL"
     ):
-        cards = anki.action("findCards", query=f'"tag:learn::check{check["id"]}"')
+        cards = anki.action("findCards", query=f'"tag:{row_tag("check", check)}"')
         if cards:
             anki.action("suspend", cards=cards)
         with store.db:
