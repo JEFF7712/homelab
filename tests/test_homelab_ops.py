@@ -132,7 +132,6 @@ class OpsTest(unittest.TestCase):
         expected = {
             "pod-agent-" + suffix
             for suffix in (
-                "antigravity-keyring",
                 "dashboard",
                 "discord-bot",
                 "feed",

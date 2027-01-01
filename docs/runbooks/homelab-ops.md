@@ -12,8 +12,8 @@ explicit approval before **every** call with dry_run=false. Approval is a
 client rule. An authenticated owner client can send a write directly.
 
 The reviewed targets.json controls discovery-time policy at startup. Restart
-or scale the two homelab-mcp Deployments or the five pod-agent Deployments
-(antigravity-keyring, dashboard, discord-bot, feed and mcp) to zero or one.
+or scale the two homelab-mcp Deployments or the four pod-agent Deployments
+(dashboard, discord-bot, feed and mcp) to zero or one.
 Only stuck pods of the homelab-mcp controllers qualify for normal deletion.
 Pod-agent CronJobs remain outside the operations allowlist. Reconcile, suspend or resume
 observability/ntfy. Its source and all current Kustomizations are in

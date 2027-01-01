@@ -5,7 +5,6 @@ resources:
   - volume.yaml
   - configmap.yaml
   - externalsecret.yaml
-  - antigravity-keyring.yaml
   - dashboard.yaml
   - mcp.yaml
   - product-feed.yaml

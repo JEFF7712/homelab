@@ -13,20 +13,4 @@ data:
   POD_AGENT_AGE_BIN: /usr/bin/age
   POD_AGENT_BACKUP_DIR: /data/backups
   POD_AGENT_BACKUP_IDENTITY: /age-identity/backup-age.key
-  CODEX_HOME: /data/cliauth/codex
-  CLAUDE_CONFIG_DIR: /data/cliauth/claude
-  CURSOR_CONFIG_DIR: /data/cliauth/cursor
   OWNER_NOTIFY_CHANNELS: discord
-  GOVERNOR_SUBSCRIPTION_PROVIDERS: codex
-  GOVERNOR_PROVIDER_ROTATION_ORDER: codex
-  POD_AGENT_PROVIDER_CONTAINMENT: best-effort
-  PLANNER_FALLBACK_PROVIDERS: agy
-  PLANNER_AGY_HOME: /data/cliauth/agy
-  PLANNER_AGY_MODEL: gemini-3.8-flash-high
-  DBUS_SESSION_BUS_ADDRESS: unix:path=/data/cliauth/agy/keyring/bus
-  VISION_PRECHECK_ENABLED: "true"
-  VISION_PRECHECK_BLOCKING: "false"
-  VISION_EVIDENCE_ROOT: /data/quality
-  PLANNER_ENABLED: "false"
-  SEO_LLM_ENABLED: "false"
-  COMMERCE_EXPERIMENTS_ENABLED: "false"

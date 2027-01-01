@@ -50,7 +50,6 @@ rules:
     resources: [deployments]
     verbs: [get, patch]
     resourceNames:
-      - pod-agent-antigravity-keyring
       - pod-agent-dashboard
       - pod-agent-discord-bot
       - pod-agent-feed
@@ -59,7 +58,6 @@ rules:
     resources: [deployments/scale]
     verbs: [patch]
     resourceNames:
-      - pod-agent-antigravity-keyring
       - pod-agent-dashboard
       - pod-agent-discord-bot
       - pod-agent-feed

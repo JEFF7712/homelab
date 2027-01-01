@@ -526,10 +526,6 @@
           "app/wait-for-network.py"
         ],
         [
-          "deploy/antigravity-keyring.py",
-          "app/antigravity-keyring.py"
-        ],
-        [
           "scripts/backup_state.py",
           "app/scripts-backup/backup_state.py"
         ]
@@ -610,14 +606,6 @@
         {
           "package": "pod-agent-supply",
           "version": "1",
-          "filename": "distro-1.9.0-py3-none-any.whl",
-          "sha256": "sha256:7bffd925d65168f85027d8da9af6bddab658135b840670a223589bc0c8ef02b2",
-          "kind": "wheel",
-          "dest": "/usr/local"
-        },
-        {
-          "package": "pod-agent-supply",
-          "version": "1",
           "filename": "h11-0.16.0-py3-none-any.whl",
           "sha256": "sha256:63cf8bbe7522de3bf65932fda1d9c2772064ffb3dae62d55932da54b31cb6c86",
           "kind": "wheel",
@@ -658,14 +646,6 @@
         {
           "package": "pod-agent-supply",
           "version": "1",
-          "filename": "jiter-0.16.0-cp312-cp312-manylinux_2_17_x86_64.manylinux2014_x86_64.whl",
-          "sha256": "sha256:46add52f4ad47a08bfb1219f3e673da972191489a33016edefdb5ea55bfa8c48",
-          "kind": "wheel",
-          "dest": "/usr/local"
-        },
-        {
-          "package": "pod-agent-supply",
-          "version": "1",
           "filename": "jsonschema-4.26.0-py3-none-any.whl",
           "sha256": "sha256:d489f15263b8d200f8387e64b4c3a75f06629559fb73deb8fdfb525f2dab50ce",
           "kind": "wheel",
@@ -700,14 +680,6 @@
           "version": "1",
           "filename": "mdurl-0.1.2-py3-none-any.whl",
           "sha256": "sha256:84008a41e51615a49fc9966191ff91509e3c40b939176e643fd50a5c2196b8f8",
-          "kind": "wheel",
-          "dest": "/usr/local"
-        },
-        {
-          "package": "pod-agent-supply",
-          "version": "1",
-          "filename": "openai-2.45.0-py3-none-any.whl",
-          "sha256": "sha256:5df105f5f8c9b711fcb9d06d2d3888cebc82506db216484c14a4e53cdf651777",
           "kind": "wheel",
           "dest": "/usr/local"
         },
@@ -834,14 +806,6 @@
         {
           "package": "pod-agent-supply",
           "version": "1",
-          "filename": "sniffio-1.3.1-py3-none-any.whl",
-          "sha256": "sha256:2f6da418d1f1e0fddd844478f41680e794e6051915791a034ff65e5f100525a2",
-          "kind": "wheel",
-          "dest": "/usr/local"
-        },
-        {
-          "package": "pod-agent-supply",
-          "version": "1",
           "filename": "sse_starlette-3.4.5-py3-none-any.whl",
           "sha256": "sha256:e71bad53323f65573c3864a6c3bd0c1eb6e5f092b2e48082b0c35927d19ca296",
           "kind": "wheel",
@@ -852,14 +816,6 @@
           "version": "1",
           "filename": "starlette-1.3.1-py3-none-any.whl",
           "sha256": "sha256:c7372aae11c3c3f26a42df7bd626cec2f47d03483d261d369516a615a53714c6",
-          "kind": "wheel",
-          "dest": "/usr/local"
-        },
-        {
-          "package": "pod-agent-supply",
-          "version": "1",
-          "filename": "tqdm-4.68.4-py3-none-any.whl",
-          "sha256": "sha256:5168118b2368f48c561afda8020fd79195b1bdb0bdf8086b88442c267a315dc2",
           "kind": "wheel",
           "dest": "/usr/local"
         },
@@ -906,52 +862,6 @@
         {
           "package": "pod-agent-supply",
           "version": "1",
-          "filename": "codex-0.145.0.tgz",
-          "sha256": "sha256:416399796cac371d1a033b17f34b08ba9b25c8f298a5b9d00e10f72c3b128c8d",
-          "kind": "npm",
-          "dest": "/opt/npm/codex",
-          "bins": {
-            "codex": "bin/codex.js"
-          }
-        },
-        {
-          "package": "pod-agent-supply",
-          "version": "1",
-          "filename": "codex-0.145.0-linux-x64.tgz",
-          "sha256": "sha256:11239480f8e3efd1430f23bbe91c1a397856b8bbe6185ccbaee2382d25e03df2",
-          "kind": "npm",
-          "dest": "/opt/npm/codex/node_modules/@openai/codex-linux-x64"
-        },
-        {
-          "package": "pod-agent-supply",
-          "version": "1",
-          "filename": "claude-2.1.292.tgz",
-          "sha256": "sha256:6ffe1868d5cacfed3a54d05cb1dcee05a1cf4e7e20e1f3116945fa07ac82c2d3",
-          "kind": "npm",
-          "dest": "/opt/npm/claude",
-          "bins": {
-            "claude": "bin/claude.exe"
-          }
-        },
-        {
-          "package": "pod-agent-supply",
-          "version": "1",
-          "filename": "claude-linux-x64-2.1.292.tgz",
-          "sha256": "sha256:a389726dfe70db0cadefd93ac9850c50783f554bb4e0edef9cc607048d57a503",
-          "kind": "npm",
-          "dest": "/opt/npm/claude/node_modules/@anthropic-ai/claude-code-linux-x64"
-        },
-        {
-          "package": "pod-agent-supply",
-          "version": "1",
-          "filename": "agy-bin",
-          "sha256": "sha256:ce1bdaed3201bb84f35d69d2773caec4f18af52af00e8c25f6cace07e4359615",
-          "kind": "file",
-          "dest": "/usr/local/bin/agy"
-        },
-        {
-          "package": "pod-agent-supply",
-          "version": "1",
           "filename": "age-bin",
           "sha256": "sha256:0c6ddc31c276f55e9414fe27af4aada4579ce2fb824c1ec3f207873a77a49752",
           "kind": "file",
@@ -968,31 +878,10 @@
         {
           "package": "pod-agent-supply",
           "version": "1",
-          "filename": "cursor-bundle.tar.gz",
-          "sha256": "sha256:a80530073ae7e7a46c33fc14b0db529398e156b8b853bf1f03128afe05c3a464",
-          "kind": "tree",
-          "dest": "/opt/cursor-agent/bundle"
-        },
-        {
-          "kind": "link",
-          "path": "/usr/local/bin/agent",
-          "target": "/opt/cursor-agent/bundle/cursor-agent"
-        },
-        {
-          "package": "pod-agent-supply",
-          "version": "1",
           "filename": "pod-os-extra-tree.tar.gz",
           "sha256": "sha256:984db04e23d1c844987750b05b7cf9b61d9f13cfdd579d0d93025f007ca063d8",
           "kind": "tree",
           "dest": "/"
-        },
-        {
-          "package": "pod-agent-supply",
-          "version": "1",
-          "filename": "claude-bin",
-          "sha256": "sha256:a967e7b1d8b4e47ee421d5433027880347952b0c0857abf880e2c942a4ec93b3",
-          "kind": "file",
-          "dest": "/opt/npm/claude/bin/claude.exe"
         },
         {
           "package": "pod-agent-supply",
@@ -1027,9 +916,6 @@
         "TELEGRAM_STATE_PATH": "/data/telegram_bot_state.json",
         "POD_AGENT_AGE_BIN": "/usr/bin/age",
         "HOME": "/home/podagent",
-        "CODEX_HOME": "/data/cliauth/codex",
-        "CLAUDE_CONFIG_DIR": "/data/cliauth/claude",
-        "CURSOR_CONFIG_DIR": "/data/cliauth/cursor",
         "PYTHONPATH": "/app/src"
       },
       "release_workdir": "/data",
