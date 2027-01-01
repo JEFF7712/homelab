@@ -47,6 +47,13 @@ in
 
   homelab.kubernetesCiCredentials.client = true;
 
+  # The compute pilot uses local rootless Podman with the existing NVIDIA CDI
+  # spec. Woodpecker keeps Docker and no Podman API socket is needed.
+  virtualisation.podman.enable = true;
+  virtualisation.podman.dns.openFirewall = false;
+  systemd.sockets.podman.enable = false;
+  systemd.user.sockets.podman.enable = false;
+
   # A boot service avoids restarting networkd and its dependent guests.
   systemd.services.onboard-ethernet-offloads = {
     description = "Disable segmentation offloads after the e1000e transmit hang";
