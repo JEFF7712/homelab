@@ -1,12 +1,12 @@
 # Homelab operations
 
-For interactive sessions connect Claude to `https://homelab-mcp.rupan.dev/ops/mcp` with blank OAuth
-client settings. This one connector includes both diagnostic and operations
-tools. It calls the reader's fixed internal Service for reads, forwarding the
-Access assertion for independent verification. Keep scheduled tasks on
-`https://homelab-mcp.rupan.dev/mcp` with no interactive connector enabled.
-The interactive route shares the owner Access app with the reader.
-The deployments, service accounts, network policies and mounted keys differ.
+The one homelab MCP connector: `https://homelab-mcp.rupan.dev/ops/mcp` in
+Claude with blank OAuth client settings. It serves both the diagnostic and the
+operations tools. Reads go to the [read server](homelab-mcp.md) over its
+internal Service, forwarding the Access assertion for independent
+verification. The two deployments stay separate so the write identity never
+holds the broad read grants: service accounts, network policies and mounted
+keys differ.
 Claude must preview first, name the target and reason and get Rupan's
 explicit approval before **every** call with dry_run=false. Approval is a
 client rule. An authenticated owner client can send a write directly.
@@ -30,7 +30,7 @@ identity to verify admission after template or policy changes.
 
 To disable writes set force_dry_run to true, remove mutation verbs from the
 Roles and reconcile. In an incident revoke Access sessions and remove the
-operations route first. The read endpoint is independent.
+tunnel route first. That also cuts remote reads.
 
 ## Host operations
 
@@ -80,11 +80,9 @@ Enabling a host is a reviewed change:
 
 - Add `mcp-deploy-source-token` (a read-only Forgejo token for
   JEFF7712/homelab, user `sourceUser`) to `secrets/hosts/<host>.sops.yaml`.
-- Import `../../modules/mcp-host-deploy.nix` (adguard-netbird-01 already
-  does; nas-01 does not yet), set `homelab.mcpHostDeploy.enable = true` and
+- Import `../../modules/mcp-host-deploy.nix`, set `homelab.mcpHostDeploy.enable = true` and
   deploy the host.
-- Add the host's ed25519 key to `gitops/homelab-ops/known_hosts`
-  (nas-01 is not there yet, so SSH to it fails closed).
+- Add the host's ed25519 key to `gitops/homelab-ops/known_hosts`.
 
 Revoke by removing the host from `deploy_hosts` or disabling the module.
 
