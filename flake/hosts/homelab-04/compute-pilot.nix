@@ -1,8 +1,12 @@
 { pkgs, lib, ... }:
 let
   name = "compute-pilot";
-  reservation = "/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod8e069421_ad85_440f_ad5a_5dccd53f59a9.slice/cgroup.events";
-  digest = "8a0e0d0942e83bc76c9a59d259df53edd093c1b626f4c76e996f5aa64364139c";
+  # Arm only during a dedicated GPU allocation. The reservation record holds
+  # the podUid, podIP and reviewed bundle sha256 for that single run.
+  allocation = null;
+  armed = allocation != null;
+  pod = lib.replaceStrings [ "-" ] [ "_" ] allocation.podUid;
+  reservation = "/sys/fs/cgroup/kubepods.slice/kubepods-burstable.slice/kubepods-burstable-pod${pod}.slice/cgroup.events";
   run = pkgs.writeShellScript "compute-pilot" ''
     set -euo pipefail
     reserved() { grep -qx 'populated 1' ${reservation}; }
@@ -11,8 +15,8 @@ let
     trap 'rm -rf -- "$work"' EXIT
     cd "$work"
     curl --noproxy '*' --fail --silent --show-error --max-time 10 --max-filesize 65536 \
-      http://10.42.3.104:8891/pilot.sh -o pilot.sh
-    printf '%s  pilot.sh\n' ${digest} | sha256sum -c -
+      ${lib.escapeShellArg "http://${allocation.podIP}:8891/pilot.sh"} -o pilot.sh
+    printf '%s  pilot.sh\n' ${lib.escapeShellArg allocation.sha256} | sha256sum -c -
     reserved || exit 1
     bash pilot.sh --reserved-gpu &
     child=$!
@@ -29,7 +33,7 @@ in
   users.users.${name} = {
     isNormalUser = true;
     group = name;
-    linger = true;
+    linger = armed;
     hashedPassword = "!";
     shell = "${pkgs.shadow}/bin/nologin";
     home = "/home/${name}";
@@ -37,7 +41,7 @@ in
     autoSubUidGidRange = true;
   };
 
-  systemd.user.services.${name} = {
+  systemd.user.services.${name} = lib.mkIf armed {
     description = "Bounded rootless compute acceptance test";
     wantedBy = [ "default.target" ];
     unitConfig = {
