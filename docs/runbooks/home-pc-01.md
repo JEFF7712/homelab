@@ -80,12 +80,20 @@ The service sees an empty `/home` with only that directory bound in.
 
 ## Hardware quirks
 
-- **CPU idle freeze:** first-gen Ryzen can hang in C6, exposed as `C2` by
-  `acpi_idle`. `processor.max_cstate=1` keeps C1 only. A boot froze 15 s into
-  userspace with no log before this.
+- **CPU idle freeze:** first-gen Ryzen can hang a core in C6, exposed as `C2`
+  by `acpi_idle`. `processor.max_cstate=1` keeps C1 only, but the PC still
+  froze on 2026-12-29 and 2026-12-30, so `disable-ryzen-c6.service` also clears
+  the CPU's own C6 enable bits. This can lower the single-core boost clock. Its
+  log must say `C6 State - Core - Disabled` after the first run.
 - **Watchdog:** the SP5100 TCO watchdog resets the PC 30 s after systemd stops
-  responding, and lockups panic and reboot after 10 s, so a hang never strands
-  the remote host.
+  responding, and lockups panic and reboot after 10 s. It is armed from the
+  initrd, so a freeze during boot resets the PC too. A hang in the firmware
+  before Linux starts still needs the power button.
+- **Crash dumps:** after a panic, the next boot writes the saved kernel log to
+  the journal: `journalctl -u systemd-pstore -o verbose --all`. The dump of
+  2026-12-30 predates this and is in `/var/lib/systemd/pstore` (root only).
+- **Firmware:** BIOS F.14 (2018-07-12). HP lists F.60 for board 8433 (avoid
+  F.57). It is not on LVFS, so updating needs a person at the PC.
 - **No sleep:** the sleep targets are disabled. Plasma's idle suspend took the
   PC off NetBird for three hours on 2026-11-23; screens still blank.
 - **TPM:** the HP ACPI TPM2 table is broken (`tpm_crb_acpi` `-EBUSY`);
