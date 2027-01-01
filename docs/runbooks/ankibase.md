@@ -45,18 +45,19 @@ web app, Anki's engine (`anki-cli`) and the optional Anki sync server.
 
 ## First-run account
 
-The first admin is `rupan`; its initial password is in the SOPS-encrypted
-Secret `ankibase-bootstrap` (`gitops/secrets/ankibase.sops.yaml`). Read it on a
-trusted terminal and change it in the app after signing in:
+The first admin (`rupan`) and first profile (`Default`) were created through
+the setup API using the initial password in the SOPS-encrypted Secret
+`ankibase-bootstrap` (`gitops/secrets/ankibase.sops.yaml`). Read that password
+on a trusted terminal and change it in the app after signing in:
 
 ```sh
 kubectl -n ankibase get secret ankibase-bootstrap -o jsonpath='{.data.BOOTSTRAP_PASSWORD}' | base64 -d
 ```
 
-The setup wizard also creates the first profile (`Default`) and walks through
-an optional AnkiWeb login and AI key. If the dashboard reports that setup is
-not complete, open `https://anki.rupan.dev` and use the credentials above.
-Check setup state without credentials:
+If a fresh volume reports setup is not complete, open `https://anki.rupan.dev`
+and use the same bootstrap username and password; the wizard creates the first
+profile and walks through an optional AnkiWeb login and AI key. Check setup
+state without credentials:
 
 ```sh
 curl -fsS https://anki.rupan.dev/api/setup/status
@@ -69,7 +70,9 @@ Admins can turn on Anki's own sync server under Settings → Sync → Sync serve
 on this AnkiBase. It is proxied at `https://anki.rupan.dev/syncserver/` using
 the same HTTPS front, so Anki Desktop, AnkiDroid, AnkiMobile and the AnkiBase
 apps can point their self-hosted sync server at that URL. Accounts are stored
-under `/data/anki/.sync/`; collections are in `/data/anki/<profile>/`.
+under `/data/anki/.sync/`; collections are in `/data/anki/<profile>/`. Until
+the sync server is enabled in Settings, `/syncserver/` answers 502 from the
+app proxy; that is expected.
 
 ## Backups and recovery
 
