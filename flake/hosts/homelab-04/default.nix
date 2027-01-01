@@ -11,6 +11,10 @@ let
   # from woodpecker.nix, so GPU pods are not scheduled into CI memory.
   ciReservedMemoryMiB = 8192;
   reservedMemoryMiB = 2048 + workspaces.aggregateMemoryMaxMiB + ciReservedMemoryMiB;
+  rupanDomain = builtins.readFile ../../../config/agent-workspaces/rupan-nixos.xml;
+  rupanValue = pattern: builtins.head (builtins.match ".*<${pattern}>([0-9]+)</.*" rupanDomain);
+  rupanVcpus = rupanValue "vcpu placement=\"static\"";
+  rupanCpuQuota = rupanValue "global_quota";
 in
 {
   imports = [
@@ -178,6 +182,40 @@ in
   services.agent-workspaces = {
     enable = true;
     aggregateMemoryMaxMiB = 14336;
+    # Rupan's 6 CPUs plus Sam's 1, beside CI's 10 of the host's 20 threads.
+    aggregateCpuPercent = 700;
+  };
+  systemd.services.agent-rupan-cpu = {
+    description = "Apply the declared CPU allocation to the agent-rupan domain";
+    wantedBy = [ "multi-user.target" ];
+    requires = [ "agent-workspace-domains.service" ];
+    after = [ "agent-workspace-domains.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    path = [
+      config.virtualisation.libvirtd.package
+      pkgs.gnused
+    ];
+    # The quota applies to the running guest. The vCPU count is fixed while it
+    # runs and takes effect at the next cold start.
+    script = ''
+      set -euo pipefail
+      export LC_ALL=C
+      uuid=a73b5b41-f1b1-5719-a045-94a0fd2cce92
+      test "$(virsh domuuid agent-rupan)" = "$uuid"
+      virsh setvcpus "$uuid" ${rupanVcpus} --maximum --config
+      virsh setvcpus "$uuid" ${rupanVcpus} --config
+      virsh schedinfo "$uuid" --config --set global_quota=${rupanCpuQuota}
+      if [ "$(virsh domstate "$uuid")" = running ]; then
+        virsh schedinfo "$uuid" --live --set global_quota=${rupanCpuQuota}
+      fi
+      sed -i -E \
+        -e 's|(<vcpu[^>]*>)[0-9]+(</vcpu>)|\1${rupanVcpus}\2|' \
+        -e 's|(<global_quota>)[0-9]+(</global_quota>)|\1${rupanCpuQuota}\2|' \
+        /persist/agent-workspaces/rupan/control/domain.xml
+    '';
   };
   systemd.services.agent-rupan-disk = {
     description = "Grow the live agent-rupan system disk to 256 GiB";

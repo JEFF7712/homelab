@@ -2,10 +2,10 @@
   <name>agent-rupan</name>
   <uuid>a73b5b41-f1b1-5719-a045-94a0fd2cce92</uuid>
   <memory unit="MiB">10240</memory>
-  <vcpu placement="static">2</vcpu>
+  <vcpu placement="static">6</vcpu>
   <cputune>
     <global_period>100000</global_period>
-    <global_quota>100000</global_quota>
+    <global_quota>600000</global_quota>
   </cputune>
   <blkiotune><weight>100</weight></blkiotune>
   <resource><partition>/machine/agent-workspaces</partition></resource>

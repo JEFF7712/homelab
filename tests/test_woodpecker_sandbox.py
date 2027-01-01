@@ -122,7 +122,7 @@ class SandboxConfigurationTest(unittest.TestCase):
         self.assertEqual(self.config["serverLimits"]["MemoryHigh"], "10G")
         self.assertEqual(self.config["serverLimits"]["MemoryMax"], "12G")
         self.assertIn(
-            "--kubelet-arg=system-reserved=cpu=3,memory=24576Mi",
+            "--kubelet-arg=system-reserved=cpu=8,memory=24576Mi",
             self.config["serverKubelet"],
         )
 
