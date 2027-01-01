@@ -280,6 +280,8 @@
           self.devShells.${system}.ops.inputDerivation
           pkgs.bashInteractive
           pkgs.bashInteractive.man
+          # repository-contract repeatedly substitutes the libvirt closure.
+          pkgs.libvirt
         ]
         ++ map (input: input.outPath) [
           nixpkgs

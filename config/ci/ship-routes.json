@@ -167,6 +167,7 @@
         "config/ci/applications.json",
         "config/ci/projects.json",
         "flake/modules/woodpecker.nix",
+        "flake/modules/woodpecker_latency.py",
         "flake/modules/approvals.nix",
         "scripts/approvals/",
         "scripts/verifier/",

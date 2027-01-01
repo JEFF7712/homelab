@@ -796,6 +796,21 @@ def configuration(
             # temp file vanishing mid-copy fails the gate (pipeline #3089).
             "PYTHONDONTWRITEBYTECODE": "1",
         }
+        history = Path("/run/woodpecker-latency/modules.json")
+        try:
+            estimates = json.loads(history.read_text())
+            if isinstance(estimates, dict):
+                validation_env["CI_MODULE_SECONDS"] = json.dumps(
+                    {
+                        k: v
+                        for k, v in list(estimates.items())[:512]
+                        if re.fullmatch(r"test_[a-z0-9_]{1,80}", k)
+                        and isinstance(v, (int, float))
+                        and 0 < v < 10800
+                    }
+                )
+        except (OSError, ValueError):
+            pass
         if event in {"cron", "tag"}:
             validation_env["CI_FULL_VALIDATION"] = "1"
         if event == "pull_request" and merge_base:
@@ -839,7 +854,7 @@ def configuration(
                 BACKSTOP,
                 {
                     "when": [{"event": event}],
-                    "labels": {"tier": "sandbox", "type": "docker"},
+                    "labels": {"tier": "sandbox", "type": "docker", "backstop": "true"},
                     "steps": [
                         {
                             "name": BACKSTOP,

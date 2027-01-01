@@ -58,6 +58,7 @@ ENFORCEMENT_PATHS = (
     # The image every job runs in, deploy jobs with their secrets included.
     "flake/modules/ci-job-image.nix",
     "flake/modules/woodpecker_retention.py",
+    "flake/modules/woodpecker_latency.py",
     "flake/patches/woodpecker-",
     # Secret recipients.
     ".sops.yaml",

@@ -319,6 +319,20 @@ class ReportsTest(unittest.TestCase):
             self.assertIn("test_fixture", module_error)
             self.assertEqual(failure, "  test_outcomes.Outcomes.test_fail")
 
+    def test_history_orders_modules_without_dropping_unknowns(self) -> None:
+        parts = [
+            type(
+                "Example",
+                (unittest.TestCase,),
+                {"__module__": name, "runTest": lambda self: None},
+            )()
+            for name in ("test_a", "test_b", "test_c")
+        ]
+        with patch.dict("os.environ", CI_MODULE_SECONDS='{"test_b":3,"test_c":5}'):
+            self.assertEqual(start_order(parts), [2, 1, 0])
+        with patch.dict("os.environ", CI_MODULE_SECONDS="invalid"):
+            self.assertEqual(start_order(parts), [0, 1, 2])
+
     def test_slow_modules_start_first_and_exist(self) -> None:
         for name in SLOW_MODULES:
             with self.subTest(module=name):

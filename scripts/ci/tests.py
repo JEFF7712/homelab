@@ -1,5 +1,7 @@
 import argparse
 import io
+import json
+import math
 import multiprocessing
 import os
 import re
@@ -128,6 +130,8 @@ _PARTS: list[unittest.TestCase | unittest.TestSuite] = []
 
 
 def _run_part(index: int) -> tuple[int, str, str, list[bytes], int, bool]:
+    _module_name = _module(_PARTS[index])
+    started = time.monotonic()
     stream = io.StringIO()
     result = ReportResult(unittest.runner._WritelnDecorator(stream), True, 2)
     result.startTestRun()
@@ -143,6 +147,7 @@ def _run_part(index: int) -> tuple[int, str, str, list[bytes], int, bool]:
     result.printErrors()
     cases = [ET.tostring(case) for case in result.cases]
     passed = result.wasSuccessful()
+    log += f"CI module {_module_name} {time.monotonic() - started:.3f}s\n"
     return index, log, errors.getvalue(), cases, result.testsRun, passed
 
 
@@ -168,8 +173,21 @@ def _module(part: unittest.TestCase | unittest.TestSuite) -> str:
 
 def start_order(parts: list[unittest.TestCase | unittest.TestSuite]) -> list[int]:
     """Part indexes with the slow modules first, otherwise as discovered."""
+    estimates = {name: 1.0 for name in SLOW_MODULES}
+    try:
+        history = json.loads(os.environ.get("CI_MODULE_SECONDS", "{}"))
+        if isinstance(history, dict):
+            for name, seconds in history.items():
+                if (
+                    isinstance(seconds, (float, int))
+                    and 0 < seconds < 10800
+                    and math.isfinite(seconds)
+                ):
+                    estimates[name] = seconds
+    except ValueError:
+        pass
     return sorted(
-        range(len(parts)), key=lambda index: _module(parts[index]) not in SLOW_MODULES
+        range(len(parts)), key=lambda index: -estimates.get(_module(parts[index]), 0)
     )
 
 
