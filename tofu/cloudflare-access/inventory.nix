@@ -600,7 +600,10 @@
           enabled = true;
           allow_any_on_localhost = false;
           allow_any_on_loopback = false;
+          # ChatGPT's callbacks: see canvas_mcp.
           allowed_uris = [
+            "https://chatgpt.com/connector_platform_oauth_redirect"
+            "https://chatgpt.com/connector/oauth/*"
             "https://claude.ai/api/mcp/auth_callback"
           ];
         };
