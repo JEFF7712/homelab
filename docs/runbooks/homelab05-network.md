@@ -3,7 +3,7 @@
 On 2026-10-16 at 02:24:21 CDT, the onboard Intel NIC (`8086:15f9`,
 `e1000e`, PCI `0000:00:1f.6`, interface `enp0s31f6`) began repeatedly logging
 `Detected Hardware Unit Hang`. The host continued logging until its manual
-shutdown at 13:17. Akshath's guest had rebooted at 02:17 and resumed exporting
+shutdown at 13:17. A guest VM had rebooted at 02:17 and resumed exporting
 metrics before the NIC hang. A causal connection to that reboot is unproven.
 
 `flake/hosts/homelab-05/default.nix` defines `10-onboard-ethernet.link` to
