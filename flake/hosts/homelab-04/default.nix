@@ -9,7 +9,7 @@ let
   reservedCpu = 1 + workspaces.aggregateCpuPercent / 100;
   # Typical concurrent CI (one validation and one operation) in the ci.slice
   # from woodpecker.nix, so GPU pods are not scheduled into CI memory.
-  ciReservedMemoryMiB = 8192;
+  ciReservedMemoryMiB = 6144;
   reservedMemoryMiB = 2048 + workspaces.aggregateMemoryMaxMiB + ciReservedMemoryMiB;
   rupanDomain = builtins.readFile ../../../config/agent-workspaces/rupan-nixos.xml;
   rupanValue = pattern: builtins.head (builtins.match ".*<${pattern}>([0-9]+)</.*" rupanDomain);

@@ -55,10 +55,14 @@ class NetbirdRelayTest(unittest.TestCase):
             if "dport 2201" in line
         ]
         # The peer trusts this host's mesh address as CI. homelab-04 is CI and
-        # an agent VM's hypervisor, homelab-05 the other VM's; nothing else on
-        # the LAN may borrow it, and sshd still requires an authorized key.
+        # an agent VM's hypervisor, homelab-05 the second VM's, and the mesh
+        # address is the third VM; nothing else may borrow it, and sshd still requires an authorized key.
         self.assertEqual(
-            rules, ["ip saddr { 10.0.30.14, 10.0.30.15 } tcp dport 2201 accept"]
+            rules,
+            [
+                "ip saddr { 10.0.30.14, 10.0.30.15, 100.94.219.189 }"
+                " tcp dport 2201 accept"
+            ],
         )
 
     def test_no_lan_to_mesh_masquerade_remains(self) -> None:

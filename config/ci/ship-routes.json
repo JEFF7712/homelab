@@ -151,6 +151,8 @@
       "name": "homelab-06",
       "paths": [
         "flake/hosts/homelab-06/",
+        "config/agent-workspaces/rupan3-nixos.xml",
+        "flake/modules/agent-workspace",
         "flake/modules/remote-host-access.nix",
         "flake/modules/disko-single-disk.nix",
         "flake/modules/fleet-ssh-keys.nix",
