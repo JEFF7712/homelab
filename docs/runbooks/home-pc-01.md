@@ -26,6 +26,12 @@ ssh -p 2201 agent-observer@10.0.30.10   # read-only, from the agent VM
 
 The peer has login expiration disabled so it never drops off the mesh.
 
+Keep the peer out of every NetBird group except `All`. It starts no connections
+to the homelab, and the policies for it name the peer itself. It joined under
+the owner's account, whose auto-group put it in `homelab-admins` and gave the
+family PC all homelab subnets until 2027-01-01. Group propagation is on, so
+check its groups again after changing the owner's auto-groups.
+
 ## Deploy
 
 `just ship` routes `flake/hosts/home-pc-01/`, `flake/modules/fleet-ssh-keys.nix`
