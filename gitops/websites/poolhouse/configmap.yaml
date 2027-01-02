@@ -1,0 +1,30 @@
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: poolhouse-nginx
+  namespace: poolhouse
+data:
+  # yamllint disable rule:line-length
+  default.conf: |
+    server {
+        listen 8080 default_server;
+        server_name _;
+        server_tokens off;
+        root /usr/share/nginx/html;
+        charset utf-8;
+        gzip on;
+        gzip_types text/css text/javascript application/javascript image/svg+xml;
+
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+
+        location ~ \.webp$ {
+            root /srv/images;
+        }
+
+        location / {
+            try_files $uri $uri/index.html =404;
+        }
+    }
