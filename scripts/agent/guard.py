@@ -1,8 +1,8 @@
 """Classify agent shell commands that bypass the delivery and authorization contract.
 
 A command is either forbidden outright (it defeats a protection no
-authorization can grant) or requires the user's explicit authorization for a
-live mutation outside `just ship`. The latter passes once the command carries
+authorization can grant) or is a live mutation outside `just ship`, which must
+be marked as part of the user's task. The latter passes once the command carries
 `HOMELAB_AUTHORIZED=1`, recording that it belongs to the user's authorized task.
 `just ship --deploy` uses the validated catalog without a separate permission
 prompt. The task request authorizes necessary deployment and recovery.
@@ -445,9 +445,9 @@ def explain(verdict: Verdict) -> str:
     if verdict.kind == "forbidden":
         return f"Blocked by the homelab agent guard: {verdict.reason}."
     return (
-        f"Blocked by the homelab agent guard: {verdict.reason}. "
-        "AGENTS.md requires the user's explicit authorization for this. If the user "
-        "has explicitly authorized this exact operation in this conversation, rerun "
-        f"the command prefixed with `{AUTHORIZATION_MARKER}`. Otherwise deliver it "
-        "through `just ship` or ask the user."
+        f"Blocked by the homelab agent guard: {verdict.reason}. If the user's task "
+        f"needs exactly this, rerun it prefixed with `{AUTHORIZATION_MARKER}`; "
+        "AGENTS.md asks for no further confirmation. Use `just ship` when the "
+        "change belongs in source. Ask the user only if this goes beyond their "
+        "task or is one of the operator holds in AGENTS.md."
     )

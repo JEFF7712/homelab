@@ -1,6 +1,8 @@
 import json
+import os
 import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -208,6 +210,41 @@ class GuardResponseTest(unittest.TestCase):
         )
         self.assertEqual(cursor, {"permission": "allow"})
         self.assertEqual(self.run_hook("not json"), {})
+
+    def test_claude_is_guarded_after_it_moves_to_another_directory(self) -> None:
+        """Hooks run in the shell's current directory. A path found with
+        `git rev-parse` did not exist there, and the guard fell open."""
+        config = json.loads((ROOT / ".claude/settings.json").read_text())
+        command = config["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        payload = {
+            "session_id": "fixture",
+            "hook_event_name": "PreToolUse",
+            "tool_name": "Bash",
+            "tool_input": {"command": "tofu apply"},
+        }
+        with (
+            tempfile.TemporaryDirectory() as outside,
+            tempfile.TemporaryDirectory() as other,
+        ):
+            subprocess.run(["git", "init", "-q", other], check=True)
+            for directory in (ROOT / "gitops", outside, other):
+                with self.subTest(directory=directory):
+                    result = subprocess.run(
+                        ["bash", "-c", command],
+                        cwd=directory,
+                        env={**os.environ, "CLAUDE_PROJECT_DIR": str(ROOT)},
+                        input=json.dumps(payload),
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(
+                        json.loads(result.stdout)["hookSpecificOutput"][
+                            "permissionDecision"
+                        ],
+                        "deny",
+                    )
 
     def test_the_guard_does_not_load_what_only_other_hooks_need(self) -> None:
         """The hook falls open after 3 s; a loaded VM spent 1.6 s on it, most
