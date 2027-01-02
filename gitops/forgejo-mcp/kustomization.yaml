@@ -8,4 +8,6 @@ configMapGenerator:
     namespace: forgejo-mcp
     files:
       - app/access.py
+      - app/compact.py
+      - app/snapshot.py
       - app/gateway.py

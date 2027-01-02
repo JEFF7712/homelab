@@ -1,5 +1,8 @@
 import importlib
+import io
+import json
 import sys
+import tarfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -16,6 +19,8 @@ with (
     ),
 ):
     gateway = importlib.import_module("gateway")
+    snapshot = importlib.import_module("snapshot")
+    compact = importlib.import_module("compact")
 
 
 class Scope(unittest.TestCase):
@@ -151,3 +156,160 @@ class Close(unittest.TestCase):
         self.assertFalse(body["result"]["isError"])
         with self.assertRaises(ValueError):
             gateway.local(msg, "bad session")
+
+
+def archive(files: dict[str, bytes]) -> io.BytesIO:
+    stream = io.BytesIO()
+    with tarfile.open(fileobj=stream, mode="w:gz") as tar:
+        for name, data in files.items():
+            info = tarfile.TarInfo("homelab/" + name)
+            info.size = len(data)
+            tar.addfile(info, io.BytesIO(data))
+        link = tarfile.TarInfo("homelab/link.txt")
+        link.type, link.linkname = tarfile.SYMTYPE, "/etc/passwd"
+        tar.addfile(link)
+    stream.seek(0)
+    return stream
+
+
+class Browse(unittest.TestCase):
+    base = {"owner": "JEFF7712", "repo": "homelab"}
+
+    def setUp(self) -> None:
+        self.files = snapshot.load(
+            archive(
+                {
+                    "flake/a.nix": b"one\nFind Me here\n",
+                    "docs/b.md": b"find me\nfind me\n",
+                    "secrets/key.yaml": b"find me\n",
+                    "config/sops.yaml": b"find me\n",
+                    "flake/image.bin": b"\0find me\n",
+                }
+            ),
+            gateway.readable,
+        )
+
+    def test_secret_paths_and_links_are_never_loaded(self) -> None:
+        self.assertEqual(
+            self.files.paths, ["docs/b.md", "flake/a.nix", "flake/image.bin"]
+        )
+        self.assertEqual(set(self.files.text), {"docs/b.md", "flake/a.nix"})
+
+    def test_search(self) -> None:
+        self.assertEqual(
+            snapshot.search(self.files, "find me", "", "", 2).splitlines(),
+            [
+                "3 matching lines in 2 files, showing 2",
+                "docs/b.md:1: find me",
+                "docs/b.md:2: find me",
+            ],
+        )
+        for where in (("flake", ""), ("", "*.nix")):
+            self.assertIn(
+                "flake/a.nix:2: Find Me here",
+                snapshot.search(self.files, "find me", *where, 9),
+            )
+        self.assertTrue(
+            snapshot.search(self.files, "f.nd", "", "", 9).startswith("0 matching")
+        )
+
+    def test_scope(self) -> None:
+        good = dict(self.base, query="find me")
+        gateway.check("search_code", dict(good, ref="main", path="flake", glob="*.nix"))
+        gateway.check("list_files", self.base)
+        for extra in (
+            {"repo": "infra"},
+            {"owner": "else"},
+            {"ref": "other"},
+            {"path": "secrets"},
+            {"path": "../etc"},
+            {"query": "x"},
+            {"query": "a\nb"},
+            {"limit": 0},
+            {"limit": 201},
+            {"limit": True},
+            {"regex": True},
+        ):
+            with self.assertRaises(ValueError):
+                gateway.check("search_code", {**good, **extra})
+
+    def test_commit_is_downloaded_once(self) -> None:
+        sha = "a" * 40
+        with (
+            patch.object(gateway, "snapshots", snapshot.Cache()),
+            patch.object(gateway, "api", return_value=(200, [{"sha": sha}])),
+            patch.object(gateway, "fetch_snapshot", return_value=self.files) as fetch,
+        ):
+            for _ in range(2):
+                ok, text = gateway.browse("list_files", dict(self.base))
+                self.assertTrue(ok)
+                self.assertIn("flake/a.nix", text)
+        fetch.assert_called_once_with("homelab", sha)
+
+    def test_failures_are_reported(self) -> None:
+        with patch.object(gateway, "api", return_value=(404, None)):
+            self.assertFalse(gateway.browse("list_files", dict(self.base))[0])
+        with self.assertRaises(OSError):
+            snapshot.load(io.BytesIO(b"not an archive"), gateway.readable)
+
+    def test_reads_are_marked(self) -> None:
+        for name in gateway.ALLOWED | set(gateway.LOCAL):
+            hints = gateway.describe({"name": name})["annotations"]
+            writes = ("create_", "update_", "change_", "merge_", "close_")
+            self.assertEqual(hints["readOnlyHint"], not name.startswith(writes), name)
+
+
+class Compact(unittest.TestCase):
+    def run_tool(self, tool: str, text: str) -> str:
+        result = {"content": [{"type": "text", "text": text}]}
+        return compact.compact(tool, result)["content"][0]["text"]
+
+    def test_pull_request_keeps_what_matters(self) -> None:
+        side = {"label": "x", "ref": "main", "sha": "b" * 40, "repo": {"id": 1}}
+        pr = {
+            "number": 7,
+            "url": "u",
+            "html_url": "h",
+            "title": "t",
+            "body": "b" * 900,
+            "user": {"login": "claude", "avatar_url": "a"},
+            "merged": False,
+            "milestone": None,
+            "labels": [{"name": "bug", "color": "f00"}],
+            "head": side,
+            "base": side,
+        }
+        text = json.dumps({"Result": [pr]})
+        (got,) = json.loads(self.run_tool("list_repo_pull_requests", text))
+        self.assertTrue(got.pop("body").endswith("[cut, get it by index]"))
+        ref = {"ref": "main", "sha": "b" * 40}
+        self.assertEqual(
+            got,
+            {
+                "number": 7,
+                "html_url": "h",
+                "title": "t",
+                "user": "claude",
+                "merged": False,
+                "labels": ["bug"],
+                "head": ref,
+                "base": ref,
+            },
+        )
+        one = json.dumps({"Result": pr})
+        full = json.loads(self.run_tool("get_pull_request_by_index", one))
+        self.assertEqual(full["body"], "b" * 900)
+
+    def test_written_commit_keeps_its_sha(self) -> None:
+        text = json.dumps(
+            {"Result": {"commit": {"sha": "c" * 40, "message": "m\n\nb"}}}
+        )
+        self.assertEqual(
+            json.loads(self.run_tool("change_files", text)),
+            {"commit": {"sha": "c" * 40, "message": "m"}},
+        )
+
+    def test_content_and_plain_text_pass_unchanged(self) -> None:
+        text = json.dumps({"Result": {"url": "u", "content": ""}})
+        self.assertEqual(self.run_tool("get_file_content", text), text)
+        self.assertEqual(self.run_tool("list_branches", "plain"), "plain")
