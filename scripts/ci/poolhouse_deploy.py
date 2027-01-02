@@ -298,7 +298,8 @@ def main(
 ) -> int:
     token = os.environ["FORGEJO_PUBLISH_TOKEN"]
     with (
-        tempfile.TemporaryDirectory(prefix="poolhouse-source-") as outside,
+        # The development shell's own TMPDIR is closed to other users.
+        tempfile.TemporaryDirectory(prefix="poolhouse-source-", dir="/tmp") as outside,
         tempfile.TemporaryDirectory(prefix="poolhouse-deploy-") as own,
     ):
         source = fetch(Path(outside))
