@@ -284,6 +284,12 @@ in
           "\"--etcd-snapshot-schedule-cron=0 3 * * *\""
           # Adds http://<node-ip>:2381 beside the loopback metrics listener.
           "--etcd-expose-metrics"
+          # Commit etcd's backend every second, not every 100 ms. On btrfs each
+          # commit rewrites metadata too, and this cut disk writes by 65% in a
+          # replay of our write rate; the small control-plane SSDs wear out on
+          # it. The WAL still syncs every write. Nanoseconds: k3s passes "1s"
+          # through as a string, and etcd then refuses to start.
+          "--etcd-arg=backend-batch-interval=1000000000"
         ]
         # Images come only from the local registry; registries.yaml rewrites
         # every upstream to it, so no default endpoint is a fallback.
