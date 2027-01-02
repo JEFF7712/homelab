@@ -83,7 +83,7 @@ class SandboxConfigurationTest(unittest.TestCase):
         self.assertEqual(worker["WOODPECKER_BACKEND_DOCKER_LIMIT_CPU_QUOTA"], "600000")
         self.assertEqual(
             self.config["serverCpuQuota"],
-            {"sandbox": "600000", "trusted": "200000", "deploy": "200000"},
+            {"sandbox": "600000", "trusted": "200000", "deploy": "400000"},
         )
         self.assertEqual(self.config["workerDocker"]["cgroup-parent"], "ci.slice")
         self.assertEqual(self.config["workerLimits"]["MemoryMax"], "10G")

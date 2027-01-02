@@ -504,7 +504,6 @@ def run_command(
     runner: Runner = subprocess.run,
     timeout: float = 300.0,
     check: bool = True,
-    cwd: Path | None = None,
 ) -> subprocess.CompletedProcess[str]:
     logger.info("Executing: %s (timeout=%.1fs)", " ".join(argv), timeout)
     try:
@@ -514,7 +513,6 @@ def run_command(
             text=True,
             check=False,
             timeout=max(0.1, timeout),
-            **({"cwd": cwd} if cwd is not None else {}),
         )
     except subprocess.TimeoutExpired as err:
         msg = f"Command timed out after {timeout:.1f}s: {' '.join(argv)}"
@@ -775,6 +773,7 @@ class FleetDeployer:
         self.looping_before: dict[str, set[str]] = {}
         self.prepared: dict[str, tuple[str, str]] = {}
         self.desired: dict[str, str] = {}
+        self.derivations: dict[str, str] = {}
         self.previews: dict[str, str] = {}
         self.targets = targets
         self.dry_run = dry_run
@@ -1053,18 +1052,28 @@ class FleetDeployer:
         return self.system_path(result.stdout)
 
     def desired_system(self, host: HostConfig) -> str:
+        """Evaluate a host's system and keep its derivation for the build."""
         result = run_command(
             [
                 "nix",
                 "eval",
                 "--raw",
                 "--no-write-lock-file",
-                f"{self.flake_path}#nixosConfigurations.{host.name}.config.system.build.toplevel.outPath",
+                f"{self.flake_path}#nixosConfigurations.{host.name}.config.system.build.toplevel",
+                "--apply",
+                'system: "${system.drvPath} ${system.outPath}"',
             ],
             runner=self.runner,
             timeout=120.0,
         )
-        return self.system_path(result.stdout)
+        derivation, _, system = result.stdout.strip().partition(" ")
+        desired = self.system_path(system)
+        if not re.fullmatch(
+            r"/nix/store/[a-z0-9]{32}-nixos-system-\S+\.drv", derivation
+        ):
+            raise FleetDeploymentError(f"Invalid system derivation: {derivation!r}")
+        self.derivations[host.name] = derivation
+        return desired
 
     def evaluate_targets(self) -> None:
         """Evaluate every target's system, three at a time (about 1 GB each)."""
@@ -1108,40 +1117,17 @@ class FleetDeployer:
             runner=self.runner,
             timeout=30.0,
         )
-        # This nixos-rebuild forwards --no-link to its eval command, which
-        # rejects it. Keep the normal result link in an isolated directory.
-        flake = (
-            str(Path(self.flake_path).resolve())
-            if Path(self.flake_path).exists()
-            else self.flake_path
-        )
-        with tempfile.TemporaryDirectory(prefix="fleet-build-") as directory:
-            run_command(
-                [
-                    "nixos-rebuild",
-                    "build",
-                    "--no-write-lock-file",
-                    "--flake",
-                    f"{flake}#{host.name}",
-                    "--target-host",
-                    f"{self.ssh_user}@{host.ip}",
-                    "--build-host",
-                    f"{self.ssh_user}@{host.ip}",
-                    "--elevate=sudo",
-                ],
-                runner=self.runner,
-                timeout=1800.0,
-                cwd=Path(directory),
-            )
-        # Confirm the exact evaluated output exists on the target, rather than
-        # rebuilding from a mutable source after draining.
+        # Build the evaluated derivation on the host itself. nixos-rebuild does
+        # the same after evaluating the host again, 10 to 18 seconds each.
         run_command(
-            self.ssh_command(
-                host.ip,
-                shlex.join(["test", "-x", desired + "/bin/switch-to-configuration"]),
-            ),
+            [
+                "nix-copy-closure",
+                "--to",
+                f"{self.ssh_user}@{host.ip}",
+                self.derivations[host.name],
+            ],
             runner=self.runner,
-            timeout=30.0,
+            timeout=600.0,
         )
         run_command(
             self.ssh_command(
@@ -1150,12 +1136,21 @@ class FleetDeployer:
                     [
                         "nix-store",
                         "--realise",
-                        desired,
+                        self.derivations[host.name],
                         "--add-root",
                         root + "/desired",
                         "--indirect",
                     ]
                 ),
+            ),
+            runner=self.runner,
+            timeout=1800.0,
+        )
+        # Confirm the host holds the evaluated output before anything drains.
+        run_command(
+            self.ssh_command(
+                host.ip,
+                shlex.join(["test", "-x", desired + "/bin/switch-to-configuration"]),
             ),
             runner=self.runner,
             timeout=30.0,
