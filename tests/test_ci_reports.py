@@ -358,7 +358,7 @@ class ReportsTest(unittest.TestCase):
 
     def test_nix_integration_selects_modules_that_need_nix(self) -> None:
         # repository-contract has no nix, so these modules skip there; the
-        # lane with Nix must run them (test_host_secrets went stale unseen).
+        # lane with Nix must run them (one went stale unseen).
         with tempfile.TemporaryDirectory() as temporary:
             directory = Path(temporary)
             (directory / "test_needs_nix.py").write_text(

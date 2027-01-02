@@ -119,6 +119,49 @@
               }
             ];
           };
+        # One evaluation of a host serves both gates: naming its system forces
+        # the whole configuration, and tests/test_host_secrets.py checks the
+        # facts. Separate evaluations cost every Nix change 45 to 75 s.
+        hostSecrets =
+          name:
+          let
+            inherit (self.nixosConfigurations.${name}) config;
+            defaultSopsFile = builtins.tryEval (toString config.sops.defaultSopsFile);
+            facts = {
+              defaultSopsFile = if defaultSopsFile.success then defaultSopsFile.value else null;
+              ageKeys = config.sops.age.sshKeyPaths;
+              secrets = builtins.mapAttrs (_: secret: {
+                inherit (secret)
+                  key
+                  path
+                  owner
+                  mode
+                  restartUnits
+                  ;
+                sopsFile = toString secret.sopsFile;
+              }) config.sops.secrets;
+              templates = builtins.mapAttrs (_: template: {
+                inherit (template) path restartUnits;
+              }) config.sops.templates;
+              units = builtins.mapAttrs (
+                _: service: builtins.toJSON { inherit (service) script serviceConfig unitConfig; }
+              ) config.systemd.services;
+            };
+            # Without the context the check would build the whole system.
+            plain = builtins.unsafeDiscardStringContext;
+          in
+          pkgs.runCommand "host-secrets-${name}"
+            {
+              nativeBuildInputs = [ python ];
+              HOST_SECRETS_HOST = name;
+              HOST_SECRETS_FACTS = pkgs.writeText "host-facts-${name}.json" (plain (builtins.toJSON facts));
+              evaluatedSystem = plain config.system.build.toplevel.drvPath;
+            }
+            ''
+              cd ${../.}
+              python -m unittest tests.test_host_secrets
+              touch "$out"
+            '';
         pythonLibraries = pythonPackages: [
           pythonPackages.bcrypt
           pythonPackages.pyyaml
@@ -472,6 +515,15 @@
           pkgs.runCommand "kiosk-tty1-evaluation" { } ''
             touch $out
           '';
+
+        # The hosts scripts/checks/nix.sh lists.
+        checks.host-secrets-adguard-netbird-01 = hostSecrets "adguard-netbird-01";
+        checks.host-secrets-nas-01 = hostSecrets "nas-01";
+        checks.host-secrets-homelab-01 = hostSecrets "homelab-01";
+        checks.host-secrets-homelab-02 = hostSecrets "homelab-02";
+        checks.host-secrets-homelab-03 = hostSecrets "homelab-03";
+        checks.host-secrets-homelab-04 = hostSecrets "homelab-04";
+        checks.host-secrets-homelab-05 = hostSecrets "homelab-05";
 
         checks.zot-registry = self.nixosConfigurations.nas-01.config.services.homelab-zot-registry.package;
         checks.zot-registry-service = vmCheck (

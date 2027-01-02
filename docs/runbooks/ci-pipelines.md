@@ -204,21 +204,17 @@ assertion stayed red on `main` for days without failing CI. The subset runs
 its modules on two workers (`CI_NIX_INTEGRATION_JOBS`), about 120 s instead of
 176 s serially, and each module's evaluator peaks near 0.8 GB; keep each
 module's `nix eval` to one host at a time so two fit beside the flake lane's
-evaluators. Exporting host facts from the flake evaluation instead was
-considered and set aside: `nix-eval-jobs` evaluates each attribute in its own
-worker, so the facts would repeat the host evaluations there, and one
-attribute holding every host's facts brings back the single-evaluator memory
-peak.
+evaluators. `tests/test_host_secrets.py` reads facts of every host, so it runs
+in the flake lane instead: each host's `host-secrets-<host>` check evaluates
+that host's system and its facts in one attribute, and so in one worker. As a
+module of its own it repeated seven host evaluations, 45 to 75 s.
 
 The flake lane evaluates every check and every host configuration with
-`nix-eval-jobs` (two workers, each restarted past 2048 MiB) instead of
+`nix-eval-jobs` (three workers sharing 4.5 GiB) instead of
 `nix flake check`, then builds only the checks from the evaluated
 derivations. Each host has one configuration, named after the host. Each check
 starts building as soon as it is evaluated (`scripts/checks/flake_jobs.py`),
-so the unit-suite build overlaps the host evaluations. Measured at two CPUs,
-evaluation takes about 48 s and peaks near 3.7 GiB; with the unit-suite
-build (about 0.5 GiB) and the other lanes (about 1.6 GiB) that leaves about
-2 GiB under the 8 GiB job limit, less while an uncached VM test builds. A
+so the unit-suite build overlaps the host evaluations. A
 single `nix flake check` evaluator held all thirteen host
 configurations at about 5.5 GiB, and with the unit-suite build and the other
 lanes it crossed the 8 GiB job limit and killed `repository-contract` with
