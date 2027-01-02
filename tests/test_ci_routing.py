@@ -3,6 +3,7 @@ import contextlib
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -10,7 +11,14 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from scripts.ci.scope import _GATE_MODULES, Scope, classify, determine, reading_tests
+from scripts.ci.scope import (
+    _GATE_MODULES,
+    Scope,
+    classify,
+    determine,
+    nix_readers,
+    reading_tests,
+)
 from scripts.ci.validate import Lane, lanes, main, matrix_inputs_changed, run_lanes
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -97,6 +105,37 @@ class ScopeTest(unittest.TestCase):
             # A deleted or renamed test file has nothing left to run.
             scope = classify(["tests/test_gone.py", "tests/test_other.py"], readers)
             self.assertEqual(scope.test_modules, ("tests.test_other",))
+
+    def test_files_nix_reads_get_the_checks_of_their_reader(self) -> None:
+        nix = nix_readers(ROOT)
+        # #3465 changed this VM definition, ran only tests and docs, and broke
+        # a flake check on main.
+        self.assertEqual(
+            classify(["config/agent-workspaces/rupan-nixos.xml"], nix=nix).checks,
+            ("nix:homelab-04", "docs"),
+        )
+        self.assertIn(
+            "flake",
+            classify(["config/agent-workspaces/workspaces.json"], nix=nix).checks,
+        )
+        self.assertEqual(
+            classify(["scripts/opnsense_config.py"], nix=nix).checks,
+            ("python", "flake", "tofu"),
+        )
+        self.assertEqual(classify(["README.md"], nix=nix).mode, "documentation")
+
+    def test_scoped_hosts_build_every_flake_check_that_reads_a_host(self) -> None:
+        flake = (ROOT / "flake/flake.nix").read_text()
+        blocks = re.split(r"^        checks\.([\w-]+) =", flake, flags=re.MULTILINE)
+        reading = {
+            name
+            for name, body in zip(blocks[1::2], blocks[2::2], strict=True)
+            if "nixosConfigurations" in body
+        }
+        script = (ROOT / "scripts/checks/nix.sh").read_text()
+        listed = re.search(r"host_checks=\(([^)]*)\)", script)
+        assert listed is not None
+        self.assertEqual(set(listed[1].split()), reading)
 
     def test_tests_that_scan_a_directory_read_what_the_scan_matches(self) -> None:
         """#2008 added gitops namespaces and skipped the test that scans them."""
