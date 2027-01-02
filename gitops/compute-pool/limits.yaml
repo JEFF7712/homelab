@@ -1,0 +1,37 @@
+# Backstop: the controller sets these itself. No pod here may outrank a service.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: no-elevated-priority
+spec:
+  hard:
+    pods: "0"
+  scopeSelector:
+    matchExpressions:
+      - scopeName: PriorityClass
+        operator: In
+        values:
+          - homelab-critical
+          - system-cluster-critical
+          - system-node-critical
+---
+# No GPU is lent yet. Raise this with the first node in cluster.json.
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: gpus
+spec:
+  hard:
+    requests.nvidia.com/gpu: "0"
+---
+apiVersion: v1
+kind: LimitRange
+metadata:
+  name: disk
+spec:
+  limits:
+    - type: Container
+      default:
+        ephemeral-storage: 60Gi
+      defaultRequest:
+        ephemeral-storage: 100Mi

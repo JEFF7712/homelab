@@ -1,0 +1,23 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: compute-pool
+resources:
+  - namespace.yaml
+  - storage.yaml
+  - coordinator.yaml
+  - controller.yaml
+  - backup.yaml
+  - monitoring.yaml
+  - limits.yaml
+  - network-policy.yaml
+configMapGenerator:
+  # Mounted by the pods the controller creates, which name it literally. A
+  # change to it needs a restart: bump compute-pool/code in both Deployments.
+  - name: pool-code
+    files:
+      - pool.pyz
+    options:
+      disableNameSuffixHash: true
+  - name: pool-cluster
+    files:
+      - cluster.json

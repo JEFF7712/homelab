@@ -1,0 +1,12 @@
+{
+  "url": "http://coordinator:8080",
+  "namespace": "compute-pool",
+  "helper_image": "registry.rupan.dev/upstream/docker.io/library/python@sha256:be8ccd085666c34273c9dc5607c9842f8b2e3116128aae45148ce164c07ce09d",
+  "code_configmap": "pool-code",
+  "classes": {
+    "low": ["gpu-low", -100],
+    "normal": ["gpu-normal", -50],
+    "high": ["gpu-high", -10]
+  },
+  "nodes": []
+}

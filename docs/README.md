@@ -85,6 +85,7 @@ evidence from that time, not permanent health or capacity guarantees.
 - [GPU jobs](runbooks/gpu-jobs.md)
 - [Sam's PC as a GPU node](runbooks/sams-pc.md)
 - [GPU hub (friends' pool)](runbooks/gpu-hub.md)
+- [Compute pool](runbooks/compute-pool.md)
 - [GPU terminal notebook](runbooks/gpu-notebook.md)
 - [Windows GPU lending](runbooks/gpu-hub-windows.md)
 - [GPU reel renders](runbooks/reels.md)
