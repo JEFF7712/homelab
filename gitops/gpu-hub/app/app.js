@@ -1,5 +1,6 @@
 import { $, api, ask, dur, el, poll, refresh, say, setKey, state, STORE, subscribe } from "/core.js";
 import { ready } from "/font.js";
+import { marker, settle, still, turnTo } from "/motion.js";
 import { createPool, solo } from "/pool3d.js";
 import { startShell } from "/shell.js";
 import { turn } from "/scroll.js";
@@ -27,6 +28,11 @@ links.get("run").after(more);
 const narrow = matchMedia("(max-width:600px)"), place = () => { narrow.matches ? $("nav").append($("find")) : $("who").before($("find")); $("find").textContent = narrow.matches ? "find" : "ctrl k"; };
 narrow.addEventListener("change", place); place();
 $("find").addEventListener("click", () => tray(false));
+// With the tray closed, "more" stands for the pages inside it.
+marker($("nav"), () => {
+  const link = $("nav").querySelector("[aria-current]");
+  return narrow.matches && link && !$("app").classList.contains("tray") && more.compareDocumentPosition(link) & 4 ? more : link;
+}, tab => narrow.matches ? tab.offsetTop - 1 : $("nav").clientHeight - 1);
 function tray(open) {
   $("app").classList.toggle("tray", open);
   more.setAttribute("aria-expanded", String(open)); more.textContent = open ? "close" : "more";
@@ -59,6 +65,7 @@ function navigate() {
   page = (pages[known] || nowhere).mount(root, args) || {};
   page.update?.(state.data, null);
   arrive();
+  turnTo(root);
   // Keyboard and screen reader users start at the new page instead of losing their place.
   const title = root.querySelector("h1");
   if (moved && title && document.activeElement === document.body) { title.tabIndex = -1; title.focus({ preventScroll: true }); }
@@ -78,7 +85,8 @@ function entry(section) {
     art = createPool(canvas, { layout: solo(innerWidth > 900 ? -.42 : 0, innerWidth > 900 ? 0 : .62) });
     art?.set([{ id: "entry", model: "gpu pool", n: 22, load: .8, fill: .6, live: 1 }]);
   });
-  if (!section && art) { art.destroy(); art = null; }
+  // The chip keeps drawing while the sign-in page dissolves into the pool.
+  if (!section && art) { setTimeout(art.destroy, still() ? 0 : settle + 200); art = null; }
 }
 
 function leave() { route = null; moved = false; page?.destroy?.(); page = null; $("view").replaceChildren(); }

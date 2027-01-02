@@ -1,4 +1,4 @@
-import { ago, api, ask, button, credits, dur, el, exact, factList, field, gpuName, moment, now, refresh, say, shape, state, stateCell, stateTag, table, when } from "/core.js";
+import { ago, api, ask, button, credits, dur, el, exact, factList, field, gpuName, moment, now, refresh, say, shape, showState, state, stateCell, table, when } from "/core.js";
 import { createPool, solo } from "/pool3d.js";
 import { choice, hasReadings, lanes, sensors } from "/charts.js";
 import { bare, jobLink, machineLink, memberLink } from "/overview.js";
@@ -72,6 +72,8 @@ const reach = { hours: 24 };
 const clockOf = at => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 function planner() {
   const chart = lanes(state.data.me.name), fault = el("p", { class: "note", hidden: true });
+  // Room for the lanes, so the page below doesn't jump when they load.
+  chart.node.style.minHeight = state.data.machines.length * 30 - 6 + "px";
   let report = null, booked = [], serial = 0, dead = false, held = "";
   const text = r => `${r.outcome === "reserved" ? "reserved for " + r.person : r.person}${r.job ? ", " + r.job : ""}, ${reach.hours > 24 || r.start < now() - 86400 ? when(r.start) : clockOf(r.start)} to ${r.outcome === "running" ? "now" : clockOf(r.end)}, ${dur(r.end - r.start)}${["running", "reserved", null].includes(r.outcome) ? "" : ", " + r.outcome}`;
   const draw = () => { if (report) chart.set(report, booked, text); };
@@ -93,7 +95,7 @@ function planner() {
 
 function list(root) {
   const grid = table(["machine", bare("state"), bare("gpu"), { h: "vram", cls: "num", tip: TIPS.vram }, { h: "load", cls: "num" }, { h: "temp", cls: "num" }, { h: "credits/h", cls: "num", tip: TIPS.price }, "owner", "job", { h: "note", cls: "wrap", bare: true }], { empty: "No machines yet. Run gpu-pool lend on a PC with an NVIDIA GPU to add one.", label: "Machines" });
-  const chart = el("div");
+  const hour = now() - now() % 3600, chart = el("div", null, history([...Array(24)].map((_, i) => ({ time: hour - (23 - i) * 3600, samples: 0, busy: 0, idle: 0 })), 1));
   const past = table(["machine", { h: "online", cls: "num" }, { h: "idle", cls: "num", tip: TIPS.idle }, { h: "idle at this hour", cls: "num", tip: TIPS.sameHour }, { h: "energy", cls: "num" }, { h: "cost", cls: "num" }], { empty: "No readings yet.", label: "Availability" });
   const earned = el("div");
   const rate = el("input", { type: "number", min: "0", step: "any", placeholder: "price per kWh", "aria-label": "Price per kWh in your currency", style: { width: "160px" } });
@@ -176,7 +178,7 @@ function detail(root, name) {
     update() {
       const m = find();
       if (!m) { location.hash = "#/machines"; return; }
-      if (tag.textContent !== m.state) tag.replaceChildren(stateTag(m.state));
+      showState(tag, m.state);
       gpu?.set([{ ...shape(m, state.data.jobs), n: Math.round(14 + Math.sqrt(m.gpu_gib) * 1.8) }]);
       list([
         ["GPU", gpuName(m.gpu)], ["Owner", { href: "#/people/" + m.owner, text: m.owner }], ["Job", m.job && { href: "#/jobs/" + m.job, text: m.job }], ["Note", m.note],

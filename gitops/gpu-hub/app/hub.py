@@ -1595,6 +1595,7 @@ MODULES = (
     "jobs",
     "machines",
     "members",
+    "motion",
     "overview",
     "pool3d",
     "scroll",

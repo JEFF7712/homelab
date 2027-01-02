@@ -2,6 +2,7 @@
 // read out in their heading, because one pointer reads several lines at once.
 import { el, explained, when } from "/core.js";
 import { point } from "/tips.js";
+import { arrive, marker, play, rescale, still } from "/motion.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, props, ...kids) => { const node = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(props)) node.setAttribute(k, v); node.append(...kids); return node; };
@@ -21,8 +22,10 @@ export function choice(label, options, value, pick) {
   const box = el("div", { class: "tabs", role: "group", "aria-label": label }, options.map(([key, text]) => el("button", { type: "button", "aria-pressed": String(key === value), onclick: event => {
     for (const tab of box.children) tab.setAttribute("aria-pressed", String(tab === event.currentTarget)); pick(key);
   } }, text)));
+  underline(box);
   return box;
 }
+export const underline = box => marker(box, () => box.querySelector("[aria-pressed=true]"), tab => Math.round(tab.offsetTop + tab.offsetHeight / 2) + 13);
 
 // One bar per day or hour. name(i) labels a bar, text(i) is what it reads out.
 export function bars() {
@@ -35,8 +38,12 @@ export function bars() {
       if (sig === drawn || (drawn && chart.matches(":hover"))) return;
       drawn = sig;
       const peak = Math.max(...values, 1e-9);
+      // Each bar sets out from the height the chart had at that point before.
+      const base = chart.getBoundingClientRect(), was = still() ? [] : [...chart.children].map(bar => Math.max(0, (base.bottom - bar.firstChild.getBoundingClientRect().top) / base.height));
       readout.textContent = rest;
-      chart.replaceChildren(...values.map((v, i) => el("div", { tabindex: "0", role: "img", "aria-label": text(i), "data-tip": text(i) }, el("i", { style: { height: 100 * v / peak + "%", "--c": "var(--line)" } }))));
+      chart.replaceChildren(...values.map((v, i) => el("div", { tabindex: "0", role: "img", "aria-label": text(i), "data-tip": text(i) }, el("i", { style: { "--v": v / peak, "--c": "var(--line)" } }))));
+      if (was.length) [...chart.children].forEach((bar, i, all) => { const old = was[Math.round(i * (was.length - 1) / Math.max(1, all.length - 1))]; if (Math.abs(old - values[i] / peak) > .01) play(bar.firstChild, { transform: [old, values[i] / peak].map(v => `translateY(min(${100 * (1 - v)}%,100% - 2px))`) }, "settle"); });
+      else arrive(chart);
       axis.replaceChildren(...[0, .33, .66, 1].map(f => el("span", null, name(Math.round(f * (values.length - 1))))));
     },
   };
@@ -91,8 +98,10 @@ export function lines(specs, { cls = "", x = point => point.time, name = when, e
     node: el("div", { class: "plots " + cls }, plots.map(p => p.node)),
     // {start, end, step, points}: points further apart than two steps are not joined.
     set(next) {
-      const before = held == null ? null : x(data.points[held]);
+      const before = held == null ? null : x(data.points[held]), old = data;
       data = next;
+      // Another period with the same end: the axis stretches or shrinks around it.
+      const near = old?.step && data.step && Math.abs(old.end - data.end) < .1 * Math.min(old.end - old.start, data.end - data.start) && rescale(old, data);
       if (before != null) { held = data.points.findIndex(point => x(point) >= before); if (held < 0) held = null; }
       for (const p of plots) {
         const known = data.points.filter(point => p.read(point) != null), values = known.map(p.read), peak = Math.max(...values, 0), top = p.top?.(peak) || peak || 1;
@@ -106,6 +115,14 @@ export function lines(specs, { cls = "", x = point => point.time, name = when, e
           last = { at, x: x(point) };
         }
         close();
+        if (near && known.length && p.last != null) {
+          const art = p.line.parentNode, tall = top / p.top1, ghosts = near.next[0] < 1 ? [p.area, p.line].map(path => art.appendChild(path.cloneNode())) : [];
+          const on = ([s, o], k) => `translate(${1000 * o}px,${100 - 100 * k}px) scale(${s},${k})`, rest = "translate(0px,0px) scale(1,1)";
+          art.style.overflow = "hidden";
+          for (const path of ghosts) play(path, { transform: [rest, on(near.old, 1 / tall)], opacity: [1, 0] }, "settle").onfinish = () => path.remove();
+          for (const path of [p.area, p.line]) play(path, { transform: [on(near.next, tall), rest] }, "settle").onfinish = () => { art.style.overflow = ""; };
+        } else if (known.length && !old) arrive(p.line.parentNode);
+        p.top1 = top;
         p.line.setAttribute("d", line); p.area.setAttribute("d", area);
         p.last = values.at(-1) ?? null; p.none.hidden = known.length > 0; p.high.hidden = !known.length; p.high.textContent = p.show(top);
         p.from.textContent = known.length ? ends(data.start, data.end - data.start) : ""; p.to.textContent = known.length ? ends(data.end, data.end - data.start) : "";
@@ -153,7 +170,7 @@ export function overlay({ name, show }) {
   const legend = el("div", { class: "row runs" }), art = svg("svg", { viewBox: "0 0 1000 100", preserveAspectRatio: "none", "aria-hidden": "true" });
   const high = el("span", { class: "high" }), cursor = el("i", { class: "cur", hidden: true }), from = el("span"), at = el("span", { role: "status" }), to = el("span");
   const box = el("div", { class: "plot tall", tabindex: "0", role: "img", "aria-label": "Loss by step" }, art, high, cursor);
-  let series = [], low = 0, span = 1, held = null, entries = [];
+  let series = [], scaled = null, low = 0, span = 1, held = null, entries = [];
   const nearest = (points, x) => points.reduce((best, p) => Math.abs(p.x - x) < Math.abs(best.x - x) ? p : best, points[0]);
   function read() {
     cursor.hidden = held == null; if (held != null) cursor.style.left = 100 * (held - low) / span + "%";
@@ -175,8 +192,11 @@ export function overlay({ name, show }) {
       if (!all.length) return read();
       low = Math.min(...all.map(p => p.x)); span = Math.max(...all.map(p => p.x)) - low || 1;
       const peak = Math.max(...all.map(p => p.y)), top = scale(peak), base = log && Number.isFinite(floor) ? scale(floor) : 0;
+      // Switching the scale bends each line into its new shape, where the browser can.
+      const was = scaled != null && scaled !== log ? [...art.children].reverse().map(path => path.getAttribute("d")) : []; scaled = log;
       art.replaceChildren(...series.map((s, i) => svg("path", { class: "ln", style: `stroke:${STROKES[i][0]}`, "stroke-dasharray": STROKES[i][1],
         d: s.points.map((p, n) => `${n ? "L" : "M"}${(1000 * (p.x - low) / span).toFixed(1)} ${(99 - 97 * (scale(p.y) - base) / (top - base || 1)).toFixed(2)}`).join(" ") })).reverse());
+      if (CSS.supports("d", "path('M0 0')")) [...art.children].reverse().forEach((path, i) => { if (was[i]) play(path, { d: [was[i], path.getAttribute("d")].map(d => `path("${d}")`) }, "settle"); });
       high.textContent = show(peak) + (log ? `, down to ${show(floor)}` : ""); from.textContent = name(low); to.textContent = name(low + span);
       read();
     },
@@ -189,7 +209,7 @@ const clockTime = at => new Date(at * 1000).toLocaleTimeString([], { hour: "2-di
 export function lanes(me) {
   const box = el("div", { class: "lanes" }), readout = el("span", { class: "sr", role: "status" }), axis = el("div", { class: "axis" });
   const keys = el("span", { class: "row keys" }, Object.keys(HOLD).map(kind => el("span", { class: "key " + kind, style: HOLD[kind] ? { "--c": HOLD[kind] } : {} }, kind)));
-  let drawn = "";
+  let drawn = "", range = null, strips = new Map();
   // Arrow keys move through the marks inside one focused lane, so the words are also announced.
   const say = (run, mark) => { readout.textContent = run ? run.text : ""; point(mark); };
   function lane(card, runs, place, first, end) {
@@ -206,7 +226,7 @@ export function lanes(me) {
         if (!step || !runs.length) return;
         event.preventDefault(); bars[at]?.classList.remove("at");
         at = clamp((at ?? (step < 0 ? runs.length : -1)) + step, 0, runs.length - 1); bars[at].classList.add("at"); say(runs[at], bars[at]);
-      } }, bars);
+      } }, el("div", { class: "strip" }, bars));
     return [card.present ? el("a", { href: "#/machines/" + card.name, class: "clip" }, card.name) : el("span", { class: "dim clip", "data-tip": card.name + " is no longer in the pool." }, card.name, el("small", null, " left the pool")), track];
   }
   return {
@@ -219,7 +239,20 @@ export function lanes(me) {
       drawn = sig;
       const place = at => 100 * (at - first) / (end - first), booked = ahead.map(r => ({ machine: r.machine, person: r.member, job: null, start: r.starts, end: r.ends, outcome: "reserved" }));
       const runs = [...report.runs, ...booked].map(run => ({ ...run, text: text(run) }));
-      box.replaceChildren(...report.machines.flatMap(card => lane(card, runs.filter(r => r.machine === card.name), place, first, end)));
+      const near = range && rescale(range, { start: first, end }), old = strips, on = ([s, o]) => `translateX(${100 * o}%) scaleX(${s})`;
+      range = { start: first, end }; strips = new Map();
+      box.replaceChildren(...report.machines.flatMap(card => {
+        const made = lane(card, runs.filter(r => r.machine === card.name), place, first, end), track = made[1], ghost = near?.next[0] < 1 && old.get(card.name);
+        strips.set(card.name, track.firstChild);
+        if (ghost) { ghost.inert = true; ghost.classList.add("zoom"); track.append(ghost); }
+        return made;
+      }));
+      if (near) for (const [name, strip] of strips) {
+        strip.classList.add("zoom");
+        play(strip, { transform: [on(near.next), "none"] }, "settle").onfinish = () => strip.classList.remove("zoom");
+        const ghost = strip.nextSibling;
+        if (ghost) play(ghost, { transform: ["none", on(near.old)], opacity: [1, 0] }, "settle").onfinish = () => ghost.remove();
+      } else if (!old.size) arrive(box);
       box.style.setProperty("--now", end > report.end ? (place(report.end) / 100).toFixed(4) : 1);
       const long = end - first > 2 * 86400, mark = at => long ? new Date(at * 1000).toLocaleDateString([], { weekday: "short", day: "numeric" }) : clockTime(at);
       if (box.children[1]) axis.style.setProperty("--names", box.children[1].offsetLeft - box.offsetLeft - 24 + "px");

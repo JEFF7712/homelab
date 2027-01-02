@@ -41,6 +41,7 @@ configMapGenerator:
       - app/jobs.js
       - app/machines.js
       - app/members.js
+      - app/motion.js
       - app/glyphs.js
       - app/overview.js
       - app/setup.js
@@ -71,6 +72,7 @@ configMapGenerator:
       - app/jobs.js
       - app/machines.js
       - app/members.js
+      - app/motion.js
       - app/overview.js
       - app/pool3d.js
       - app/setup.js

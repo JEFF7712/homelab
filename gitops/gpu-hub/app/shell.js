@@ -50,13 +50,14 @@ export function startShell({ logout, pages }) {
   };
   for (const [name, hash] of pages) commands[name] ||= { help: "go to this page", page: true, run: () => go("#/" + hash) };
 
+  let printed = false;
   function print(rows, foot) {
-    options = [];
+    options = []; printed = true;
     out.replaceChildren(el("div", { class: "hint" }, rows.flatMap(([a, b]) => [el("span", { style: { color: "var(--ink)" } }, a), el("span", null, b)])), ...(foot ? [el("p", { class: "note" }, foot)] : []));
     out.hidden = false; out.scrollTop = 0;
   }
   const clear = () => { out.hidden = true; options = []; };
-  const close = () => { clear(); $("shell").hidden = true; input.value = ""; before?.focus?.({ preventScroll: true }); before = null; };
+  const close = () => { options = []; $("shell").hidden = true; input.value = ""; before?.focus?.({ preventScroll: true }); before = null; };
   let before = null;
   const open = () => { if (!state.data || !$("shell").hidden) return; before = document.activeElement; $("shell").hidden = false; input.focus(); suggest(); };
 
@@ -85,13 +86,16 @@ export function startShell({ logout, pages }) {
     if (options.length && (!line || !commands[typed] || line.includes(" "))) line = options[picked][0];
     const [name, ...args] = line.split(/\s+/);
     if (past.at(-1) !== line) past.push(line);
-    back = past.length; input.value = ""; clear();
+    back = past.length; input.value = ""; printed = false;
     const command = commands[name];
-    if (!command) { say(`No command called ${name}. Try help.`, "bad"); return; }
+    if (!command) { clear(); say(`No command called ${name}. Try help.`, "bad"); return; }
     try {
-      await command.run(...args);
-      if (out.hidden) close();
-    } catch (error) { say(error.message, "bad"); }
+      // The list goes at once when the command takes time, and with the palette when it doesn't.
+      const work = command.run(...args);
+      if (work) clear();
+      await work;
+      if (!printed) close();
+    } catch (error) { clear(); say(error.message, "bad"); }
   }
 
   $("prompt").addEventListener("submit", event => { event.preventDefault(); submit(); });

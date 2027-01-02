@@ -1,6 +1,7 @@
-import { ago, api, ask, blocker, button, bytes, credits, dur, el, exact, factList, gpuName, jobState, moment, now, refresh, round, say, starts, stateCell, stateTag, state, table, watchQueue, when } from "/core.js";
-import { choice, figures, hasReadings, lines, sensors, timeline } from "/charts.js";
+import { ago, api, ask, blocker, button, bytes, credits, dur, el, exact, factList, gpuName, jobState, moment, now, refresh, round, say, starts, showState, stateCell, state, table, watchQueue, when } from "/core.js";
+import { choice, figures, hasReadings, lines, sensors, timeline, underline } from "/charts.js";
 import { MOST, compare, envText, limit, lossReader, plain, shellText, stepName, thin } from "/compare.js";
+import { arrive } from "/motion.js";
 import { bare, jobLink, machineLink, memberLink, since } from "/overview.js";
 import { TIPS } from "/tips.js";
 import { copier } from "/transfer.js";
@@ -26,10 +27,11 @@ function list(root) {
   const grid = table([col("job"), col("state"), col("owner"), col("machine"), col("priority", TIPS.priority), { h: "submitted", sort: "time", cls: "num", bare: true }, { h: "time", sort: "length", cls: "num", bare: true }, { h: "what", cls: "wrap", bare: true }, { h: "compare", cls: "num" }], { label: "Jobs", cls: "long", onsort: order });
   const sorter = el("select", { class: "sortby", "aria-label": "Sort by", onchange: () => { filters.sort = ""; order(sorter.value); } }, [["time", "newest first"], ["length", "longest first"], ["state", "by state"], ["owner", "by owner"], ["machine", "by machine"], ["priority", "by priority"]].map(([v, t]) => el("option", { value: v }, t)));
   sorter.value = filters.sort;
-  const side = el("div", { class: "row end versus-go", hidden: true }, el("button", { type: "button", class: "main", onclick: () => { const ids = [...picked]; picked.clear(); location.hash = "#/jobs/compare/" + ids.join("/"); } }), button("Clear", () => { picked.clear(); draw(); }, "link"));
+  const side = el("div", { class: "row versus-go", hidden: true }, el("button", { type: "button", class: "main", onclick: () => { const ids = [...picked]; picked.clear(); location.hash = "#/jobs/compare/" + ids.join("/"); } }), button("Clear", () => { picked.clear(); draw(); }, "link"));
   const ahead = watchQueue(draw);
   const tabs = el("div", { class: "tabs", role: "group", "aria-label": "State" }, Object.keys(groups).map(name =>
     el("button", { type: "button", onclick: () => { filters.group = name; draw(); } }, name)));
+  underline(tabs);
   const search = el("input", { type: "search", "aria-label": "Search jobs", placeholder: "id, owner, machine, image", value: filters.text, oninput: () => { filters.text = search.value; draw(); } });
   const priority = el("select", { "aria-label": "Priority", onchange: () => { filters.priority = priority.value; draw(); } },
     [["", "any priority"], ["low", "low"], ["normal", "normal"], ["high", "high"]].map(([v, t]) => el("option", { value: v }, t)));
@@ -55,6 +57,7 @@ function list(root) {
   function draw() {
     const all = state.data.jobs;
     for (const id of picked) if (!all.some(job => job.id === id && job.mine)) picked.delete(id);
+    if (side.hidden && picked.size) arrive(side, 8);
     side.hidden = !picked.size; side.firstChild.disabled = picked.size < 2;
     side.firstChild.textContent = picked.size < 2 ? "Tick another to compare" : `Compare ${picked.size} jobs`;
     const text = filters.text.trim().toLowerCase();
@@ -161,7 +164,8 @@ function detail(root, id) {
   const curve = lines([{ label: "Training loss, read from the log", read: p => p.loss, show: v => v === 0 || v >= .001 ? String(+v.toPrecision(4)) : v.toExponential(2) }], { cls: "one", x: p => p.step, name: stepName, ends: stepName });
   const learning = el("section", { class: "sec", hidden: true }, curve.node);
   const everything = `gpu-pool get jobs/${id} ./${id}`, results = el("p", { class: "dim", hidden: true, style: { "margin-top": "20px" } }, "Get every result file: ", el("code", null, everything), " ", Object.assign(copier(() => everything), { className: "link" }));
-  story.node.hidden = true;
+  // Keeps its place until it is filled in. Other people's jobs have none.
+  story.node.style.visibility = "hidden"; story.node.hidden = state.data.jobs.find(j => j.id === id)?.mine === false;
   root.append(el("div", { class: "head" }, el("h1", null, id), tag, actions), numbers.node, story.node,
     el("section", { class: "sec job" }, el("div", null, facts, source, results), el("div", null, usage, learning)), own);
   let full = null, wanted = null, log = null, last = "", fetching = false, dead = false, lost = false, warned = false, summary = null, tries = [], chosen = null, card = null, loss = null, measured = 0, ticket = 0, runs = "";
@@ -216,7 +220,7 @@ function detail(root, id) {
       [card?.vram == null ? "n/a" : round(card.vram) + " GB", job.gpu_gib ? `asked for ${job.gpu_gib} GB` : "no minimum asked"],
       loss ? [String(+loss.at(-1).loss.toPrecision(4)), `lowest ${+loss.reduce((low, p) => Math.min(low, p.loss), Infinity).toPrecision(4)}`] : ["n/a", hidden ? "log is private" : "none in the log"],
     ]);
-    if (spans.length) { story.node.hidden = false; story.set(spans, !job.finished); }
+    if (spans.length) { story.node.hidden = false; story.node.style.visibility = ""; story.set(spans, !job.finished); }
     return entry;
   }
 
@@ -264,7 +268,7 @@ function detail(root, id) {
     if (!job.state) { if (!lost) load(); return; }
     const entry = totals(job);
     const label = jobState(job);
-    if (tag.textContent !== label) tag.replaceChildren(stateTag(label));
+    showState(tag, label);
     const rows = [
       ["Owner", { href: "#/people/" + job.owner, text: job.owner }],
       ["Machine", job.machine && { href: "#/machines/" + job.machine, text: job.machine }],

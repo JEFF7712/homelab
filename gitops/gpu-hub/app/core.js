@@ -1,4 +1,5 @@
 // Session, API client, DOM helpers. Server text only ever reaches the page as text nodes.
+import { arrive, level, retell, rows as track } from "/motion.js";
 import { STATES } from "/tips.js";
 
 export const STORE = "gpu-pool-key";
@@ -59,8 +60,9 @@ export function el(tag, props, ...kids) {
 
 export function say(text, kind = "") {
   $("said").className = kind; $("said").textContent = text;
+  if (text) arrive($("said"), 8);
   clearTimeout(say.timer);
-  say.timer = setTimeout(() => { $("said").textContent = ""; }, kind === "bad" ? 12000 : 6000);
+  say.timer = setTimeout(() => { $("said").classList.add("gone"); say.timer = setTimeout(() => { $("said").textContent = ""; }, 200); }, kind === "bad" ? 12000 : 6000);
 }
 
 // A button that runs an async action once at a time and reports failure.
@@ -98,7 +100,8 @@ export function table(cols, { empty = "Nothing here yet.", label = "", cls = "",
   const grid = el("table", { role: "table" }, el("thead", { role: "rowgroup" }, el("tr", { role: "row" }, spec.map(c => el("th", { class: c.cls, scope: "col", role: "columnheader", "data-sort": c.sort }, c.sort ? el("button", { type: "button", "data-tip": c.tip, onclick: () => onsort(c.sort) }, c.h) : c.tip ? explained(c.h, c.tip) : c.h)))), body);
   const box = el("div", { class: "tbl " + cls, tabindex: "0", role: "region", "aria-label": label || spec[0].h }, grid);
   const none = el("p", { class: "void", hidden: true }, empty);
-  const known = new Map();
+  const known = new Map(), remember = track(body);
+  let born = 0;
   return {
     node: el("div", null, box, none),
     sorted(key, order = "descending") { for (const th of grid.querySelectorAll("th[data-sort]")) th.setAttribute("aria-sort", th.dataset.sort === key ? order : "none"); },
@@ -106,6 +109,9 @@ export function table(cols, { empty = "Nothing here yet.", label = "", cls = "",
       box.hidden = !rows.length; none.hidden = rows.length > 0;
       if (message) none.textContent = message;
       const live = new Set(rows.map(row => row.key));
+      // The order can still settle while a page loads, which is not news.
+      if (!known.size) born = performance.now();
+      const glide = performance.now() - born > 1000 && (known.size !== rows.length || rows.some((row, i) => body.children[i] !== known.get(row.key)?.node)) ? remember() : null;
       for (const [key, row] of known) if (!live.has(key)) { row.node.remove(); known.delete(key); }
       rows.forEach((row, index) => {
         let old = known.get(row.key);
@@ -127,12 +133,15 @@ export function table(cols, { empty = "Nothing here yet.", label = "", cls = "",
           const rich = cell !== null && typeof cell === "object";
           const sig = rich ? cell.sig : String(cell ?? "");
           if (old.sigs[i] === sig) return;
+          const first = old.sigs[i] === undefined, was = first ? "" : level(old.cells[i]);
           old.sigs[i] = sig;
           old.cells[i].replaceChildren(rich ? cell.make() : sig);
+          if (!first && rich) retell(old.cells[i], was);
         });
         if (row.cls != null && old.node.className !== row.cls) old.node.className = row.cls;
         if (body.children[index] !== old.node) body.insertBefore(old.node, body.children[index] || null);
       });
+      glide?.();
     },
   };
 }
@@ -162,6 +171,8 @@ export function factList(list) {
     });
   };
 }
+// A state outside a table. It is only drawn again, and lit, when it changes.
+export function showState(box, value) { const old = box.textContent; if (old === value) return; box.replaceChildren(stateTag(value)); if (old) retell(box); }
 export function meter(value, color = "--ink") {
   return el("div", { class: "meter", "aria-hidden": "true" }, el("i", { style: { "--v": Math.max(0, Math.min(1, value || 0)), "--c": `var(${color})` } }));
 }

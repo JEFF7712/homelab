@@ -1,5 +1,6 @@
 import { api, ask, button, credits, dur, el, field, flops, gauge, gpuName, refresh, round, say, state, stateCell, table } from "/core.js";
 import { bars, bucketName, choice, figures } from "/charts.js";
+import { arrive } from "/motion.js";
 import { bare, jobLink, machineLink, memberLink, since } from "/overview.js";
 import { TIPS } from "/tips.js";
 import { danger, dim, form, heading, input, num, number, opener, reveal } from "/transfer.js";
@@ -69,6 +70,7 @@ function list(root) {
     });
     box.querySelector(".row").append(button("Cancel", () => editor.replaceChildren()));
     editor.replaceChildren(heading("h2", "Edit " + person.name), box, dim("A larger share makes the same GPU time count less. Jobs beyond the guaranteed number run at low priority."));
+    arrive(editor);
     box.querySelector("input").focus();
   }
 
