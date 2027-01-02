@@ -95,7 +95,6 @@ _LANES: tuple[tuple[str, tuple[str, ...]], ...] = (
     (".mcp.json", ("agent",)),
     ("opencode.json", ("agent",)),
     (".opencode/", ("agent",)),
-    (".muse/harness/", ("agent",)),
     ("gitops/", ("gitops",)),
     ("schemas/", ("gitops",)),
     ("home-assistant/", ("home-assistant",)),

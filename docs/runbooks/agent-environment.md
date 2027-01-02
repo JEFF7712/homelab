@@ -1,11 +1,9 @@
 # Agent environment and access
 
-`just agent-context` is injected by the repository client adapters at session
-startup. It reports the current hostname, tools on PATH and local credential
-hints. These are observations, not proof of authentication or authorization.
-Absent hints do not prove access is unavailable (for example, kubectl can use an
-exec credential plugin and SSH can use an identity file without an agent).
-Startup never reads secret contents or contacts a service. Run `just doctor`
+`just agent-context` runs at session start and names the tools and credentials it
+could not find locally. A missing one does not prove access is unavailable (kubectl
+can use an exec credential plugin, and SSH an identity file without an agent), and a
+present one does not prove it works. Run `just doctor`
 for local readiness and `just doctor --live` for read-only authentication checks
 when the task needs infrastructure access. Use `scripts/dev <command>` for missing
 repository tools. MCP tools are client-specific; discover them through the
@@ -24,7 +22,7 @@ work around an application diagnostic.
 | Kubernetes / Flux | Current kubectl context; `KUBECONFIG` or `~/.kube/config`. Run `kubectl config current-context`, then `just status cluster`. Confirm target identity before mutations. |
 | Fleet SSH | Local SSH configuration and identities; inspect `~/.ssh/config` without printing private keys. `just doctor --live` checks fleet logins. |
 | Forgejo | `git-agent` SSH alias for delivery; `tea` login in `~/.config/tea/config.yml` for API authentication. Never print the token. |
-| CI / deployment | `WOODPECKER_TOKEN` or `~/.config/woodpecker/token`; use `just ship`, which routes deployment through CI. |
+| CI / deployment | `WOODPECKER_TOKEN` or `~/.config/woodpecker/token`; use `just ship`, which routes deployment through CI, and `just ci` for runs and failing logs. |
 | SOPS secrets | `SOPS_AGE_KEY`, `SOPS_AGE_KEY_FILE`, or `~/.config/sops/age/keys.txt`; recipient membership still determines decryption access. Read only the fields needed into the consuming process. |
 | OPNsense | [Read-only agent access](opnsense-agent-access.md), `just status network`; use the declared HTTPS endpoint with CA verification. |
 | Home Assistant | Local token discovery and Kubernetes route below; desired state is `home-assistant/`. |

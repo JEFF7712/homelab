@@ -1,39 +1,25 @@
+"""The session-start packet: only what a client cannot already see.
+
+Instructions live in AGENTS.md, which every client loads itself, so nothing
+here repeats them. Local observations only: never authenticate, probe
+networks or read secrets.
+"""
+
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import socket
+import subprocess
 from pathlib import Path
 from typing import Any
 
 from .git_state import collect_git_state
-from .session import CLIENTS
-from .tasks import TaskError, resume_task, validate_task_id
 
-MAX_CONTEXT_BYTES = 6144
-
-
-def _available_tasks(root: Path) -> list[str]:
-    directory = root / ".agent-state" / "tasks"
-    if not directory.is_dir():
-        return []
-    result = []
-    for path in directory.iterdir():
-        if not path.is_dir() or not (path / "task.json").is_file():
-            continue
-        try:
-            validate_task_id(path.name)
-            record = json.loads((path / "task.json").read_text(encoding="utf-8"))
-        except (TaskError, OSError, UnicodeError, json.JSONDecodeError):
-            continue
-        if isinstance(record, dict) and record.get("status") in {"active", "blocked"}:
-            result.append(path.name)
-    return sorted(result)
+MAX_PATHS = 12
 
 
 def environment_payload(root: Path) -> dict[str, Any]:
-    """Local observations only: never authenticate, probe networks or read secrets."""
     home = Path.home()
     tools = {
         name: shutil.which(name) is not None
@@ -55,7 +41,6 @@ def environment_payload(root: Path) -> dict[str, Any]:
             and Path(os.environ["HASS_TOKEN_FILE"]).is_file()
         )
         or (root / ".agent-state/home-assistant/token").is_file(),
-        "ssh-agent": bool(os.environ.get("SSH_AUTH_SOCK")),
     }
     return {
         "hostname": socket.gethostname(),
@@ -64,20 +49,20 @@ def environment_payload(root: Path) -> dict[str, Any]:
     }
 
 
-def context_payload(
-    cwd: Path | None = None, task_id: str | None = None
-) -> dict[str, Any]:
+def behind_main(root: Path) -> int | None:
+    """Commits on the last fetched origin/main that this checkout lacks."""
+    result = subprocess.run(
+        ["git", "rev-list", "--count", "HEAD..origin/main"],
+        cwd=root,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return int(result.stdout) if result.returncode == 0 else None
+
+
+def context_payload(cwd: Path | None = None) -> dict[str, Any]:
     state = collect_git_state(cwd)
-    selected = task_id or os.environ.get("AGENT_TASK_ID") or None
-    available = _available_tasks(state.root)
-    inspection = None
-    if selected:
-        validate_task_id(selected)
-        if selected not in available:
-            raise TaskError(
-                f"selected task '{selected}' is not active in this checkout"
-            )
-        inspection = resume_task(state.root, selected)
     return {
         "schema_version": 1,
         "command": "context",
@@ -87,8 +72,8 @@ def context_payload(
             "branch": state.branch,
             "detached": state.detached,
             "head": state.head,
+            "behind_main": behind_main(state.root),
             "dirty": state.dirty,
-            "fingerprint": state.fingerprint,
             "dirty_summary": {
                 "staged": state.counts.staged,
                 "unstaged": state.counts.unstaged,
@@ -96,112 +81,36 @@ def context_payload(
                 "files": list(state.affected_paths),
             },
         },
-        "task": {
-            "selected": selected,
-            "available": available,
-            "inspection": inspection,
-        },
-        "validation": {
-            "targeted": "just check-changed",
-            "full": "just check",
-            "format": "just fmt-check",
-        },
     }
 
 
-def _bounded(text: str) -> str:
-    encoded = text.encode("utf-8")
-    if len(encoded) <= MAX_CONTEXT_BYTES:
-        return text
-    notice = "\n[context truncated at 6 KiB; use --json for complete details]\n"
-    prefix = encoded[: MAX_CONTEXT_BYTES - len(notice.encode())]
-    while True:
-        try:
-            return prefix.decode("utf-8") + notice
-        except UnicodeDecodeError:
-            prefix = prefix[:-1]
+def _missing(items: dict[str, bool]) -> str:
+    return ", ".join(name for name, present in items.items() if not present) or "none"
 
 
 def render_context(payload: dict[str, Any]) -> str:
+    environment = payload["environment"]
     repository = payload["repository"]
     summary = repository["dirty_summary"]
-    task = payload["task"]
-    environment = payload["environment"]
+    behind = repository["behind_main"]
     lines = [
-        "Environment (local observations; connectivity and permissions unverified)",
-        f"  hostname: {environment['hostname']}",
-        "  tools on PATH: "
-        + ", ".join(name for name, present in environment["tools"].items() if present),
-        "  credential hints present: "
+        f"host: {environment['hostname']}",
+        f"not on PATH (use scripts/dev): {_missing(environment['tools'])}",
+        "no local credential found for: "
+        f"{_missing(environment['credential_hints'])} "
+        "(routes: docs/runbooks/agent-environment.md)",
+        f"checkout: {repository['root']}",
+        f"branch: {repository['branch'] or 'detached HEAD'} at "
+        f"{str(repository['head'])[:12]}, "
         + (
-            ", ".join(
-                name
-                for name, present in environment["credential_hints"].items()
-                if present
-            )
-            or "none"
+            "origin/main unavailable"
+            if behind is None
+            else f"{behind} behind origin/main as last fetched"
         ),
-        "  access routes and credential discovery: docs/runbooks/agent-environment.md",
-        "  VM private-network access is selective; direct HA access may be blocked.",
-        "  HA fallback: Kubernetes port-forward; see access runbook before probing.",
-        "  verify access when needed: just doctor --live; just status cluster",
-        "",
-        "Repository",
-        f"  root: {repository['root']}",
-        f"  revision: {repository['branch'] or 'detached HEAD'} at {repository['head']}",
-        f"  dirty: {str(repository['dirty']).lower()}",
-        f"  staged: {summary['staged']}",
-        f"  unstaged: {summary['unstaged']}",
-        f"  untracked: {summary['untracked']}",
-        "  changed paths:",
+        f"changes: {summary['staged']} staged, {summary['unstaged']} unstaged, "
+        f"{summary['untracked']} untracked",
     ]
-    lines.extend(f"    {path[:256]}" for path in summary["files"][:12])
-    if len(summary["files"]) > 12:
-        lines.append(
-            f"    [paths truncated: {len(summary['files']) - 12} more; use --json]"
-        )
-    lines.extend(["", "Tasks", f"  selected: {task['selected'] or 'none'}"])
-    if not task["selected"]:
-        lines.append(
-            f"  select explicitly: just agent-run <task-id> <{'|'.join(CLIENTS)}>"
-        )
-    lines.extend(f"  available: {item}" for item in task["available"][:12])
-    if len(task["available"]) > 12:
-        lines.append(
-            f"  [tasks truncated: {len(task['available']) - 12} more; use --json]"
-        )
-    if task["inspection"]:
-        checkpoint = task["inspection"]["checkpoint"]
-        record = task["inspection"]["task"]
-        active_verifications = [
-            item
-            for item in task["inspection"]["verifications"]
-            if not item["superseded"]
-        ]
-        lines.extend(
-            [
-                f"  objective: {record['objective'][:512]}",
-                f"  head drift: {str(checkpoint['head_drift']).lower()}",
-                f"  fingerprint drift: {str(checkpoint['fingerprint_drift']).lower()}",
-                f"  unresolved failures: {len(record['unresolved_failures'])}",
-                f"  latest verification records: {len(active_verifications)}, "
-                f"stale: {sum(item['stale'] for item in active_verifications)}, "
-                f"failed: {sum(item['exit_code'] != 0 for item in active_verifications)}",
-                f"  next action: {task['inspection']['next_action'][:512]}",
-            ]
-        )
-    lines.extend(
-        [
-            "",
-            "Navigation",
-            "  ownership and checks: AGENT_MAP.md",
-            "  task and command contracts: docs/agent-workflow.md",
-            "",
-            "Validation",
-            "  targeted: just check-changed",
-            "  full offline: just check",
-            "  formatting: just fmt-check",
-            "",
-        ]
-    )
-    return _bounded("\n".join(lines))
+    lines.extend(f"  {path[:256]}" for path in summary["files"][:MAX_PATHS])
+    if len(summary["files"]) > MAX_PATHS:
+        lines.append(f"  [{len(summary['files']) - MAX_PATHS} more]")
+    return "\n".join(lines) + "\n"
