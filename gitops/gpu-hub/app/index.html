@@ -228,6 +228,8 @@ dialog .row { justify-content:flex-end; margin-top:28px }
 .strip { position:absolute; inset:0; transform-origin:0 0 } .strip>* { position:absolute; top:0; bottom:0; min-width:2px; background:var(--c); border-right:1px solid #000 } .strip>:is(:hover,.at) { outline:1px solid var(--ink); outline-offset:-1px; z-index:1; filter:brightness(1.35) }
 .lane .running { min-width:6px } .zoom>*,.zoom .running { min-width:0 } .lane .cut { clip-path:polygon(0 0,100% 0,calc(100% - 5px) 50%,100% 100%,0 100%) } .lane .reserved,.key.reserved:before { background:repeating-linear-gradient(135deg,var(--dim) 0 1px,transparent 1px 5px); border:1px solid var(--faint) }
 .lanes+.axis { margin-left:calc(var(--names,0px) + 24px) }
+.week { grid-template-columns:max-content minmax(0,1fr) minmax(7ch,max-content) } .week+.axis { margin-right:var(--sums,0px) } .week .sum { text-align:right; white-space:nowrap } .week { grid-auto-flow:dense } .week .lane { grid-column:2; background:none } .week .sum { grid-column:3 } .strip>.ground { border:0; min-width:0 } .strip>.ground:hover { outline:0; z-index:0 } .lane .paused { background:repeating-linear-gradient(135deg,#4b4b49 0 1px,transparent 1px 5px) } .key.paused:before { background:repeating-linear-gradient(135deg,var(--dim) 0 1px,transparent 1px 3px) } .lane .offline,.key.offline:before { background:linear-gradient(var(--faint),var(--faint)) 50%/100% 1px no-repeat } .key.online:before { box-shadow:0 0 0 1px var(--faint) }
+.each span { flex:1; text-align:center }
 #log { max-height:min(62vh,680px); min-height:110px; font-size:12.5px }
 .hero { display:grid; grid-template-columns:minmax(300px,1fr) minmax(0,1.15fr); gap:clamp(28px,4vw,72px); align-items:start }
 .hero .art canvas { display:block; width:100%; height:100% }
@@ -241,6 +243,11 @@ dialog .row { justify-content:flex-end; margin-top:28px }
 article { margin-bottom:20px }
 fieldset { border:0; margin:0; padding:0 } legend { color:var(--dim); padding:0 0 6px }
 details>div { margin-top:18px }
+.folds { border-top:1px solid var(--line) } .folds>details { border-bottom:1px solid var(--line) }
+.folds>details>summary { display:flex; align-items:baseline; gap:24px; padding:15px 0; transition:background var(--quick) } .folds>details>summary b { flex:none; width:25ch; font-weight:inherit; color:var(--ink) } .folds>details>summary .clip { flex:1; min-width:0 }
+.folds>details>summary:before { content:none } .folds>details>summary:after { content:""; flex:none; align-self:center; width:11px; height:11px; margin-right:4px; background:linear-gradient(var(--dim),var(--dim)) 50%/100% 1px no-repeat,linear-gradient(var(--dim),var(--dim)) 50%/1px 100% no-repeat; transition:transform var(--move) var(--out) }
+.folds>details[open]>summary:after { transform:rotate(45deg) } .folds>details>summary:hover { background:#0c0c0c } .folds>details>summary:hover .dim { color:var(--ink) }
+.folds>details>div { margin:10px 0 36px } .folds .sec { margin-top:0 } .folds .cols+.sec { margin-top:40px }
 .stack code { white-space:nowrap } .stack p { overflow-wrap:anywhere }
 td.num>.row { justify-content:flex-end }
 .dropping { outline:1px dashed var(--accent); outline-offset:12px }
@@ -322,6 +329,8 @@ td.num>.row { justify-content:flex-end }
   .head>.row.keys { flex:1 0 100%; gap:6px 18px; margin-top:0 } .head>.row.keys>span { flex:none!important; white-space:nowrap } .head>.said { order:9; flex:1 0 100%; min-height:1lh }
   .long td:has(>input) { position:absolute; right:0; bottom:10px } .long td:has(>input):before { content:none } .long tr:has(td>input) td.wrap { padding-right:44px }
   .lanes { grid-template-columns:minmax(0,1fr); gap:4px } .lanes>.clip { margin-top:8px; max-width:none } .lanes+.axis { margin-left:0 } .lanes+.axis>:nth-child(even) { display:none }
+  .week { grid-template-columns:1fr auto } .week .lane { grid-column:1/-1; margin-bottom:6px } .week .sum { grid-column:2 } .week+.axis { margin-right:0 }
+  .folds>details>summary { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:2px 16px; padding:12px 0 } .folds>details>summary b { width:auto } .folds>details>summary .clip { grid-area:2/1 } .folds>details>summary:after { grid-area:1/2/3/3 }
   .tall { height:180px } .versus tr { display:grid; gap:2px } .versus tr:after { display:none } .versus td { max-width:none }
   .versus td[data-h]:before { display:inline-block; min-width:10ch }
   td:not(:first-child) input { position:relative; z-index:1; vertical-align:middle; margin:0 0 0 6px } .versus-go { left:0; right:0; bottom:var(--foot); transform:none; padding:10px var(--pad); border-width:1px 0 0 } .versus-go .main { flex:1 } body:has(.versus-go:not([hidden])) #view { padding-bottom:120px }

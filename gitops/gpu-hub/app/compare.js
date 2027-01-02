@@ -57,10 +57,13 @@ const ROWS = [
   ["priority", r => r.ask.priority],
 ];
 
-// Words the other jobs don't all share stand out.
+// Words the other jobs don't all share stand out. Long text keeps only what is around them.
+const NEAR = 6, LONG = 60;
 function words(text, others) {
-  const sets = others.map(other => new Set(other.split(/\s+/)));
-  return { sig: text + "\n" + others.join("\n"), make: () => el("span", { class: "diff" }, text.split(/(\s+)/).map(word => word.trim() && !sets.every(set => set.has(word)) ? el("mark", null, word) : word)) };
+  const sets = others.map(other => new Set(other.split(/\s+/))), list = text.trim().split(/\s+/);
+  const odd = list.map(word => !sets.every(set => set.has(word))), long = list.length > LONG;
+  const near = list.map((_, i) => !long || (odd.includes(true) ? odd.slice(Math.max(0, i - NEAR), i + NEAR + 1).includes(true) : i < 2 * NEAR));
+  return { sig: text + "\n" + others.join("\n"), make: () => el("span", { class: "diff" }, list.flatMap((word, i) => near[i] ? [odd[i] ? el("mark", null, word) : word, " "] : near[i - 1] || !i ? ["\u2026 "] : [])) };
 }
 
 const view = { all: false, log: false };

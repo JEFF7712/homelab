@@ -23,15 +23,15 @@ const people = [
   { name: "sol", weight: 1, guaranteed: 1, can_high: false, admin: false, appetite: 1 },
 ];
 let machines = [
-  ["forge", "mira", "NVIDIA GeForce RTX 4090", 24, "desktop", 48, 21400, 450, "8.9"],
-  ["anvil", "mira", "NVIDIA RTX A5000", 24, "server", 96, 11800, 230, "8.6"],
-  ["kiln", "theo", "NVIDIA RTX A4000", 16, "server", 64, 8900, 140, "8.6"],
-  ["ember", "juno", "NVIDIA GeForce RTX 4070", 12, "desktop", 24, 10900, 200, "8.9"],
-  ["flint", ME, "NVIDIA GeForce RTX 4060 Laptop GPU", 8, "laptop", 12, 5600, 95, "8.9"],
-  ["wick", "juno", "NVIDIA GeForce RTX 4080", 16, "desktop", 24, 15200, 320, "8.9"],
-  ["slate", "sol", "NVIDIA GeForce RTX 3060", 12, "desktop", 16, 0, 170, "8.6"],
+  ["jamie", "mira", "NVIDIA GeForce RTX 4090", 24, "desktop", 48, 21400, 450, "8.9"],
+  ["alex", "mira", "NVIDIA RTX A5000", 24, "server", 96, 11800, 230, "8.6"],
+  ["maya", "theo", "NVIDIA RTX A4000", 16, "server", 64, 8900, 140, "8.6"],
+  ["emma", "juno", "NVIDIA GeForce RTX 4070", 12, "desktop", 24, 10900, 200, "8.9"],
+  ["ben", ME, "NVIDIA GeForce RTX 4060 Laptop GPU", 8, "laptop", 12, 5600, 95, "8.9"],
+  ["chris", "juno", "NVIDIA GeForce RTX 4080", 16, "desktop", 24, 15200, 320, "8.9"],
+  ["nina", "sol", "NVIDIA GeForce RTX 3060", 12, "desktop", 16, 0, 170, "8.6"],
 ].map(([name, owner, gpu, gib, profile, ram, gflops, watts, compute]) => ({
-  name, owner, gpu, gib, profile, ram, gflops, watts, compute, load: 2, heat: 38, gaming: name === "wick", offline: name === "slate",
+  name, owner, gpu, gib, profile, ram, gflops, watts, compute, load: 2, heat: 38, gaming: name === "chris", offline: name === "nina",
   rate: gflops ? Math.max(gib / 2, Math.min(gib * 2, gflops / 500)) : gib,
 }));
 const WORK = [
@@ -44,7 +44,7 @@ const RANK = { low: 0, normal: 1, high: 2 };
 
 const born = clock(), runs = [], files = new Map(), uploads = new Map();
 let jobs = [], last = born - 600;
-let schedules = [], reservations = [{ id: newId(12), machine: "flint", owner: ME, member: "ines", starts: born + 7200, ends: born + 10800 }];
+let schedules = [], reservations = [{ id: newId(12), machine: "ben", owner: ME, member: "ines", starts: born + 7200, ends: born + 10800 }];
 let keys = [{ id: newId(12), label: "main", agent: false, scope: null, created: born - 40 * DAY, last_used: born, expires: null },
   { id: newId(12), label: "laptop agent", agent: true, scope: "isolated", created: born - 12 * DAY, last_used: born - 5400, expires: born + 78 * DAY }];
 let projects = [{ name: "renders", owner: "mira", members: ["mira", ME, "theo"], shares: [{ label: "scenes-v2", publisher: "mira", files: 14, bytes: 48_230_112, created: born - 3 * DAY }] }];
@@ -128,7 +128,7 @@ function second(at) {
     const held = holder(m), on = held?.state === "running" && held.delivery !== "uploading";
     m.goal = !held ? between(0, 4) : on ? (rand() < .15 ? between(76, 99) : m.goal > 60 ? m.goal : 90) : 12;
     m.load += (m.goal - m.load) * .35; m.heat += (36 + m.load * .42 - m.heat) * .12;
-    if (m.name === "wick" && rand() < 1 / 200) {
+    if (m.name === "chris" && rand() < 1 / 200) {
       m.gaming = !m.gaming;
       if (m.gaming && held) interrupt(held, at, "the owner started a game");
     }
@@ -236,6 +236,21 @@ function member(name, hours) {
     used_machines: split(used, "machine", "person", all.first), lent_machines: split(lent, "machine", "person", all.first), lent_to: split(lent, "person", "lender", all.first) };
 }
 
+function card(name, hours) {
+  const m = machine(name) || refuse(404, "no such machine"), buckets = { 24: 24, 168: 7, 720: 30 }[hours] || refuse(400, "hours must be 24, 168 or 720");
+  const now = clock(), first = now - hours * 3600, width = hours * 3600 / buckets, mine = list => list.filter(r => r.machine === name).sort((a, b) => a.start - b.start);
+  const list = mine(held(first, now)), others = list.filter(r => r.person !== m.owner), took = list.filter(r => r.outcome).map(r => r.end - r.start).sort((a, b) => a - b), lengths = [0, 0, 0, 0, 0];
+  for (const seconds of took) lengths[[60, 600, 3600, 21600].filter(end => seconds >= end).length]++;
+  const count = outcome => list.filter(r => r.outcome === outcome).length, past = mine(held(now - WEEK, now)), activity = [];
+  for (let at = (Math.floor(now / 300) - 2015) * 300; at < now; at += 300) {
+    const evening = new Date(at * 1000).getHours() >= 19, state = m.offline && at > born - 9 * 3600 ? "offline" : past.some(r => r.start < at + 300 && r.end > at) ? "busy" : m.gaming && (evening || at > born - 1800) ? "paused" : "free", last = activity.at(-1);
+    if (last?.state === state) last.end = Math.min(now, at + 300); else activity.push({ state, start: at, end: Math.min(now, at + 300) });
+  }
+  return { machine: name, hours, first, bucket_seconds: width, used: tally(list, "person", first, width, buckets), others: tally(others, "person", first, width, buckets), done: count("done"), failed: count("failed"), interrupted: count("interrupted"),
+    lengths, median_seconds: median(took), longest_seconds: took.length ? Math.round(took.at(-1)) : null, people: split(list, "person", "lender", first), activity,
+    runs: past.slice(-600).map(r => ({ person: r.person, job: !r.outcome || (r.person === ME && jobs.some(j => j.id === r.job)) ? r.job : null, start: r.start, end: r.end, outcome: r.outcome || "running", credits: r.person === m.owner ? 0 : hoursOf(r) * r.rate })) };
+}
+
 // The same moment on the same machine always reads the same.
 const noise = (name, at) => { let h = Math.floor(at) | 0; for (const c of name) h = Math.imul(h ^ c.charCodeAt(0), 2654435761); h ^= h >>> 15; h = Math.imul(h, 2246822519); return ((h ^ h >>> 13) >>> 0) / 4294967296; };
 function sensors(name, query) {
@@ -330,7 +345,7 @@ async function answer(method, path, query, body) {
     case "GET queue": return forecast();
     case "GET schedule": return plan(Number(query.get("hours") || 24));
     case "GET people": return member(id, Number(query.get("hours") || 168));
-    case "GET machines": return sensors(id, query);
+    case "GET machines": return sub === "stats" ? card(id, Number(query.get("hours") || 168)) : sensors(id, query);
     case "GET capacity": return capacity();
     case "POST capacity": {
       if (machine(body.machine)?.owner !== ME) refuse(403, "only its owner can reserve a machine");

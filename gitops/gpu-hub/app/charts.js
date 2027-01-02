@@ -1,6 +1,6 @@
 // Figures and charts the pages share. Bars, spans and lanes explain a mark in a tooltip beside it. Line charts
 // read out in their heading, because one pointer reads several lines at once.
-import { el, explained, when } from "/core.js";
+import { dur, el, explained, when } from "/core.js";
 import { point } from "/tips.js";
 import { arrive, marker, play, rescale, still } from "/motion.js";
 
@@ -28,8 +28,9 @@ export function choice(label, options, value, pick) {
 export const underline = box => marker(box, () => box.querySelector("[aria-pressed=true]"), tab => Math.round(tab.offsetTop + tab.offsetHeight / 2) + 13);
 
 // One bar per day or hour. name(i) labels a bar, text(i) is what it reads out.
-export function bars() {
-  const chart = el("div", { class: "hist hours" }), axis = el("div", { class: "axis" }), readout = el("span", { class: "dim end" });
+// With each, every bar has its name under it. top fixes the scale.
+export function bars({ each = false, top } = {}) {
+  const chart = el("div", { class: "hist hours" }), axis = el("div", { class: "axis" + (each ? " each" : "") }), readout = el("span", { class: "dim end" });
   let drawn = "";
   return {
     chart, axis, readout,
@@ -37,14 +38,14 @@ export function bars() {
       const sig = values.join() + rest;
       if (sig === drawn || (drawn && chart.matches(":hover"))) return;
       drawn = sig;
-      const peak = Math.max(...values, 1e-9);
+      const peak = top || Math.max(...values, 1e-9);
       // Each bar sets out from the height the chart had at that point before.
       const base = chart.getBoundingClientRect(), was = still() ? [] : [...chart.children].map(bar => Math.max(0, (base.bottom - bar.firstChild.getBoundingClientRect().top) / base.height));
       readout.textContent = rest;
       chart.replaceChildren(...values.map((v, i) => el("div", { tabindex: "0", role: "img", "aria-label": text(i), "data-tip": text(i) }, el("i", { style: { "--v": v / peak, "--c": "var(--line)" } }))));
       if (was.length) [...chart.children].forEach((bar, i, all) => { const old = was[Math.round(i * (was.length - 1) / Math.max(1, all.length - 1))]; if (Math.abs(old - values[i] / peak) > .01) play(bar.firstChild, { transform: [old, values[i] / peak].map(v => `translateY(min(${100 * (1 - v)}%,100% - 2px))`) }, "settle"); });
       else arrive(chart);
-      axis.replaceChildren(...[0, .33, .66, 1].map(f => el("span", null, name(Math.round(f * (values.length - 1))))));
+      axis.replaceChildren(...(each ? values.map((_, i) => i) : [0, .33, .66, 1].map(f => Math.round(f * (values.length - 1)))).map(i => el("span", null, name(i))));
     },
   };
 }
@@ -205,12 +206,24 @@ export function overlay({ name, show }) {
 
 const HOLD = { running: "var(--accent)", yours: "var(--ink)", others: "#4b4b49", reserved: "" };
 const clockTime = at => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+// Arrow keys move through the marks inside one focused lane. items: {text, job}, one per mark.
+function walk(marks, items, label, say) {
+  let at = null;
+  return el("div", { class: "lane", tabindex: items.length ? "0" : null, role: "img", "aria-label": label, onblur: () => { marks[at]?.classList.remove("at"); at = null; say(null); },
+    onkeydown: event => {
+      const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+      if (event.key === "Enter" && items[at]?.job) location.hash = "#/jobs/" + items[at].job;
+      if (!step || !items.length) return;
+      event.preventDefault(); marks[at]?.classList.remove("at");
+      at = clamp((at ?? (step < 0 ? items.length : -1)) + step, 0, items.length - 1); marks[at].classList.add("at"); say(items[at], marks[at]);
+    } }, el("div", { class: "strip" }, marks));
+}
 // One lane per card: who held it, when, and what is booked. Runs: {machine, person, job, start, end, outcome}.
 export function lanes(me) {
   const box = el("div", { class: "lanes" }), readout = el("span", { class: "sr", role: "status" }), axis = el("div", { class: "axis" });
   const keys = el("span", { class: "row keys" }, Object.keys(HOLD).map(kind => el("span", { class: "key " + kind, style: HOLD[kind] ? { "--c": HOLD[kind] } : {} }, kind)));
   let drawn = "", range = null, strips = new Map();
-  // Arrow keys move through the marks inside one focused lane, so the words are also announced.
+  // What the arrow keys reach is also announced.
   const say = (run, mark) => { readout.textContent = run ? run.text : ""; point(mark); };
   function lane(card, runs, place, first, end) {
     const bars = runs.map(run => {
@@ -218,15 +231,7 @@ export function lanes(me) {
       return el(run.job ? "a" : "i", { class: [kind, run.outcome === "interrupted" && "cut"].filter(Boolean).join(" "), href: run.job ? "#/jobs/" + run.job : null, tabindex: run.job ? "-1" : null, "aria-hidden": "true",
         style: { ...(kind === "running" ? { right: 100 - place(b) + "%" } : { left: place(a) + "%" }), width: Math.max(0, place(b) - place(a)) + "%", "--c": HOLD[kind] }, "data-tip": run.text });
     });
-    let at = null;
-    const track = el("div", { class: "lane", tabindex: runs.length ? "0" : null, role: "img", "aria-label": `${card.name}: ${runs.length ? runs.length + " jobs or reservations, arrow keys read them" : "not used"}`, onblur: () => { bars[at]?.classList.remove("at"); at = null; say(null); },
-      onkeydown: event => {
-        const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
-        if (event.key === "Enter" && runs[at]?.job) location.hash = "#/jobs/" + runs[at].job;
-        if (!step || !runs.length) return;
-        event.preventDefault(); bars[at]?.classList.remove("at");
-        at = clamp((at ?? (step < 0 ? runs.length : -1)) + step, 0, runs.length - 1); bars[at].classList.add("at"); say(runs[at], bars[at]);
-      } }, el("div", { class: "strip" }, bars));
+    const track = walk(bars, runs, `${card.name}: ${runs.length ? runs.length + " jobs or reservations, arrow keys read them" : "not used"}`, say);
     return [card.present ? el("a", { href: "#/machines/" + card.name, class: "clip" }, card.name) : el("span", { class: "dim clip", "data-tip": card.name + " is no longer in the pool." }, card.name, el("small", null, " left the pool")), track];
   }
   return {
@@ -257,6 +262,47 @@ export function lanes(me) {
       const long = end - first > 2 * 86400, mark = at => long ? new Date(at * 1000).toLocaleDateString([], { weekday: "short", day: "numeric" }) : clockTime(at);
       if (box.children[1]) axis.style.setProperty("--names", box.children[1].offsetLeft - box.offsetLeft - 24 + "px");
       axis.replaceChildren(...(end > report.end ? [0, .25, .5, .75, 1] : [0, .25, .5, .75]).map(f => el("span", null, mark(first + f * (end - first)))), ...(end > report.end ? [] : [el("span", null, "now")]));
+    },
+  };
+}
+
+const GROUND = { online: "online", paused: "paused or reserved", offline: "offline" };
+/* One card's last seven days, a lane per day: when it was reachable, and the runs on top.
+   activity: {state, start, end}. runs: {person, job, start, end, outcome}. */
+export function week(me) {
+  const box = el("div", { class: "lanes week" }), readout = el("span", { class: "sr", role: "status" }), axis = el("div", { class: "axis" }, ["00:00", "06:00", "12:00", "18:00", "24:00"].map(t => el("span", null, t)));
+  const shades = { ...HOLD, online: "#1c1c1b" }, kinds = ["running", "yours", "others", "online", "paused", "offline"];
+  const keys = el("span", { class: "row keys" }, kinds.map(kind => el("span", { class: "key " + kind, style: shades[kind] ? { "--c": shades[kind] } : {} }, kind)));
+  const say = (item, mark) => { readout.textContent = item ? item.text : ""; point(mark); };
+  let drawn = "";
+  return {
+    node: box, axis, readout, keys,
+    set(activity, runs, end, text) {
+      const sig = [Math.floor(end / 300), runs.length, runs.at(-1)?.outcome].join();
+      if (sig === drawn || (drawn && (box.matches(":hover") || box.contains(document.activeElement)))) return;
+      const ground = [];
+      for (const span of activity) {
+        const kind = span.state === "paused" || span.state === "offline" ? span.state : "online", last = ground.at(-1);
+        if (last?.kind === kind && last.end === span.start) last.end = span.end; else ground.push({ kind, start: span.start, end: span.end });
+      }
+      const first = !drawn; drawn = sig;
+      box.replaceChildren(...[6, 5, 4, 3, 2, 1, 0].flatMap(back => {
+        const day = new Date(end * 1000); day.setHours(0, 0, 0, 0); day.setDate(day.getDate() - back);
+        // Midnight to midnight, which is not 24 hours when the clocks change.
+        const from = day / 1000, to = new Date(day).setDate(day.getDate() + 1) / 1000, name = day.toLocaleDateString([], { weekday: "short", day: "numeric" });
+        const inside = list => list.filter(x => x.start < to && x.end > from).map(x => ({ ...x, a: Math.max(x.start, from), b: Math.min(x.end, to) }));
+        const items = [...inside(ground).map(g => ({ ...g, text: `${GROUND[g.kind]}, ${clockTime(g.a)} to ${g.b === to ? "24:00" : clockTime(g.b)}, ${dur(g.b - g.a)}` })),
+          ...inside(runs).map(r => ({ ...r, kind: r.outcome === "running" ? "running" : r.person === me ? "yours" : "others", text: text(r) }))];
+        const marks = items.map(x => el(x.job ? "a" : "i", { class: [x.kind, x.kind in GROUND && "ground", x.outcome === "interrupted" && "cut"].filter(Boolean).join(" "), href: x.job ? "#/jobs/" + x.job : null, tabindex: x.job ? "-1" : null, "aria-hidden": "true", "data-tip": x.text,
+          style: { left: 100 * (x.a - from) / (to - from) + "%", width: 100 * (x.b - x.a) / (to - from) + "%", ...(shades[x.kind] && { "--c": shades[x.kind] }) } }));
+        const held = items.filter(x => !(x.kind in GROUND)), track = walk(marks, items, `${name}: ${held.length} runs, ${dur(held.reduce((n, x) => n + x.b - x.a, 0))} in use`, say);
+        if (!back) track.style.setProperty("--now", (end - from) / (to - from));
+        return [el("span", { class: back ? "dim" : "" }, back ? name : "today"), el("span", { class: "dim sum" }, held.length ? dur(held.reduce((n, x) => n + x.b - x.a, 0)) : ""), track];
+      }));
+      if (first) arrive(box);
+      const lane = box.children[2];
+      axis.style.setProperty("--names", lane.offsetLeft - box.offsetLeft - 24 + "px");
+      axis.style.setProperty("--sums", box.offsetLeft + box.offsetWidth - lane.offsetLeft - lane.offsetWidth + "px");
     },
   };
 }
