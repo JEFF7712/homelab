@@ -166,6 +166,36 @@ class PersonalAppsBackupTests(unittest.TestCase):
                 b"audio",
             )
 
+    def test_ankibase_copies_database_held_in_exclusive_lock(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            data = root / "data"
+            media_db = data / "anki/.sync/data/rupan/media.db"
+            media_db.parent.mkdir(parents=True)
+            with sqlite3.connect(data / "ankibase.db") as connection:
+                connection.execute("CREATE TABLE users (username TEXT)")
+            # The sync server holds its media database like this while it runs.
+            server = sqlite3.connect(media_db)
+            self.addCleanup(server.close)
+            server.execute("PRAGMA locking_mode=EXCLUSIVE")
+            server.execute("PRAGMA journal_mode=WAL")
+            server.execute("CREATE TABLE media (fname TEXT)")
+            server.execute("INSERT INTO media VALUES ('voice.mp3')")
+            server.commit()
+            module = load("ankibase")
+            module.LOCK_WAIT_SECONDS = 0.1
+            archive = module.backup(data, root / "backups")
+            restored = root / "restored"
+            with tarfile.open(archive) as source:
+                source.extractall(restored, filter="data")
+            with sqlite3.connect(
+                restored / "data/anki/.sync/data/rupan/media.db"
+            ) as recovered:
+                self.assertEqual(
+                    recovered.execute("SELECT fname FROM media").fetchall(),
+                    [("voice.mp3",)],
+                )
+
     def test_ankibase_failed_backup_preserves_previous_archive(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)

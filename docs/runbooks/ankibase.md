@@ -79,7 +79,10 @@ app proxy; that is expected.
 
 `ankibase-backup` runs nightly at 01:45 America/Chicago on homelab-01. It
 snapshots every SQLite database in `/data` with SQLite's online backup and
-checks `PRAGMA integrity_check`, copies the remaining files (media, JSON
+checks `PRAGMA integrity_check` (with Anki's `unicase` collation). The sync
+server holds `.sync/data/<user>/media.db` in exclusive locking mode while it
+runs, so a database still locked after 30 s is copied with its WAL and the
+copy is checked instead. It copies the remaining files (media, JSON
 settings, import files) while skipping SQLite journal sidecars and Anki's own
 hourly `backups/`, and publishes `ankibase-<stamp>.tar.gz` to `ankibase/` in
 the shared `backups/db-dumps` NFS directory. The existing 03:00 UTC
