@@ -74,7 +74,9 @@ def event_groups(items: list[dict], limit: int = 60) -> dict:
             },
         )
         entry["count"] += item.get("count") or 1
-        entry["first"] = item["when"]
+        # One Event object already stands for every repeat since firstTimestamp.
+        first = item.get("firstTimestamp") or item["when"]
+        entry["first"] = min(entry.get("first", first), first)
     shown = list(groups.values())[:limit]
     return {"events": len(items), "distinct": len(groups), "groups": shown}
 
