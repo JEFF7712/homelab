@@ -205,17 +205,15 @@ class LearningTests(unittest.TestCase):
             self.assertRegex(reply["refused"][0]["error"], message)
         self.assertEqual(self.store.proposals("proposed"), [])
         near = word | {"fields": {"Word": "Ostensibly", "Meaning": "Apparently"}}
+        reply = self.call("propose_cards", cards=[near])
+        self.assertIn("blank: Example", reply["refused"][0]["error"])
+        self.assertEqual(reply["proposal_ids"], [])
+        near["allow_blank"] = ["Example"]
         reply = self.call("propose_cards", cards=[near, near])
         self.assertEqual(reply["skipped_duplicates"], ["Ostensibly"])
         self.assertEqual(
             reply["warnings"],
-            [
-                {
-                    "card": 1,
-                    "similar_existing": ["Ostensible"],
-                    "blank_fields": ["Example"],
-                }
-            ],
+            [{"card": 1, "similar_existing": ["Ostensible"]}],
         )
 
     def test_duplicates_ignore_case_spacing_and_field_order(self):
@@ -239,7 +237,8 @@ class LearningTests(unittest.TestCase):
         other = {"fields": {"Front": "Other", "Back": "B"}}
         first, second = self.call("propose_cards", cards=[CARD, other])["proposal_ids"]
         self.app.decide({"id": second, "approve": True})
-        self.call("cancel_proposal", proposal_id=first)
+        cancelled = self.call("cancel_proposal", proposal_id=first)
+        self.assertEqual(self.call("cancel_proposal", proposal_id=first), cancelled)
         with self.assertRaisesRegex(learn_store.StoreError, "not waiting"):
             self.call("cancel_proposal", proposal_id=second)
         self.app.tick()
