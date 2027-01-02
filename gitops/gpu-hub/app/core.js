@@ -1,5 +1,8 @@
 // Session, API client, DOM helpers. Server text only ever reaches the page as text nodes.
-const STORE = "gpu-pool-key";
+import { arrive, level, retell, rows as track } from "/motion.js";
+import { STATES } from "/tips.js";
+
+export const STORE = "gpu-pool-key";
 export const $ = id => document.getElementById(id);
 export const state = { key: localStorage.getItem(STORE) || "", data: null, prev: null, at: 0, error: "" };
 
@@ -9,13 +12,13 @@ const emit = () => listeners.forEach(fn => fn(state));
 
 export function setKey(key) {
   state.key = key; state.data = state.prev = null; state.error = "";
-  serial++;
+  serial++; pending = 0;
   if (key) localStorage.setItem(STORE, key); else localStorage.removeItem(STORE);
 }
 
-export async function api(method, path, body) {
+export async function api(method, path, body, signal) {
   const response = await fetch("/api/" + path, {
-    method,
+    method, signal,
     headers: { ...(state.key && { Authorization: "Bearer " + state.key }), ...(body !== undefined && { "Content-Type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
@@ -24,18 +27,20 @@ export async function api(method, path, body) {
   return value;
 }
 
-let serial = 0;
+let serial = 0, pending = 0;
+// A poll waits for the request before it, so a slow hub still gets to answer.
+export const poll = () => pending ? null : refresh();
 export async function refresh() {
   if (!state.key) return;
-  const mine = ++serial;
+  const mine = pending = ++serial;
   try {
-    const data = await api("GET", "status");
+    const data = await api("GET", "status", undefined, AbortSignal.timeout(20000));
     if (mine !== serial) return;
     state.prev = state.data; state.data = data; state.at = Date.now(); state.error = "";
   } catch (error) {
     if (mine !== serial) return;
-    state.error = error.status === 401 ? "unauthorized" : error.message;
-  }
+    state.error = error.status === 401 ? "unauthorized" : error.status ? error.message : error.name === "TimeoutError" ? "The hub took too long to answer." : "The hub can’t be reached.";
+  } finally { if (pending === mine) pending = 0; }
   emit();
 }
 
@@ -54,9 +59,10 @@ export function el(tag, props, ...kids) {
 }
 
 export function say(text, kind = "") {
-  $("said").className = kind; $("said").textContent = text; $("said").title = text;
+  $("said").className = kind; $("said").textContent = text;
+  if (text) arrive($("said"), 8);
   clearTimeout(say.timer);
-  say.timer = setTimeout(() => { $("said").textContent = ""; }, kind === "bad" ? 12000 : 6000);
+  say.timer = setTimeout(() => { $("said").classList.add("gone"); say.timer = setTimeout(() => { $("said").textContent = ""; }, 200); }, kind === "bad" ? 12000 : 6000);
 }
 
 // A button that runs an async action once at a time and reports failure.
@@ -85,16 +91,17 @@ export function ask(text, verb, no = "Keep it") {
 /* Keyed table. cols: ["name", {h:"size", cls:"num"}]. rows: {key, cells}.
    Phones show each row as a record; bare columns go without a label there and
    cls "tiles" or "long" picks another arrangement.
-   A cell is text, or {sig, make}: make() builds a node and runs again only when
+   A cell is text, {text, tip} for text with a tooltip, or {sig, make}: make() builds a node and runs again only when
    sig changes, so focus and hover survive live updates. A column with a sort
    key gets a header button that reports it to onsort. */
 export function table(cols, { empty = "Nothing here yet.", label = "", cls = "", onsort } = {}) {
   const spec = cols.map(col => typeof col === "string" ? { h: col } : col);
   const body = el("tbody", { role: "rowgroup" });
-  const grid = el("table", { role: "table" }, el("thead", { role: "rowgroup" }, el("tr", { role: "row" }, spec.map(c => el("th", { class: c.cls, scope: "col", role: "columnheader", title: c.tip, "data-sort": c.sort }, c.sort ? el("button", { type: "button", onclick: () => onsort(c.sort) }, c.h) : c.h)))), body);
+  const grid = el("table", { role: "table" }, el("thead", { role: "rowgroup" }, el("tr", { role: "row" }, spec.map(c => el("th", { class: c.cls, scope: "col", role: "columnheader", "data-sort": c.sort }, c.sort ? el("button", { type: "button", "data-tip": c.tip, onclick: () => onsort(c.sort) }, c.h) : c.tip ? explained(c.h, c.tip) : c.h)))), body);
   const box = el("div", { class: "tbl " + cls, tabindex: "0", role: "region", "aria-label": label || spec[0].h }, grid);
   const none = el("p", { class: "void", hidden: true }, empty);
-  const known = new Map();
+  const known = new Map(), remember = track(body);
+  let born = 0;
   return {
     node: el("div", null, box, none),
     sorted(key, order = "descending") { for (const th of grid.querySelectorAll("th[data-sort]")) th.setAttribute("aria-sort", th.dataset.sort === key ? order : "none"); },
@@ -102,6 +109,9 @@ export function table(cols, { empty = "Nothing here yet.", label = "", cls = "",
       box.hidden = !rows.length; none.hidden = rows.length > 0;
       if (message) none.textContent = message;
       const live = new Set(rows.map(row => row.key));
+      // The order can still settle while a page loads, which is not news.
+      if (!known.size) born = performance.now();
+      const glide = performance.now() - born > 1000 && (known.size !== rows.length || rows.some((row, i) => body.children[i] !== known.get(row.key)?.node)) ? remember() : null;
       for (const [key, row] of known) if (!live.has(key)) { row.node.remove(); known.delete(key); }
       rows.forEach((row, index) => {
         let old = known.get(row.key);
@@ -111,22 +121,58 @@ export function table(cols, { empty = "Nothing here yet.", label = "", cls = "",
           known.set(row.key, old);
         }
         row.cells.forEach((cell, i) => {
+          if (cell?.text != null && !cell.tip) cell = cell.text;
+          if (cell?.tip) {
+            // The node stays, so a tooltip on it survives the next update.
+            const held = old.sigs[i] === "tip" ? old.cells[i].firstChild : el("span");
+            if (held.textContent !== cell.text) held.textContent = cell.text;
+            if (held.dataset.tip !== cell.tip) held.dataset.tip = cell.tip;
+            if (old.sigs[i] !== "tip") { old.sigs[i] = "tip"; old.cells[i].replaceChildren(held); }
+            return;
+          }
           const rich = cell !== null && typeof cell === "object";
           const sig = rich ? cell.sig : String(cell ?? "");
           if (old.sigs[i] === sig) return;
+          const first = old.sigs[i] === undefined, was = first ? "" : level(old.cells[i]);
           old.sigs[i] = sig;
           old.cells[i].replaceChildren(rich ? cell.make() : sig);
+          if (!first && rich) retell(old.cells[i], was);
         });
         if (row.cls != null && old.node.className !== row.cls) old.node.className = row.cls;
         if (body.children[index] !== old.node) body.insertBefore(old.node, body.children[index] || null);
       });
+      glide?.();
     },
   };
 }
 
-export const field = (label, control, cls = "") => el("label", { class: cls }, el("span", null, label), control);
+export const field = (label, control, cls = "", tip) => el("label", { class: cls }, el("span", { "data-tip": tip }, label), control);
+// A term with a tooltip, reachable with the keyboard.
+export const explained = (text, tip, cls) => el("span", { class: cls, "data-tip": tip, tabindex: tip && "0" }, text);
 export const stateCell = value => ({ sig: "s:" + value, make: () => stateTag(value) });
-export const stateTag = value => el("span", { class: "st " + value.split(" ")[0] }, value);
+export const stateTag = value => explained(value, STATES[value], "st " + value.split(" ")[0]);
+/* A list of facts that only touches what changed, so focus and tooltips stay.
+   rows: [name, value, tip for the name, tip for the value]. A value is text or {href, text}. */
+export function factList(list) {
+  const known = new Map();
+  return rows => {
+    const live = rows.filter(([, value]) => value);
+    for (const [name, row] of known) if (!live.some(([other]) => other === name)) { row.name.remove(); row.value.remove(); known.delete(name); }
+    live.forEach(([name, value, tip, more], i) => {
+      let row = known.get(name);
+      if (!row) known.set(name, row = { name: el("dt", null, tip ? explained(name, tip) : name), value: el("dd"), sig: "" });
+      const sig = JSON.stringify([value.href, value.href ? value.text : "", Boolean(more)]);
+      if (row.sig !== sig) { row.sig = sig; row.value.replaceChildren(value.href ? el("a", { href: value.href }, value.text) : el("span")); }
+      const node = row.value.firstChild;
+      if (!value.href && node.textContent !== value) node.textContent = value;
+      if (more && node.dataset.tip !== more) node.dataset.tip = more;
+      if (list.children[2 * i] !== row.name) list.insertBefore(row.name, list.children[2 * i] || null);
+      if (list.children[2 * i + 1] !== row.value) list.insertBefore(row.value, list.children[2 * i + 1] || null);
+    });
+  };
+}
+// A state outside a table. It is only drawn again, and lit, when it changes.
+export function showState(box, value) { const old = box.textContent; if (old === value) return; box.replaceChildren(stateTag(value)); if (old) retell(box); }
 export function meter(value, color = "--ink") {
   return el("div", { class: "meter", "aria-hidden": "true" }, el("i", { style: { "--v": Math.max(0, Math.min(1, value || 0)), "--c": `var(${color})` } }));
 }
@@ -157,6 +203,9 @@ export function dur(seconds) {
 export const about = s => s < 20 ? "any moment" : s < 90 ? "about a minute" : s < 5400 ? `about ${Math.round(s / 60)} min` : `about ${Math.round(s / 3600)} h`;
 export const ago = at => at ? dur(now() - at) + " ago" : "never";
 export const when = at => new Date(at * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+export const exact = at => at ? new Date(at * 1000).toLocaleString([], { weekday: "short", year: "numeric", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false, timeZoneName: "short" }) : "";
+// How long ago, with the exact time in a tooltip.
+export const moment = (at, before = "") => ({ text: before + ago(at), tip: exact(at) });
 export const credits = n => n > 0 && n < .1 ? "<0.1" : round(n, Math.abs(n) >= 1000 ? 0 : 1);
 export function bytes(n) {
   const units = ["B", "KiB", "MiB", "GiB"];

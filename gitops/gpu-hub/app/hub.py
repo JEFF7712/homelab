@@ -805,6 +805,8 @@ class Hub:
         notes = []
         for m in report:
             why = m["reason"]
+            if why == "different machine requested":
+                continue
             if why == "retry cooldown":
                 until = json.loads(row["avoid"])[m["name"]]
                 why += f" ({int(until - self.clock())}s)"
@@ -1225,6 +1227,23 @@ class Hub:
             "token": self.job_token(row["id"], row["attempt"]),
         }
 
+    def settings(self, row: Any) -> dict[str, Any]:
+        """What was asked for, in the form submit() takes."""
+        private = {"id", "attempt", "owner", "token"}
+        found = {k: v for k, v in self.spec(row).items() if k not in private}
+        found["priority"] = row["priority"]
+        options = self.one(
+            "select target,prefer_idle,depends from job_options where job=?", row["id"]
+        )
+        if options:
+            found.update(
+                machine=options["target"],
+                prefer_idle=bool(options["prefer_idle"]),
+                after=options["depends"],
+                fastest=bool(self.one("select 1 from fastest where job=?", row["id"])),
+            )
+        return found
+
     def poll(
         self, machine: str, body: dict[str, Any], wait: float, key_hash: str
     ) -> dict[str, Any]:
@@ -1569,18 +1588,22 @@ class Throttle:
 MODULES = (
     "app",
     "charts",
+    "compare",
     "core",
     "font",
     "glyphs",
     "jobs",
     "machines",
     "members",
+    "motion",
     "overview",
     "pool3d",
+    "scroll",
     "setup",
     "shell",
     "storage",
     "submit",
+    "tips",
     "transfer",
     "workflows",
 )
@@ -1590,6 +1613,8 @@ PAGES = {
         f"/{name}.js": (f"{name}.js", "text/javascript; charset=utf-8")
         for name in MODULES
     },
+    "/icon.svg": ("icon.svg", "image/svg+xml"),
+    "/icon.png": ("icon.png", "image/png"),
     "/agents.md": ("agents.md", "text/markdown; charset=utf-8"),
     "/gpu-pool.release.json": ("gpu-pool.release.json", "application/json"),
     "/gpu-pool.release.json.sig": ("gpu-pool.release.json.sig", "text/plain"),
@@ -1620,7 +1645,7 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
             self.send_header(
                 "Content-Security-Policy",
                 "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
-                "connect-src 'self'; base-uri 'none'; form-action 'none'; "
+                "connect-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'; "
                 "frame-ancestors 'none'",
             )
             self.end_headers()
@@ -1731,6 +1756,8 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                 case ("GET", "stats"):
                     self.need_person()
                     return self.json(stats.report(hub, query))
+                case ("GET", "schedule"):
+                    return self.json(stats.schedule(hub, self.need_person(), query))
                 case ("GET", "people", name, "stats"):
                     self.need_person()
                     return self.json(stats.person(hub, name, query))
@@ -1793,29 +1820,15 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                     )
                 case ("POST", "jobs", job, "rerun"):
                     actor = self.need_person()
-                    row = hub.job(actor, job)
-                    spec = hub.spec(row)
-                    options = hub.one(
-                        "select target,prefer_idle,depends from job_options where job=?",
-                        job,
-                    )
-                    if options:
-                        spec.update(
-                            machine=options["target"],
-                            prefer_idle=bool(options["prefer_idle"]),
-                            after=options["depends"],
-                            fastest=bool(
-                                hub.one("select 1 from fastest where job=?", job)
-                            ),
-                        )
-                    return self.json(
-                        {
-                            "id": hub.submit(
-                                actor, {**spec, "priority": row["priority"]}
-                            )
-                        },
-                        201,
-                    )
+                    settings = hub.settings(hub.job(actor, job))
+                    return self.json({"id": hub.submit(actor, settings)}, 201)
+                case ("GET", "jobs", job, "settings"):
+                    person = self.need_person()
+                    settings = hub.settings(hub.job(person, job))
+                    if person["agent"]:
+                        # Values may be credentials the owner never gave the agent.
+                        settings["hidden_env"] = sorted(settings.pop("env"))
+                    return self.json(settings)
                 case ("POST", "jobs"):
                     person = self.need_person()
                     return self.json({"id": hub.submit(person, self.object())}, 201)

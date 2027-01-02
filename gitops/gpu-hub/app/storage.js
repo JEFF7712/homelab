@@ -8,7 +8,7 @@ const link = path => "#/files/" + path.split("/").map(encodeURIComponent).join("
 function mount(root, args) {
   const { prefix } = state.data.me;
   const folder = args.filter(Boolean).join("/") || prefix, inside = folder && folder + "/";
-  let items = null, serial = 0, gone = false, sending = false, seen;
+  let items = null, serial = 0, gone = false, sending = false, failed = false, seen;
 
   // An isolated key opens its own folder and its own job results, nothing above them.
   const own = prefix && (folder + "/").startsWith(prefix + "/") ? prefix.split("/").length : 0;
@@ -58,16 +58,16 @@ function mount(root, args) {
     tally();
   }
   function tally() {
-    const { used_bytes: used, quota_bytes: quota } = state.data.me, all = items || [], newest = all.reduce((at, item) => Math.max(at, item.mtime), 0), big = all.reduce((top, item) => item.size > (top?.size || 0) ? item : top, null);
-    numbers.set([[bytes(used), `${Math.round(100 * used / quota)}% of ${bytes(quota)}`], [bytes(Math.max(0, quota - used)), used > quota * .8 ? "running low" : "for uploads and results"], [items ? bytes(all.reduce((n, item) => n + item.size, 0)) : "", big ? `largest ${bytes(big.size)}` : "nothing stored"],
-      [items ? all.length.toLocaleString() : "", folder ? "in " + folder : "in every folder"], [newest ? ago(newest) : "never", newest ? when(newest) : ""]]);
+    const unknown = failed ? "n/a" : "", { used_bytes: used, quota_bytes: quota } = state.data.me, all = items || [], newest = all.reduce((at, item) => Math.max(at, item.mtime), 0), big = all.reduce((top, item) => item.size > (top?.size || 0) ? item : top, null);
+    numbers.set([[bytes(used), `${Math.round(100 * used / quota)}% of ${bytes(quota)}`], [bytes(Math.max(0, quota - used)), used > quota * .8 ? "running low" : "for uploads and results"], [items ? bytes(all.reduce((n, item) => n + item.size, 0)) : unknown, big ? `largest ${bytes(big.size)}` : items ? "nothing stored" : ""],
+      [items ? all.length.toLocaleString() : unknown, folder ? "in " + folder : "in every folder"], [newest ? ago(newest) : items ? "never" : unknown, newest ? when(newest) : ""]]);
   }
   async function load() {
     const ticket = ++serial;
     try {
       const found = await listing(folder);
-      if (ticket === serial && !gone) { items = found; draw(); }
-    } catch (error) { if (ticket === serial && !gone) { items = null; grid.render([], error.message); } }
+      if (ticket === serial && !gone) { items = found; failed = false; draw(); }
+    } catch (error) { if (ticket === serial && !gone) { items = null; failed = true; draw(); grid.render([], `The files didn’t load: ${error.message} Trying again.`); } }
   }
 
   async function send(files) {
@@ -92,7 +92,7 @@ function mount(root, args) {
 
   return {
     update({ me }) {
-      if (seen === me.used_bytes) return;
+      if (seen === me.used_bytes && !failed) return;
       seen = me.used_bytes;
       load();
     },

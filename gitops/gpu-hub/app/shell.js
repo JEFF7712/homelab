@@ -22,6 +22,8 @@ export function startShell({ logout, pages }) {
       need(id, commands.rerun.args, "finished job of yours");
       const made = await api("POST", `jobs/${id}/rerun`, {}); say("Submitted " + made.id); await refresh(); go("#/jobs/" + made.id);
     } },
+    edit: { help: "change a job of yours and run it again", args: jobs(j => j.mine), run: id => { need(id, commands.edit.args, "job of yours"); go("#/run/job/" + id); } },
+    compare: { help: "put two to four of your jobs side by side", usage: "compare ID ID", args: jobs(j => j.mine), run(...ids) { ids.forEach(id => need(id, commands.compare.args, "job of yours")); if (ids.length < 2) throw new Error("Name two to four jobs"); go("#/jobs/compare/" + ids.join("/")); } },
     gpu: { help: "show a machine", args: machines, run: name => { need(name, machines, "machine"); go("#/machines/" + name); } },
     member: { help: "show a member", args: () => state.data.people.map(p => [p.name, `balance ${credits(p.balance)}`]), run: name => { need(name, commands.member.args, "member"); go("#/people/" + name); } },
     fit: { help: "where would a job of this many GB fit?", usage: "fit 12", async run(size) {
@@ -48,13 +50,14 @@ export function startShell({ logout, pages }) {
   };
   for (const [name, hash] of pages) commands[name] ||= { help: "go to this page", page: true, run: () => go("#/" + hash) };
 
+  let printed = false;
   function print(rows, foot) {
-    options = [];
+    options = []; printed = true;
     out.replaceChildren(el("div", { class: "hint" }, rows.flatMap(([a, b]) => [el("span", { style: { color: "var(--ink)" } }, a), el("span", null, b)])), ...(foot ? [el("p", { class: "note" }, foot)] : []));
     out.hidden = false; out.scrollTop = 0;
   }
   const clear = () => { out.hidden = true; options = []; };
-  const close = () => { clear(); $("shell").hidden = true; input.value = ""; before?.focus?.({ preventScroll: true }); before = null; };
+  const close = () => { options = []; $("shell").hidden = true; input.value = ""; before?.focus?.({ preventScroll: true }); before = null; };
   let before = null;
   const open = () => { if (!state.data || !$("shell").hidden) return; before = document.activeElement; $("shell").hidden = false; input.focus(); suggest(); };
 
@@ -83,21 +86,24 @@ export function startShell({ logout, pages }) {
     if (options.length && (!line || !commands[typed] || line.includes(" "))) line = options[picked][0];
     const [name, ...args] = line.split(/\s+/);
     if (past.at(-1) !== line) past.push(line);
-    back = past.length; input.value = ""; clear();
+    back = past.length; input.value = ""; printed = false;
     const command = commands[name];
-    if (!command) { say(`No command called ${name}. Try help.`, "bad"); return; }
+    if (!command) { clear(); say(`No command called ${name}. Try help.`, "bad"); return; }
     try {
-      await command.run(...args);
-      if (out.hidden) close();
-    } catch (error) { say(error.message, "bad"); }
+      // The list goes at once when the command takes time, and with the palette when it doesn't.
+      const work = command.run(...args);
+      if (work) clear();
+      await work;
+      if (!printed) close();
+    } catch (error) { clear(); say(error.message, "bad"); }
   }
 
   $("prompt").addEventListener("submit", event => { event.preventDefault(); submit(); });
   input.addEventListener("input", suggest);
   input.addEventListener("keydown", event => {
     const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+    if (event.key === "Tab") event.preventDefault();
     if (event.key === "Tab" && options.length) {
-      event.preventDefault();
       const [name] = options[picked];
       input.value = name + (commands[name]?.args ? " " : ""); suggest();
     } else if (event.key === "Escape") close();

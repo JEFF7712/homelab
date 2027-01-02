@@ -1,5 +1,6 @@
 // File transfer and form helpers the working pages share.
-import { api, ask, button, bytes, el, refresh, say, state } from "/core.js";
+import { api, ask, button, bytes, el, meter, refresh, say, state } from "/core.js";
+import { arrive } from "/motion.js";
 
 export const LIMIT = 128 * 1024 * 1024;
 const CHUNK = 8 * 1024 * 1024;
@@ -20,7 +21,7 @@ export async function upload(file, path, show) {
   let offset = 0;
   do {
     if (state.key !== session) throw new Error("The upload stopped because you signed out.");
-    show(`Uploading ${file.name}, ${bytes(offset)} of ${bytes(file.size)}`);
+    show(`Uploading ${file.name}, ${bytes(offset)} of ${bytes(file.size)}`, false, file.size ? offset / file.size : 0);
     const part = file.slice(offset, offset + CHUNK);
     await content("PUT", { path, offset, total: file.size, mtime: file.lastModified / 1000, upload: id, sha256: sum }, part);
     offset += part.size;
@@ -54,15 +55,21 @@ export function picker(label, take, cls) {
   return el("span", null, button(label, () => files.click(), cls), files);
 }
 export function status() {
-  const node = el("p", { role: "status", hidden: true });
-  node.show = (text, bad) => { node.textContent = text; node.className = bad ? "bad" : "dim"; node.hidden = false; };
+  const said = el("span"), bar = meter(0), node = el("p", { role: "status", hidden: true }, said, bar);
+  // done is the part of an upload that arrived, from 0 to 1.
+  node.show = (text, bad, done) => { said.textContent = text; bar.hidden = done == null; bar.firstChild.style.setProperty("--v", done || 0); node.className = bad ? "bad" : "dim"; node.hidden = false; };
   return node;
 }
 
 export const heading = (tag, text, ...end) => el("div", { class: "head" }, el(tag, null, text), el("div", { class: "row end" }, ...end));
-export const input = (name, props) => el("input", { name, required: true, autocomplete: "off", autocapitalize: "none", spellcheck: "false", ...props });
+// A pattern comes with {rule}, the words for what it accepts.
+export function input(name, { rule, ...props } = {}) {
+  const node = el("input", { name, required: true, autocomplete: "off", autocapitalize: "none", spellcheck: "false", ...props });
+  if (rule) node.addEventListener("input", () => node.setCustomValidity(node.validity.patternMismatch ? rule : ""));
+  return node;
+}
 export const number = (name, value, min, max, step = "any") => input(name, { type: "number", value: String(value), min, max, step });
-export const num = h => ({ h, cls: "num" });
+export const num = (h, tip) => ({ h, tip, cls: "num" });
 export const dim = (...kids) => el("p", { class: "dim wide" }, kids);
 export function copier(text, label = "Copy") {
   return button(label, async node => {
@@ -74,7 +81,7 @@ export function copier(text, label = "Copy") {
 export function reveal() {
   const note = el("p"), value = el("pre", { tabindex: "0", style: { margin: "12px 0" } });
   const node = el("div", { hidden: true }, note, value, el("div", { class: "row" }, copier(() => value.textContent), button("Done", () => { node.hidden = true; value.textContent = ""; })));
-  return { node, show(message, text) { note.textContent = message; value.textContent = text; node.hidden = false; value.focus(); } };
+  return { node, show(message, text) { note.textContent = message; value.textContent = text; node.hidden = false; arrive(node); value.focus(); } };
 }
 
 // Closes once run(values) succeeds. Return false to keep it open.
@@ -93,6 +100,7 @@ export function opener(label, node, cls) {
   const toggle = el("button", { type: "button", class: cls, onclick: () => node.fold(node.hidden) }, label);
   node.fold = open => {
     node.hidden = !open; toggle.textContent = open ? "Close" : label; toggle.setAttribute("aria-expanded", String(open));
+    if (open) arrive(node);
     (open ? node.querySelector("input,select") : toggle)?.focus();
   };
   node.fold(false);

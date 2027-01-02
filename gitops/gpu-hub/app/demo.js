@@ -217,6 +217,13 @@ function stats(hours) {
     people: people.map(({ name }) => { const used = all.filter(r => r.person === name); return { name, used: tally(used, "lender", first, width, buckets), lent: tally(all.filter(r => r.lender === name && r.person !== name), "person", first, width, buckets), wait_seconds: median(used.map(r => r.wait)) }; }) };
 }
 
+function plan(hours) {
+  if (![6, 24, 168].includes(hours)) refuse(400, "hours must be 6, 24 or 168");
+  const now = clock(), start = now - hours * 3600, list = held(start, now).sort((a, b) => a.start - b.start), names = new Set(machines.map(m => m.name));
+  const gone = [...new Set(list.map(r => r.machine))].filter(name => !names.has(name));
+  return { start, end: now, machines: [...machines.map(m => ({ name: m.name, gpu: m.gpu, present: true })).sort((a, b) => a.name.localeCompare(b.name)), ...gone.map(name => ({ name, gpu: "", present: false }))],
+    runs: list.slice(-3000).map(r => ({ machine: r.machine, person: r.person, job: !r.outcome || (r.person === ME && jobs.some(j => j.id === r.job)) ? r.job : null, start: r.start, end: r.end, outcome: r.outcome || "running" })) };
+}
 const tidy = ({ trend, ...total }) => total;
 function split(list, key, other, first) {
   const names = [...new Set(list.map(r => r[key]))];
@@ -303,7 +310,7 @@ function submit(body, at = clock()) {
   if (!/^[\w./:@-]+$/.test(body.image || "")) refuse(400, "image must name a container image");
   if (body.after && !jobs.some(j => j.id === body.after && j.owner === ME)) refuse(400, "no such Job of yours: " + body.after);
   const made = job(ME, [body.image, ""], { created: at, fails: false, lasts: between(45, 90), command: body.command || [] });
-  for (const name of ["priority", "gpu_gib", "memory_gib", "cpus", "max_hours", "gpu_name", "min_compute", "after", "fastest"]) if (body[name] != null) made[name] = body[name];
+  for (const name of ["priority", "gpu_gib", "memory_gib", "cpus", "max_hours", "gpu_name", "min_compute", "after", "fastest", "env", "inputs"]) if (body[name] != null) made[name] = body[name];
   made.image = body.image.includes("/") && /[.:]/.test(body.image.split("/")[0]) ? body.image : "docker.io/" + (body.image.includes("/") ? "" : "library/") + body.image;
   made.target = body.machine; jobs.push(made);
   return made;
@@ -321,6 +328,7 @@ async function answer(method, path, query, body) {
     case "GET status": return status();
     case "GET stats": return stats(Number(query.get("hours") || 168));
     case "GET queue": return forecast();
+    case "GET schedule": return plan(Number(query.get("hours") || 24));
     case "GET people": return member(id, Number(query.get("hours") || 168));
     case "GET machines": return sensors(id, query);
     case "GET capacity": return capacity();
@@ -345,6 +353,7 @@ async function answer(method, path, query, body) {
     case "GET jobs": {
       const j = own(id);
       if (sub === "attempts") return j.tries;
+      if (sub === "settings") return { image: j.image, command: j.command, env: j.env || {}, inputs: j.inputs || [], gpu_gib: j.gpu_gib, memory_gib: j.memory_gib, cpus: j.cpus, max_hours: j.max_hours, priority: j.priority, machine: j.target || null, after: j.after || null, fastest: Boolean(j.fastest), prefer_idle: false };
       if (sub === "checkpoints") return j.saves;
       if (sub === "log") { const from = Number(query.get("offset") || 0); return { text: j.log.slice(from), offset: j.log.length, state: j.state, exit_code: j.exit_code, delivery: j.delivery, reason: j.reason, machine: j.machine, attempt: j.attempt }; }
       const { tries, saves, log, ...facts } = j; return facts;

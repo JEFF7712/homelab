@@ -15,6 +15,8 @@ if TYPE_CHECKING:
 # Window in hours, and how many bars its trend has.
 WINDOWS = {24: 24, 168: 7, 720: 30}
 SAMPLES_KEPT_HOURS = 168
+SCHEDULE_HOURS = (6, 24, 168)
+SCHEDULE_RUNS = 3000
 USAGE = """
 select u.person, u.lender, u.job, u.gb_hours, u.ended, a.started, a.outcome, a.machine,
  coalesce(d.gpu, m.gpu) gpu,
@@ -222,4 +224,44 @@ def person(hub: Hub, name: str, query: dict[str, str]) -> dict[str, Any]:
         "used_machines": split(used, "machine", "person", first),
         "lent_machines": split(lent, "machine", "person", first),
         "lent_to": split(lent, "person", "lender", first),
+    }
+
+
+def schedule(hub: Hub, viewer: Any, query: dict[str, str]) -> dict[str, Any]:
+    """Which card was held when, and by whom. Cards that left the pool stay listed."""
+    window = query.get("hours", "24")
+    if window not in map(str, SCHEDULE_HOURS):
+        raise bad("hours must be 6, 24 or 168")
+    now = hub.clock()
+    first = now - int(window) * 3600
+    members = {p.name for p in hub.people() if not p.name.startswith("probe-")}
+    cards = {
+        row["name"]: {"name": row["name"], "gpu": row["gpu"], "present": True}
+        for row in hub.all("select name, gpu from machines order by name")
+    }
+    found = []
+    for run in runs(hub, now, first):
+        name = run["machine"]
+        if not name or run["person"] not in members or run["lender"] not in members:
+            continue
+        cards.setdefault(name, {"name": name, "gpu": run["gpu"], "present": False})
+        live = "outcome" not in run
+        mine = run["person"] == viewer["name"] and hub.allowed_job(viewer, run["job"])
+        found.append(
+            {
+                "machine": name,
+                "person": run["person"],
+                # Finished jobs of other people stay private, as in the job list.
+                "job": run["job"] if live or mine else None,
+                "start": run["start"],
+                "end": run["end"],
+                "outcome": "running" if live else run["outcome"],
+            }
+        )
+    found.sort(key=lambda run: run["start"])
+    return {
+        "start": first,
+        "end": now,
+        "machines": list(cards.values()),
+        "runs": found[-SCHEDULE_RUNS:],
     }
