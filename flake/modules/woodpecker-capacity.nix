@@ -23,9 +23,11 @@
     };
     # Operations serialize per resource group, so a second deploy slot lets
     # unrelated mutations (a cache push and a Home Assistant apply) overlap.
+    # A fleet deploy starts by evaluating three hosts at once; at two CPUs that
+    # took 25 to 38 s of every deploy.
     deploy = {
       slots = 2;
-      cpus = 2;
+      cpus = 4;
     };
   };
   # The kubelet reserves three CPUs for CI (hosts/homelab-05/default.nix); the

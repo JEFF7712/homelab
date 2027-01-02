@@ -385,10 +385,11 @@ glibc; the exporter reads NVML directly.
 
 ## Preparation, verification and recovery
 
-The deployer evaluates the exact `system.build.toplevel.outPath` for each host
-(`nixosConfigurations.<host>`) and compares it to `/run/current-system`
-on that host. It checks configured NAS datasets, then builds changed closures
-with the existing remote builder and cache configuration. All selected builds
+The deployer evaluates the exact `system.build.toplevel` for each host
+(`nixosConfigurations.<host>`) once and compares its output to
+`/run/current-system` on that host. It checks configured NAS datasets, then
+copies each changed system's derivation to its host, which builds it with its
+own cache configuration. All selected builds
 finish before the first drain. Temporary remote GC roots retain the candidate
 and previous closures during delivery and are cleaned up on exit.
 
