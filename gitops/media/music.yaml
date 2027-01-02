@@ -215,6 +215,13 @@ spec:
     spec:
       backoffLimit: 0
       activeDeadlineSeconds: 72000
+      # A node drain pauses the import cleanly; start it again on another
+      # node instead of failing the run.
+      podFailurePolicy:
+        rules:
+          - action: Ignore
+            onPodConditions:
+              - type: DisruptionTarget
       template:
         spec:
           automountServiceAccountToken: false

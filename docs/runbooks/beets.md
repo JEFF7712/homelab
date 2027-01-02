@@ -27,8 +27,13 @@ only new album directories. Retrying all ~4,150 skipped albums every night took
 2026). On the 1st of each month (`RETRY_DAY` in `nightly.py`) the job instead
 retries the skipped albums: it builds `/data/.beets/retry-skipped.log` from
 `import.log`, leaving out albums already in the library or no longer on disk,
-and runs `beet import --noincremental --from-logfile` on it. The summary's
-`mode` field reads `new_albums` or `retry_skipped`.
+and runs `beet import --noincremental --from-logfile` on it. A pass takes
+more than 12 hours. `/data/.beets/retry-pending.json` holds the `import.log`
+byte offset where the pass began; until the pass completes, later nights
+keep retrying and leave out albums already skipped again since that offset.
+A node drain restarts the pod elsewhere (the Job's `podFailurePolicy`
+ignores `DisruptionTarget`). New albums wait until the pass finishes. The
+summary's `mode` field reads `new_albums` or `retry_skipped`.
 The `musicbrainz` plugin must be explicitly enabled with beets 2.13.
 
 `lastgenre` adds up to three whitelisted Last.fm genres to each imported album

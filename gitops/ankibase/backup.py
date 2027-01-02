@@ -28,6 +28,11 @@ def _without_sidecars(info: tarfile.TarInfo) -> tarfile.TarInfo | None:
     return None if info.name.endswith(SIDECARS) else info
 
 
+def _unicase(left: str, right: str) -> int:
+    left, right = left.casefold(), right.casefold()
+    return (left > right) - (left < right)
+
+
 def _snapshot_sqlite(source: Path, target: Path, deadline: float) -> None:
     def progress(_status: int, _remaining: int, _total: int) -> None:
         if time.monotonic() > deadline:
@@ -35,6 +40,9 @@ def _snapshot_sqlite(source: Path, target: Path, deadline: float) -> None:
 
     origin = sqlite3.connect(source, timeout=30)
     snapshot = sqlite3.connect(target)
+    # Anki indexes text with its own case-folding collation; integrity_check
+    # cannot verify those indexes without it.
+    snapshot.create_collation("unicase", _unicase)
     try:
         origin.backup(snapshot, pages=256, progress=progress)
         result = snapshot.execute("PRAGMA integrity_check").fetchall()

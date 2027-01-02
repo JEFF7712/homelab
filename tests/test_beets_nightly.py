@@ -174,6 +174,62 @@ class TestNightlyRunner(unittest.TestCase):
             f"skip {pending}\nskip {discs[0]}; {discs[1]}\n",
         )
 
+    def retry_fixture(self, *albums):
+        music = self.root / "music" / "Artist"
+        for album in albums:
+            (music / album).mkdir(parents=True)
+        self.database.parent.mkdir(parents=True)
+        with sqlite3.connect(self.database) as conn:
+            conn.executescript(
+                "CREATE TABLE items (id INTEGER, path BLOB);"
+                "CREATE TABLE albums (id INTEGER);"
+                "INSERT INTO items VALUES (1, '/data/music/Other/01.flac');"
+            )
+        log = self.root / "import.log"
+        log.write_text("".join(f"skip {music / album}\n" for album in albums))
+        config = yaml.safe_load(self.config.read_text())
+        config["import"]["log"] = str(log)
+        self.config.write_text(yaml.safe_dump(config))
+        return music, log
+
+    def test_interrupted_retry_continues_next_night_where_it_stopped(self):
+        music, log = self.retry_fixture("A", "B", "C")
+        pending = self.database.parent / "retry-pending.json"
+        # Last night's pass started at the end of the log, skipped A again
+        # and was drained before B and C.
+        pending.write_text(json.dumps({"log_offset": log.stat().st_size}))
+        with log.open("a") as handle:
+            handle.write(
+                f"import started Fri Jan  1 05:30:00 2027\nskip {music / 'A'}\n"
+            )
+
+        code, summary, command = self.run_import(lambda: 0, today=2)
+
+        self.assertEqual(code, 0)
+        self.assertEqual(summary["mode"], "retry_skipped")
+        retry_log = Path(command[command.index("--from-logfile") + 1])
+        self.assertEqual(
+            retry_log.read_text(), f"skip {music / 'B'}\nskip {music / 'C'}\n"
+        )
+        self.assertFalse(pending.exists())
+
+    def test_drained_retry_stays_pending_and_completed_retry_ends(self):
+        self.retry_fixture("A")
+        with patch.dict(
+            MOD["run"].__globals__,
+            import_until_low_space=lambda *_: (130, "paused_node_drain"),
+        ):
+            _, paused, _ = self.run_import(lambda: 0, today=1)
+        self.assertEqual(paused["status"], "paused_node_drain")
+        self.assertTrue((self.database.parent / "retry-pending.json").exists())
+
+        _, resumed, _ = self.run_import(lambda: 0, today=2)
+        self.assertEqual(resumed["mode"], "retry_skipped")
+        self.assertEqual(resumed["status"], "completed")
+
+        _, normal, _ = self.run_import(lambda: 0, today=3)
+        self.assertEqual(normal["mode"], "new_albums")
+
     def test_retry_day_with_nothing_skipped_runs_no_import(self):
         create_library(self.database, tracks=8)
         config = yaml.safe_load(self.config.read_text())
