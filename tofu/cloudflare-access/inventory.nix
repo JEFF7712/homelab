@@ -458,6 +458,10 @@
         }
         {
           type = "public";
+          uri = "poolhouse.rupan.dev";
+        }
+        {
+          type = "public";
           uri = "www.rupan.dev";
         }
         {

@@ -158,6 +158,8 @@ data:
         service: http://gpu-hub.gpu-hub:8080
       - hostname: gpu-demo.rupan.dev
         service: http://gpu-demo.gpu-hub:80
+      - hostname: poolhouse.rupan.dev
+        service: http://poolhouse-svc.poolhouse:80
       - hostname: homelab-mcp.rupan.dev
         path: ^/ops/mcp$
         service: http://homelab-ops.homelab-ops:8080

@@ -18,6 +18,19 @@ spec:
         app: immich-server
     spec:
       automountServiceAccountToken: false
+      # Its library is on NFS, so any node will do except the two with a GPU:
+      # their unreserved memory is what lets GPU Jobs start there
+      # (docs/runbooks/gpu-jobs.md).
+      affinity:
+        nodeAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            nodeSelectorTerms:
+              - matchExpressions:
+                  - key: kubernetes.io/hostname
+                    operator: NotIn
+                    values:
+                      - homelab-04
+                      - homelab-05
       securityContext:
         seccompProfile:
           type: RuntimeDefault
