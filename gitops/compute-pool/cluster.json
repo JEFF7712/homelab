@@ -8,5 +8,18 @@
     "normal": ["gpu-normal", -50],
     "high": ["gpu-high", -10]
   },
-  "nodes": []
+  "nodes": [
+    {
+      "node": "homelab-05",
+      "identity": "/identities/homelab-05.json",
+      "scratch_bytes": 107374182400,
+      "gpu": {
+        "uuid": "GPU-5cf42520-d840-fce0-0d6f-f75f9432404a",
+        "name": "NVIDIA T600",
+        "vram_mib": 4096,
+        "compute": "7.5",
+        "driver": "595.104.02"
+      }
+    }
+  ]
 }

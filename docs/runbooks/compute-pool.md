@@ -1,9 +1,9 @@
 # Compute pool
 
 The planned successor to the [GPU hub](gpu-hub.md), developed in
-`JEFF7712/cooperative-compute-pool`. It runs beside the hub and lends no node
-and no GPU yet. It has no public address. The staged plan is
-`docs/migrate-from-gpu-hub.md` in that repository.
+`JEFF7712/cooperative-compute-pool`. It runs beside the hub and lends
+homelab-05's T600, which the hub no longer lists. It has no public address. The
+staged plan is `docs/migrate-from-gpu-hub.md` in that repository.
 
 | Part | Where |
 | --- | --- |
@@ -28,6 +28,19 @@ Then set the annotation `compute-pool/code` in `coordinator.yaml` and
 HOMELAB_AUTHORIZED=1 kubectl -n compute-pool exec deploy/coordinator -- \
   python3 /app/pool.pyz init --data /data NAME
 ```
+
+## Lent nodes
+
+A node lends to the hub or to the pool, never to both. Other workloads still
+share its card through the cluster scheduler, as before.
+
+To lend one, remove it from `CLUSTER_MACHINES` in `gitops/gpu-hub/workload.yaml`,
+add it to `cluster.json`, raise the `gpus` quota, and add its identity to
+`gitops/secrets/compute-pool-identities.sops.yaml`. To return it, undo those
+changes: its running jobs stop and wait for another machine.
+
+Hub jobs that name homelab-05 (`--machine homelab-05`, the two-card example in
+[GPU training](gpu-training.md)) wait until it returns.
 
 ## Checks
 
