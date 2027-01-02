@@ -126,7 +126,7 @@ class OpsTest(unittest.TestCase):
             for obj in docs
             if obj["kind"].endswith("Binding")
         }
-        self.assertEqual(len(bindings), 5)
+        self.assertEqual(len(bindings), 6)
         for obj in docs:
             if obj["kind"].endswith("Binding"):
                 continue

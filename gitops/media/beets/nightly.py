@@ -1,5 +1,6 @@
 """Run the scheduled importer and report durable, observable progress."""
 
+import fcntl
 import json
 import os
 import signal
@@ -110,11 +111,24 @@ def import_until_low_space(
 
 
 def run(config_path: Path, paths: list[str], today: int | None = None) -> int:
+    """Hold one lock per library: Kubernetes does not count a manually created
+    Job as an active CronJob run, so its Forbid policy cannot stop an overlap."""
+    database = Path(yaml.safe_load(config_path.read_text())["library"])
+    database.parent.mkdir(parents=True, exist_ok=True)
+    with (database.parent / "nightly.lock").open("w") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            print(json.dumps({"event": "beets_already_running"}), flush=True)
+            return 0
+        return run_import(config_path, paths, today)
+
+
+def run_import(config_path: Path, paths: list[str], today: int | None) -> int:
     config = yaml.safe_load(config_path.read_text())
     directory = Path(config["directory"])
     database = Path(config["library"])
     state = Path(config["statefile"])
-    database.parent.mkdir(parents=True, exist_ok=True)
     state.parent.mkdir(parents=True, exist_ok=True)
     before = counts(database)
     command: list[str] | None = ["beet", "-c", str(config_path), "import", "--quiet"]

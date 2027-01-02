@@ -276,6 +276,19 @@ class TestNightlyRunner(unittest.TestCase):
         self.assertEqual(summary["status"], "paused_node_drain")
         self.assertEqual(summary["added"], {"tracks": 4, "albums": 1})
 
+    def test_second_run_steps_aside_while_one_is_active(self):
+        self.database.parent.mkdir(parents=True)
+        with (self.database.parent / "nightly.lock").open("w") as held:
+            MOD["fcntl"].flock(held, MOD["fcntl"].LOCK_EX)
+            with patch.object(MOD["subprocess"], "Popen") as command:
+                self.assertEqual(MOD["run"](self.config, []), 0)
+            command.assert_not_called()
+            self.assertFalse((self.database.parent / "last-run.json").exists())
+        code, summary, _ = self.run_import(
+            lambda: create_library(self.database, tracks=1) or 0
+        )
+        self.assertEqual((code, summary["status"]), (0, "completed"))
+
     def test_corrupt_library_stops_before_import(self):
         self.database.parent.mkdir()
         self.database.write_bytes(b"not a database")

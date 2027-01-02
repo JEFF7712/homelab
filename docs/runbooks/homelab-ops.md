@@ -23,8 +23,9 @@ check fails when it is stale.
 - `kustomization`: retry an app's Flux deploy. The request only re-applies
   main; admission rejects any other edit, suspend included.
 - `helmrelease`: reconcile, suspend or resume observability/ntfy.
-- `cronjob`: run the two restore drills from their current template. Check the
-  returned Job name using the reader.
+- `cronjob`: run the two restore drills or media/beets-nightly from their
+  current template. Check the returned Job name using the reader. beets-nightly
+  holds a lock, so a run started during another one exits at once.
 
 The read tool allowed_actions returns this list to clients, for one namespace
 or all. A rollout_restart preview also says whether to expect an outage.

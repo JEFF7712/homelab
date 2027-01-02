@@ -485,7 +485,10 @@ let
 
         # The laptop's own restic repository (nas-restic.nix): immutable packs,
         # so each night adds only the laptop's new ones. Time-boxed like
-        # Syncthing below and pruned as its own host group.
+        # Syncthing below and pruned as its own host group. SSHFS gives files new
+        # inode numbers on every mount, so without --ignore-inode restic calls
+        # every file changed and reads all of them again (150 GiB here, 240k
+        # files for Syncthing). Size and mtime still reveal real changes.
         BUDGET=$((13800 - ($(${pkgs.coreutils}/bin/date +%s) - SCRIPT_START)))
         if [ "$BUDGET" -ge 600 ]; then
           echo "==> Backing up the laptop restic repository (time box ''${BUDGET}s)..."
@@ -493,6 +496,7 @@ let
           ${pkgs.coreutils}/bin/timeout --signal=INT "$BUDGET" ${pkgs.restic}/bin/restic backup \
             --host adguard-netbird-01-laptop \
             --tag laptop-restic \
+            --ignore-inode \
             --exclude '.htpasswd' \
             "$NAS_MOUNT/backups/restic" || LAPTOP_RC=$?
           if [ "$LAPTOP_RC" -eq 0 ]; then
@@ -524,6 +528,7 @@ let
         ${pkgs.coreutils}/bin/timeout --signal=INT "$BUDGET" ${pkgs.restic}/bin/restic backup \
           --host adguard-netbird-01-syncthing \
           --tag syncthing \
+          --ignore-inode \
           --exclude 'node_modules' \
           --exclude '.venv' \
           --exclude '__pycache__' \

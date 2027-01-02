@@ -207,6 +207,9 @@
     ],
     "immich": [
       "library-restore-drill"
+    ],
+    "media": [
+      "beets-nightly"
     ]
   },
   "hosts": {
