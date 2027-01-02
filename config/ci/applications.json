@@ -1142,9 +1142,9 @@
         },
         {
           "package": "rupan-dev-supply",
-          "version": "5",
+          "version": "6",
           "filename": "npm-cache.tar.gz",
-          "sha256": "sha256:eeb2325785110d74b30a450c6b689d54a7b6d5acf4a5d0caee427a964849253d",
+          "sha256": "sha256:e270e97645475ff3b2f99c2d7f0f7972d60c85268dda284325c95736be066470",
           "kind": "file",
           "dest": "/inputs/npm-cache.tar.gz"
         },

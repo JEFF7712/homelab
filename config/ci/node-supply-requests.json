@@ -1,10 +1,4 @@
 {
   "schema_version": 1,
-  "requests": [
-    {
-      "application": "rupan-dev",
-      "version": "6",
-      "source": "aa53fea5d423930a268b8b15e1885e8763303c17"
-    }
-  ]
+  "requests": []
 }
