@@ -1,0 +1,157 @@
+# gpu-demo.rupan.dev: the dashboard's own files plus demo.js, which simulates a
+# pool inside the visitor's page. It has no API, no credentials and no egress.
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: gpu-demo-nginx
+  namespace: gpu-hub
+data:
+  # yamllint disable rule:line-length
+  default.conf: |
+    server {
+        listen 8080 default_server;
+        server_name _;
+        server_tokens off;
+        root /usr/share/nginx/html;
+        charset utf-8;
+        gzip on;
+        gzip_types text/javascript application/javascript;
+
+        add_header Cache-Control "no-cache" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "no-referrer" always;
+        add_header Content-Security-Policy "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" always;
+
+        location = / {
+            # Load the simulated pool before the dashboard.
+            sub_filter '<script type="module" src="/app.js">' '<script type="module" src="/demo.js"></script><script type="module" src="/app.js">';
+            sub_filter_once on;
+            try_files /index.html =404;
+        }
+
+        location / {
+            try_files $uri =404;
+        }
+
+        # The Setup page links to these on the real pool.
+        location ~ ^/(gpu-pool|agents\.md)$ {
+            default_type text/plain;
+            return 404 "This is a demo, so there is no pool to join here.\n";
+        }
+    }
+  # yamllint enable rule:line-length
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gpu-demo
+  namespace: gpu-hub
+  annotations:
+    reloader.stakater.com/auto: "true"
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: gpu-demo
+  template:
+    metadata:
+      labels:
+        app: gpu-demo
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: registry.rupan.dev/upstream/docker.io/nginxinc/nginx-unprivileged@sha256:b5047b9b76845eac124358373c6852377c52e4b05834a47647e955dd91cb8f1e  # yamllint disable-line rule:line-length
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+          livenessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 30
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            periodSeconds: 10
+          resources:
+            limits:
+              cpu: 250m
+              memory: 64Mi
+              ephemeral-storage: 64Mi
+            requests:
+              cpu: 10m
+              memory: 16Mi
+              ephemeral-storage: 16Mi
+          volumeMounts:
+            - name: site
+              mountPath: /usr/share/nginx/html
+              readOnly: true
+            - name: conf
+              mountPath: /etc/nginx/conf.d
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 101
+      volumes:
+        - name: site
+          configMap:
+            name: gpu-demo-site
+        - name: conf
+          configMap:
+            name: gpu-demo-nginx
+        - name: tmp
+          emptyDir:
+            sizeLimit: 32Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gpu-demo
+  namespace: gpu-hub
+spec:
+  type: ClusterIP
+  selector:
+    app: gpu-demo
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: http
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: demo
+  namespace: gpu-hub
+spec:
+  podSelector:
+    matchLabels:
+      app: gpu-demo
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: cloudflare
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress: []

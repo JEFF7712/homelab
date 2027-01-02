@@ -7,6 +7,7 @@ resources:
   - backup.yaml
   - monitoring.yaml
   - workload.yaml
+  - demo.yaml
   - rbac.yaml
   - limits.yaml
   - network-policy.yaml
@@ -46,6 +47,26 @@ configMapGenerator:
       - app/capacity.py
       - app/stats.py
       - app/agents.md
+  # The public demo: the hub's pages and a simulated pool.
+  - name: gpu-demo-site
+    files:
+      - app/app.js
+      - app/core.js
+      - app/demo.js
+      - app/font.js
+      - app/glyphs.js
+      - app/index.html
+      - app/jobs.js
+      - app/machines.js
+      - app/members.js
+      - app/overview.js
+      - app/pool3d.js
+      - app/setup.js
+      - app/shell.js
+      - app/storage.js
+      - app/submit.js
+      - app/transfer.js
+      - app/workflows.js
   # Mounted by the pods the hub creates, which name it literally.
   - name: gpu-hub-helper
     files:

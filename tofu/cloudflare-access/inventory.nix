@@ -454,6 +454,10 @@
         }
         {
           type = "public";
+          uri = "gpu-demo.rupan.dev";
+        }
+        {
+          type = "public";
           uri = "www.rupan.dev";
         }
         {

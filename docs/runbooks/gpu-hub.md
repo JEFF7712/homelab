@@ -13,6 +13,15 @@ login. Instructions for their agents: `https://gpu.rupan.dev/agents.md`
 | Friends' tool and helper | `app/gpu_pool_cli.py`, served at `/gpu-pool` |
 | State | SQLite and files on homelab-05, `/persist/gpu-hub`, with hourly NAS snapshots |
 
+## Public demo
+
+`https://gpu-demo.rupan.dev` serves the same dashboard files with
+`app/demo.js` loaded first, which answers every API request inside the page from
+a simulated pool. Visitors sign in with the key shown on the page. It is a
+static site (`demo.yaml`) with no egress and cannot reach the hub. A new
+dashboard file must be listed under both `gpu-hub-code` and `gpu-demo-site` in
+`kustomization.yaml`; a test checks this.
+
 ## People
 
 The first admin, or a lost admin key:

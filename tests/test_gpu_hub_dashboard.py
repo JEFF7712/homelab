@@ -3,6 +3,8 @@
 import re
 from urllib.request import urlopen
 
+import yaml
+
 from tests.test_gpu_hub import APP, HubCase, hub_module
 
 
@@ -24,3 +26,21 @@ class DashboardTests(HubCase):
                 r'(?:from |import\(|import |<script[^>]* src=)"(/[^"]+)"', text
             )
         self.assertEqual(seen, {"/", *(f"/{name}.js" for name in hub_module.MODULES)})
+
+    def test_the_demo_ships_every_page_and_only_pages(self) -> None:
+        folder = APP.parent
+        maps = {
+            item["name"]: set(item["files"])
+            for item in yaml.safe_load((folder / "kustomization.yaml").read_text())[
+                "configMapGenerator"
+            ]
+        }
+        pages = {f"app/{name}.js" for name in hub_module.MODULES}
+        self.assertEqual(
+            maps["gpu-demo-site"], pages | {"app/index.html", "app/demo.js"}
+        )
+        self.assertNotIn("app/demo.js", maps["gpu-hub-code"])
+        # nginx swaps this exact tag to load the simulated pool first.
+        tag = '<script type="module" src="/app.js">'
+        self.assertEqual((APP / "index.html").read_text().count(tag), 1)
+        self.assertIn(f"'{tag}'", (folder / "demo.yaml").read_text())
