@@ -706,7 +706,9 @@ class PolicyTest(unittest.TestCase):
         # sixth of the runners' registry time.
         self.assertNotIn("registry-drift-check", SCHEDULES["maintenance"])
         self.assertIn("registry-drift-check", SCHEDULES["nightly"])
-        self.assertEqual(SCHEDULES["release"], ("registry-promote-first-party",))
+        self.assertEqual(
+            SCHEDULES["release"], ("registry-promote-first-party", "poolhouse-deploy")
+        )
         # Each promotion leaves the committed live snapshot behind the lock,
         # so enforcing drift would block every later scheduled promotion.
         self.assertIn(
@@ -1458,7 +1460,7 @@ class PolicyTest(unittest.TestCase):
         )
         self.assertEqual(
             [item["name"] for item in result["configs"]],
-            ["registry-promote-first-party.yaml"],
+            ["registry-promote-first-party.yaml", "poolhouse-deploy.yaml"],
         )
 
     def test_signatures_bind_body_target_and_freshness(self) -> None:

@@ -1,7 +1,7 @@
 # Compute pool
 
 The planned successor to the [GPU hub](gpu-hub.md), developed in
-`JEFF7712/cooperative-compute-pool`. It runs beside the hub and lends
+`JEFF7712/poolhouse`. It runs beside the hub and lends
 homelab-05's T600, which the hub no longer lists. It has no public address. The
 staged plan is `docs/migrate-from-gpu-hub.md` in that repository.
 
@@ -14,6 +14,8 @@ staged plan is `docs/migrate-from-gpu-hub.md` in that repository.
 | Backup | CronJob `backup`, hourly, to the NFS claim `backups` |
 
 ## Update the code
+
+[`poolhouse-deploy`](poolhouse.md) does this by itself for the `main` branch. By hand:
 
 In the pool repository run `deploy/build.sh TARGET` with the path of
 `gitops/compute-pool/pool.pyz`. The same source always gives the same bytes.
