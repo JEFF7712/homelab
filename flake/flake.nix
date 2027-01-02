@@ -477,8 +477,8 @@
             test ${nixpkgs.lib.escapeShellArg (builtins.toJSON (builtins.attrNames host05.services.agent-workspace-network.tcpEgress))} = '["rupan2"]'
             ${
               if
-                # system 2048 + agent workspaces 14336 + typical CI 8192
-                builtins.elem "--kubelet-arg=system-reserved=cpu=8,memory=24576Mi" host.services.k3s.extraFlags
+                # system 2048 + agent workspaces 14336 + typical CI 6144
+                builtins.elem "--kubelet-arg=system-reserved=cpu=8,memory=22528Mi" host.services.k3s.extraFlags
               then
                 "true"
               else
