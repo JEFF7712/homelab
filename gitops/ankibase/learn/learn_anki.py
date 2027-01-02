@@ -169,6 +169,7 @@ class Anki:
     def describe(self, card: dict[str, Any]) -> dict[str, Any]:
         entry = {
             "card_id": card["cardId"],
+            "note_id": card["note"],
             "deck": card["deckName"],
             "fields": {
                 name: to_text(field["value"])[:600]
@@ -179,18 +180,21 @@ class Anki:
             "reviews": card["reps"],
             "lapses": card["lapses"],
         }
+        info = self.rpc("cards.info", id=str(card["cardId"]))
+        entry["template"] = info["cardType"]
         if card["type"] == 0:
             return entry
         entry["interval_days"] = max(0, card["interval"])
-        info = self.rpc("cards.info", id=str(card["cardId"]))
         memory = info.get("memoryState") or {}
         if memory.get("stability") is not None:
             entry["stability_days"] = round(memory["stability"], 1)
         if info.get("fsrsRetrievability") is not None:
             entry["recall_probability"] = round(info["fsrsRetrievability"], 2)
-        entry["recent_ratings"] = [
+        entry["ratings_newest_first"] = [
             {
-                "on": dt.datetime.fromtimestamp(int(review["time"])).date().isoformat(),
+                "at": dt.datetime.fromtimestamp(int(review["time"]))
+                .astimezone()
+                .isoformat(),
                 "rating": RATINGS[review["buttonChosen"]],
             }
             for review in info.get("revlog", [])

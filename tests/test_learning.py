@@ -6,6 +6,7 @@ import hashlib
 import json
 import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -216,6 +217,49 @@ class LearningTests(unittest.TestCase):
                 }
             ],
         )
+
+    def test_duplicates_ignore_case_spacing_and_field_order(self):
+        def word(text):
+            return {
+                "deck": "Vocab",
+                "note_type": "Vocabulary",
+                "fields": {"Meaning": "m", "Example": "e", "Word": text},
+            }
+
+        self.call("propose_cards", cards=[word("Cogent")])
+        again = self.call("propose_cards", cards=[word("  cOGENT ")])
+        self.assertEqual(again["skipped_duplicates"], ["cOGENT"])
+        self.approve_all()
+        self.app.tick()
+        again = self.call("propose_cards", cards=[word("COGENT"), word("Terse")])
+        self.assertEqual(again["skipped_duplicates"], ["COGENT"])
+        self.assertEqual(len(again["proposal_ids"]), 1)
+
+    def test_client_can_cancel_a_draft_but_not_an_approved_card(self):
+        other = {"fields": {"Front": "Other", "Back": "B"}}
+        first, second = self.call("propose_cards", cards=[CARD, other])["proposal_ids"]
+        self.app.decide({"id": second, "approve": True})
+        self.call("cancel_proposal", proposal_id=first)
+        with self.assertRaisesRegex(learn_store.StoreError, "not waiting"):
+            self.call("cancel_proposal", proposal_id=second)
+        self.app.tick()
+        self.assertEqual(len(self.anki.notes), 1)
+
+    def test_simultaneous_approvals_respect_the_limit(self):
+        cards = [{"fields": {"Front": f"Q{i}", "Back": "A"}} for i in range(10)]
+        ids = self.call("propose_cards", cards=cards)["proposal_ids"]
+
+        def approve(number):
+            self.app.decide({"id": number, "approve": True})
+            self.app.tick()
+
+        threads = [threading.Thread(target=approve, args=(i,)) for i in ids]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual(len(self.anki.notes), 5)
+        self.assertEqual(len(self.store.proposals("approved")), 5)
 
     def test_studying_again_never_postpones_a_cold_check(self):
         first = self.call("log_session", topic="T", summary="a", rubric="r")

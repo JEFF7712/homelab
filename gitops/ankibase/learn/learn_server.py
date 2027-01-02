@@ -18,10 +18,18 @@ from pathlib import Path
 from typing import Any
 
 from learn_access import AccessDenied, AccessVerifier
-from learn_anki import CARD_DECK, Anki, AnkiError, release_cards, sync_checks
+from learn_anki import (
+    CARD_DECK,
+    Anki,
+    AnkiError,
+    release_cards,
+    sync_checks,
+    to_html,
+    to_text,
+)
 from learn_store import ASSISTANCE, KINDS, RESULTS, Store, StoreError, similar_names
 
-VERSION = "1.2.0"
+VERSION = "1.3.0"
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 TICK_SECONDS = 600
@@ -222,6 +230,14 @@ TOOLS = [
         writes=True,
     ),
     tool(
+        "cancel_proposal",
+        "Withdraw a card draft still waiting in the inbox, such as a mistaken one."
+        " Cannot touch cards the user has approved.",
+        {"proposal_id": COUNT},
+        ("proposal_id",),
+        writes=True,
+    ),
+    tool(
         "save_capture",
         "Save a durable insight, term or lesson from an ordinary conversation.",
         {"title": TEXT, "body": TEXT, "source": TEXT, "topic": TEXT},
@@ -259,6 +275,11 @@ TOOLS = [
 TOOL_INDEX = {entry["name"]: entry for entry in TOOLS}
 JSON_TYPES = {"string": str, "integer": int, "array": list, "boolean": bool}
 CARD_KEYS = {"deck", "note_type", "fields", "why", "source"}
+
+
+def normal(text: str) -> str:
+    """Text as Anki would show it, ignoring case and spacing."""
+    return " ".join(to_text(to_html(text)).casefold().split())
 
 
 def check_card(card: Any) -> dict[str, Any]:
@@ -446,23 +467,30 @@ class App:
             except StoreError as error:
                 refused.append({"card": number, "error": str(error)})
                 continue
-            first = next(iter(card["fields"].values()))
             kind = card["note_type"]
             problem = self.anki.problem(card["deck"], kind, card["fields"])
-            if self.identity(card) in waiting or "duplicate" in (problem or ""):
-                duplicates.append(first)
+            if problem and "duplicate" not in problem:
+                refused.append({"card": number, "error": problem})
                 continue
-            if problem:
-                refused.append({"card": number, "first_field": first, "error": problem})
+            # A note is identified by its type's first field, whatever order the
+            # client sent them in.
+            order = self.anki.action("modelFieldNames", modelName=kind)
+            card["fields"] = {
+                name: card["fields"][name] for name in order if name in card["fields"]
+            }
+            first = card["fields"].get(order[0], "")
+            if not first:
+                refused.append({"card": number, "error": f"{order[0]} is empty"})
                 continue
             if kind not in known:
                 known[kind] = self.anki.first_fields(kind)
+            # Anki's own check is case-sensitive.
+            taken = {normal(text) for text in known[kind]}
+            if problem or self.identity(card) in waiting or normal(first) in taken:
+                duplicates.append(first)
+                continue
             card["similar"] = similar_names(first, known[kind])
-            blank = [
-                name
-                for name in self.anki.action("modelFieldNames", modelName=kind)
-                if not card["fields"].get(name)
-            ]
+            blank = [name for name in order if not card["fields"].get(name)]
             if card["similar"] or blank:
                 warnings.append(
                     {
@@ -484,7 +512,15 @@ class App:
 
     @staticmethod
     def identity(card: dict[str, Any]) -> tuple[str, str]:
-        return card["note_type"], next(iter(card["fields"].values())).casefold()
+        return card["note_type"], normal(next(iter(card["fields"].values())))
+
+    def tool_cancel_proposal(self, proposal_id: int) -> dict[str, Any]:
+        """Withdraw an undecided draft. Cards the user approved are theirs."""
+        waiting = {card["id"] for card in self.store.proposals("proposed")}
+        if proposal_id not in waiting:
+            raise StoreError(f"proposal {proposal_id} is not waiting for approval")
+        self.store.decide(proposal_id, approve=False)
+        return {"proposal_id": proposal_id, "status": "rejected"}
 
     def tool_list_card_formats(self) -> dict[str, Any]:
         return self.anki.formats()
