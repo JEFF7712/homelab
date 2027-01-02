@@ -251,6 +251,40 @@ in
       test "$(capacity)" -eq "$target"
     '';
   };
+  systemd.services.agent-sam-disk = {
+    description = "Grow the live agent-sam system disk to 128 GiB";
+    wantedBy = [ "multi-user.target" ];
+    requires = [ "agent-workspace-domains.service" ];
+    after = [ "agent-workspace-domains.service" ];
+    serviceConfig = {
+      Type = "oneshot";
+      RemainAfterExit = true;
+    };
+    path = [
+      config.virtualisation.libvirtd.package
+      pkgs.gawk
+    ];
+    script = ''
+      set -euo pipefail
+      export LC_ALL=C
+      uuid=2c20f510-bc9c-5068-aa32-f4a9d9f30221
+      disk=/persist/agent-workspaces/sam/disks/system.qcow2
+      target=$((128 * 1024**3))
+      test "$(virsh domuuid agent-sam)" = "$uuid"
+      test "$(virsh domstate "$uuid")" = running
+      test "$(virsh domblklist "$uuid" | awk '$1 == "vda" {print $2}')" = "$disk"
+      capacity() {
+        virsh domblkinfo "$uuid" "$disk" | awk '$1 == "Capacity:" {print $2}'
+      }
+      current=$(capacity)
+      if [ "$current" -ge "$target" ]; then
+        exit 0
+      fi
+      test "$current" -eq $((32 * 1024**3))
+      virsh blockresize "$uuid" "$disk" "$((target / 1024))"
+      test "$(capacity)" -eq "$target"
+    '';
+  };
   homelab.agentWorkspaceBackup.enable = true;
   services.agent-workspace-network = {
     enable = true;

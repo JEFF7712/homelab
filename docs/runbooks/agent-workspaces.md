@@ -155,6 +155,13 @@ if the partition is still smaller and `sudo resize2fs /dev/vda1` to grow
 ext4 online. Verify with `df -h /`. If interrupted, resume from the first
 incomplete step. Never shrink the image to roll back.
 
+## Sam's disk expansion
+
+`agent-sam-disk.service` grows Sam's running system disk (`vda`) from 32 GiB to
+128 GiB the same way. Sam then runs `sudo growpart /dev/vda 1` and
+`sudo resize2fs /dev/vda1` in the guest, after confirming the root partition
+with `lsblk`. The 64 GiB data disk (`vdb`) was still unused on 2027-01-01.
+
 ## Disk discard
 
 Workspace disks are qcow2 files on homelab-04's shared `/persist`. Without
