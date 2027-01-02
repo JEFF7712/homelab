@@ -169,11 +169,15 @@ Validation steps invoke `python -m scripts.ci.validate repository`:
   (`scripts/verifier/freshness.py`) and the merged head passed validation-v2
   within 24 hours, main's validation-v2 only names that pipeline. Any other
   main push validates before deploying.
-- **Main runs the full gate after the merge**, as `main-backstop`. Nothing waits
-  for it: `just ship` deploys while it runs. It catches what a branch's
-  selection missed, so such a change can be live for the two minutes until main
-  turns red and alerts (`RepoCiDefaultBranchFailing`). Fix or revert it at once;
-  a failed backstop also stops any ship that has not deployed yet.
+- **Main runs the full gate every three hours**, as `main-backstop` on the
+  `backstop` cron, unless it already passed on the same commit. Nothing waits
+  for it. It catches what a branch's selection missed, so such a change can be
+  live for up to three hours before the gate fails and alerts. Fix or revert it
+  at once. After a failure, or with no result in the last 24 hours, every merge
+  that reused its branch result runs the gate again until one passes, and a
+  failed one stops any ship that has not deployed yet.
+  It ran after every such merge until 2027-01-01, which wrote about 95 GB a day
+  to homelab-04's SSD.
 - **Plans run when something needs them**, as the prerequisite of their apply
   operation in `just ship`, not on every main push.
 - **Full offline gate**: Periodic cron runs, release tags, and

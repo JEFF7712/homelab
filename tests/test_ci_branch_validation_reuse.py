@@ -15,9 +15,11 @@ import yaml
 from scripts.agent import ship
 from scripts.ci.policy import (
     BACKSTOP,
+    BACKSTOP_SCHEDULE,
     VALIDATION,
     VALIDATION_COMMAND,
     SourceMirror,
+    backstop_state,
     configuration,
     green_branch_push,
     resolve_configuration,
@@ -109,13 +111,38 @@ class MirrorReuseTest(unittest.TestCase):
         self.git("merge", "-q", "--no-ff", "--no-edit", "feature")
         return self.git("rev-parse", "HEAD")
 
-    def resolve(self, ref: str, commit: str, pipelines: list[dict[str, Any]]) -> Any:
+    def resolve(
+        self,
+        ref: str,
+        commit: str,
+        pipelines: list[dict[str, Any]],
+        backstop: str = "",
+        backstop_commit: str = "",
+        cron: str = "",
+    ) -> Any:
+        history = [
+            pipeline(
+                number=900,
+                branch="main",
+                event="cron",
+                sender=BACKSTOP_SCHEDULE,
+                commit=backstop_commit,
+            )
+        ]
+        incoming = request(ref, commit)
+        if cron:
+            incoming["pipeline"].update(event="cron", cron=cron)
+
         def fake_api(url: str, token: str) -> Any:
             del token
             if "branches/main" in url:
                 return {"commit": {"id": self.git("rev-parse", "main")}}
             if url.endswith("/pipelines?perPage=50"):
                 return pipelines
+            if "pipelines?branch=main" in url:
+                return history
+            if url.endswith("/pipelines/900"):
+                return {"workflows": [{"name": BACKSTOP, "state": backstop}]}
             return green(0)
 
         with (
@@ -123,9 +150,7 @@ class MirrorReuseTest(unittest.TestCase):
             patch.dict(os.environ, {"POLICY_API_TOKEN": "t"}),
         ):
             return workflows(
-                resolve_configuration(
-                    request(ref, commit), CATALOG, (), (), self.mirror
-                )
+                resolve_configuration(incoming, CATALOG, (), (), self.mirror)
             )
 
     def test_an_up_to_date_branch_is_reused_by_its_merge(self) -> None:
@@ -134,7 +159,27 @@ class MirrorReuseTest(unittest.TestCase):
         green_branch = pipeline(commit=head, finished=int(time.time()))
         result = self.resolve("refs/heads/main", merge, [green_branch])
         self.assertNotIn(VALIDATION_COMMAND, result[VALIDATION]["steps"][0]["commands"])
+        # No backstop in the history: the merge runs the full gate itself.
         self.assertIn(VALIDATION_COMMAND, result[BACKSTOP]["steps"][0]["commands"])
+
+    def test_the_last_backstop_decides_whether_a_merge_reruns_it(self) -> None:
+        head = self.git("rev-parse", "feature")
+        merge = self.merge_into_main()
+        branch = [pipeline(commit=head, finished=int(time.time()))]
+        for state, runs in (("success", False), ("failure", True)):
+            with self.subTest(state=state):
+                result = self.resolve("refs/heads/main", merge, branch, state)
+                self.assertIn(VALIDATION, result)
+                self.assertEqual(BACKSTOP in result, runs)
+
+    def test_the_schedule_skips_a_commit_the_backstop_passed(self) -> None:
+        merge = self.merge_into_main()
+        for commit, expected in ((HEAD, BACKSTOP), (merge, "backstop-current")):
+            with self.subTest(commit=commit):
+                result = self.resolve(
+                    "refs/heads/main", merge, [], "success", commit, BACKSTOP_SCHEDULE
+                )
+                self.assertEqual(list(result), [expected])
 
     def test_only_a_green_recent_same_repository_branch_push_counts(self) -> None:
         now = 100_000
@@ -221,6 +266,86 @@ class IndependentMergeTest(unittest.TestCase):
         # validation-v2 only.
         for name, workflow in result.items():
             self.assertNotIn(BACKSTOP, workflow.get("depends_on", []), name)
+
+    def merge(self, backstop: str) -> dict[str, dict[str, Any]]:
+        return workflows(
+            configuration(
+                request("refs/heads/main", MERGE),
+                CATALOG,
+                current=MERGE,
+                changed_files=("docs/a.md",),
+                independent_validation=pipeline(),
+                backstop=backstop,
+            )
+        )
+
+    def test_merges_rerun_the_backstop_only_until_it_passes(self) -> None:
+        for state, runs in (("success", False), ("failure", True), ("none", True)):
+            with self.subTest(state=state):
+                result = self.merge(state)
+                self.assertIn(VALIDATION, result)
+                self.assertEqual(BACKSTOP in result, runs)
+
+    def test_a_merge_without_a_reusable_branch_result_still_validates(self) -> None:
+        result = workflows(
+            configuration(
+                request("refs/heads/main", MERGE),
+                CATALOG,
+                current=MERGE,
+                changed_files=("docs/a.md",),
+                backstop="success",
+            )
+        )
+        self.assertIn(VALIDATION_COMMAND, result[VALIDATION]["steps"][0]["commands"])
+
+    def test_the_schedule_runs_the_full_gate_once_per_commit(self) -> None:
+        scheduled = request("refs/heads/main", MERGE)
+        scheduled["pipeline"].update(event="cron", cron=BACKSTOP_SCHEDULE)
+        for state in ("none", "success", "failure"):
+            # Main's validation-v2 may only name the branch's result.
+            result = workflows(
+                configuration(
+                    scheduled,
+                    CATALOG,
+                    current=MERGE,
+                    main_validation="validated",
+                    backstop=state,
+                )
+            )
+            self.assertEqual(list(result), [BACKSTOP], state)
+            step = result[BACKSTOP]["steps"][0]
+            self.assertIn(VALIDATION_COMMAND, step["commands"])
+            self.assertEqual(step["environment"]["CI_FULL_VALIDATION"], "1")
+        result = workflows(
+            configuration(scheduled, CATALOG, current=MERGE, backstop="current")
+        )
+        self.assertEqual(list(result), ["backstop-current"])
+
+    def test_backstop_state_reads_the_newest_finished_run(self) -> None:
+        cron = {"event": "cron", "sender": BACKSTOP_SCHEDULE, "branch": "main"}
+        runs = [
+            pipeline(number=3, commit=MERGE, **cron),
+            pipeline(number=5, branch="main"),
+            pipeline(number=4, **cron),
+            pipeline(number=6, event="cron", sender="promote", branch="main"),
+        ]
+
+        def state(**states: str) -> str:
+            def details(number: int) -> dict[str, Any]:
+                self.assertNotEqual(number, 6, "other schedules never run it")
+                found = states.get(f"p{number}")
+                flows = [{"name": VALIDATION, "state": "success"}]
+                if found:
+                    flows.append({"name": BACKSTOP, "state": found})
+                return {"workflows": flows}
+
+            return backstop_state(request("refs/heads/main", MERGE), runs, details)
+
+        self.assertEqual(state(), "none")
+        self.assertEqual(state(p3="success"), "current")
+        self.assertEqual(state(p4="success", p3="failure"), "success")
+        self.assertEqual(state(p5="failure", p4="success"), "failure")
+        self.assertEqual(state(p5="killed", p4="running", p3="failure"), "failure")
 
     def deploy(self, parent: dict[str, Any]) -> dict[str, Any]:
         deployment = request("refs/heads/main", MERGE)

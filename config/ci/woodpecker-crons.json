@@ -1,4 +1,5 @@
 {
+  "backstop": {"schedule": "27 */3 * * *", "branch": "main"},
   "fleet-lock": {"schedule": "23 5 * * *", "branch": "main"},
   "fleet-reboot": {"schedule": "20 8,9,10 * * *", "branch": "main"},
   "maintenance": {"schedule": "7 * * * *", "branch": "main"},

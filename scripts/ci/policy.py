@@ -43,9 +43,13 @@ from scripts.verifier.freshness import narrowed, overlap
 # (flake/modules/ci-job-image.nix).
 IMAGE = "localhost/homelab-ci-job:shells"
 VALIDATION = "validation-v2"
-# Runs the full gate on a merged tree whose validation-v2 reused its branch
-# head's result; deployment does not wait for it.
+# Runs the full gate on main's merged tree, which a validation-v2 that reused
+# its branch head's result did not. Deployment does not wait for it. The cron
+# of BACKSTOP_SCHEDULE runs it; after every merge it wrote about 95 GB a day to
+# the CI host's SSD. While the newest result is not a pass, every such merge
+# runs it again, so a red main stays visible until it is fixed.
 BACKSTOP = "main-backstop"
+BACKSTOP_SCHEDULE = "backstop"
 # Job steps build as the unprivileged users that BUILD_USERS adds first;
 # see scripts/ci/build_users.py for why neither the image's nixbld users nor
 # root work.
@@ -308,6 +312,33 @@ def schedule_state(
         ):
             state = "failed"
     return overlap, state
+
+
+def backstop_state(
+    request: dict[str, Any],
+    pipelines: list[dict[str, Any]],
+    details: Callable[[int], dict[str, Any]],
+) -> str:
+    """The newest finished main-backstop among pipelines: "current" when it
+    passed on the request's commit, "success" when it passed on an earlier one,
+    "failure", or "none". A killed run says nothing about main."""
+    pipeline = request["pipeline"]
+    for item in sorted(pipelines, key=lambda p: p.get("number", 0), reverse=True):
+        if (
+            item.get("number") == pipeline.get("number")
+            or item.get("branch") != "main"
+            or (item.get("event") == "cron" and item.get("sender") != BACKSTOP_SCHEDULE)
+        ):
+            continue
+        for workflow in details(item["number"]).get("workflows") or []:
+            if workflow.get("name") != BACKSTOP:
+                continue
+            if workflow.get("state") == "success":
+                same = item.get("commit") == pipeline.get("commit")
+                return "current" if same else "success"
+            if workflow.get("state") in {"failure", "error"}:
+                return "failure"
+    return "none"
 
 
 def schedule_stuck(
@@ -669,6 +700,7 @@ def configuration(
     source_compatible: bool = False,
     held_targets: dict[str, list[str]] | None = None,
     independent_validation: dict[str, Any] | None = None,
+    backstop: str = "none",
 ) -> dict[str, Any]:
     repo, pipeline = request["repo"], request["pipeline"]
     if (
@@ -822,34 +854,8 @@ def configuration(
             and len(scope_files) <= SCOPE_FILES_LIMIT
         ):
             validation_env["CI_SCOPE_FILES"] = json.dumps(list(scope_files))
-        if event == "push" and main and independent_validation is not None:
-            # The branch head passed the checks its change needs and main's
-            # newer changes are independent of it, so deployment starts from
-            # that result. main-backstop runs the full gate on the merged
-            # tree: nothing waits for it, and a failure turns main red and
-            # alerts.
-            add(
-                VALIDATION,
-                {
-                    "when": [{"event": event}],
-                    "labels": {"tier": "sandbox", "type": "docker"},
-                    "steps": [
-                        {
-                            "name": VALIDATION,
-                            "image": IMAGE,
-                            "commands": [
-                                "echo "
-                                + shlex.quote(
-                                    "Reusing validation of the merged branch head"
-                                    f" from pipeline #{independent_validation.get('number')}"
-                                    f" ({independent_validation.get('commit')});"
-                                    f" {BACKSTOP} validates the merged tree"
-                                )
-                            ],
-                        }
-                    ],
-                },
-            )
+
+        def backstop_workflow() -> None:
             add(
                 BACKSTOP,
                 {
@@ -865,6 +871,45 @@ def configuration(
                     ],
                 },
             )
+
+        if main and event == "cron" and pipeline.get("cron") == BACKSTOP_SCHEDULE:
+            if backstop == "current":
+                notice_workflow(
+                    "backstop-current",
+                    ["echo 'The full gate already passed on this commit'"],
+                )
+            else:
+                backstop_workflow()
+            return {"configs": configs}
+        if event == "push" and main and independent_validation is not None:
+            # The branch head passed the checks its change needs and main's
+            # newer changes are independent of it, so deployment starts from
+            # that result. main-backstop runs the full gate on the merged
+            # tree later.
+            add(
+                VALIDATION,
+                {
+                    "when": [{"event": event}],
+                    "labels": {"tier": "sandbox", "type": "docker"},
+                    "steps": [
+                        {
+                            "name": VALIDATION,
+                            "image": IMAGE,
+                            "commands": [
+                                "echo "
+                                + shlex.quote(
+                                    "Reusing validation of the merged branch head"
+                                    f" from pipeline #{independent_validation.get('number')}"
+                                    f" ({independent_validation.get('commit')});"
+                                    f" {BACKSTOP} validates the merged tree on its schedule"
+                                )
+                            ],
+                        }
+                    ],
+                },
+            )
+            if backstop not in {"current", "success"}:
+                backstop_workflow()
         elif not (
             reuse_main_validation or defer_to_main_validation or skip_failed_main
         ):
@@ -1101,6 +1146,7 @@ def resolve_configuration(
     schedule_overlap = False
     schedule_stuck_run = False
     main_validation = "none"
+    backstop = "none"
     if request["pipeline"].get("event") == "cron":
         token = os.environ["POLICY_API_TOKEN"]
         now = int(time.time())
@@ -1114,6 +1160,14 @@ def resolve_configuration(
             ),
             now,
         )
+        if request["pipeline"].get("cron") == BACKSTOP_SCHEDULE:
+            backstop = backstop_state(
+                request,
+                recent,
+                lambda number: api(
+                    f"http://127.0.0.1:8000/api/repos/1/pipelines/{number}", token
+                ),
+            )
     if (
         request["pipeline"].get("event") == "push"
         and request["pipeline"].get("ref") == "refs/heads/main"
@@ -1184,6 +1238,19 @@ def resolve_configuration(
                 )
             except Exception:
                 independent_validation = None
+        if independent_validation is not None:
+            # An unreadable history runs the gate now rather than later.
+            try:
+                backstop = backstop_state(
+                    request,
+                    main_pipelines(lambda url: api(url, token), int(time.time())),
+                    lambda number: api(
+                        f"http://127.0.0.1:8000/api/repos/1/pipelines/{number}",
+                        token,
+                    ),
+                )
+            except Exception:
+                backstop = "none"
     source_compatible = False
     if (
         request["pipeline"].get("event") == "deployment"
@@ -1232,6 +1299,7 @@ def resolve_configuration(
         source_compatible=source_compatible,
         held_targets=held_targets,
         independent_validation=independent_validation,
+        backstop=backstop,
     )
 
 
