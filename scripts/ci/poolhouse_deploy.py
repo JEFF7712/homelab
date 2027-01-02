@@ -221,8 +221,14 @@ def propose(
         ):
             if other["head"]["ref"] == name and not other["merged"]:
                 return f"{kind}: {other['html_url']} was closed; not proposing it again"
+    # A proposal from an older main starts again from this one: its checks rerun.
+    main = checkout.git("rev-parse", "HEAD").stdout
+    if pull is not None:
+        checkout.git("fetch", "origin", f"refs/heads/{name}")
+    if pull is None or checkout.git("rev-parse", "FETCH_HEAD^").stdout != main:
         checkout.git("commit", "-m", title)
         checkout.git("push", "--force", "origin", f"HEAD:refs/heads/{name}")
+    if pull is None:
         pull = forgejo.call(
             "POST",
             "/pulls",

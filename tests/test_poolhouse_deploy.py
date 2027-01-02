@@ -16,9 +16,10 @@ SHA = "a" * 40
 def program(serial: int, schema: int | None = 3, text: str = "") -> bytes:
     data = io.BytesIO()
     with zipfile.ZipFile(data, "w") as archive:
-        archive.writestr("compute_pool/serial", str(serial))
+        # A ZipInfo without a date has a fixed one, so equal programs have equal bytes.
+        archive.writestr(zipfile.ZipInfo("compute_pool/serial"), str(serial))
         line = f"SCHEMA_VERSION = {schema}\n" if schema is not None else ""
-        archive.writestr("compute_pool/state.py", line + text)
+        archive.writestr(zipfile.ZipInfo("compute_pool/state.py"), line + text)
     return data.getvalue()
 
 
@@ -159,6 +160,25 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(len(open_pulls), 1)
         count = len(self.forgejo.pulls)
         self.run_with(program(11, None))
+        self.assertEqual(len(self.forgejo.pulls), count)
+
+    def test_a_waiting_proposal_follows_main(self) -> None:
+        self.run_with(program(11, 4))
+        name = self.forgejo.pulls[-1]["head"]["ref"]
+        count = len(self.forgejo.pulls)
+
+        def tip(ref: str) -> str:
+            return git(self.remote, "rev-parse", ref).stdout.strip()
+
+        first = tip(name)
+        self.run_with(program(11, 4))
+        self.assertEqual(tip(name), first)
+        git(self.seed, "fetch", "-q", "origin")
+        git(self.seed, "checkout", "-q", "-B", "main", "origin/main")
+        git(self.seed, "commit", "-q", "--allow-empty", "-m", "other work")
+        git(self.seed, "push", "-q", "origin", "main")
+        self.run_with(program(11, 4))
+        self.assertEqual(tip(f"{name}^"), tip("main"))
         self.assertEqual(len(self.forgejo.pulls), count)
 
     def test_a_closed_proposal_stays_closed(self) -> None:
