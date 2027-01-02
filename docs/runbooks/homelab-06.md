@@ -31,7 +31,18 @@ The fleet's single-disk layout (`flake/modules/disko-single-disk.nix`): `/` is a
 tmpfs, state lives in `/persist`. The NetBird identity and SSH host key persist
 there, so the key can become the host's SOPS recipient without a reinstall.
 
+## BIOS to-do
+
+Needs a monitor and keyboard, so do it at the move or the next time someone is
+at the PC:
+
+- [ ] Enable XMP: the RAM is rated for 3200 MT/s and runs at 2667. Check with
+  `sudo dmidecode -t memory`.
+- [x] Restore on AC power loss (set 2027-01-01).
+
 ## Moving to Madison
+
+Do the [BIOS to-do](#bios-to-do) while a monitor is attached.
 
 1. Add the host to `inventory/` with a LAN address and remove it from
    `remoteHosts` in `flake/flake.nix`.
