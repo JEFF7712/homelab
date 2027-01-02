@@ -15,14 +15,14 @@ spec:
           - system-cluster-critical
           - system-node-critical
 ---
-# No GPU is lent yet. Raise this with the first node in cluster.json.
+# One card per node in cluster.json.
 apiVersion: v1
 kind: ResourceQuota
 metadata:
   name: gpus
 spec:
   hard:
-    requests.nvidia.com/gpu: "0"
+    requests.nvidia.com/gpu: "1"
 ---
 apiVersion: v1
 kind: LimitRange

@@ -14,6 +14,10 @@ rules:
   - apiGroups: [""]
     resources: [pods/log]
     verbs: [get]
+  # One token per attempt, owned by its pod. The controller cannot read them back.
+  - apiGroups: [""]
+    resources: [secrets]
+    verbs: [create]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
@@ -67,7 +71,7 @@ spec:
   template:
     metadata:
       annotations:
-        compute-pool/code: f4ed4c7572c0
+        compute-pool/code: 8ae59be2fd06
       labels:
         app: controller
     spec:
