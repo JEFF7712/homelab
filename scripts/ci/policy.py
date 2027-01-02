@@ -66,9 +66,15 @@ NIX_CONFIG = (
     # Shell wrappers are in the cache too; building them in every fresh
     # container fetched a toolchain first.
     "always-allow-substitutes = true\n"
+    # The container is discarded with its store, so syncing it protects nothing.
+    "fsync-metadata = false\n"
     "extra-substituters = http://10.0.30.20:8090?priority=30\n"
     "extra-trusted-public-keys = homelab-niks3-1:LXFpoJ6mA2PYYca5dMeXCu+I2Qqt6i8WeOlh5qTUhec=\n"
 )
+# Evaluating a shell leaves a 160 MB write-ahead log, and Docker writes whatever
+# is left in a container to the CI host's SSD when it ends. As the last command
+# of a step this cut a small job's writes from 300 MB to 41 MB (2027-01-01).
+DROP_NIX_DB = "rm -rf /nix/var/nix/db"
 # One dev-shell resolution for the whole gate. Dependency provisioning
 # is managed inside validate repository. Formatting runs alongside
 # repository validation. Each lane is timed with scripts.ci.run and a slowest-first
@@ -788,6 +794,7 @@ def configuration(
                     "commands": [
                         BUILD_USERS,
                         f"nix develop ./flake#ops -c python -m scripts.ci.operation {target}",
+                        DROP_NIX_DB,
                     ],
                 }
             ],
@@ -866,7 +873,7 @@ def configuration(
                             "name": BACKSTOP,
                             "image": IMAGE,
                             "environment": validation_env,
-                            "commands": [BUILD_USERS, VALIDATION_COMMAND],
+                            "commands": [BUILD_USERS, VALIDATION_COMMAND, DROP_NIX_DB],
                         }
                     ],
                 },
@@ -923,7 +930,7 @@ def configuration(
                             "name": VALIDATION,
                             "image": IMAGE,
                             "environment": validation_env,
-                            "commands": [BUILD_USERS, VALIDATION_COMMAND],
+                            "commands": [BUILD_USERS, VALIDATION_COMMAND, DROP_NIX_DB],
                         }
                     ],
                 },
