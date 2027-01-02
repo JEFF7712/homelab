@@ -43,7 +43,7 @@ The 1536Mi request sits above the median so the scheduler accounts for the
 steady state; the p99 stays inside the limit, not the request.
 
 homelab-05 absorbs it: 12.9 GiB allocatable (the host has 31 GiB, with the
-rest reserved for the Omarchy VM and system), pod requests were 5,250 MiB
+rest then reserved for a guest VM and the system), pod requests were 5,250 MiB
 (40%) before the change and about 5,760 MiB (45%) after, and the pods' working
 set was 4.6 GiB. Limits are overcommitted at about 157%, as before (149%), but
 host `MemAvailable` never fell below 14.9 GiB in the same 7 days, far above
