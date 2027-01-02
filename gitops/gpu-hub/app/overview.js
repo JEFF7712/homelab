@@ -1,30 +1,16 @@
-import { ago, api, credits, dur, el, flops, gauge, gpuName, jobState, now, round, shape, stateCell, table, trend } from "/core.js";
+import { ago, api, blocker, credits, dur, el, flops, gauge, gpuName, now, round, shape, starts, stateCell, table, trend, watchQueue } from "/core.js";
+import { bars, bucketName, choice, figures } from "/charts.js";
 import { createPool, surface } from "/pool3d.js";
 
 const active = job => !job.finished;
 export const bare = h => ({ h, bare: true });
 export const jobLink = id => ({ sig: id, make: () => el("a", { href: "#/jobs/" + id }, id) });
 export const machineLink = name => name ? { sig: name, make: () => el("a", { href: "#/machines/" + name }, name) } : "";
+export const memberLink = name => ({ sig: "m:" + name, make: () => el("a", { href: "#/people/" + name }, name) });
 export const since = job => job.finished ? ago(job.finished) : job.running_at ? dur(now() - job.running_at) : job.state === "queued" ? dur(now() - job.created) + " waiting" : "starting";
 
 const num = (h, sort, tip) => ({ h, sort, tip, cls: "num" });
 const sum = (list, read) => list.reduce((total, item) => total + (read(item) || 0), 0);
-
-// A row of figures: {label, value, note}. Values update in place.
-function figures(names) {
-  const cells = names.map(name => ({ value: el("b"), note: el("small"), name }));
-  return {
-    node: el("dl", { class: "figures" }, cells.map(c => el("div", null, el("dt", null, c.name), el("dd", null, c.value, c.note)))),
-    set(rows) { rows.forEach(([value, note], i) => { cells[i].value.textContent = value; cells[i].note.textContent = note || ""; }); },
-  };
-}
-
-const choice = (label, options, value, pick) => {
-  const box = el("div", { class: "tabs", role: "group", "aria-label": label }, options.map(([key, text]) => el("button", { type: "button", "aria-pressed": String(key === value), onclick: event => {
-    for (const tab of box.children) tab.setAttribute("aria-pressed", String(tab === event.currentTarget)); pick(key);
-  } }, text)));
-  return box;
-};
 
 const view = { hours: 168, side: "used", sort: "gpu_hours" };
 const PERIOD = { 24: "last 24 hours", 168: "last 7 days", 720: "last 30 days" };
@@ -35,9 +21,9 @@ function usage() {
   const shared = [num("GPU hours", "gpu_hours"), num("compute", "pflop", COMPUTE), num("VRAM hours", "vram_gb_hours", "Gigabytes of VRAM times hours"), num("credits", "credits"), num("jobs", "jobs")];
   const grids = Object.fromEntries([["used", num("median wait", "wait")], ["lent", num("people helped", "people")]].map(([side, last]) =>
     [side, table([{ h: "#", cls: "no" }, bare("member"), ...shared, last, { h: "trend", cls: "num late" }], { empty: side === "used" ? "No GPU time used in this period." : "Nobody lent a GPU in this period.", label: "Leaderboard, " + side, cls: "ranks", onsort: key => { view.sort = key; draw(); } })]));
-  const chart = el("div", { class: "hist hours" }), axis = el("div", { class: "axis" }), readout = el("span", { class: "dim end", role: "status" });
+  const hours = bars();
   const fault = el("p", { class: "note", hidden: true });
-  let report = null, data = null, dead = false, serial = 0, bars = "";
+  let report = null, data = null, dead = false, serial = 0;
   const period = el("span", { class: "dim" });
   const load = async () => {
     const mine = ++serial;
@@ -47,10 +33,10 @@ function usage() {
   function draw() {
     for (const side of ["used", "lent"]) grids[side].node.hidden = side !== view.side;
     if (!report || !data) return;
-    const { pool, people, hours } = report, side = view.side, key = side === "used" && view.sort === "people" ? "gpu_hours" : side === "lent" && view.sort === "wait" ? "gpu_hours" : view.sort;
-    period.textContent = PERIOD[hours];
+    const { pool, people } = report, side = view.side, key = side === "used" && view.sort === "people" ? "gpu_hours" : side === "lent" && view.sort === "wait" ? "gpu_hours" : view.sort;
+    period.textContent = PERIOD[report.hours];
     const ended = pool.done + pool.failed;
-    totals.set([[round(pool.gpu_hours), `${round(pool.gpu_hours / hours)} cards on average`], [flops(pool.pflop) || "0", pool.pflop ? "at measured speed" : "no card measured"], [round(pool.vram_gb_hours / 1000, 2) + " TB\u00b7h", `${credits(pool.credits)} credits`],
+    totals.set([[round(pool.gpu_hours), `${round(pool.gpu_hours / report.hours)} cards on average`], [flops(pool.pflop) || "0", pool.pflop ? "at measured speed" : "no card measured"], [round(pool.vram_gb_hours / 1000, 2) + " TB\u00b7h", `${credits(pool.credits)} credits`],
       [pool.jobs.toLocaleString(), ended ? `${Math.round(100 * pool.done / ended)}% succeeded` : "none finished"], [pool.wait_seconds == null ? "none" : dur(pool.wait_seconds), "before a card"],
       [pool.busy_pct == null ? "n/a" : Math.round(pool.busy_pct) + "%", pool.busy_pct == null ? "kept for 7 days" : pool.kwh ? round(pool.kwh) + " kWh" : "of online time"]]);
     const value = p => key === "wait" ? p.wait_seconds ?? -1 : p[side][key];
@@ -60,20 +46,12 @@ function usage() {
     grids[side].render(rows.map((p, i) => {
       const s = p[side], running = data.jobs.filter(j => j.owner === p.name && active(j) && j.state !== "queued").length, cards = data.machines.filter(m => m.owner === p.name);
       const about = [p.name === data.me.name && "you", side === "used" ? running && running + " running" : cards.map(m => gpuName(m.gpu)).join(", ")].filter(Boolean).join(", ");
-      return { key: p.name, cls: p.name === data.me.name ? "me" : "", cells: [i + 1, { sig: about, make: () => el("span", null, p.name, about && el("span", { class: "dim" }, " " + about)) },
+      return { key: p.name, cls: p.name === data.me.name ? "me" : "", cells: [i + 1, { sig: about, make: () => el("span", null, el("a", { href: "#/people/" + p.name }, p.name), about && el("span", { class: "dim" }, " " + about)) },
         { sig: [s.gpu_hours, top].join(), make: () => gauge(s.gpu_hours / top, round(s.gpu_hours), i ? "--ink" : "--accent") }, flops(s.pflop) || "not measured", round(s.vram_gb_hours, 0), credits(s.credits), s.jobs,
         side === "used" ? p.wait_seconds == null ? "" : dur(p.wait_seconds) : s.people, { sig: s.trend.join(), make: () => trend(s.trend) }] };
     }));
-    const sig = pool.trend.join() + hours;
-    if (sig !== bars && !chart.matches(":hover")) {
-      bars = sig;
-      const peak = Math.max(...pool.trend, 1e-9), at = i => new Date((report.first + i * report.bucket_seconds) * 1000);
-      const name = i => hours === 24 ? at(i).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false }) : at(i).toLocaleDateString([], { month: "short", day: "numeric" });
-      const rest = `peak ${round(peak)} per ${hours === 24 ? "hour" : "day"}`;
-      readout.textContent = rest;
-      chart.replaceChildren(...pool.trend.map((v, i) => { const text = `${name(i)}: ${round(v)} GPU hours`, show = () => { readout.textContent = text; }; return el("div", { tabindex: "0", role: "img", "aria-label": text, onmouseenter: show, onfocus: show, onmouseleave: () => { readout.textContent = rest; } }, el("i", { style: { height: 100 * v / peak + "%", "--c": "var(--line)" } })); }));
-      axis.replaceChildren(...[0, .33, .66, 1].map(f => el("span", null, name(Math.round(f * (pool.trend.length - 1))))));
-    }
+    const name = bucketName(report), peak = Math.max(...pool.trend, 0);
+    hours.set(pool.trend, name, i => `${name(i)}: ${round(pool.trend[i])} GPU hours`, `peak ${round(peak)} per ${report.hours === 24 ? "hour" : "day"}`);
   }
   load();
   const timer = setInterval(() => { if (!document.hidden) load(); }, 60000);
@@ -81,7 +59,7 @@ function usage() {
     node: el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Usage"), period, el("div", { class: "end" }, choice("Period", [[24, "24h"], [168, "7d"], [720, "30d"]], view.hours, hours => { view.hours = hours; load(); }))), fault, totals.node),
     board: el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Leaderboard"), el("div", { class: "end" }, choice("Rank by", [["used", "Most used"], ["lent", "Most lent"]], view.side, side => { view.side = side; draw(); }))), grids.used.node, grids.lent.node,
       el("p", { class: "note" }, "Used includes work on your own card. Lent counts only work for other people. Compute is the card\u2019s measured speed times the time it was held.")),
-    chart: el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "GPU hours"), readout), chart, axis),
+    chart: el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "GPU hours"), hours.readout), hours.chart, hours.axis),
     render(next, ended) { data = next; draw(); if (ended) load(); },
     destroy() { dead = true; clearInterval(timer); },
   };
@@ -96,8 +74,11 @@ export default {
     const present = figures(["GPUs free", "VRAM free", "Running", "Queued", "Average load", "Speed in use"]);
     const tags = new Map(), line = el("span", { class: "tag line" }, el("b", null, "queue"), el("span")), map = el("aside", { class: "map" }, canvas, line);
     const machines = table(["machine", bare("state"), bare("gpu"), { h: "job", bare: true }, { h: "load", cls: "num" }, { h: "vram, GB", cls: "num" }, { h: "temp", cls: "num late" }, { h: "power", cls: "num late" }, { h: "TFLOPS", cls: "num", tip: "Measured with a matrix multiplication benchmark" }], { empty: "No machines yet. Run gpu-pool lend on a PC with an NVIDIA GPU to add one.", label: "Machines" });
-    const queue = table(["job", bare("owner"), { h: "needs", bare: true }, bare("priority"), { h: "waiting", cls: "num" }], { empty: "Nothing is waiting.", label: "Queue" });
+    const queue = table(["job", bare("owner"), { h: "needs", bare: true }, bare("priority"), { h: "waiting", cls: "num" }, { h: "likely start", cls: "num", tip: "Estimated from how long recent jobs ran" }, { h: "waiting for", cls: "wrap", bare: true }], { empty: "Nothing is waiting.", label: "Queue" });
     const stats = usage();
+    let queued = [];
+    const lineUp = () => queue.render([...queued].sort((a, b) => (ahead.entries.get(a.id)?.place ?? 999) - (ahead.entries.get(b.id)?.place ?? 999) || a.created - b.created).map(job => ({ key: job.id, cells: [jobLink(job.id), memberLink(job.owner), job.gpu_gib ? job.gpu_gib + " GB" : "any card", job.priority, dur(now() - job.created), starts(ahead.entries.get(job.id)), blocker(ahead.entries.get(job.id))] })));
+    const ahead = watchQueue(lineUp);
     const title = (text, ...end) => el("div", { class: "head" }, el("h2", null, text), ...end);
     root.className = "desk";
     root.append(
@@ -105,8 +86,8 @@ export default {
       map,
       el("div", { class: "rest" },
         el("section", { class: "sec" }, title("Machines", el("a", { class: "end dim", href: "#/machines" }, "History and reservations")), machines.node),
-        stats.node, stats.board,
-        el("div", { class: "cols" }, el("section", { class: "sec" }, title("Queue", el("a", { class: "end dim", href: "#/jobs" }, "All jobs")), queue.node), stats.chart)));
+        el("section", { class: "sec" }, title("Queue", el("a", { class: "end dim", href: "#/jobs" }, "All jobs")), queue.node),
+        stats.node, stats.chart, stats.board));
     const put = (node, [x, y], rise) => { const to = `translate(${Math.round(x)}px,${Math.round(y)}px) translate(-50%,${rise ? -100 : 0}%)`; if (node.style.transform !== to) node.style.transform = to; };
     const pool = createPool(canvas, { layout: surface, onPlace(spots, queue) {
       for (const spot of spots) { const tag = tags.get(spot.id); if (tag) put(tag.node, spot.back ? spot.top : spot.at, spot.back); }
@@ -158,10 +139,10 @@ export default {
             Number.isFinite(load) ? { sig: load + color, make: () => gauge(load / 100, Math.round(load) + "%", color) } : "", held != null ? { sig: [held, color].join(), make: () => gauge(held / m.gpu_gib, `${round(held)} / ${m.gpu_gib}`, color) } : String(m.gpu_gib),
             m.state === "offline" ? "" : reading(t.temperature_c, " \u00b0C"), m.state === "offline" ? "" : reading(t.power_w, " W"), m.gflops ? round(m.gflops / 1000) : "no test"] };
         }));
-        queue.render(waiting.map(job => ({ key: job.id, cells: [jobLink(job.id), job.owner, job.gpu_gib ? job.gpu_gib + " GB" : "any card", job.priority, dur(now() - job.created)] })));
+        queued = waiting; ahead.update(data); lineUp();
         stats.render(data, ended);
       },
-      destroy() { stats.destroy(); pool?.destroy(); },
+      destroy() { ahead.destroy(); stats.destroy(); pool?.destroy(); },
     };
   },
 };

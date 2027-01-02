@@ -1,4 +1,6 @@
-import { ago, api, ask, button, el, field, refresh, state, table } from "/core.js";
+import { ago, api, ask, button, credits, el, field, gpuName, refresh, state, stateCell, table } from "/core.js";
+import { figures } from "/charts.js";
+import { machineLink } from "/overview.js";
 import { copier, danger, dim, form, heading, input, num, number, opener, reveal } from "/transfer.js";
 
 const section = (title, ...rest) => el("section", { class: "sec stack" }, heading("h2", title), rest);
@@ -39,7 +41,9 @@ function mount(root) {
     reply.hidden = false;
   });
 
-  root.append(heading("h1", "Setup"), el("section", { class: "stack" }, me.agent ? dim("Sign in with your personal key to manage keys.") : [
+  const numbers = figures(["Signed in as", "Agent keys", "Machines lent", "Jobs may use", "Storage"]);
+  const lends = table(["machine", { h: "state", bare: true }, { h: "gpu", bare: true }, "shares readings", num("credits/h"), "last seen", "helper"], { label: "Your machines", empty: "You aren’t lending a machine yet. The steps are below." });
+  root.append(heading("h1", "Setup"), numbers.node, section("Your machines", lends.node), el("section", { class: "stack", style: { "margin-top": "48px" } }, me.agent ? dim("Sign in with your personal key to manage keys.") : [
     heading("h2", "Agent keys", opener("New key", make)),
     dim("One for each AI agent or extra computer. They submit jobs as you, but can’t invite people or make keys."), make, fresh.node, keys.node]),
   el("div", { class: "cols" },
@@ -56,6 +60,10 @@ function mount(root) {
 
   return {
     update(data) {
+      const own = data.machines.filter(m => m.owner === data.me.name), agents = data.me.keys.filter(key => key.agent), soon = agents.filter(key => key.expires).sort((a, b) => a.expires - b.expires)[0];
+      numbers.set([[data.me.name, data.me.agent ? "with an agent key" : data.me.admin ? "admin" : "member"], [agents.length, soon ? "first expires " + new Date(soon.expires * 1000).toLocaleDateString() : "none expire"],
+        [own.length, `${own.filter(m => m.state !== "offline").length} online`], [data.me.guaranteed + " cards", data.me.can_high ? "guaranteed, high priority allowed" : "guaranteed at once"], [Math.round(100 * data.me.used_bytes / data.me.quota_bytes) + "%", "of your quota used"]]);
+      lends.render(own.map(m => ({ key: m.name, cells: [machineLink(m.name), stateCell(m.state), gpuName(m.gpu), m.state === "offline" ? "offline" : m.telemetry.utilization_pct != null ? "yes" : m.kind === "cluster" ? "no" : "no, lend with --telemetry", credits(m.credits_per_hour), ago(m.last_seen), m.version && "version " + m.version] })));
       keys.render(data.me.keys.filter(key => key.agent).map(key => ({ key: key.id, cells: [key.label, key.scope === "isolated" ? "agents/" + key.id : "all my files and jobs", ago(key.last_used),
         key.expires ? new Date(key.expires * 1000).toLocaleDateString() : "no expiry",
         { sig: "", make: () => danger("Revoke", key.label, `Revoke ${key.label}? Anything using this key stops working at once.`, "keys/" + key.id) }] })));

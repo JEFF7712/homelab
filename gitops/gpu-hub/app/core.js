@@ -97,7 +97,7 @@ export function table(cols, { empty = "Nothing here yet.", label = "", cls = "",
   const known = new Map();
   return {
     node: el("div", null, box, none),
-    sorted(key) { for (const th of grid.querySelectorAll("th[data-sort]")) th.setAttribute("aria-sort", th.dataset.sort === key ? "descending" : "none"); },
+    sorted(key, order = "descending") { for (const th of grid.querySelectorAll("th[data-sort]")) th.setAttribute("aria-sort", th.dataset.sort === key ? order : "none"); },
     render(rows, message) {
       box.hidden = !rows.length; none.hidden = rows.length > 0;
       if (message) none.textContent = message;
@@ -153,6 +153,8 @@ export function dur(seconds) {
   if (s < 172800) return Math.floor(s / 3600) + "h " + String(Math.floor(s % 3600 / 60)).padStart(2, "0") + "m";
   return Math.round(s / 86400) + "d";
 }
+// For estimates, which don't deserve seconds.
+export const about = s => s < 20 ? "any moment" : s < 90 ? "about a minute" : s < 5400 ? `about ${Math.round(s / 60)} min` : `about ${Math.round(s / 3600)} h`;
 export const ago = at => at ? dur(now() - at) + " ago" : "never";
 export const when = at => new Date(at * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
 export const credits = n => n > 0 && n < .1 ? "<0.1" : round(n, Math.abs(n) >= 1000 ? 0 : 1);
@@ -162,6 +164,25 @@ export function bytes(n) {
   while (n >= 1024 && i < 3) { n /= 1024; i++; }
   return (i ? n.toFixed(1) : n) + " " + units[i];
 }
+/* The hub's forecast for the queue, asked again when the queue changes. entries
+   maps a job to {place, fits, waits_for, starts_in}. */
+export function watchQueue(draw) {
+  let ids = "", asked = 0, dead = false;
+  const watch = {
+    entries: new Map(),
+    update(data) {
+      const now = data.jobs.filter(job => job.state === "queued").map(job => job.id).sort().join();
+      if (!now || (now === ids && Date.now() - asked < 15000)) { if (!now) { ids = ""; watch.entries.clear(); } return; }
+      ids = now; asked = Date.now();
+      api("GET", "queue").then(list => { if (!dead) { watch.entries = new Map(list.map(item => [item.job, item])); draw(); } }, () => {});
+    },
+    destroy() { dead = true; },
+  };
+  return watch;
+}
+export const starts = entry => entry?.starts_in == null ? entry ? "unknown" : "" : about(entry.starts_in);
+export const blocker = entry => !entry ? "" : { job: "another job has to finish first", machine: "no machine online fits it", turn: "starting next", card: entry.fits === 1 ? "one machine fits, and it’s taken" : `${entry.fits} machines fit, all taken` }[entry.waits_for] || "";
+
 /* What a card looks like on the surface. Lit means a pool job is on it, so VRAM
    other programs hold stays dark. The amount is the reading when the lender
    shares it, otherwise what the job reserved. */

@@ -1,4 +1,5 @@
-import { api, ask, bytes, el, field, say, state, table, when } from "/core.js";
+import { api, ask, bytes, dur, el, field, now, say, state, table, when } from "/core.js";
+import { figures } from "/charts.js";
 import { danger, dim, form, heading, input, num, opener, plural } from "/transfer.js";
 
 const slug = (name, placeholder) => input(name, { placeholder, pattern: "[a-z][a-z0-9\\-]{1,31}", title: "2 to 32 lowercase letters, digits or dashes, starting with a letter" });
@@ -9,6 +10,7 @@ function mount(root) {
   root.className = "stack";
   root.append(heading("h1", "Automate"));
   if (me.agent) { root.append(el("p", { class: "void" }, "Sign in with your personal key to use this page.")); return {}; }
+  const numbers = figures(["Schedules on", "Next run in", "Projects", "Shared with", "Shared files"]);
   let last = 0, serial = 0, gone = false, drawn;
   async function change(method, path, body, done) { await api(method, path, body); say(done); await load(); }
 
@@ -66,13 +68,16 @@ function mount(root) {
     timetable.render(plans instanceof Error ? [] : plans.sort((a, b) => b.enabled - a.enabled).map(item => ({ key: item.id, cells: [jobLink(item.template), item.interval_hours ? "every " + plural(item.interval_hours, "hour") : "once",
       when(item.first), item.enabled ? when(item.next_run) : "off", jobLink(item.last_job), item.note,
       item.enabled ? { sig: "on", make: () => danger("Disable", "schedule for " + item.template, `Stop future runs of ${item.template}? Jobs already submitted continue.`, "schedules/" + item.id, load) } : ""] })), plans.message || "No schedules yet.");
+    const on = plans instanceof Error ? [] : plans.filter(plan => plan.enabled), next = on.map(plan => plan.next_run).sort((a, b) => a - b)[0], teams = projects instanceof Error ? [] : projects, shared = teams.flatMap(team => team.shares);
+    numbers.set([[on.length, on.length ? `${on.filter(plan => plan.interval_hours).length} repeating` : "none set up"], [next ? dur(next - now()) : "none", next ? when(next) : "nothing scheduled"], [teams.length, `${teams.filter(team => team.owner === me.name).length} yours`],
+      [new Set(teams.flatMap(team => team.members).filter(name => name !== me.name)).size, "people in them"], [shared.reduce((n, s) => n + s.files, 0).toLocaleString(), `files, ${bytes(shared.reduce((n, s) => n + s.bytes, 0))}`]]);
     none.hidden = projects.length > 0; none.textContent = projects.message || "No projects yet.";
     // A background reload waits while a project form is open.
     if (projects instanceof Error || drawn === JSON.stringify(projects) || (quiet && list.querySelector("form:not([hidden])"))) return;
     drawn = JSON.stringify(projects); list.replaceChildren(...projects.map(view));
   }
 
-  root.append(jobs, heading("h2", "Schedules", opener("New schedule", schedule)), schedule, timetable.node,
+  root.append(numbers.node, jobs, heading("h2", "Schedules", opener("New schedule", schedule)), schedule, timetable.node,
     el("section", { class: "stack", style: { "margin-top": "28px" } }, heading("h2", "Shared projects", opener("New project", project)),
       dim("Members import their own copy of shared files. If you change the files, share them again under a new label."), project, none, list));
   load();

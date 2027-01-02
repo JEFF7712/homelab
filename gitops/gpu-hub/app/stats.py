@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+from collections import defaultdict
+from http import HTTPStatus
 from statistics import median
 from typing import TYPE_CHECKING, Any
 
-from gpu_artifacts import bad
+from gpu_artifacts import Refused, bad
 
 if TYPE_CHECKING:
     from hub import Hub
@@ -14,7 +16,8 @@ if TYPE_CHECKING:
 WINDOWS = {24: 24, 168: 7, 720: 30}
 SAMPLES_KEPT_HOURS = 168
 USAGE = """
-select u.person, u.lender, u.job, u.gb_hours, u.ended, a.started, a.outcome,
+select u.person, u.lender, u.job, u.gb_hours, u.ended, a.started, a.outcome, a.machine,
+ coalesce(d.gpu, m.gpu) gpu,
  p.rate, coalesce(d.gpu_gib, m.gpu_gib) gib, b.gflops
 from usage u
 left join attempts a on a.job=u.job and a.ended=u.ended
@@ -26,6 +29,7 @@ where u.ended>?
 """
 RUNNING = """
 select j.owner person, m.owner lender, j.id job, j.running_at started, v.started sent,
+ m.name machine, m.gpu,
  m.gpu_gib gib, coalesce(p.rate, m.gpu_gib) rate, b.gflops
 from jobs j join machines m on m.name=j.machine
 left join pricing p on p.job=j.id and p.attempt=j.attempt
@@ -164,4 +168,58 @@ def report(hub: Hub, query: dict[str, str]) -> dict[str, Any]:
             }
             for name in sorted(members)
         ],
+    }
+
+
+def split(
+    found: list[dict[str, Any]], key: str, other: str, first: float
+) -> list[dict[str, Any]]:
+    """The same GPU time, divided by machine or by person, largest first."""
+    parts: dict[str, Tally] = defaultdict(lambda: Tally(0))
+    latest: dict[str, dict[str, Any]] = {}
+    for run in found:
+        if run[key]:
+            parts[run[key]].add(run, run[other], first, 1)
+            latest[run[key]] = run
+    return sorted(
+        (
+            {
+                "name": name,
+                "gpu": latest[name]["gpu"] if key == "machine" else None,
+                "owner": latest[name]["lender"] if key == "machine" else None,
+                **{
+                    field: value
+                    for field, value in tally.report().items()
+                    if field != "trend"
+                },
+            }
+            for name, tally in parts.items()
+        ),
+        key=lambda part: -part["gpu_hours"],
+    )
+
+
+def person(hub: Hub, name: str, query: dict[str, str]) -> dict[str, Any]:
+    everyone = report(hub, query)
+    entry = next((p for p in everyone["people"] if p["name"] == name), None)
+    if not entry:
+        raise Refused(HTTPStatus.NOT_FOUND, "no such member")
+    first = everyone["first"]
+    members = {p["name"] for p in everyone["people"]}
+    found = [
+        run
+        for run in runs(hub, hub.clock(), first)
+        if run["person"] in members and run["lender"] in members
+    ]
+    used = [run for run in found if run["person"] == name]
+    lent = [run for run in found if run["lender"] == name and run["person"] != name]
+    ended = [run["outcome"] for run in used if run.get("outcome")]
+    return {
+        **{key: everyone[key] for key in ("hours", "first", "bucket_seconds")},
+        **entry,
+        "done": ended.count("done"),
+        "failed": ended.count("failed"),
+        "used_machines": split(used, "machine", "person", first),
+        "lent_machines": split(lent, "machine", "person", first),
+        "lent_to": split(lent, "person", "lender", first),
     }
