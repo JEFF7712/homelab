@@ -251,7 +251,8 @@ rerun the `uv pip compile` command at its top.
   `nvidia-smi` in the pod should show almost nothing in use between songs.
   Songs that failed are queued again by the next nightly playlist run.
 - Worker Job pod `Pending` with `nvidia.com/gpu`: homelab-05's GPU is held or
-  the node lacks the Job's 2 GiB memory request, or the device plugin is not running
+  the node lacks the Job's 1792 MiB memory request (about 1.9 GiB is
+  unreserved there when no other GPU job runs), or the device plugin is not running
   (`gitops/platform/nvidia-device-plugin/`). The Job starts on its own once
   a GPU frees up; `kubectl -n media get jobs -l app=song-timeline-worker`.
 - `Could not start a worker Job` in the server log: the API call failed (RBAC
