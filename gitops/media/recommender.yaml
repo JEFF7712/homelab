@@ -27,7 +27,7 @@ spec:
       labels:
         app: recommender-backend
     spec:
-      # Leaves homelab-05 the 2 GiB song-timeline's worker needs, and
+      # Leaves homelab-05 the memory song-timeline's worker asks for, and
       # homelab-04 little spare memory of its own.
       affinity:
         nodeAffinity:
