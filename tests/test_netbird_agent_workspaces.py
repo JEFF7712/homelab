@@ -12,6 +12,10 @@ MANIFEST = json.loads(
         Path(__file__).resolve().parents[1] / "config/netbird/agent-workspaces.json"
     ).read_text()
 )
+# The API fixtures below model these two workspaces.
+MANIFEST["workspaces"] = [
+    workspace for workspace in MANIFEST["workspaces"] if workspace["id"] != "rupan2"
+]
 
 
 def api_state() -> tuple[list[dict[str, Any]], ...]:

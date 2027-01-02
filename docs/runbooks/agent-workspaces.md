@@ -109,6 +109,42 @@ Installation is a Rupan-only authorized replacement:
 Running agent processes survive laptop disconnects while the guest stays on.
 They do not survive a VM reboot; conversation files survive and can be resumed.
 
+## Rupan's second NixOS guest
+
+`agent-rupan2` on homelab-05 is the same guest (`nixosConfigurations.vm2` in
+`nixos-config`) at `172.31.10.10`, with 4 vCPUs, 8 GiB RAM and a 256 GiB disk.
+By Rupan's explicit choice (2027-01-01) it holds the same credentials as
+`agent-rupan` and the same egress grants
+(`flake/modules/operator-workspace-egress.nix`). Its own SSH key
+(`observerKey2`) logs in as `agent-observer` only. Claude and Codex logins are
+separate per guest. To revoke it, follow the steps above with its key, grants
+and credential files.
+
+The domain is [`config/agent-workspaces/rupan2-nixos.xml`](../../config/agent-workspaces/rupan2-nixos.xml),
+installed as `/etc/agent-workspaces/rupan2.xml`.
+`/persist/agent-workspaces/rupan2/control/domain.xml` is a symlink to it, so a
+changed definition applies when homelab-05 reboots, or after
+`virsh define` and a cold restart. Until the disk and that symlink exist,
+`agent-workspace-domains.service` skips the guest. Install them once, as root,
+from an image built with
+`nix build .#nixosConfigurations.vm2.config.system.build.qcow2`:
+
+```sh
+d=/persist/agent-workspaces/rupan2
+test ! -e $d/disks/nixos.qcow2   # never overwrite an existing disk
+install -d -o root -g agent-workspace-storage -m 0710 $d $d/disks $d/control
+install -o qemu-libvirtd -g agent-workspace-storage -m 0660 nixos.qcow2 $d/disks/nixos.qcow2
+qemu-img resize $d/disks/nixos.qcow2 256G
+ln -s /etc/agent-workspaces/rupan2.xml $d/control/domain.xml
+systemctl restart agent-workspace-domains.service
+```
+
+This disk is not covered by the nightly workspace backup, which runs on
+homelab-04 only. Push work you need to keep.
+
+homelab-05 reserves 9.5 GiB for the guest and 6 GiB for typical CI. The CI
+slice may still burst to 10 GiB.
+
 ## Rupan's disk expansion
 
 On homelab-04, `agent-rupan-disk.service` uses libvirt to grow the running
@@ -195,7 +231,7 @@ virsh start agent-rupan
 
 ## Access and acceptance
 
-Each recovery guest is narrowly routed: `adguard-netbird-01` has host routes to `172.31.10.2/32` and `172.31.10.6/32` via `homelab-04`, and the host permits that router as an ingress source. NetBird grants each workspace only to its owner on TCP 22 and 443: Rupan's single `laptop-nixos` peer, and Sam's `Sam` source group whose membership is declared by peer ID in `config/netbird/agent-workspaces.json` and verified by the reconciler. The account configuration is reconciled from `config/netbird/agent-workspaces.json`.
+Each recovery guest is narrowly routed: `adguard-netbird-01` has host routes to `172.31.10.2/32` and `172.31.10.6/32` via `homelab-04` and to `172.31.10.10/32` via `homelab-05`, and each host permits that router as an ingress source. NetBird grants each workspace only to its owner on TCP 22 and 443: Rupan's single `laptop-nixos` peer, and Sam's `Sam` source group whose membership is declared by peer ID in `config/netbird/agent-workspaces.json` and verified by the reconciler. The account configuration is reconciled from `config/netbird/agent-workspaces.json`.
 
 For LAN access, use the host as an SSH jump:
 

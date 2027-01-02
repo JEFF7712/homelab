@@ -200,6 +200,16 @@
         "name": "admin_laptop",
         "type": "host"
       },
+      "agent_vm_hosts": {
+        "content": [
+          "10.0.30.14",
+          "10.0.30.15"
+        ],
+        "description": "Hypervisors whose address the agent VMs use",
+        "enabled": true,
+        "name": "agent_vm_hosts",
+        "type": "host"
+      },
       "govee_bulbs": {
         "content": [
           "10.0.20.166",
@@ -1623,7 +1633,7 @@
         "sequence": 322
       },
       "infrastructure-allow-sams-pc-ssh": {
-        "description": "Allow the agent VM (masqueraded by homelab-04) to SSH to Sam's PC",
+        "description": "Allow the agent VMs (masqueraded by homelab-04 and homelab-05) to SSH to Sam's PC",
         "enabled": true,
         "filter": {
           "action": "pass",
@@ -1637,7 +1647,7 @@
           "protocol": "TCP",
           "quick": true,
           "source": {
-            "net": "10.0.30.14/32",
+            "net": "agent_vm_hosts",
             "port": ""
           }
         },

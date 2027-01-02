@@ -2,7 +2,7 @@
 let
   sshKeys = import ../../modules/fleet-ssh-keys.nix;
   # This host is a remote NetBird peer, not on the LAN. CI (homelab-04) and the
-  # agent VM behind it reach it only through the home-pc-01-ssh relay on
+  # agent VMs (behind homelab-04 and homelab-05) reach it only through the home-pc-01-ssh relay on
   # adguard-netbird-01 (10.0.30.10:2201), which connects from that peer's mesh
   # address; the NetBird policy homelab-to-home-pc-01 admits it on TCP 22.
   homelabMeshSource = "100.94.249.145";
@@ -36,6 +36,7 @@ in
     extraGroups = [ "systemd-journal" ];
     openssh.authorizedKeys.keys = [
       ''restrict,pty,from="${homelabMeshSource}" ${sshKeys.observerKey}''
+      ''restrict,pty,from="${homelabMeshSource}" ${sshKeys.observerKey2}''
       ''restrict,pty,from="100.64.0.0/10" ${sshKeys.laptopObserverKey}''
     ];
   };

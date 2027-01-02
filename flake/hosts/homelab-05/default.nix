@@ -10,8 +10,11 @@ let
   # true together with the gitops/voice replica patch to bring Jarvis back.
   jarvisMicrophone = false;
   ci = config.homelab.woodpeckerSandbox;
-  reservedCpu = 1 + (if ci.enable then 3 else 0);
-  reservedMemoryMiB = 2048 + (if ci.enable then 10240 else 0);
+  workspaces = config.services.agent-workspaces;
+  reservedCpu = 1 + workspaces.aggregateCpuPercent / 100 + (if ci.enable then 3 else 0);
+  # Typical CI, not the ci.slice's 10 GiB cap: with the agent VM, reserving the
+  # cap leaves less than the pods request.
+  reservedMemoryMiB = 2048 + workspaces.aggregateMemoryMaxMiB + (if ci.enable then 6144 else 0);
 in
 {
   imports = [
@@ -28,6 +31,8 @@ in
     ../../modules/soundbar-eq.nix
     ../../modules/apollo-ble-bridge.nix
     ../../modules/woodpecker-sandbox.nix
+    ../../modules/agent-workspaces.nix
+    ../../modules/agent-workspace-network.nix
   ];
 
   networking.hostName = "homelab-05";
@@ -74,6 +79,49 @@ in
   };
 
   homelab.woodpeckerSandbox.enable = true;
+
+  # Rupan's second agent VM (docs/runbooks/agent-workspaces.md).
+  services.agent-workspaces = {
+    enable = true;
+    aggregateCpuPercent = 400;
+    aggregateMemoryMaxMiB = 9728;
+  };
+  environment.etc."agent-workspaces/rupan2.xml".source =
+    ../../../config/agent-workspaces/rupan2-nixos.xml;
+  services.agent-workspace-network = {
+    enable = true;
+    udpIngressPorts.rupan2 = [ "60000-61000" ];
+    tcpEgress.rupan2 = import ../../modules/operator-workspace-egress.nix fleetInventory;
+    recoveryManifest = {
+      schema_version = 1;
+      workspaces = [
+        {
+          id = "rupan2";
+          enabled = true;
+          host = "homelab-05";
+          network = {
+            segment = "172.31.10.8/30";
+            address = "172.31.10.10/30";
+            gateway = "172.31.10.9";
+            bridge = "aw-rupan2-br";
+            tap = "aw-rupan2-tap";
+            mac = "02:00:00:10:00:0a";
+            uplink = "enp0s31f6";
+            ha_api = null;
+            kubernetes_api = fleetInventory.hosts.${fleetInventory.bootstrapHost}.address;
+            dns = [ "1.1.1.1" ];
+            ntp = [ ];
+            ingress_sources = [
+              fleetInventory.networks.management.cidr
+              fleetInventory.networks.clients.cidr
+              "${fleetInventory.hosts.adguard-netbird-01.address}/32"
+              "100.94.191.33/32"
+            ];
+          };
+        }
+      ];
+    };
+  };
 
   homelab.disk.device = "/dev/disk/by-id/nvme-KXG70ZNV1T02_NVMe_KIOXIA_1024GB_42MFC3FQFTC5";
 

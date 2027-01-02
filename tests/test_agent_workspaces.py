@@ -371,14 +371,15 @@ class ManifestTests(unittest.TestCase):
 
 
 class WorkspaceHostDeploymentTest(unittest.TestCase):
-    def test_deploy_operations_target_the_host_running_the_workspaces(self) -> None:
+    def test_deploy_operations_target_a_host_running_workspaces(self) -> None:
         root = pathlib.Path(__file__).resolve().parents[1]
         hosts = sorted(
             path.parent.name
             for path in (root / "flake/hosts").glob("*/default.nix")
             if "modules/agent-workspaces.nix" in path.read_text()
         )
-        self.assertEqual(len(hosts), 1, hosts)
+        # homelab-05 runs only agent-rupan2 and deploys with the fleet.
+        self.assertEqual(hosts, ["homelab-04", "homelab-05"])
         catalog = json.loads((root / "config/ci/operations.json").read_text())
         for name in (
             "deploy-agent-workspace-host-dry-run",
@@ -390,7 +391,7 @@ class WorkspaceHostDeploymentTest(unittest.TestCase):
                 if "--target " in command
             }
             with self.subTest(operation=name):
-                self.assertEqual(targets, set(hosts))
+                self.assertEqual(targets, {"homelab-04"})
 
 
 if __name__ == "__main__":

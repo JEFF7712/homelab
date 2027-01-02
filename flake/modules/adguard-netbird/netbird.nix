@@ -15,7 +15,10 @@ let
     home-pc-01-ssh = {
       port = 2201;
       target = "100.94.53.129:22";
-      sources = [ hosts.homelab-04.address ];
+      sources = [
+        hosts.homelab-04.address
+        hosts.homelab-05.address
+      ];
     };
     # Gatus uptime metrics; Prometheus scrapes from the cluster nodes.
     home-pc-01-uptime = {

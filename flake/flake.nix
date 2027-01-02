@@ -416,8 +416,19 @@
         checks.agent-workspace-host-reservations =
           let
             host = self.nixosConfigurations.homelab-04.config;
+            host05 = self.nixosConfigurations.homelab-05.config;
           in
           pkgs.runCommand "agent-workspace-host-reservations" { } ''
+            ${
+              if
+                # system 2048 + agent workspace 9728 + typical CI 6144
+                builtins.elem "--kubelet-arg=system-reserved=cpu=8,memory=17920Mi" host05.services.k3s.extraFlags
+              then
+                "true"
+              else
+                "false"
+            }
+            test ${nixpkgs.lib.escapeShellArg (builtins.toJSON (builtins.attrNames host05.services.agent-workspace-network.tcpEgress))} = '["rupan2"]'
             ${
               if
                 # system 2048 + agent workspaces 14336 + typical CI 8192

@@ -39,7 +39,7 @@ and its kubelet reserves 8 GiB for typical concurrent CI (one validation
 and one operation) beside the system's 2 GiB and the agent workspaces'
 14 GiB, so GPU pods there are not scheduled into CI memory. The CPU-only,
 NFS-backed games apps prefer homelab-02 and homelab-03. On homelab-05 the kubelet reserves three
-CPUs and 10 GiB for CI; the CI slice is capped at
+CPUs and 6 GiB for typical CI, beside 9.5 GiB for Rupan's second agent VM; the CI slice is capped at
 10 GiB and may burst to six CPUs, with CPUWeight 50 so pods win when they
 compete, as on homelab-04. A hard three-CPU cap left full gates CPU-bound
 while the host idled. Jobs keep the 8 GiB container limit.
