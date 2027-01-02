@@ -36,7 +36,7 @@ function usage() {
     const { pool, people } = report, side = view.side, key = side === "used" && view.sort === "people" ? "gpu_hours" : side === "lent" && view.sort === "wait" ? "gpu_hours" : view.sort;
     period.textContent = PERIOD[report.hours];
     const ended = pool.done + pool.failed;
-    totals.set([[round(pool.gpu_hours), `${round(pool.gpu_hours / report.hours)} cards on average`], [flops(pool.pflop) || "0", pool.pflop ? "at measured speed" : "no card measured"], [round(pool.vram_gb_hours / 1000, 2) + " TB\u00b7h", `${credits(pool.credits)} credits`],
+    totals.set([[round(pool.gpu_hours), pool.gpu_hours / report.hours < .1 ? "under 0.1 cards on average" : `${round(pool.gpu_hours / report.hours)} cards on average`], [flops(pool.pflop) || "0", pool.pflop ? "at measured speed" : "no card measured"], [pool.vram_gb_hours < 1000 ? round(pool.vram_gb_hours) + " GB\u00b7h" : round(pool.vram_gb_hours / 1000, 2) + " TB\u00b7h", `${credits(pool.credits)} credits`],
       [pool.jobs.toLocaleString(), ended ? `${Math.round(100 * pool.done / ended)}% succeeded` : "none finished"], [pool.wait_seconds == null ? "none" : dur(pool.wait_seconds), "before a card"],
       [pool.busy_pct == null ? "n/a" : Math.round(pool.busy_pct) + "%", pool.busy_pct == null ? "kept for 7 days" : pool.kwh ? round(pool.kwh) + " kWh" : "of online time"]]);
     const value = p => key === "wait" ? p.wait_seconds ?? -1 : p[side][key];
@@ -47,7 +47,7 @@ function usage() {
       const s = p[side], running = data.jobs.filter(j => j.owner === p.name && active(j) && j.state !== "queued").length, cards = data.machines.filter(m => m.owner === p.name);
       const about = [p.name === data.me.name && "you", side === "used" ? running && running + " running" : cards.map(m => gpuName(m.gpu)).join(", ")].filter(Boolean).join(", ");
       return { key: p.name, cls: p.name === data.me.name ? "me" : "", cells: [i + 1, { sig: about, make: () => el("span", null, el("a", { href: "#/people/" + p.name }, p.name), about && el("span", { class: "dim" }, " " + about)) },
-        { sig: [s.gpu_hours, top].join(), make: () => gauge(s.gpu_hours / top, round(s.gpu_hours), i ? "--ink" : "--accent") }, flops(s.pflop) || "not measured", round(s.vram_gb_hours, 0), credits(s.credits), s.jobs,
+        { sig: [s.gpu_hours, top].join(), make: () => gauge(s.gpu_hours / top, round(s.gpu_hours), i ? "--ink" : "--accent") }, flops(s.pflop) || "not measured", round(s.vram_gb_hours, s.vram_gb_hours < 10 ? 1 : 0), credits(s.credits), s.jobs,
         side === "used" ? p.wait_seconds == null ? "" : dur(p.wait_seconds) : s.people, { sig: s.trend.join(), make: () => trend(s.trend) }] };
     }));
     const name = bucketName(report), peak = Math.max(...pool.trend, 0);

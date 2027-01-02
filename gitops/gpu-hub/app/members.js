@@ -13,7 +13,7 @@ function person(root, name) {
   const used = bars(), lent = bars(), hours = { h: "GPU hours", cls: "num" };
   const cards = table(["machine", bare("gpu"), bare("owner"), hours, num("compute"), num("credits"), num("jobs")], { empty: "No GPU time used in this period.", label: "Machines used" });
   const helped = table(["member", hours, num("credits"), num("jobs")], { empty: "Nobody used their machines in this period.", label: "Lent to" });
-  const own = table(["machine", bare("state"), bare("gpu"), { h: "job", bare: true }, { h: "GPU hours lent", cls: "num" }, num("credits earned")], { empty: "No machines in the pool.", label: "Their machines" });
+  const own = table(["machine", bare("state"), bare("gpu"), { h: "job", bare: true }, num("hours lent"), num("earned")], { empty: "No machines in the pool.", label: "Their machines" });
   const jobs = table(["job", bare("state"), bare("machine"), bare("priority"), { h: "time", cls: "num", bare: true }], { empty: "Nothing running or waiting.", label: "Active jobs" });
   const section = (title, ...rest) => el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, title), ...(rest.length > 1 ? [rest.shift()] : [])), rest);
   root.append(el("div", { class: "head" }, el("h1", null, name), about, period, el("div", { class: "end" }, choice("Period", [[24, "24h"], [168, "7d"], [720, "30d"]], span.hours, hours => { span.hours = hours; load(); }))), numbers.node, fault,

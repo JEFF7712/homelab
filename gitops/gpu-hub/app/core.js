@@ -139,7 +139,7 @@ export function trend(values) {
 // Work is measured speed times time, so it arrives in PFLOP.
 export function flops(pflop) {
   if (!pflop) return "";
-  const [n, unit] = pflop >= 1e6 ? [pflop / 1e6, "ZFLOP"] : pflop >= 1e3 ? [pflop / 1e3, "EFLOP"] : [pflop, "PFLOP"];
+  const [n, unit] = pflop >= 1e6 ? [pflop / 1e6, "ZFLOP"] : pflop >= 1e3 ? [pflop / 1e3, "EFLOP"] : pflop >= 1 ? [pflop, "PFLOP"] : [pflop * 1e3, "TFLOP"];
   return n.toFixed(n < 10 ? 2 : n < 100 ? 1 : 0) + " " + unit;
 }
 export const round = (n, digits = 1) => n.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
