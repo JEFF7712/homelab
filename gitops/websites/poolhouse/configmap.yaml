@@ -13,7 +13,8 @@ data:
         root /usr/share/nginx/html;
         charset utf-8;
         gzip on;
-        gzip_types text/css text/javascript application/javascript image/svg+xml;
+        charset_types text/css text/plain text/markdown text/javascript application/javascript;
+        gzip_types text/markdown text/plain text/css text/javascript application/javascript image/svg+xml;
 
         add_header Cache-Control "no-cache" always;
         add_header X-Content-Type-Options "nosniff" always;
@@ -22,6 +23,15 @@ data:
 
         location ~ \.webp$ {
             root /srv/images;
+        }
+
+        location ~ \.md$ {
+            types { }
+            default_type text/markdown;
+        }
+
+        location = /.well-known/agent-skills/index.json {
+            alias /usr/share/nginx/html/agent-skills.json;
         }
 
         location / {
