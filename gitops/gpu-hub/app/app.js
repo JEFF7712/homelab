@@ -11,12 +11,13 @@ import machines from "/machines.js";
 import run from "/submit.js";
 import files from "/storage.js";
 import automate from "/workflows.js";
+import agents from "/agents.js";
 import people from "/members.js";
 import setup from "/setup.js";
 
 /* A page is mount(root, args) returning {update(data, prev)?, destroy()?}.
    mount runs once per navigation; update runs at once and on every poll. */
-const pages = { "": overview, jobs, machines, run, files, automate, people, setup };
+const pages = { "": overview, jobs, machines, run, files, automate, agents, people, setup };
 const names = { "": "pool" };
 const nowhere = { mount(root) { root.append(el("h1", null, "No such page"), el("p", { class: "note" }, "Nothing is at this address. "), el("a", { href: "#/" }, "Go to the pool")); } };
 let page = null, route = null;
@@ -25,7 +26,7 @@ const links = new Map(Object.keys(pages).map(name => [name, el("a", { href: "#/"
 const more = el("button", { id: "more", type: "button", "aria-expanded": "false", onclick: () => tray(!$("app").classList.contains("tray")) }, "more");
 $("nav").append(...links.values());
 links.get("run").after(more);
-const narrow = matchMedia("(max-width:600px)"), place = () => { narrow.matches ? $("nav").append($("find")) : $("who").before($("find")); $("find").textContent = narrow.matches ? "find" : "ctrl k"; };
+const narrow = matchMedia("(max-width:600px)"), place = () => { $("find").textContent = narrow.matches ? "find" : "ctrl k"; };
 narrow.addEventListener("change", place); place();
 $("find").addEventListener("click", () => tray(false));
 // With the tray closed, "more" stands for the pages inside it.
@@ -59,7 +60,7 @@ function navigate() {
     if (name === known) { link.setAttribute("aria-current", "page"); link.scrollIntoView({ block: "nearest", inline: "nearest" }); }
     else link.removeAttribute("aria-current");
   });
-  document.title = [args[0], known === null ? "no such page" : names[known] || known, "gpu pool"].filter(Boolean).join(" · ");
+  document.title = [args[0], known === null ? "no such page" : names[known] || known, $("brand").textContent].filter(Boolean).join(" · ");
   const root = el("div");
   $("view").replaceChildren(root);
   page = (pages[known] || nowhere).mount(root, args) || {};

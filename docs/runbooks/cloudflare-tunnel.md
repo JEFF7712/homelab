@@ -113,14 +113,15 @@ Cloudflare Access public bypass configured.
 68. `scrutiny.rupan.dev -> http://scrutiny.cloudflare:8080` (Scrutiny drive health on homelab-01, added 2026-12-24; owner-only wildcard Access. See [scrutiny](scrutiny.md))
 69. `unfolded.rupan.dev -> http://residue-svc.residue:80`
 70. `gpu.rupan.dev -> http://gpu-hub.gpu-hub:8080` (GPU pool for friends, added 2026-12-29; Access app `Bypass - GPU hub` because its tools cannot complete an Access login; every API request needs a personal key. See [GPU hub](gpu-hub.md))
-71. `gpu-demo.rupan.dev -> http://gpu-demo.gpu-hub:80` (public demo of the GPU pool dashboard, added 2027-01-02; static files with made-up data and no API. See [GPU hub](gpu-hub.md))
-72. `poolhouse.rupan.dev -> http://poolhouse-svc.poolhouse:80` (landing page of the Poolhouse project, added 2027-01-02; static files from its public repository, bundled by `scripts/websites/bundle.py`)
-73. `homelab-mcp.rupan.dev -> http://homelab-ops.homelab-ops:8080` (only `^/ops/mcp$`; the one public homelab MCP, see [homelab operations](homelab-ops.md))
-74. `pod-mcp.rupan.dev -> http://pod-agent-mcp.pod-agent:80` (owner-only Access managed OAuth for Claude, application `pod_mcp`)
-75. `forgejo-mcp.rupan.dev -> http://forgejo-mcp.forgejo-mcp:8080` (owner OAuth)
-76. `anki.rupan.dev -> http://ankibase.ankibase:80` (AnkiBase web app, Anki engine and optional sync server, added 2027-01-01; Access app `Bypass - AnkiBase` because Anki clients and the sync server cannot complete an Access login; country-restricted in `tofu/cloudflare/personal-apps.nix`. See [ankibase](ankibase.md))
-77. `learn.rupan.dev -> http://learn.ankibase:8080` (learning MCP server and card inbox, added 2027-01-01; Access app `learn` allows only the owner and has managed OAuth; the pod also verifies the Access JWT. See [learning](learning.md))
-78. `http_status:404`
+71. `poolhouse-demo.rupan.dev -> http://gpu-demo.gpu-hub:80` (public demo of the GPU pool dashboard, added 2027-01-02; static files with made-up data and no API. See [GPU hub](gpu-hub.md))
+72. `gpu-demo.rupan.dev -> http://gpu-demo.gpu-hub:80` (the demo's first address, redirects to `poolhouse-demo.rupan.dev`)
+73. `poolhouse.rupan.dev -> http://poolhouse-svc.poolhouse:80` (landing page of the Poolhouse project, added 2027-01-02; static files from its public repository, bundled by `scripts/websites/bundle.py`)
+74. `homelab-mcp.rupan.dev -> http://homelab-ops.homelab-ops:8080` (only `^/ops/mcp$`; the one public homelab MCP, see [homelab operations](homelab-ops.md))
+75. `pod-mcp.rupan.dev -> http://pod-agent-mcp.pod-agent:80` (owner-only Access managed OAuth for Claude, application `pod_mcp`)
+76. `forgejo-mcp.rupan.dev -> http://forgejo-mcp.forgejo-mcp:8080` (owner OAuth)
+77. `anki.rupan.dev -> http://ankibase.ankibase:80` (AnkiBase web app, Anki engine and optional sync server, added 2027-01-01; Access app `Bypass - AnkiBase` because Anki clients and the sync server cannot complete an Access login; country-restricted in `tofu/cloudflare/personal-apps.nix`. See [ankibase](ankibase.md))
+78. `learn.rupan.dev -> http://learn.ankibase:8080` (learning MCP server and card inbox, added 2027-01-01; Access app `learn` allows only the owner and has managed OAuth; the pod also verifies the Access JWT. See [learning](learning.md))
+79. `http_status:404`
 
 
 Removed 2026-09-15 (v72):
@@ -335,7 +336,7 @@ were preserved; this cleanup did not change who can reach a hostname.
 | `Bypass - Arcade controller` | `arcade.rupan.dev` |
 | `Bypass - Music Assistant` | `ma.rupan.dev` |
 | `Bypass - Flux webhook` | `flux-wh-33b0c8004348.rupan.dev` |
-| `Bypass - Websites and automation` | `demo.rupan.dev`, `ntfy.rupan.dev`, `nix-agent.rupan.dev`, `photo.rupan.dev`, `majorfinder.rupan.dev`, `unfolded.rupan.dev`, `gpu-demo.rupan.dev`, `poolhouse.rupan.dev`, `www.rupan.dev`, `rupan.dev` |
+| `Bypass - Websites and automation` | `demo.rupan.dev`, `ntfy.rupan.dev`, `nix-agent.rupan.dev`, `photo.rupan.dev`, `majorfinder.rupan.dev`, `unfolded.rupan.dev`, `gpu-demo.rupan.dev`, `poolhouse-demo.rupan.dev`, `poolhouse.rupan.dev`, `www.rupan.dev`, `rupan.dev` |
 | `Bypass - Home Assistant` | `ha.rupan.dev` |
 | `Bypass - Notes and project sites` | `rupanism.rupan.dev`, `ism.rupan.dev`, `notes.rupan.dev`, `pulse.rupan.dev`, `spatia.rupan.dev` |
 | `Bypass - Photos, files and dashboards` | `books.rupan.dev`, `grafana.rupan.dev`, `photos.rupan.dev`, `media.rupan.dev`, `jellyfin.rupan.dev`, `audiobooks.rupan.dev` |

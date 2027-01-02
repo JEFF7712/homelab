@@ -3,7 +3,7 @@
 `https://gpu.rupan.dev` is one Job queue over the lab's GPU nodes, Sam's PC and
 the PCs of friends who lend theirs. People use a personal key, never a cluster
 login. Instructions for their agents: `https://gpu.rupan.dev/agents.md`
-(`gitops/gpu-hub/app/agents.md`).
+(`gitops/gpu-hub/app/agents.md`), and a skill at `/skill.md` that points to them.
 
 | Part | Where |
 | --- | --- |
@@ -15,10 +15,11 @@ login. Instructions for their agents: `https://gpu.rupan.dev/agents.md`
 
 ## Public demo
 
-`https://gpu-demo.rupan.dev` serves the same dashboard files with
+`https://poolhouse-demo.rupan.dev` serves the same dashboard files with
 `app/demo.js` loaded first, which answers every API request inside the page from
 a simulated pool. Visitors sign in with the key shown on the page. It is a
-static site (`demo.yaml`) with no egress and cannot reach the hub. A new
+static site (`demo.yaml`) with no egress and cannot reach the hub.
+`gpu-demo.rupan.dev`, the first address, redirects there. A new
 dashboard file must be listed under both `gpu-hub-code` and `gpu-demo-site` in
 `kustomization.yaml`; a test checks this.
 

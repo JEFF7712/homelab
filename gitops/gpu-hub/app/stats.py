@@ -17,6 +17,9 @@ WINDOWS = {24: 24, 168: 7, 720: 30}
 SAMPLES_KEPT_HOURS = 168
 SCHEDULE_HOURS = (6, 24, 168)
 SCHEDULE_RUNS = 3000
+MACHINE_RUNS = 600
+# Upper ends, in seconds, of the job lengths a machine's page counts.
+LENGTHS = (60, 600, 3600, 6 * 3600)
 USAGE = """
 select u.person, u.lender, u.job, u.gb_hours, u.ended, a.started, a.outcome, a.machine,
  coalesce(d.gpu, m.gpu) gpu,
@@ -264,4 +267,177 @@ def schedule(hub: Hub, viewer: Any, query: dict[str, str]) -> dict[str, Any]:
         "end": now,
         "machines": list(cards.values()),
         "runs": found[-SCHEDULE_RUNS:],
+    }
+
+
+def activity(hub: Hub, name: str, now: float) -> list[dict[str, Any]]:
+    """What the card was doing over the last 7 days, sampled every five minutes."""
+    found: list[dict[str, Any]] = []
+    for row in hub.all(
+        "select bucket, online, idle, busy from capacity_history "
+        "where machine=? and bucket>? order by bucket",
+        name,
+        int(now // 300) - 2016,
+    ):
+        state = (
+            "busy"
+            if row["busy"]
+            else "free"
+            if row["idle"]
+            else "paused"
+            if row["online"]
+            else "offline"
+        )
+        start = row["bucket"] * 300
+        # A gap in the samples, when the hub was down, stays a gap.
+        if found and found[-1]["state"] == state and found[-1]["end"] == start:
+            found[-1]["end"] = start + 300
+        else:
+            found.append({"state": state, "start": start, "end": start + 300})
+    if found:
+        found[-1]["end"] = min(found[-1]["end"], now)
+    return found
+
+
+def machine(hub: Hub, viewer: Any, name: str, query: dict[str, str]) -> dict[str, Any]:
+    window = query.get("hours", "168")
+    if window not in map(str, WINDOWS):
+        raise bad("hours must be 24, 168 or 720")
+    card = hub.one("select owner from machines where name=?", name)
+    if not card:
+        raise Refused(HTTPStatus.NOT_FOUND, "no such machine")
+    hours, now = int(window), hub.clock()
+    first, buckets = now - hours * 3600, WINDOWS[hours]
+    width = hours * 3600 / buckets
+    members = {p.name for p in hub.people() if not p.name.startswith("probe-")}
+    # The activity strip always covers a week, whatever the window is.
+    week = [
+        run
+        for run in runs(hub, now, min(first, now - 7 * 86400))
+        if run["machine"] == name
+        and run["person"] in members
+        and run["lender"] in members
+    ]
+    found = [
+        {**run, "start": max(run["start"], first)} for run in week if run["end"] > first
+    ]
+    used, others = Tally(buckets), Tally(buckets)
+    for run in found:
+        used.add(run, run["person"], first, width)
+        if run["person"] != run["lender"]:
+            others.add(run, run["person"], first, width)
+    took = sorted(run["end"] - run["start"] for run in found if run.get("outcome"))
+    lengths = [0] * (len(LENGTHS) + 1)
+    for seconds in took:
+        lengths[sum(seconds >= end for end in LENGTHS)] += 1
+    outcomes = [run["outcome"] for run in found if run.get("outcome")]
+    week.sort(key=lambda run: run["start"])
+    return {
+        "machine": name,
+        "hours": hours,
+        "first": first,
+        "bucket_seconds": width,
+        "used": used.report(),
+        "others": others.report(),
+        **{
+            outcome: outcomes.count(outcome)
+            for outcome in ("done", "failed", "interrupted")
+        },
+        "lengths": lengths,
+        "median_seconds": round(median(took)) if took else None,
+        "longest_seconds": round(took[-1]) if took else None,
+        "people": split(found, "person", "lender", first),
+        "activity": activity(hub, name, now),
+        "runs": [
+            {
+                "person": run["person"],
+                # Finished jobs of other people stay private, as in the job list.
+                "job": run["job"]
+                if "outcome" not in run
+                or (
+                    run["person"] == viewer["name"]
+                    and hub.allowed_job(viewer, run["job"])
+                )
+                else None,
+                "start": run["start"],
+                "end": run["end"],
+                "outcome": run.get("outcome") or "running",
+                "credits": round((run["end"] - run["start"]) / 3600 * run["rate"], 3)
+                if run["person"] != run["lender"]
+                else 0,
+            }
+            for run in week[-MACHINE_RUNS:]
+        ],
+    }
+
+
+def agents(hub: Hub, viewer: Any, query: dict[str, str]) -> dict[str, Any]:
+    """What each of a person's keys did. An agent's key only reads about itself."""
+    window = query.get("hours", "168")
+    if window not in map(str, WINDOWS):
+        raise bad("hours must be 24, 168 or 720")
+    hours, now = int(window), hub.clock()
+    first, buckets = now - hours * 3600, WINDOWS[hours]
+    width = hours * 3600 / buckets
+    keys = {
+        row["key_hash"]: row["agent"]
+        for row in hub.all(
+            "select key_hash, agent from keys where person=?", viewer["name"]
+        )
+        if not viewer["agent"] or row["key_hash"] == viewer["key_hash"]
+    }
+    # Jobs outlive the key that submitted them. Those count together.
+    sides: dict[str, dict[str, Any]] = {}
+
+    def side(key: str | None) -> dict[str, Any] | None:
+        if key not in keys and viewer["agent"]:
+            return None
+        if key is None or key not in keys:
+            name = "revoked"
+        else:
+            name = key[:12] if keys[key] else "you"
+        return sides.setdefault(
+            name,
+            {
+                "id": name,
+                "tally": Tally(buckets),
+                "submitted": 0,
+                "done": 0,
+                "failed": 0,
+                "active": 0,
+                "last": None,
+            },
+        )
+
+    for key in keys:
+        side(key)
+    sent = {}
+    for row in hub.all(
+        "select j.id, j.state, j.created, j.finished, o.submitted_by from jobs j "
+        "left join job_options o on o.job=j.id where j.owner=? order by j.created",
+        viewer["name"],
+    ):
+        mine = side(row["submitted_by"])
+        if mine is None:
+            continue
+        sent[row["id"]] = mine
+        mine["last"] = row["created"]
+        mine["submitted"] += row["created"] > first
+        mine["active"] += not row["finished"]
+        if (row["finished"] or 0) > first and row["state"] in ("done", "failed"):
+            mine[row["state"]] += 1
+    for run in runs(hub, now, first):
+        if run["person"] == viewer["name"] and run["job"] in sent:
+            sent[run["job"]]["tally"].add(run, run["lender"], first, width)
+    return {
+        "hours": hours,
+        "first": first,
+        "bucket_seconds": width,
+        "keys": [
+            {
+                **{key: value for key, value in entry.items() if key != "tally"},
+                "used": entry["tally"].report(),
+            }
+            for entry in sides.values()
+        ],
     }

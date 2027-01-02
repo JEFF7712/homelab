@@ -643,6 +643,19 @@ class Hub:
         )
         return {key: value for key, value in dict(row).items() if value} if row else {}
 
+    def sender(self, job: str) -> dict[str, str] | None:
+        """The agent key a job came from. None when a person sent it themselves."""
+        row = self.one(
+            "select o.submitted_by key, k.label, k.agent from job_options o "
+            "left join keys k on k.key_hash=o.submitted_by where o.job=?",
+            job,
+        )
+        if not row or not row["key"] or row["agent"] == 0:
+            return None
+        if row["agent"] is None:
+            return {"id": "revoked", "label": "an old key"}
+        return {"id": row["key"][:12], "label": row["label"]}
+
     def job(self, person: Any, job: str) -> Any:
         row = self.one("select * from jobs where id=? and owner=?", job, person["name"])
         if not row or not self.allowed_job(person, job):
@@ -1449,6 +1462,8 @@ class Hub:
                 job["image"] = row["image"]
                 job["command"] = json.loads(row["command"])
                 job["reason"] = self.waiting_note(row)
+            if job["mine"]:
+                job["agent"] = self.sender(row["id"])
             jobs.append(job)
         holders = {job["machine"]: job for job in jobs if job["state"] in ACTIVE}
         machines = []
@@ -1586,6 +1601,7 @@ class Throttle:
 
 
 MODULES = (
+    "agents",
     "app",
     "charts",
     "compare",
@@ -1615,6 +1631,7 @@ PAGES = {
     },
     "/icon.svg": ("icon.svg", "image/svg+xml"),
     "/icon.png": ("icon.png", "image/png"),
+    "/skill.md": ("skill.md", "text/markdown; charset=utf-8"),
     "/agents.md": ("agents.md", "text/markdown; charset=utf-8"),
     "/gpu-pool.release.json": ("gpu-pool.release.json", "application/json"),
     "/gpu-pool.release.json.sig": ("gpu-pool.release.json.sig", "text/plain"),
@@ -1756,6 +1773,8 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                 case ("GET", "stats"):
                     self.need_person()
                     return self.json(stats.report(hub, query))
+                case ("GET", "agents"):
+                    return self.json(stats.agents(hub, self.need_person(), query))
                 case ("GET", "schedule"):
                     return self.json(stats.schedule(hub, self.need_person(), query))
                 case ("GET", "people", name, "stats"):
@@ -1764,6 +1783,10 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                 case ("GET", "machines", name, "sensors"):
                     self.need_person()
                     return self.json(capacity.sensors(hub, name, query))
+                case ("GET", "machines", name, "stats"):
+                    return self.json(
+                        stats.machine(hub, self.need_person(), name, query)
+                    )
                 case ("GET", "queue"):
                     self.need_person()
                     return self.json(performance.forecast(hub))
@@ -1838,7 +1861,10 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                     return self.json(
                         {key: row[key] for key in keys}
                         | hub.requirements(job)
-                        | {"delivery": hub.artifacts.delivery(row)}
+                        | {
+                            "delivery": hub.artifacts.delivery(row),
+                            "agent": hub.sender(job),
+                        }
                     )
                 case ("DELETE", "jobs", job):
                     hub.cancel(self.need_person(), job)

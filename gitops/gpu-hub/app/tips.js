@@ -137,6 +137,8 @@ export const TIPS = {
   cardsBusy: "How much of their time online the cards spent on jobs, sampled every five minutes.",
   averageLoad: "Mean GPU utilization of the online cards that share readings.",
   speed: "Benchmark speed of the cards that have a job, not what the jobs reach.",
+  typical: "The median length of a run: half were shorter, half longer.",
+  online: "How often the hub could reach this machine, checked every five minutes over the last 7 days.",
   tflops: "Speed in a single precision matrix multiplication benchmark.",
   vram: "VRAM in use by any program out of the card’s total. Only the total when the lender shares no readings.",
   priority: "On other people’s machines, a job can interrupt one of lower priority but never an equal one.",

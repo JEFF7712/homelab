@@ -1,4 +1,4 @@
-# gpu-demo.rupan.dev: the dashboard's own files plus demo.js, which simulates a
+# poolhouse-demo.rupan.dev: the dashboard's own files plus demo.js, which simulates a
 # pool inside the visitor's page. It has no API, no credentials and no egress.
 apiVersion: v1
 kind: ConfigMap
@@ -8,6 +8,12 @@ metadata:
 data:
   # yamllint disable rule:line-length
   default.conf: |
+    server {
+        listen 8080;
+        server_name gpu-demo.rupan.dev;
+        server_tokens off;
+        return 308 https://poolhouse-demo.rupan.dev$request_uri;
+    }
     server {
         listen 8080 default_server;
         server_name _;

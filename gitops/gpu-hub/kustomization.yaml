@@ -32,6 +32,7 @@ configMapGenerator:
       - app/icon.svg
       - app/index.html
       - app/app.js
+      - app/agents.js
       - app/charts.js
       - app/compare.js
       - app/scroll.js
@@ -54,10 +55,12 @@ configMapGenerator:
       - app/capacity.py
       - app/stats.py
       - app/agents.md
+      - app/skill.md
   # The public demo: the hub's pages and a simulated pool.
   - name: gpu-demo-site
     files:
       - app/app.js
+      - app/agents.js
       - app/charts.js
       - app/compare.js
       - app/scroll.js
