@@ -1,19 +1,19 @@
 # Remote interactive coding sessions
 
 The laptop opts `/home/rupan/homelab` and all projects below
-`/home/rupan/projects` into `agent-rupan` over SSH.
+`/home/rupan/projects` into the agent VMs (`agent-rupan` and `vm2`) over SSH.
 The server checkout is `/home/developer/workspace/homelab`. It was seeded from
 Forgejo main, without copying the laptop's uncommitted or untracked files.
 
 `scripts/agent/remote_session.py` is installed as `~/.local/bin/homelab-agent`
-on the laptop and VM. Install the functions from `scripts/agent/fish/` into
+on the laptop and both VMs. Install the functions from `scripts/agent/fish/` into
 the laptop's `~/.config/fish/functions/`. These `codex` and `claude` functions
 invoke the helper; they do not replace the CLI binaries in `PATH`. None of
 this glue is Nix-managed on either side: the laptop also has the `agent-rupan`
-alias in `~/.ssh/config` and the mapping in `~/.config/homelab-agent/repos.json`.
-When `remote_session.py` changes, copy it to both `~/.local/bin/homelab-agent`
-files; the VM copy has drifted behind before (2026-12-30), missing client-side
-mapping fixes that are harmless server-side but leave the two copies unequal.
+and `vm2` aliases in `~/.ssh/config` and the mapping in `~/.config/homelab-agent/repos.json`.
+When `remote_session.py` changes, copy it to all three
+`~/.local/bin/homelab-agent` files; a VM copy has drifted behind before (2026-12-30), missing client-side
+mapping fixes that are harmless server-side but leave the copies unequal.
 
 The laptop mapping is `~/.config/homelab-agent/repos.json`:
 
@@ -22,14 +22,14 @@ The laptop mapping is `~/.config/homelab-agent/repos.json`:
   "repos": [
     {
       "local": "/home/rupan/homelab",
-      "host": "agent-rupan",
+      "hosts": ["agent-rupan", "vm2"],
       "remote": "/home/developer/workspace/homelab"
     }
   ],
   "roots": [
     {
       "local": "/home/rupan/projects",
-      "host": "agent-rupan",
+      "hosts": ["agent-rupan", "vm2"],
       "remote": "/home/developer/workspace/projects"
     }
   ]
@@ -71,6 +71,26 @@ uncommitted imported files stay in the project checkout. Initial copies are crea
 is never refreshed from the laptop. Later laptop edits are not sent on launch.
 Git fetch/push authentication for additional repositories must be configured
 separately; the existing homelab deploy key grants only homelab access.
+
+## Choosing a VM
+
+With several `hosts`, the launcher asks each VM at once for available memory,
+load, and whether it has the project, then prints the numbers and its choice:
+
+- A new session goes to a VM with at least 2 GiB available, then to one whose
+  load is at most 1.5 per CPU, then to the one with the most available memory.
+- A project below a `roots` mapping stays on the VM that already holds its
+  checkout, because two server copies would diverge. Only a project on neither
+  VM is placed by capacity. If a VM is unreachable and the other lacks the
+  project, the session runs locally instead of creating a second copy.
+- Resuming by conversation ID goes to the VM that has it. Resuming without an
+  ID goes to the VM last used for that client and project; the picker lists
+  only that VM's conversations.
+- A checkout in `repos` must exist on every listed VM. It is fast-forwarded
+  before launch when it is clean, and left alone otherwise.
+
+`HOMELAB_AGENT_HOST=vm2 claude` picks the VM by hand. A session never moves
+once started. `"host": "NAME"` still pins a mapping to one VM.
 
 Before connecting, the launcher checks SSH access without prompting for a
 password, with an eight-second total timeout (including the jump host). If the

@@ -11,12 +11,16 @@ from pathlib import Path
 from unittest.mock import patch
 
 from scripts.agent.remote_session import (
+    Capacity,
+    choose_host,
     claude_trusted,
     create_seed,
     main,
     mapping_for,
     native_command,
     receive_seed,
+    refresh,
+    resumed_session,
     serve,
     server_available,
     ssh_command,
@@ -170,12 +174,16 @@ class RemoteSessionTests(unittest.TestCase):
             )
             self.assertEqual(
                 mapping_for(plain, config),
-                ("agent-rupan", Path("/server/projects/plain/.checkout"), Path("src")),
+                (
+                    ["agent-rupan"],
+                    Path("/server/projects/plain/.checkout"),
+                    Path("src"),
+                ),
             )
             self.assertEqual(
                 mapping_for(nested, config),
                 (
-                    "agent-rupan",
+                    ["agent-rupan"],
                     Path("/server/projects/sites/web/.checkout"),
                     Path("src"),
                 ),
@@ -190,7 +198,7 @@ class RemoteSessionTests(unittest.TestCase):
             self.assertEqual(
                 mapping_for(new, config),
                 (
-                    "agent-rupan",
+                    ["agent-rupan"],
                     Path("/server/projects/created-later/.checkout"),
                     Path("."),
                 ),
@@ -381,7 +389,7 @@ class RemoteSessionTests(unittest.TestCase):
                     ),
                     patch(
                         "scripts.agent.remote_session.mapping_for",
-                        return_value=("agent-rupan", Path("/server/repo"), Path(".")),
+                        return_value=(["agent-rupan"], Path("/server/repo"), Path(".")),
                     ),
                     patch(
                         "scripts.agent.remote_session.server_available",
@@ -406,7 +414,7 @@ class RemoteSessionTests(unittest.TestCase):
             patch("scripts.agent.remote_session.native_command", return_value=False),
             patch(
                 "scripts.agent.remote_session.mapping_for",
-                return_value=("agent-rupan", Path("/server/repo"), Path(".")),
+                return_value=(["agent-rupan"], Path("/server/repo"), Path(".")),
             ),
             patch("scripts.agent.remote_session.server_available", return_value=True),
             patch("os.execvp", side_effect=OSError("SSH launch failed")) as execute,
@@ -487,7 +495,7 @@ class RemoteSessionTests(unittest.TestCase):
                 self.assertEqual(
                     mapping_for(child, config),
                     (
-                        "agent-rupan",
+                        ["agent-rupan"],
                         Path("/home/developer/workspace/homelab"),
                         Path("services"),
                     ),
@@ -597,6 +605,92 @@ class RemoteSessionTests(unittest.TestCase):
             patch.dict("os.environ", {"HOMELAB_AGENT_LOCAL": "1"}),
         ):
             self.assertTrue(native_command("codex", []))
+
+    def test_new_sessions_go_to_the_host_with_room(self) -> None:
+        def pick(one: Capacity | None, two: Capacity | None) -> str | None:
+            return choose_host(
+                ["one", "two"], {"one": one, "two": two}, None, None, False
+            )[0]
+
+        self.assertEqual(
+            pick(Capacity(5000, 0.2, True, False), Capacity(7000, 0.2, True, False)),
+            "two",
+        )
+        self.assertEqual(
+            pick(Capacity(5000, 0.2, True, False), Capacity(7000, 4.0, True, False)),
+            "one",
+        )
+        self.assertEqual(
+            pick(Capacity(900, 0.0, True, False), Capacity(3000, 4.0, True, False)),
+            "two",
+        )
+        self.assertEqual(pick(None, Capacity(900, 9.0, True, False)), "two")
+        self.assertIsNone(pick(None, None))
+
+    def test_a_project_never_gets_a_second_server_copy(self) -> None:
+        def pick(one: Capacity | None, two: Capacity | None) -> str | None:
+            return choose_host(
+                ["one", "two"], {"one": one, "two": two}, None, None, True
+            )[0]
+
+        self.assertEqual(
+            pick(Capacity(900, 9.0, True, False), Capacity(7000, 0.0, False, False)),
+            "one",
+        )
+        self.assertIsNone(pick(None, Capacity(7000, 0.0, False, False)))
+        self.assertEqual(
+            pick(Capacity(900, 0.0, False, False), Capacity(7000, 0.0, False, False)),
+            "two",
+        )
+
+    def test_resuming_returns_to_the_host_with_the_conversation(self) -> None:
+        session = "01a1cb9c-08d8-72b0-b86f-bd071e4e37f1"
+        self.assertEqual(resumed_session("claude", ["--resume", session]), session)
+        self.assertEqual(resumed_session("claude", [f"--resume={session}"]), session)
+        self.assertEqual(resumed_session("codex", ["resume", "--last"]), "")
+        self.assertEqual(resumed_session("claude", ["--yolo", "-c"]), "")
+        self.assertIsNone(resumed_session("codex", ["-c", "model=x"]))
+        self.assertIsNone(resumed_session("claude", ["fix the resume page"]))
+
+        busy, idle = Capacity(900, 9.0, True, True), Capacity(7000, 0.0, True, False)
+        hosts = ["one", "two"]
+        self.assertEqual(
+            choose_host(hosts, {"one": busy, "two": idle}, session, "two", False)[0],
+            "one",
+        )
+        self.assertEqual(
+            choose_host(hosts, {"one": idle, "two": idle}, "", "two", False)[0], "two"
+        )
+        self.assertIsNone(
+            choose_host(hosts, {"one": idle, "two": None}, "", "two", False)[0]
+        )
+
+    def test_refresh_only_fast_forwards_a_clean_checkout(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            upstream, clone = Path(directory) / "up", Path(directory) / "clone"
+            commit = [
+                "-c",
+                "user.name=Test",
+                "-c",
+                "user.email=test@example.test",
+                "commit",
+                "--allow-empty",
+                "-qm",
+            ]
+            self.git(Path(directory), "init", "-q", "-b", "main", str(upstream))
+            self.git(upstream, *commit, "one")
+            self.git(Path(directory), "clone", "-q", str(upstream), str(clone))
+            self.git(upstream, *commit, "two")
+            before = self.git(clone, "rev-parse", "HEAD")
+            (clone / "draft").write_text("unsaved")
+            refresh(clone)
+            self.assertEqual(self.git(clone, "rev-parse", "HEAD"), before)
+            (clone / "draft").unlink()
+            refresh(clone)
+            self.assertEqual(
+                self.git(clone, "rev-parse", "HEAD"),
+                self.git(upstream, "rev-parse", "HEAD"),
+            )
 
 
 if __name__ == "__main__":
