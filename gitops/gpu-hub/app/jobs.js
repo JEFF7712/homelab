@@ -166,7 +166,8 @@ function detail(root, id) {
     const next = [label, job.interruptions, job.machine].join();
     if (job.mine !== false && next !== last) { last = next; load(); }
   }
-  load();
+  // The hub shares only the summary of other people's jobs.
+  if (state.data.jobs.find(j => j.id === id)?.mine !== false) load();
   return { update: draw, destroy() { dead = true; log?.destroy(); } };
 }
 

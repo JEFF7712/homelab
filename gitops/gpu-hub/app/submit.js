@@ -184,12 +184,12 @@ function build() {
     const rank = m => m.eligible ? Number(m.interrupts) : /^(needs|owner)/.test(m.reason) ? 3 : 2;
     const shown = machines.filter(m => m.reason !== "different machine requested").sort((a, b) => rank(a) - rank(b));
     const best = shown.length ? rank(shown[0]) : 3, count = plural(shown.filter(m => rank(m) === best).length, "machine");
-    judge([`Fits ${count} now`, `Fits ${count} by interrupting work`, "Would wait in the queue", "No machine can run this"][best], best ? "" : "lentc");
+    judge([`Fits ${count} now`, `Fits ${count} by interrupting work`, "Would wait in the queue", "No machine can run this"][best], best ? "" : "ok");
     wait.textContent = `${plural(queued, "job")} queued. ${best > 2 ? "Lower the requirements." : seconds == null ? "Wait unknown, no recent history." : seconds < 1 ? "No wait expected." : `Estimated wait about ${Math.ceil(seconds / 60)} min.`}`;
     plan.render(shown.map(m => {
       const status = ["fits now", "would interrupt work"][rank(m)] || m.reason, free = state.data.machines.find(item => item.name === m.name)?.owner === me.name;
       const card = `${gpuName(m.gpu)}, ${m.gpu_gib} GiB, ${m.memory_gib} GiB RAM`;
-      return { key: m.name, cells: [m.name, { sig: status + card, make: () => el("div", null, el("div", { class: ["lentc", "hot", "", "dim"][rank(m)] }, status), dim(card)) },
+      return { key: m.name, cells: [m.name, { sig: status + card, make: () => el("div", null, el("div", { class: ["", "hot", "dim", "dim"][rank(m)] }, status), dim(card)) },
         free ? "free" : credits(m.credits_per_hour), free ? "0" : credits(m.credits_per_hour * job.max_hours * (job.end || 1))] };
     }));
     cost.textContent = `In credits. “Up to” covers ${job.end ? job.end + " jobs of " : ""}${job.max_hours} h.`;

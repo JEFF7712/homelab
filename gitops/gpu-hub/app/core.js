@@ -86,16 +86,18 @@ export function ask(text, verb, no = "Keep it") {
    Phones show each row as a record; bare columns go without a label there and
    cls "tiles" or "long" picks another arrangement.
    A cell is text, or {sig, make}: make() builds a node and runs again only when
-   sig changes, so focus and hover survive live updates. */
-export function table(cols, { empty = "Nothing here yet.", label = "", cls = "" } = {}) {
+   sig changes, so focus and hover survive live updates. A column with a sort
+   key gets a header button that reports it to onsort. */
+export function table(cols, { empty = "Nothing here yet.", label = "", cls = "", onsort } = {}) {
   const spec = cols.map(col => typeof col === "string" ? { h: col } : col);
   const body = el("tbody", { role: "rowgroup" });
-  const grid = el("table", { role: "table" }, el("thead", { role: "rowgroup" }, el("tr", { role: "row" }, spec.map(c => el("th", { class: c.cls, scope: "col", role: "columnheader" }, c.h)))), body);
+  const grid = el("table", { role: "table" }, el("thead", { role: "rowgroup" }, el("tr", { role: "row" }, spec.map(c => el("th", { class: c.cls, scope: "col", role: "columnheader", title: c.tip, "data-sort": c.sort }, c.sort ? el("button", { type: "button", onclick: () => onsort(c.sort) }, c.h) : c.h)))), body);
   const box = el("div", { class: "tbl " + cls, tabindex: "0", role: "region", "aria-label": label || spec[0].h }, grid);
   const none = el("p", { class: "void", hidden: true }, empty);
   const known = new Map();
   return {
     node: el("div", null, box, none),
+    sorted(key) { for (const th of grid.querySelectorAll("th[data-sort]")) th.setAttribute("aria-sort", th.dataset.sort === key ? "descending" : "none"); },
     render(rows, message) {
       box.hidden = !rows.length; none.hidden = rows.length > 0;
       if (message) none.textContent = message;
@@ -115,6 +117,7 @@ export function table(cols, { empty = "Nothing here yet.", label = "", cls = "" 
           old.sigs[i] = sig;
           old.cells[i].replaceChildren(rich ? cell.make() : sig);
         });
+        if (row.cls != null && old.node.className !== row.cls) old.node.className = row.cls;
         if (body.children[index] !== old.node) body.insertBefore(old.node, body.children[index] || null);
       });
     },
@@ -124,9 +127,22 @@ export function table(cols, { empty = "Nothing here yet.", label = "", cls = "" 
 export const field = (label, control, cls = "") => el("label", { class: cls }, el("span", null, label), control);
 export const stateCell = value => ({ sig: "s:" + value, make: () => stateTag(value) });
 export const stateTag = value => el("span", { class: "st " + value.split(" ")[0] }, value);
-export function meter(value, color = "--used") {
+export function meter(value, color = "--ink") {
   return el("div", { class: "meter", "aria-hidden": "true" }, el("i", { style: { "--v": Math.max(0, Math.min(1, value || 0)), "--c": `var(${color})` } }));
 }
+
+export const gauge = (value, text, color) => el("span", { class: "gauge" }, meter(value, color), el("span", null, text));
+export function trend(values) {
+  const top = Math.max(...values, 1e-9);
+  return el("span", { class: "trend", "aria-hidden": "true" }, values.map(v => el("i", { style: { height: v ? Math.max(8, 100 * v / top) + "%" : "1px" } })));
+}
+// Work is measured speed times time, so it arrives in PFLOP.
+export function flops(pflop) {
+  if (!pflop) return "";
+  const [n, unit] = pflop >= 1e6 ? [pflop / 1e6, "ZFLOP"] : pflop >= 1e3 ? [pflop / 1e3, "EFLOP"] : [pflop, "PFLOP"];
+  return n.toFixed(n < 10 ? 2 : n < 100 ? 1 : 0) + " " + unit;
+}
+export const round = (n, digits = 1) => n.toLocaleString(undefined, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 
 export const jobState = job => job.delivery === "uploading" ? "uploading" : job.state;
 export const now = () => Date.now() / 1000;
@@ -139,12 +155,20 @@ export function dur(seconds) {
 }
 export const ago = at => at ? dur(now() - at) + " ago" : "never";
 export const when = at => new Date(at * 1000).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
-export const credits = n => n > 0 && n < .1 ? "<0.1" : n.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+export const credits = n => n > 0 && n < .1 ? "<0.1" : round(n, Math.abs(n) >= 1000 ? 0 : 1);
 export function bytes(n) {
   const units = ["B", "KiB", "MiB", "GiB"];
   let i = 0;
   while (n >= 1024 && i < 3) { n /= 1024; i++; }
   return (i ? n.toFixed(1) : n) + " " + units[i];
+}
+/* What a card looks like on the surface. Lit means a pool job is on it, so VRAM
+   other programs hold stays dark. The amount is the reading when the lender
+   shares it, otherwise what the job reserved. */
+export function shape(m, jobs) {
+  const t = m.telemetry || {}, job = jobs.find(j => j.id === m.job);
+  const fill = m.state !== "busy" ? 0 : t.gpu_total_mib && t.free_vram_mib != null ? 1 - t.free_vram_mib / t.gpu_total_mib : (job?.gpu_gib || m.gpu_gib) / m.gpu_gib;
+  return { id: m.name, model: m.gpu || "GPU", load: m.state === "busy" ? pace(m) : 0, fill, live: { free: 1, busy: 1, offline: 0 }[m.state] ?? .3 };
 }
 // Motion only. Lenders can keep sensors private, so a busy card without a
 // reading moves at a nominal pace. Never print this as a measurement.
@@ -152,9 +176,8 @@ export const pace = m => (m.telemetry?.utilization_pct ?? (m.state === "busy" ? 
 export const gpuName = name => (name || "GPU").replace(/^NVIDIA /, "").replace(/^GeForce /, "").replace(/ Laptop GPU$/, " laptop");
 export const quote = text => /^[\w@%+=:,./-]+$/.test(text) ? String(text) : "'" + String(text).replaceAll("'", "'\\''") + "'";
 
-// Colors for canvas work. Re-read on the document's "themechange" event.
+// Colors for canvas work.
 export function palette() {
   const css = getComputedStyle(document.documentElement);
-  return Object.fromEntries(["bg", "raise", "ink", "dim", "faint", "line", "used", "hot", "lent", "lent-ink", "bad", "font"]
-    .map(name => [name.replace("-i", "I"), css.getPropertyValue("--" + name).trim()]));
+  return Object.fromEntries(["ink", "accent", "font"].map(name => [name, css.getPropertyValue("--" + name).trim()]));
 }

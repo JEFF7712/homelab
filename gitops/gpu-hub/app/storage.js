@@ -90,7 +90,7 @@ function mount(root, args) {
       if (seen === me.used_bytes) return;
       seen = me.used_bytes;
       usage.textContent = `${bytes(seen)} of ${bytes(me.quota_bytes)} used`;
-      bar.replaceChildren(meter(seen / me.quota_bytes, seen > me.quota_bytes * .8 ? "--bad" : "--used"));
+      bar.replaceChildren(meter(seen / me.quota_bytes, seen > me.quota_bytes * .8 ? "--accent" : "--ink"));
       load();
     },
     destroy() { gone = true; },

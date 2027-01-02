@@ -25,12 +25,10 @@ function mount(root) {
     label();
   });
   // app.js imports this page, so it is loaded back only on use.
-  const look = button("", async () => (await import("/app.js")).theme());
   const label = () => {
     notes.textContent = notifying() ? "Turn off notifications" : "Turn on notifications";
-    look.textContent = document.documentElement.dataset.theme === "light" ? "Use dark theme" : "Use light theme";
   };
-  document.addEventListener("themechange", label); label();
+  label();
 
   const request = el("select", { onchange: () => { bodyField.hidden = request.selectedIndex > 0; } }, new Option("POST /api/plan"), new Option("GET /api/capacity"));
   const body = el("textarea", { rows: "3", spellcheck: "false" }, '{"gpu_gib":4,"memory_gib":1}'), bodyField = field("Requirements, as JSON", body);
@@ -50,7 +48,7 @@ function mount(root) {
       dim("Give your AI agent ", el("a", { href: "/agents.md" }, "these instructions"), " to have it submit jobs.")),
     section("Lend your GPU", dim("On Linux with Docker and the NVIDIA container toolkit. Use your personal key, not an agent key."), command("gpu-pool lend"),
       dim("Lend only to people you trust. Jobs run in containers with limited networking, but reach your GPU driver. Steam games pause lending. To stop gracefully, run ", el("code", null, "gpu-pool pause"), "."))),
-  section("This browser", el("div", { class: "row" }, notes, look, button("Sign out", async () => {
+  section("This browser", el("div", { class: "row" }, notes, button("Sign out", async () => {
     if (await ask("Sign out here? You need your key to sign back in.", "Sign out", "Stay signed in")) (await import("/app.js")).logout();
   })), dim("Notifies you of job changes and low storage while this page is open.")),
   el("details", { class: "sec" }, el("summary", null, "Explore the API"), el("div", { class: "stack" },
@@ -62,7 +60,6 @@ function mount(root) {
         key.expires ? new Date(key.expires * 1000).toLocaleDateString() : "no expiry",
         { sig: "", make: () => danger("Revoke", key.label, `Revoke ${key.label}? Anything using this key stops working at once.`, "keys/" + key.id) }] })));
     },
-    destroy() { document.removeEventListener("themechange", label); },
   };
 }
 export default { mount };

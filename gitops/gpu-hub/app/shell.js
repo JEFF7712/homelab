@@ -1,10 +1,10 @@
-// The command line at the foot of every page: navigation, lookups and job control.
+// The command palette, on Ctrl K: navigation, lookups and job control.
 import { $, api, ask, bytes, credits, dur, el, gpuName, jobState, now, refresh, say, state } from "/core.js";
 
 const past = [];
 let back = 0, picked = 0, options = [];
 
-export function startShell({ logout, theme, pages }) {
+export function startShell({ logout, pages }) {
   const input = $("cmd"), out = $("out");
   const go = hash => { location.hash = hash; };
   const jobs = test => () => state.data.jobs.filter(test).map(j => [j.id, `${jobState(j)}, ${j.owner}${j.machine ? " on " + j.machine : ""}`]);
@@ -42,9 +42,8 @@ export function startShell({ logout, theme, pages }) {
         ["running", j.filter(x => ["running", "starting"].includes(x.state)).map(x => `${x.id} on ${x.machine} (${x.running_at ? dur(now() - x.running_at) : "starting"})`).join(", ") || "nothing"],
         ["queued", String(j.filter(x => x.state === "queued").length)], ["your files", `${bytes(me.used_bytes)} of ${bytes(me.quota_bytes)}`]]);
     } },
-    theme: { help: "switch between dark and light", run: () => theme() },
     logout: { help: "forget the key in this browser", run: () => logout() },
-    help: { help: "list commands", run: () => print([...pages.map(([name]) => [name, "go to this page"]), ...Object.entries(commands).map(([name, c]) => [c.usage || name + (c.args ? " …" : ""), c.help])], "Ctrl K jumps here from anywhere. Tab completes, arrow up recalls.") },
+    help: { help: "list commands", run: () => print([...pages.map(([name]) => [name, "go to this page"]), ...Object.entries(commands).map(([name, c]) => [c.usage || name + (c.args ? " …" : ""), c.help])], "Ctrl K opens this from anywhere. Tab completes, arrow up recalls.") },
   };
   for (const [name, hash] of pages) commands[name] ||= { help: "go to this page", page: true, run: () => go("#/" + hash) };
 
@@ -53,16 +52,19 @@ export function startShell({ logout, theme, pages }) {
     out.replaceChildren(el("div", { class: "hint" }, rows.flatMap(([a, b]) => [el("span", { style: { color: "var(--ink)" } }, a), el("span", null, b)])), ...(foot ? [el("p", { class: "note" }, foot)] : []));
     out.hidden = false; out.scrollTop = 0;
   }
-  const close = () => { out.hidden = true; options = []; };
+  const clear = () => { out.hidden = true; options = []; };
+  const close = () => { clear(); $("shell").hidden = true; input.value = ""; before?.focus?.({ preventScroll: true }); before = null; };
+  let before = null;
+  const open = () => { if (!state.data || !$("shell").hidden) return; before = document.activeElement; $("shell").hidden = false; input.focus(); suggest(); };
 
   function suggest() {
     const words = input.value.trimStart().split(/\s+/);
     const command = commands[words[0]];
-    options = !input.value.trim() ? []
+    options = !input.value.trim() ? [...pages.map(([name]) => name), "fit", "top", "status", "help"].map(name => [name, commands[name].help])
       : words.length === 1 ? Object.entries(commands).filter(([name]) => name.startsWith(words[0])).map(([name, c]) => [name, c.help])
         : words.length === 2 && command?.args ? command.args().filter(([id]) => id.startsWith(words[1])).slice(0, 12).map(([id, text]) => [words[0] + " " + id, text]) : [];
     picked = 0;
-    if (options.length) draw(); else close();
+    if (options.length) draw(); else clear();
   }
   function draw() {
     out.replaceChildren(...options.map(([name, text], i) => el("button", {
@@ -75,17 +77,17 @@ export function startShell({ logout, theme, pages }) {
 
   async function submit() {
     let line = input.value.trim();
-    if (!line || !state.data) return;
+    if (!state.data || (!line && !options.length)) return;
     const [typed] = line.split(/\s+/);
-    if (options.length && (!commands[typed] || line.includes(" "))) line = options[picked][0];
+    if (options.length && (!line || !commands[typed] || line.includes(" "))) line = options[picked][0];
     const [name, ...args] = line.split(/\s+/);
     if (past.at(-1) !== line) past.push(line);
-    back = past.length; input.value = ""; close();
+    back = past.length; input.value = ""; clear();
     const command = commands[name];
     if (!command) { say(`No command called ${name}. Try help.`, "bad"); return; }
     try {
       await command.run(...args);
-      if (out.hidden) input.blur();
+      if (out.hidden) close();
     } catch (error) { say(error.message, "bad"); }
   }
 
@@ -97,18 +99,19 @@ export function startShell({ logout, theme, pages }) {
       event.preventDefault();
       const [name] = options[picked];
       input.value = name + (commands[name]?.args ? " " : ""); suggest();
-    } else if (event.key === "Escape") { input.value = ""; close(); input.blur(); }
+    } else if (event.key === "Escape") close();
     else if (step) {
       event.preventDefault();
       if (options.length) { picked = (picked + step + options.length) % options.length; draw(); }
       else if (past.length) { back = Math.max(0, Math.min(past.length, back + step)); input.value = past[back] || ""; }
     }
   });
-  input.addEventListener("blur", () => setTimeout(() => { if (options.length && document.activeElement !== input) close(); }, 150));
+  $("shell").addEventListener("mousedown", event => { if (event.target === $("shell")) close(); });
+  $("find").addEventListener("click", open);
   addEventListener("hashchange", close);
   addEventListener("keydown", event => {
     const typing = event.target.closest?.("input,textarea,select,dialog,[contenteditable]");
-    if ((event.key === "k" && (event.ctrlKey || event.metaKey)) || (event.key === "/" && !typing)) { event.preventDefault(); input.focus(); input.select(); }
+    if ((event.key === "k" && (event.ctrlKey || event.metaKey)) || (event.key === "/" && !typing)) { event.preventDefault(); open(); }
     else if (event.key === "Escape" && !typing) close();
   });
 }
