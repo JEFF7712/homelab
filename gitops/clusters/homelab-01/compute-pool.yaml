@@ -1,0 +1,21 @@
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: compute-pool
+  namespace: flux-system
+spec:
+  interval: 10m0s
+  path: ./gitops/compute-pool
+  prune: true
+  sourceRef:
+    kind: GitRepository
+    name: flux-system
+  healthChecks:
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: coordinator
+      namespace: compute-pool
+    - apiVersion: apps/v1
+      kind: Deployment
+      name: controller
+      namespace: compute-pool

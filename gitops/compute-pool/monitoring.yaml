@@ -1,0 +1,28 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: compute-pool
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: compute-pool
+      rules:
+        - alert: ComputePoolDown
+          expr: >-
+            kube_deployment_status_replicas_available{namespace="compute-pool"} < 1
+            or absent(kube_deployment_status_replicas_available{namespace="compute-pool",deployment="coordinator"})
+          for: 10m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Compute pool coordinator or controller is not running"
+        - alert: ComputePoolBackupStale
+          expr: |
+            absent(kube_cronjob_status_last_successful_time{namespace="compute-pool",cronjob="backup"})
+            or time() - kube_cronjob_status_last_successful_time{namespace="compute-pool",cronjob="backup"} > 10800
+          for: 75m
+          labels:
+            severity: warning
+          annotations:
+            summary: "Compute pool has no recent successful NAS backup"

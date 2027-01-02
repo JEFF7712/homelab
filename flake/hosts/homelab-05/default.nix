@@ -58,6 +58,8 @@ in
     "d /persist/navidrome 0750 1000 1000 -"
     # GPU hub database and files (local PV gpu-hub-data-05).
     "d /persist/gpu-hub 0700 1000 1000 -"
+    # Compute pool database and files (local PV compute-pool-data-05).
+    "d /persist/compute-pool 0700 1000 1000 -"
   ];
 
   # The e1000e transmit queue hung on 2026-10-16 and never recovered.
