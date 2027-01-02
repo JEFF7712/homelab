@@ -86,6 +86,50 @@ class StatsTests(support.HubCase):
         self.refused(400, self.admin, "GET", "schedule", query={"hours": 7})
         self.refused(401, support.cli.Api(self.url, ""), "GET", "schedule")
 
+    def test_a_machine_page_adds_up_its_own_runs(self) -> None:
+        self.run_job(self.admin, 1800)
+        self.run_job(self.sam, 30)
+        found = self.admin.call("GET", "machines/sam-pc/stats")
+        self.assertEqual((found["used"]["jobs"], found["others"]["jobs"]), (2, 1))
+        self.assertEqual(found["others"]["gpu_hours"], 0.5)
+        self.assertEqual((found["failed"], found["done"]), (2, 0))
+        self.assertEqual(found["lengths"], [1, 0, 1, 0, 0])
+        self.assertEqual(found["longest_seconds"], 1800)
+        self.assertEqual([p["name"] for p in found["people"]], ["rupan", "sam"])
+        mine, theirs = found["runs"]
+        self.assertTrue(mine["job"])
+        self.assertIsNone(theirs["job"])
+        self.assertEqual((mine["credits"] > 0, theirs["credits"]), (True, 0))
+
+    def test_a_machine_page_joins_equal_samples_and_keeps_gaps(self) -> None:
+        slot = int(self.now // 300)
+        self.hub.db.execute("delete from capacity_history")
+        for back, online, idle, busy in (
+            (9, 1, 1, 0),
+            (8, 1, 1, 0),
+            (7, 1, 0, 1),
+            (4, 1, 0, 0),
+            (3, 0, 0, 0),
+        ):
+            self.hub.db.execute(
+                "insert into capacity_history values(?,?,?,?,?,null)",
+                (slot - back, "sam-pc", online, idle, busy),
+            )
+        found = self.admin.call("GET", "machines/sam-pc/stats")["activity"]
+        found = [span for span in found if span["end"] <= (slot - 2) * 300]
+        self.assertEqual(
+            [(s["state"], (s["end"] - s["start"]) / 300) for s in found],
+            [("free", 2), ("busy", 1), ("paused", 1), ("offline", 1)],
+        )
+        self.assertEqual(found[2]["start"] - found[1]["end"], 600)
+
+    def test_a_machine_page_needs_a_key_a_window_and_a_known_name(self) -> None:
+        self.refused(404, self.admin, "GET", "machines/nope/stats")
+        self.refused(
+            400, self.admin, "GET", "machines/sam-pc/stats", query={"hours": 5}
+        )
+        self.refused(401, support.cli.Api(self.url, ""), "GET", "machines/sam-pc/stats")
+
     def test_settings_refill_a_job_without_showing_agents_its_secrets(self) -> None:
         job = self.submit(self.admin, env={"TOKEN": "s3cret"}, machine="sam-pc")
         found = self.admin.call("GET", f"jobs/{job}/settings")

@@ -1764,6 +1764,10 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                 case ("GET", "machines", name, "sensors"):
                     self.need_person()
                     return self.json(capacity.sensors(hub, name, query))
+                case ("GET", "machines", name, "stats"):
+                    return self.json(
+                        stats.machine(hub, self.need_person(), name, query)
+                    )
                 case ("GET", "queue"):
                     self.need_person()
                     return self.json(performance.forecast(hub))
