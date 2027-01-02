@@ -1,5 +1,6 @@
 import { ago, api, ask, blocker, button, bytes, credits, dur, el, gpuName, jobState, now, refresh, round, say, starts, stateCell, stateTag, state, table, watchQueue, when } from "/core.js";
 import { choice, figures, hasReadings, lines, sensors, timeline } from "/charts.js";
+import { MOST, compare, limit, lossReader, shellText, stepName, thin } from "/compare.js";
 import { bare, jobLink, machineLink, memberLink, since } from "/overview.js";
 
 const groups = {
@@ -10,6 +11,7 @@ const groups = {
   canceled: job => job.state === "canceled",
 };
 const filters = { group: "all", text: "", mine: false, priority: "", sort: "time", up: false };
+const picked = new Set();
 const RANK = { running: 0, starting: 1, queued: 2, done: 3, failed: 4, canceled: 5 };
 const spent = job => (job.finished || now()) - (job.running_at || job.created);
 // Each reads a job as something to compare. Text goes up first, amounts go down first.
@@ -19,9 +21,10 @@ const AMOUNTS = ["priority", "time", "length"];
 function list(root) {
   const count = el("span", { class: "dim" });
   const col = (h, cls) => ({ h, sort: h, cls, bare: h !== "job" }), order = key => { filters.up = filters.sort === key ? !filters.up : !AMOUNTS.includes(key); filters.sort = key; sorter.value = key; draw(); };
-  const grid = table([col("job"), col("state"), col("owner"), col("machine"), col("priority"), { h: "submitted", sort: "time", cls: "num", bare: true }, { h: "time", sort: "length", cls: "num", bare: true }, { h: "what", cls: "wrap", bare: true }], { label: "Jobs", cls: "long", onsort: order });
+  const grid = table([col("job"), col("state"), col("owner"), col("machine"), col("priority"), { h: "submitted", sort: "time", cls: "num", bare: true }, { h: "time", sort: "length", cls: "num", bare: true }, { h: "what", cls: "wrap", bare: true }, { h: "compare", cls: "num" }], { label: "Jobs", cls: "long", onsort: order });
   const sorter = el("select", { class: "sortby", "aria-label": "Sort by", onchange: () => { filters.sort = ""; order(sorter.value); } }, [["time", "newest first"], ["length", "longest first"], ["state", "by state"], ["owner", "by owner"], ["machine", "by machine"], ["priority", "by priority"]].map(([v, t]) => el("option", { value: v }, t)));
   sorter.value = filters.sort;
+  const side = el("div", { class: "row end versus-go", hidden: true }, el("button", { type: "button", class: "main", onclick: () => { const ids = [...picked]; picked.clear(); location.hash = "#/jobs/compare/" + ids.join("/"); } }), button("Clear", () => { picked.clear(); draw(); }, "link"));
   const ahead = watchQueue(draw);
   const tabs = el("div", { class: "tabs", role: "group", "aria-label": "State" }, Object.keys(groups).map(name =>
     el("button", { type: "button", onclick: () => { filters.group = name; draw(); } }, name)));
@@ -33,9 +36,13 @@ function list(root) {
   mine.checked = filters.mine;
   root.append(
     el("div", { class: "head" }, el("h1", null, "Jobs"), count, el("a", { class: "main end", href: "#/run" }, "Run a job")),
-    el("div", { class: "row filters" }, tabs, search, priority, sorter, el("label", { class: "check" }, mine, "Only mine")),
+    el("div", { class: "row filters" }, tabs, search, priority, sorter, el("label", { class: "check" }, mine, "Only mine"), side),
     grid.node,
   );
+  function pick(job) {
+    const on = picked.has(job.id), full = !on && picked.size >= MOST;
+    return !job.mine ? "" : { sig: [on, full].join(), make: () => el("input", { type: "checkbox", checked: on, disabled: full, "aria-label": "Compare " + job.id, onchange: event => { event.target.checked ? picked.add(job.id) : picked.delete(job.id); draw(); } }) };
+  }
   function about(job) {
     const entry = job.state === "queued" && ahead.entries.get(job.id), image = job.image?.split("@")[0].replace(/^docker\.io\/(library\/)?/, "") || "";
     const text = [image, entry ? `${blocker(entry)}${entry.starts_in == null ? "" : ", likely start: " + starts(entry)}` : job.reason].filter(Boolean).join(". ");
@@ -43,6 +50,9 @@ function list(root) {
   }
   function draw() {
     const all = state.data.jobs;
+    for (const id of picked) if (!all.some(job => job.id === id && job.mine)) picked.delete(id);
+    side.hidden = !picked.size; side.firstChild.disabled = picked.size < 2;
+    side.firstChild.textContent = picked.size < 2 ? "Tick another to compare" : `Compare ${picked.size} jobs`;
     const text = filters.text.trim().toLowerCase();
     const base = all.filter(job => (!filters.mine || job.mine) && (!filters.priority || job.priority === filters.priority)
       && (!text || [job.id, job.owner, job.machine, job.image, job.reason, job.command?.join(" ")].some(v => v?.toLowerCase().includes(text))));
@@ -58,7 +68,7 @@ function list(root) {
     grid.render(rows.map(job => ({
       key: job.id,
       cells: [jobLink(job.id), stateCell(jobState(job)), memberLink(job.owner), machineLink(job.machine) || (job.gpu_gib ? `needs ${job.gpu_gib} GB` : "any"), job.priority, ago(job.created), job.finished ? job.running_at ? dur(spent(job)) : "never ran" : since(job),
-        about(job)],
+        about(job), pick(job)],
     })), all.length ? "No jobs match." : "No jobs yet.");
   }
   return { update(data) { ahead.update(data); draw(); }, destroy: ahead.destroy };
@@ -110,26 +120,6 @@ function logView(id, onText) {
   };
 }
 
-// The loss a training log prints, in order. A run that resumes from a checkpoint replaces the steps it repeats.
-function lossReader() {
-  const points = [];
-  let rest = "";
-  return text => {
-    const list = (rest + text).split("\n");
-    rest = list.pop();
-    let grew = false;
-    for (const line of list) {
-      const loss = line.match(/\b(?:train(?:ing)?[ _])?loss["']?\s*[:=]?\s*(\d*\.?\d+(?:e[-+]?\d+)?)/i);
-      if (!loss) continue;
-      const step = Number(line.match(/\b(?:global[ _])?(?:step|iter(?:ation)?)["']?\s*[:=#[]?\s*(\d+)/i)?.[1] ?? (points.at(-1)?.step ?? 0) + 1);
-      while (points.length && points.at(-1).step >= step) points.pop();
-      points.push({ step, loss: Number(loss[1]) }); grew = true;
-    }
-    return grew && points;
-  };
-}
-const thin = (points, most = 400) => { const every = Math.ceil(points.length / most); return every < 2 ? points : points.filter((_, i) => i % every === 0 || i === points.length - 1); };
-
 function spansOf(job, tries) {
   const spans = [], add = (kind, from, to, text) => spans.push({ kind, from, to, text: `${text}, ${dur(to - from)}` });
   let at = job.created;
@@ -148,8 +138,6 @@ function spansOf(job, tries) {
   return spans;
 }
 
-const limit = hours => hours < 1 ? dur(hours * 3600) : hours + " h";
-const stepName = step => "step " + Math.round(step).toLocaleString();
 function detail(root, id) {
   const tag = el("span"), actions = el("div", { class: "row end acts" }), facts = el("dl", { class: "facts" }), command = el("pre");
   const source = el("details", { hidden: true, style: { "margin-top": "20px" } }, el("summary", null, "Command"), command);
@@ -268,13 +256,14 @@ function detail(root, id) {
     facts.replaceChildren(...rows.flatMap(([k, v]) => [el("dt", null, k), el("dd", null, v)]));
     if (job.command?.length) {
       source.hidden = false;
-      command.textContent = job.command[0] === "sh" && job.command[1] === "-c" ? job.command.slice(2).join(" ") : job.command.join(" ");
+      command.textContent = shellText(job.command);
     }
     const sig = [job.finished, job.mine, Boolean(full)].join();
     if (actions.dataset.sig !== sig) {
       actions.dataset.sig = sig;
       actions.replaceChildren(...[
         full && el("a", { href: "#/files/jobs/" + id }, "Results"),
+        full && el("a", { href: "#/run/job/" + id }, "Edit and run"),
         full && job.finished && button("Run again", async () => { const made = await api("POST", `jobs/${id}/rerun`, {}); say("Submitted " + made.id); await refresh(); location.hash = "#/jobs/" + made.id; }),
         !job.finished && (job.mine || state.data.me.admin) && button("Cancel job", async () => {
           if (await ask(`Cancel ${id}? Anything after its last checkpoint is lost.`, "Cancel job", "Keep running")) { await api("DELETE", "jobs/" + id); say("Canceling " + id); await refresh(); }
@@ -290,4 +279,4 @@ function detail(root, id) {
   return { update(data) { ahead.update(data); draw(); }, destroy() { dead = true; ahead.destroy(); log?.destroy(); } };
 }
 
-export default { mount: (root, [id]) => id ? detail(root, id) : list(root) };
+export default { mount: (root, [id, ...rest]) => id === "compare" ? compare(root, rest) : id ? detail(root, id) : list(root) };

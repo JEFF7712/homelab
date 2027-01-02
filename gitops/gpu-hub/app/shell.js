@@ -22,6 +22,8 @@ export function startShell({ logout, pages }) {
       need(id, commands.rerun.args, "finished job of yours");
       const made = await api("POST", `jobs/${id}/rerun`, {}); say("Submitted " + made.id); await refresh(); go("#/jobs/" + made.id);
     } },
+    edit: { help: "change a job of yours and run it again", args: jobs(j => j.mine), run: id => { need(id, commands.edit.args, "job of yours"); go("#/run/job/" + id); } },
+    compare: { help: "put two to four of your jobs side by side", usage: "compare ID ID", args: jobs(j => j.mine), run(...ids) { ids.forEach(id => need(id, commands.compare.args, "job of yours")); if (ids.length < 2) throw new Error("Name two to four jobs"); go("#/jobs/compare/" + ids.join("/")); } },
     gpu: { help: "show a machine", args: machines, run: name => { need(name, machines, "machine"); go("#/machines/" + name); } },
     member: { help: "show a member", args: () => state.data.people.map(p => [p.name, `balance ${credits(p.balance)}`]), run: name => { need(name, commands.member.args, "member"); go("#/people/" + name); } },
     fit: { help: "where would a job of this many GB fit?", usage: "fit 12", async run(size) {

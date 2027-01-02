@@ -28,9 +28,12 @@ configMapGenerator:
       - app/scheduler.py
       - app/cluster.py
       - app/gpu_pool_cli.py
+      - app/icon.png
+      - app/icon.svg
       - app/index.html
       - app/app.js
       - app/charts.js
+      - app/compare.js
       - app/core.js
       - app/font.js
       - app/jobs.js
@@ -53,10 +56,13 @@ configMapGenerator:
     files:
       - app/app.js
       - app/charts.js
+      - app/compare.js
       - app/core.js
       - app/demo.js
       - app/font.js
       - app/glyphs.js
+      - app/icon.png
+      - app/icon.svg
       - app/index.html
       - app/jobs.js
       - app/machines.js

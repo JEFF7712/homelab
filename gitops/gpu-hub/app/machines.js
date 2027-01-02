@@ -1,6 +1,6 @@
-import { ago, api, ask, button, credits, el, field, gpuName, refresh, say, shape, state, stateCell, stateTag, table, when } from "/core.js";
+import { ago, api, ask, button, credits, dur, el, field, gpuName, now, refresh, say, shape, state, stateCell, stateTag, table, when } from "/core.js";
 import { createPool, solo } from "/pool3d.js";
-import { choice, hasReadings, sensors } from "/charts.js";
+import { choice, hasReadings, lanes, sensors } from "/charts.js";
 import { bare, jobLink, machineLink, memberLink } from "/overview.js";
 
 const vram = m => {
@@ -73,15 +73,38 @@ function bookings(reload) {
     }) } : ""] }))) };
 }
 
+const reach = { hours: 24 };
+const clockOf = at => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+function planner() {
+  const chart = lanes(state.data.me.name), fault = el("p", { class: "note", hidden: true });
+  let report = null, booked = [], serial = 0, dead = false, held = "";
+  const text = r => `${r.outcome === "reserved" ? "reserved for " + r.person : r.person}${r.job ? ", " + r.job : ""}, ${reach.hours > 24 || r.start < now() - 86400 ? when(r.start) : clockOf(r.start)} to ${r.outcome === "running" ? "now" : clockOf(r.end)}, ${dur(r.end - r.start)}${["running", "reserved", null].includes(r.outcome) ? "" : ", " + r.outcome}`;
+  const draw = () => { if (report) chart.set(report, booked, text); };
+  async function load() {
+    const mine = ++serial;
+    try { const next = await api("GET", "schedule?hours=" + reach.hours); if (!dead && mine === serial) { report = next; fault.hidden = true; draw(); } }
+    catch (error) { if (!dead && mine === serial) { fault.hidden = false; fault.textContent = "The schedule didn’t load: " + error.message; } }
+  }
+  load();
+  const timer = setInterval(() => { if (!document.hidden) load(); }, 30000);
+  return {
+    node: el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Schedule"), chart.keys, chart.readout, choice("Schedule period", [[6, "6h"], [24, "24h"], [168, "7d"]], reach.hours, hours => { reach.hours = hours; load(); })), fault, chart.node, chart.axis),
+    book(rows) { booked = rows; draw(); },
+    // A job that starts, moves or ends changes a lane.
+    update(data) { const sig = data.machines.map(m => m.name + m.job).join(); if (held && sig !== held) load(); held = sig; },
+    destroy() { dead = true; clearInterval(timer); },
+  };
+}
+
 function list(root) {
   const grid = table(["machine", bare("state"), bare("gpu"), { h: "vram", cls: "num" }, { h: "load", cls: "num" }, { h: "temp", cls: "num" }, { h: "credits/h", cls: "num" }, "owner", "job", { h: "note", cls: "wrap", bare: true }], { empty: "No machines yet. Run gpu-pool lend on a PC with an NVIDIA GPU to add one.", label: "Machines" });
   const chart = el("div");
   const past = table(["machine", { h: "online", cls: "num" }, { h: "idle", cls: "num" }, { h: "idle at this hour", cls: "num" }, { h: "energy", cls: "num" }, { h: "cost", cls: "num" }], { empty: "No readings yet.", label: "Availability" });
   const earned = el("div");
   const rate = el("input", { type: "number", min: "0", step: "any", placeholder: "price per kWh", "aria-label": "Price per kWh in your currency", style: { width: "160px" } });
-  const books = bookings(load);
+  const books = bookings(load), plan = planner();
   let report = null, dead = false;
-  root.append(el("div", { class: "head" }, el("h1", null, "Machines"), el("a", { class: "end", href: "#/setup" }, "Lend a GPU")), grid.node, chart, books.node,
+  root.append(el("div", { class: "head" }, el("h1", null, "Machines"), el("a", { class: "end", href: "#/setup" }, "Lend a GPU")), grid.node, plan.node, chart, books.node,
     el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Work done for others"), el("span", { class: "dim end" }, "credits per UTC day, last 7 days")), earned),
     el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Availability, last 7 days"), el("span", { class: "end" }, rate)), past.node, el("p", { class: "note" }, "Sampled every five minutes. Energy covers the whole card, idle time included.")));
   function costs() {
@@ -99,7 +122,7 @@ function list(root) {
       if (!chart.contains(document.activeElement) && !chart.matches(":hover")) {
         chart.replaceChildren(history(report.series, state.data.machines.length));
       }
-      books.render(report.reservations); costs();
+      books.render(report.reservations); plan.book(report.reservations); costs();
       earned.replaceChildren(ledger(report.contributions));
     } catch (error) { if (!dead) say(error.message, "bad"); }
   }
@@ -107,10 +130,11 @@ function list(root) {
   const timer = setInterval(() => { if (!document.hidden) load(); }, 60000);
   return {
     update(data) {
+      plan.update(data);
       grid.render(data.machines.map(m => ({ key: m.name, cells: [machineLink(m.name), stateCell(m.state), gpuName(m.gpu), vram(m), m.telemetry.utilization_pct != null ? Math.round(m.telemetry.utilization_pct) + "%" : "",
         m.telemetry.temperature_c != null ? Math.round(m.telemetry.temperature_c) + " °C" : "", m.credits_per_hour.toFixed(1), memberLink(m.owner), m.job ? jobLink(m.job) : "", m.state === "offline" ? "seen " + ago(m.last_seen) : m.note] })));
     },
-    destroy() { dead = true; clearInterval(timer); },
+    destroy() { dead = true; clearInterval(timer); plan.destroy(); },
   };
 }
 

@@ -77,7 +77,7 @@ export function logout() {
 function notify(data, prev) {
   if (!prev || localStorage.getItem("gpu-notify") !== data.me.name || window.Notification?.permission !== "granted") return;
   const before = new Map(prev.jobs.filter(j => j.mine).map(j => [j.id, j]));
-  const send = (text, tag) => { try { new Notification(text, { tag }); } catch { /* unsupported outside a service worker */ } };
+  const send = (text, tag) => { try { new Notification(text, { tag, icon: "/icon.png" }); } catch { /* unsupported outside a service worker */ } };
   for (const job of data.jobs.filter(j => j.mine)) {
     const old = before.get(job.id);
     if (old && (old.state !== job.state || job.interruptions > old.interruptions)) send(`GPU job ${job.id} is ${job.state}`, job.id);

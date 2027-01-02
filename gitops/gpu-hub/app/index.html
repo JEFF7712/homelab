@@ -12,6 +12,7 @@
 <link rel="modulepreload" href="/pool3d.js">
 <link rel="modulepreload" href="/shell.js">
 <link rel="modulepreload" href="/charts.js">
+<link rel="modulepreload" href="/compare.js">
 <link rel="modulepreload" href="/overview.js">
 <link rel="modulepreload" href="/jobs.js">
 <link rel="modulepreload" href="/machines.js">
@@ -21,6 +22,8 @@
 <link rel="modulepreload" href="/workflows.js">
 <link rel="modulepreload" href="/members.js">
 <link rel="modulepreload" href="/setup.js">
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="/icon.png">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="dark">
 <title>gpu pool</title>
@@ -196,6 +199,14 @@ dialog .row { justify-content:flex-end; margin-top:28px }
 .job { display:grid; grid-template-columns:minmax(260px,.8fr) minmax(0,1.5fr); gap:28px clamp(32px,5vw,88px); align-items:start } .job .sec { margin-top:0 } .job .sec+.sec { margin-top:32px }
 .figures:has(>:nth-child(5):last-child) { grid-template-columns:repeat(5,minmax(0,1fr)) }
 .sortby { display:none }
+.runs { gap:10px 36px } .run-key { display:inline-flex; align-items:center; gap:10px } .run-key path { stroke-width:1.5; fill:none } .run-key .dim { min-width:5ch } .tall { height:240px }
+.versus td { white-space:normal; overflow-wrap:anywhere; max-width:46ch } .versus td:first-child { color:var(--dim); white-space:nowrap } .versus td:not(:first-child) { color:var(--ink) } .versus .same td { color:var(--dim) }
+.diff { color:var(--dim) } mark { background:none; color:var(--ink) } .versus-go button:disabled { opacity:1; background:none; border-color:var(--line); color:var(--dim) }
+.lanes { display:grid; grid-template-columns:minmax(90px,max-content) minmax(0,1fr); gap:6px 24px; align-items:center } .lanes>.clip { max-width:260px; text-decoration:none } .lanes>a:hover { text-decoration:underline } .lanes small { font-size:12px; color:var(--faint) }
+.lane { position:relative; height:24px; background:linear-gradient(90deg,#0e0e0e calc(var(--now)*100%),transparent 0); overflow:hidden } .lane:after { content:""; position:absolute; inset:0 auto 0 calc(var(--now)*100%); width:1px; background:var(--faint) }
+.lane>* { position:absolute; top:0; bottom:0; min-width:2px; background:var(--c); border-right:1px solid #000 } .lane>:is(:hover,.at) { outline:1px solid var(--ink); outline-offset:-1px; z-index:1; filter:brightness(1.35) }
+.lane .running { min-width:6px } .lane .cut { clip-path:polygon(0 0,100% 0,calc(100% - 5px) 50%,100% 100%,0 100%) } .lane .reserved,.key.reserved:before { background:repeating-linear-gradient(135deg,var(--dim) 0 1px,transparent 1px 5px); border:1px solid var(--faint) }
+.lanes+.axis { margin-left:calc(var(--names,0px) + 24px) }
 #log { max-height:min(62vh,680px); min-height:110px; font-size:12.5px }
 .hero { display:grid; grid-template-columns:minmax(300px,1fr) minmax(0,1.15fr); gap:clamp(28px,4vw,72px); align-items:start }
 .hero .art canvas { display:block; width:100%; height:100% }
@@ -283,6 +294,12 @@ td.num>.row { justify-content:flex-end }
   td:empty { display:none }
   td:first-child { order:-2; flex:1; color:var(--ink) } td:has(>.st) { order:-1 }
   td[data-h]:before { content:attr(data-h) " "; color:var(--dim) } td[data-h] { color:var(--ink) }
+  .head>.row.keys { flex:1 0 100%; gap:6px 18px; margin-top:0 } .head>.row.keys>span { flex:none!important; white-space:nowrap } .head>.said { order:9; flex:1 0 100%; min-height:1lh }
+  .long td:has(>input) { position:absolute; right:0; bottom:10px } .long td:has(>input):before { content:none } .long tr:has(td>input) td.wrap { padding-right:44px }
+  .lanes { grid-template-columns:minmax(0,1fr); gap:4px } .lanes>.clip { margin-top:8px; max-width:none } .lanes+.axis { margin-left:0 } .lanes+.axis>:nth-child(even) { display:none }
+  .tall { height:180px } .versus tr { display:grid; gap:2px } .versus tr:after { display:none } .versus td { max-width:none }
+  .versus td[data-h]:before { display:inline-block; min-width:10ch }
+  td:not(:first-child) input { position:relative; z-index:1; vertical-align:middle; margin:0 0 0 6px } .versus-go { flex:1 0 100% } .versus-go .main { flex:1 }
   td:first-child>a { text-decoration:none } td:first-child>a:after,td:first-child>span>a:first-child:after { content:""; position:absolute; inset:0 }
   tr:has(td:first-child a:active) { background:var(--raise) }
   td:not(:first-child) :is(a,button,summary) { position:relative; z-index:1 }

@@ -61,3 +61,44 @@ class StatsTests(support.HubCase):
     def test_needs_a_key_and_a_known_window(self) -> None:
         self.refused(400, self.admin, "GET", "stats", query={"hours": 5})
         self.refused(401, support.cli.Api(self.url, ""), "GET", "stats")
+
+    def test_the_schedule_names_own_and_live_jobs_only(self) -> None:
+        self.run_job(self.admin, 600)
+        self.submit(self.sam)
+        spec = self.start(self.machine)
+        self.advance_running(self.machine, spec, 300)
+        mine = self.admin.call("GET", "schedule")["runs"]
+        theirs = self.sam.call("GET", "schedule")["runs"]
+        self.assertEqual([r["person"] for r in mine], ["rupan", "sam"])
+        self.assertEqual([r["outcome"] for r in mine], ["failed", "running"])
+        self.assertTrue(mine[0]["job"])
+        self.assertIsNone(theirs[0]["job"])
+        self.assertEqual(mine[1]["job"], spec["id"])
+        self.assertEqual(round(mine[1]["end"] - mine[1]["start"]), 300)
+
+    def test_a_card_that_left_keeps_its_row(self) -> None:
+        self.run_job(self.admin, 600)
+        self.sam.call("DELETE", "machines/sam-pc")
+        found = self.admin.call("GET", "schedule", query={"hours": 6})
+        card = next(m for m in found["machines"] if m["name"] == "sam-pc")
+        self.assertFalse(card["present"])
+        self.assertEqual(found["runs"][0]["machine"], "sam-pc")
+        self.refused(400, self.admin, "GET", "schedule", query={"hours": 7})
+        self.refused(401, support.cli.Api(self.url, ""), "GET", "schedule")
+
+    def test_settings_refill_a_job_without_showing_agents_its_secrets(self) -> None:
+        job = self.submit(self.admin, env={"TOKEN": "s3cret"}, machine="sam-pc")
+        found = self.admin.call("GET", f"jobs/{job}/settings")
+        self.assertEqual(
+            (found["env"], found["machine"]), ({"TOKEN": "s3cret"}, "sam-pc")
+        )
+        self.assertFalse({"token", "id", "owner", "attempt"} & found.keys())
+        again = self.admin.call("POST", "jobs", found)["id"]
+        self.assertEqual(self.admin.call("GET", f"jobs/{again}/settings"), found)
+        self.refused(404, self.sam, "GET", f"jobs/{job}/settings")
+        key = self.admin.call(
+            "POST", "keys", {"label": "bot", "days": 1, "scope": "personal"}
+        )["key"]
+        seen = support.cli.Api(self.url, key).call("GET", f"jobs/{job}/settings")
+        self.assertNotIn("env", seen)
+        self.assertEqual(seen["hidden_env"], ["TOKEN"])

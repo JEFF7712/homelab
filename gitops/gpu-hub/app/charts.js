@@ -146,3 +146,84 @@ export function timeline() {
     },
   };
 }
+
+const STROKES = [["var(--accent)", ""], ["var(--ink)", ""], ["var(--dim)", "7 4"], ["var(--ink)", "1.5 4"]];
+/* Several runs on one plot, told apart by color and dash. The legend names each
+   and reads out its value under the pointer, or its last. */
+export function overlay({ name, show }) {
+  const legend = el("div", { class: "row runs" }), art = svg("svg", { viewBox: "0 0 1000 100", preserveAspectRatio: "none", "aria-hidden": "true" });
+  const high = el("span", { class: "high" }), cursor = el("i", { class: "cur", hidden: true }), from = el("span"), at = el("span", { role: "status" }), to = el("span");
+  const box = el("div", { class: "plot tall", tabindex: "0", role: "img", "aria-label": "Loss by step" }, art, high, cursor);
+  let series = [], low = 0, span = 1, held = null, entries = [];
+  const nearest = (points, x) => points.reduce((best, p) => Math.abs(p.x - x) < Math.abs(best.x - x) ? p : best, points[0]);
+  function read() {
+    cursor.hidden = held == null; if (held != null) cursor.style.left = 100 * (held - low) / span + "%";
+    at.textContent = held == null ? "" : name(held);
+    series.forEach((s, i) => { const p = held == null ? s.points.at(-1) : s.points.length && held <= s.points.at(-1).x ? nearest(s.points, held) : null; entries[i].textContent = p ? show(p.y) : s.points.length ? "ended" : "no loss logged"; });
+  }
+  const aim = event => { const r = box.getBoundingClientRect(); held = low + clamp((event.clientX - r.left) / r.width, 0, 1) * span; read(); }, leave = () => { held = null; read(); };
+  box.addEventListener("pointermove", aim); box.addEventListener("pointerdown", aim); box.addEventListener("pointerleave", leave); box.addEventListener("blur", leave);
+  box.addEventListener("keydown", event => { const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]; if (step) { event.preventDefault(); held = clamp((held ?? low + span) + step * span / 50, low, low + span); read(); } });
+  return {
+    legend, node: el("div", null, box, el("div", { class: "axis" }, from, at, to)),
+    set(next, log) {
+      if (next.map(s => s.id).join() !== series.map(s => s.id).join()) {
+        entries = next.map(() => el("span", { class: "dim" }));
+        legend.replaceChildren(...next.map((s, i) => el("span", { class: "run-key" }, svg("svg", { width: 22, height: 8, "aria-hidden": "true" }, svg("path", { d: "M0 4H22", style: `stroke:${STROKES[i][0]}`, "stroke-dasharray": STROKES[i][1] })), el("a", { href: "#/jobs/" + s.id }, s.id), entries[i])));
+      }
+      series = next;
+      const all = series.flatMap(s => s.points), floor = Math.min(...all.filter(p => p.y > 0).map(p => p.y)), scale = y => log ? Math.log10(Math.max(y, floor)) : y;
+      if (!all.length) return read();
+      low = Math.min(...all.map(p => p.x)); span = Math.max(...all.map(p => p.x)) - low || 1;
+      const peak = Math.max(...all.map(p => p.y)), top = scale(peak), base = log && Number.isFinite(floor) ? scale(floor) : 0;
+      art.replaceChildren(...series.map((s, i) => svg("path", { class: "ln", style: `stroke:${STROKES[i][0]}`, "stroke-dasharray": STROKES[i][1],
+        d: s.points.map((p, n) => `${n ? "L" : "M"}${(1000 * (p.x - low) / span).toFixed(1)} ${(99 - 97 * (scale(p.y) - base) / (top - base || 1)).toFixed(2)}`).join(" ") })).reverse());
+      high.textContent = show(peak) + (log ? `, down to ${show(floor)}` : ""); from.textContent = name(low); to.textContent = name(low + span);
+      read();
+    },
+  };
+}
+
+const HOLD = { running: "var(--accent)", yours: "var(--ink)", others: "#4b4b49", reserved: "" };
+const clockTime = at => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
+// One lane per card: who held it, when, and what is booked. Runs: {machine, person, job, start, end, outcome}.
+export function lanes(me) {
+  const box = el("div", { class: "lanes" }), readout = el("span", { class: "dim end said", role: "status" }), axis = el("div", { class: "axis" });
+  const keys = el("span", { class: "row keys" }, Object.keys(HOLD).map(kind => el("span", { class: "key " + kind, style: HOLD[kind] ? { "--c": HOLD[kind] } : {} }, kind)));
+  let drawn = "";
+  const say = run => { readout.textContent = run ? run.text : ""; };
+  function lane(card, runs, place, first, end) {
+    const bars = runs.map(run => {
+      const a = Math.max(run.start, first), b = Math.min(run.end, end), kind = run.outcome === "reserved" ? "reserved" : run.outcome === "running" ? "running" : run.person === me ? "yours" : "others";
+      return el(run.job ? "a" : "i", { class: [kind, run.outcome === "interrupted" && "cut"].filter(Boolean).join(" "), href: run.job ? "#/jobs/" + run.job : null, tabindex: run.job ? "-1" : null, "aria-hidden": "true",
+        style: { ...(kind === "running" ? { right: 100 - place(b) + "%" } : { left: place(a) + "%" }), width: Math.max(0, place(b) - place(a)) + "%", "--c": HOLD[kind] }, onmouseenter: () => say(run), onmouseleave: () => say(null), onpointerdown: () => say(run) });
+    });
+    let at = null;
+    const track = el("div", { class: "lane", tabindex: runs.length ? "0" : null, role: "img", "aria-label": `${card.name}: ${runs.length ? runs.length + " jobs or reservations, arrow keys read them" : "not used"}`, onblur: () => { bars[at]?.classList.remove("at"); at = null; say(null); },
+      onkeydown: event => {
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
+        if (event.key === "Enter" && runs[at]?.job) location.hash = "#/jobs/" + runs[at].job;
+        if (!step || !runs.length) return;
+        event.preventDefault(); bars[at]?.classList.remove("at");
+        at = clamp((at ?? (step < 0 ? runs.length : -1)) + step, 0, runs.length - 1); bars[at].classList.add("at"); say(runs[at]);
+      } }, bars);
+    return [card.present ? el("a", { href: "#/machines/" + card.name, class: "clip" }, card.name) : el("span", { class: "dim clip", title: card.name + " is no longer in the pool" }, card.name, el("small", null, " left the pool")), track];
+  }
+  return {
+    node: box, axis, readout, keys,
+    set(report, reservations, text) {
+      const ahead = reservations.filter(r => r.starts < report.end + (report.end - report.start) / 4 && r.ends > report.start);
+      const first = report.start, end = ahead.some(r => r.ends > report.end) ? report.end + (report.end - report.start) / 4 : report.end;
+      const sig = [Math.floor(report.end / 30), first < end, report.runs.length, ahead.map(r => r.id)].join();
+      if (sig === drawn || (drawn && (box.matches(":hover") || box.contains(document.activeElement)))) return;
+      drawn = sig;
+      const place = at => 100 * (at - first) / (end - first), booked = ahead.map(r => ({ machine: r.machine, person: r.member, job: null, start: r.starts, end: r.ends, outcome: "reserved" }));
+      const runs = [...report.runs, ...booked].map(run => ({ ...run, text: text(run) }));
+      box.replaceChildren(...report.machines.flatMap(card => lane(card, runs.filter(r => r.machine === card.name), place, first, end)));
+      box.style.setProperty("--now", end > report.end ? (place(report.end) / 100).toFixed(4) : 1);
+      const long = end - first > 2 * 86400, mark = at => long ? new Date(at * 1000).toLocaleDateString([], { weekday: "short", day: "numeric" }) : clockTime(at);
+      if (box.children[1]) axis.style.setProperty("--names", box.children[1].offsetLeft - box.offsetLeft - 24 + "px");
+      axis.replaceChildren(...(end > report.end ? [0, .25, .5, .75, 1] : [0, .25, .5, .75]).map(f => el("span", null, mark(first + f * (end - first)))), ...(end > report.end ? [] : [el("span", null, "now")]));
+    },
+  };
+}

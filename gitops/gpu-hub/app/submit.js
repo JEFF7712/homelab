@@ -95,6 +95,7 @@ PY`,
   },
 ];
 
+const VIDEO = "compute,utility,video";
 // Request field: command-line flag and its default.
 const FLAGS = { gpu_gib: ["gpu-memory", 0], memory_gib: ["memory", 2], cpus: ["cpus", 2], max_hours: ["max-hours", 6], priority: ["priority", "normal"],
   machine: ["machine"], gpu_name: ["gpu-name"], min_compute: ["min-compute"], min_driver: ["min-driver"], after: ["after"] };
@@ -123,7 +124,7 @@ function build() {
     dim("Array jobs read their number, from 1, in GPU_POOL_INDEX.")));
   const sheet = form("Submit job", [field("Template", choice("template", presets.map(item => item.name)), "wide"), help,
     field("Container image", input("image", { maxlength: "400" }), "wide"), area("Shell command", "command", 3, "Leave blank to use the image entrypoint"),
-    area("Input folders, one per line", "inputs", 2, "project"),
+    area("Input folders, one per line", "inputs", 2, "project"), area("Environment, one NAME=value per line", "env", 2, "EPOCHS=40"),
     field("VRAM, GiB", number("gpu_gib", 0, 0, 1024, 1), "third"), field("RAM, GiB", number("memory_gib", 2, .25, 512), "third"), field("Hours per attempt", number("max_hours", 6, .01, me.admin ? 168 : 24), "half third"), more,
     dim("Save results to ", el("code", null, "$JOB_DIR"), ". Machine owners can read inputs and commands, so keep credentials out."), result], async () => {
     result.textContent = "";
@@ -136,17 +137,40 @@ function build() {
   });
   const at = sheet.elements, send = sheet.querySelector(".main");
 
+  // A refilled command keeps its exact arguments until someone edits it.
+  let kept = null;
+  const variables = () => Object.fromEntries(at.env.value.split("\n").filter(line => line.trim()).map(line => { const cut = line.indexOf("="); return cut < 0 ? [line.trim(), ""] : [line.slice(0, cut).trim(), line.slice(cut + 1)]; }));
+  const checkEnv = () => at.env.setCustomValidity(at.env.value.split("\n").some(line => line.trim() && !/^\s*[A-Za-z_]\w*\s*=/.test(line)) ? "Write each variable as NAME=value." : "");
+  async function refill(id) {
+    let old;
+    try { old = await api("GET", `jobs/${id}/settings`); } catch (error) { say(`Couldn’t open ${id}: ${error.message}`, "bad"); return; }
+    const gone = old.machine && !state.data.machines.some(m => m.name === old.machine), waits = state.data.jobs.some(j => j.id === old.after && !j.finished);
+    const { NVIDIA_DRIVER_CAPABILITIES: video, ...env } = old.env || {}, hidden = old.hidden_env || [];
+    at.template.value = "Custom image"; preset();
+    at.image.value = old.image; at.command.value = old.command[0] === "sh" && old.command[1] === "-c" && old.command.length === 3 ? old.command[2] : old.command.map(quote).join(" ");
+    kept = { text: at.command.value, command: old.command };
+    at.command.rows = Math.min(14, Math.max(3, at.command.value.split("\n").length));
+    at.inputs.value = old.inputs.join("\n"); at.video.checked = video === VIDEO;
+    at.env.value = [...Object.entries(video && video !== VIDEO ? { ...env, NVIDIA_DRIVER_CAPABILITIES: video } : env).map(([name, value]) => name + "=" + value), ...hidden.map(name => name + "=")].join("\n"); checkEnv();
+    for (const name of Object.keys(FLAGS)) at[name].value = old[name] ?? FLAGS[name][1] ?? "";
+    at.machine.value = gone ? "" : old.machine || ""; at.after.value = waits ? old.after : "";
+    at.count.value = 1; at.fastest.checked = Boolean(old.fastest); at.prefer_idle.checked = Boolean(old.prefer_idle);
+    more.open = Boolean(at.machine.value || old.gpu_name || old.min_compute || old.min_driver || old.fastest || old.prefer_idle || old.priority !== "normal");
+    help.replaceChildren("Filled in from ", el("a", { href: "#/jobs/" + id }, id), ".", gone ? ` ${old.machine} left the pool, so any machine can run it.` : "", hidden.length ? ` Agent keys can’t read environment values, so fill in ${hidden.join(", ")}.` : "");
+    changed();
+  }
   function preset() {
+    kept = null;
     const item = presets[at.template.selectedIndex];
     help.textContent = item.help; at.image.placeholder = item.image ? "Public image" : "A compatible public image";
-    at.image.value = item.image || ""; at.command.value = item.command || ""; at.inputs.value = item.inputs || "";
+    at.image.value = item.image || ""; at.command.value = item.command || ""; at.env.value = ""; checkEnv(); at.inputs.value = item.inputs || "";
     at.video.checked = Boolean(item.video); at.gpu_gib.value = item.gpu || 0; at.memory_gib.value = item.ram || 2;
     at.command.rows = Math.min(14, Math.max(3, at.command.value.split("\n").length));
   }
   function spec() {
     const command = at.command.value, end = at.count.valueAsNumber;
     return {
-      image: at.image.value.trim(), command: command.trim() ? ["sh", "-c", command] : [], env: at.video.checked ? { NVIDIA_DRIVER_CAPABILITIES: "compute,utility,video" } : {},
+      image: at.image.value.trim(), command: kept?.text === command ? kept.command : command.trim() ? ["sh", "-c", command] : [], env: { ...variables(), ...(at.video.checked && { NVIDIA_DRIVER_CAPABILITIES: VIDEO }) },
       inputs: at.inputs.value.split("\n").map(line => line.trim()).filter(Boolean),
       ...Object.fromEntries(Object.keys(FLAGS).map(name => [name, at[name].type === "number" ? at[name].valueAsNumber : at[name].value.trim() || undefined])),
       fastest: at.fastest.checked, prefer_idle: at.prefer_idle.checked, ...(end > 1 && { start: 1, end }),
@@ -230,6 +254,7 @@ function build() {
     el("aside", { class: "stack" }, el("div", null, verdict, wait), el("div", null, plan.node, cost), heading("h2", "As a command", copier(() => shell.textContent)), shell)));
   machines(state.data); preset();
   at.template.addEventListener("input", preset);
+  at.env.addEventListener("input", checkEnv);
   sheet.addEventListener("input", changed);
   // A closed fold would hide the field the browser wants to point at.
   more.addEventListener("invalid", () => { more.open = true; }, true);
@@ -237,6 +262,7 @@ function build() {
 
   return {
     key: state.key, node,
+    refill,
     choose(name) {
       if (name) { more.open = true; at.machine.value = name; }
       if (!at.machine.value) at.machine.value = "";
@@ -248,8 +274,8 @@ function build() {
 
 // Kept per session, so typed work survives a visit elsewhere.
 let page = null;
-export default { mount(root, [machine]) {
+export default { mount(root, [machine, id]) {
   if (page?.key !== state.key) page = build();
-  root.append(page.node); page.choose(machine);
+  root.append(page.node); if (machine === "job" && id) { page.choose(); page.refill(id); } else page.choose(machine);
   return { update: page.update };
 } };
