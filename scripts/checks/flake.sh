@@ -13,6 +13,7 @@ flake='./flake'
 # The selection is a Nix expression. CI_FLAKE_EXCLUDE names one check to leave
 # out: scoped CI runs the unit tests a change needs outside the sandbox.
 # A host with a host-secrets check is evaluated by that check.
+# shellcheck disable=SC2016
 selection='flake: let checks = flake.checks.x86_64-linux; in {
   checks = removeAttrs checks [ "'"${CI_FLAKE_EXCLUDE:-}"'" ];
   hosts = builtins.mapAttrs (
