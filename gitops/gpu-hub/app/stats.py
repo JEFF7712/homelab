@@ -392,7 +392,7 @@ def agents(hub: Hub, viewer: Any, query: dict[str, str]) -> dict[str, Any]:
     def side(key: str | None) -> dict[str, Any] | None:
         if key not in keys and viewer["agent"]:
             return None
-        if key not in keys:
+        if key is None or key not in keys:
             name = "revoked"
         else:
             name = key[:12] if keys[key] else "you"
