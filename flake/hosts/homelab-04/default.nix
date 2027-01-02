@@ -286,12 +286,20 @@ in
     '';
   };
   homelab.agentWorkspaceBackup.enable = true;
+  systemd.network.networks."30-infrastructure".routes = [
+    {
+      Destination = "172.31.10.10/32";
+      Gateway = fleetInventory.hosts.homelab-05.address;
+    }
+  ];
   services.agent-workspace-network = {
     enable = true;
     # Mosh data plane for the laptop's interactive agent sessions
     # (docs/runbooks/remote-agent-sessions.md). Bootstrap stays on TCP 22.
     udpIngressPorts.rupan = [ "60000-61000" ];
     tcpEgress.rupan = import ../../modules/operator-workspace-egress.nix fleetInventory;
+    # Rupan's other agent VM, on homelab-05.
+    sshPeers.rupan = [ "172.31.10.10" ];
     # Forgejo Git over SSH, with Sam's own key. Not the API: Sam opens and
     # merges pull requests in the browser.
     tcpEgress.sam = [
