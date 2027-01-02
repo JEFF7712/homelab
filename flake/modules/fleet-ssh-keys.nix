@@ -10,6 +10,8 @@
   observerKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAICZzDfJQDvL6axeNiY0b+iObfhjkBxzut8cGfcxr9zva developer@agent-rupan";
   # Second agent workspace VM (agent-rupan2); read-only `agent-observer` only.
   observerKey2 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMvM8zYQf4NGK5JpWAMmDZLD5cKDrozenTHGbDDkGqTv developer@agent-rupan2";
+  # Third agent workspace VM (agent-rupan3); read-only `agent-observer` only.
+  observerKey3 = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBvTUnReL678N6hkst8LYk527QGx4Bhafx7O236jqdxB developer@agent-rupan3";
   # Operator workstation observer sessions; read-only `agent-observer` only.
   laptopObserverKey = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBGPgdA467aAFq4re73+3yM3Tws4F7GkecGh3LlN6S7/ agent-observer@laptop-nixos";
 }

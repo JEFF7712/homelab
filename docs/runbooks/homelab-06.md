@@ -25,6 +25,12 @@ builds on the host through the relay. It is not in `deploy-fleet`, but its route
 follows the fleet's so that a relay change is live first. The host key
 is pinned in `config/ci/remote-hosts.known_hosts`.
 
+## Agent VM
+
+The host runs Rupan's third agent VM, `vm3`
+([agent workspaces](agent-workspaces.md#rupans-third-nixos-guest)). It uses up to
+23 GiB RAM and 12 of the 20 threads.
+
 ## Disk
 
 The fleet's single-disk layout (`flake/modules/disko-single-disk.nix`): `/` is a
@@ -48,5 +54,5 @@ Do the [BIOS to-do](#bios-to-do) while a monitor is attached.
    `remoteHosts` in `flake/flake.nix`.
 2. Replace `remote-host-access.nix` and the base settings in its `default.nix`
    with `common-base.nix`, plus `k3s-server.nix` if it joins the cluster.
-3. Remove the relay, its egress port, `deploy-homelab-06`, its ship route, the
+3. Remove the `homelab-06-ssh` relay, its egress port, `deploy-homelab-06`, its ship route, the
    pinned relay host key and the two NetBird policies.

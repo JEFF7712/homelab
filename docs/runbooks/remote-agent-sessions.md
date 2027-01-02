@@ -1,17 +1,17 @@
 # Remote interactive coding sessions
 
 The laptop opts `/home/rupan/homelab` and all projects below
-`/home/rupan/projects` into the agent VMs (`agent-rupan` and `vm2`) over SSH.
+`/home/rupan/projects` into the agent VMs (`agent-rupan`, `vm2` and `vm3`) over SSH.
 The server checkout is `/home/developer/workspace/homelab`. It was seeded from
 Forgejo main, without copying the laptop's uncommitted or untracked files.
 
 `scripts/agent/remote_session.py` is installed as `~/.local/bin/homelab-agent`
-on the laptop and both VMs. Install the functions from `scripts/agent/fish/` into
+on the laptop and every VM. Install the functions from `scripts/agent/fish/` into
 the laptop's `~/.config/fish/functions/`. These `codex` and `claude` functions
 invoke the helper; they do not replace the CLI binaries in `PATH`. None of
-this glue is Nix-managed on either side: the laptop also has the `agent-rupan`
-and `vm2` aliases in `~/.ssh/config` and the mapping in `~/.config/homelab-agent/repos.json`.
-When `remote_session.py` changes, copy it to all three
+this glue is Nix-managed on either side: the laptop also has the `agent-rupan`,
+`vm2` and `vm3` aliases in `~/.ssh/config` and the mapping in `~/.config/homelab-agent/repos.json`.
+When `remote_session.py` changes, copy it to all four
 `~/.local/bin/homelab-agent` files; a VM copy has drifted behind before (2026-12-30), missing client-side
 mapping fixes that are harmless server-side but leave the copies unequal.
 
@@ -22,14 +22,14 @@ The laptop mapping is `~/.config/homelab-agent/repos.json`:
   "repos": [
     {
       "local": "/home/rupan/homelab",
-      "hosts": ["agent-rupan", "vm2"],
+      "hosts": ["agent-rupan", "vm2", "vm3"],
       "remote": "/home/developer/workspace/homelab"
     }
   ],
   "roots": [
     {
       "local": "/home/rupan/projects",
-      "hosts": ["agent-rupan", "vm2"],
+      "hosts": ["agent-rupan", "vm2", "vm3"],
       "remote": "/home/developer/workspace/projects"
     }
   ]
@@ -81,8 +81,10 @@ load, and whether it has the project, then prints the numbers and its choice:
   load is at most 1.5 per CPU, then to the one with the most available memory.
 - A project below a `roots` mapping stays on the VM that already holds its
   checkout, because two server copies would diverge. Only a project on neither
-  VM is placed by capacity. If a VM is unreachable and the other lacks the
-  project, the session runs locally instead of creating a second copy.
+  VM is placed by capacity. If a VM is unreachable and the others lack the
+  project, the session runs locally instead of creating a second copy. Before
+  taking a VM down for long, such as `vm3` while homelab-06 moves, remove it from
+  `hosts`.
 - Resuming by conversation ID goes to the VM that has it. Resuming without an
   ID goes to the VM last used for that client and project; the picker lists
   only that VM's conversations.
