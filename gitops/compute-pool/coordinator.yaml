@@ -13,7 +13,7 @@ spec:
   template:
     metadata:
       annotations:
-        compute-pool/code: "83e6d7a3b790"
+        compute-pool/code: "d13cbb0b4e92"
       labels:
         app: coordinator
     spec:
