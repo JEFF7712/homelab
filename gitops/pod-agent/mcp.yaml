@@ -110,7 +110,7 @@ spec:
           type: RuntimeDefault
       containers:
         - name: mcp
-          image: registry.rupan.dev/apps/pod-agent@sha256:c7bbf3367b5c0d7f8a9c97341623d33d5327c183adb2c7950b2ddc4ce7a36c6c  # yamllint disable-line rule:line-length
+          image: registry.rupan.dev/apps/pod-agent@sha256:1b4b135c00f023925f5f5e90cd5406adfc3a8c2f0c49b3f2673f483a29641d73  # yamllint disable-line rule:line-length
           imagePullPolicy: IfNotPresent
           args:
             - mcp-serve
