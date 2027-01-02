@@ -1,6 +1,7 @@
 import { api, ask, button, credits, dur, el, field, flops, gauge, gpuName, refresh, round, say, state, stateCell, table } from "/core.js";
 import { bars, bucketName, choice, figures } from "/charts.js";
 import { bare, jobLink, machineLink, memberLink, since } from "/overview.js";
+import { TIPS } from "/tips.js";
 import { danger, dim, form, heading, input, num, number, opener, reveal } from "/transfer.js";
 
 const span = { hours: 168 };
@@ -9,12 +10,12 @@ const PERIOD = { 24: "last 24 hours", 168: "last 7 days", 720: "last 30 days" };
 function person(root, name) {
   const find = () => state.data.people.find(p => p.name === name);
   if (!find()) { root.append(el("h1", null, name), el("p", { class: "note" }, "No member has this name. "), el("a", { href: "#/people" }, "See everyone")); return; }
-  const about = el("span", { class: "dim" }), numbers = figures(["Balance", "GPU hours used", "Compute", "Jobs", "Median wait", "GPU hours lent"]), period = el("span", { class: "dim" }), fault = el("p", { class: "note", hidden: true });
+  const about = el("span", { class: "dim" }), numbers = figures([["Balance", TIPS.balance], "GPU hours used", ["Compute", TIPS.compute], "Jobs", ["Median wait", TIPS.wait], "GPU hours lent"]), period = el("span", { class: "dim" }), fault = el("p", { class: "note", hidden: true });
   const used = bars(), lent = bars(), hours = { h: "GPU hours", cls: "num" };
-  const cards = table(["machine", bare("gpu"), bare("owner"), hours, num("compute"), num("credits"), num("jobs")], { empty: "No GPU time used in this period.", label: "Machines used" });
-  const helped = table(["member", hours, num("credits"), num("jobs")], { empty: "Nobody used their machines in this period.", label: "Lent to" });
+  const cards = table(["machine", bare("gpu"), bare("owner"), hours, num("compute", TIPS.compute), num("credits", TIPS.credits), num("jobs")], { empty: "No GPU time used in this period.", label: "Machines used" });
+  const helped = table(["member", hours, num("credits", TIPS.credits), num("jobs")], { empty: "Nobody used their machines in this period.", label: "Lent to" });
   const own = table(["machine", bare("state"), bare("gpu"), { h: "job", bare: true }, num("hours lent"), num("earned")], { empty: "No machines in the pool.", label: "Their machines" });
-  const jobs = table(["job", bare("state"), bare("machine"), bare("priority"), { h: "time", cls: "num", bare: true }], { empty: "Nothing running or waiting.", label: "Active jobs" });
+  const jobs = table(["job", bare("state"), bare("machine"), { ...bare("priority"), tip: TIPS.priority }, { h: "time", cls: "num", bare: true }], { empty: "Nothing running or waiting.", label: "Active jobs" });
   const section = (title, ...rest) => el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, title), ...(rest.length > 1 ? [rest.shift()] : [])), rest);
   root.append(el("div", { class: "head" }, el("h1", null, name), about, period, el("div", { class: "end" }, choice("Period", [[24, "24h"], [168, "7d"], [720, "30d"]], span.hours, hours => { span.hours = hours; load(); }))), numbers.node, fault,
     section("Active jobs", jobs.node),
@@ -54,15 +55,16 @@ function person(root, name) {
 
 function list(root) {
   const { me } = state.data;
-  const grid = table(["name", num("balance"), num("share"), num("guaranteed"), num("hours used"), num("spent"), num("hours lent"), num("earned"), { h: "now", bare: true }, "lends", ...(me.admin ? [num("")] : [])], { label: "Members" });
+  const grid = table(["name", num("balance"), num("share", TIPS.share), num("guaranteed", TIPS.guaranteed), num("hours used"), { ...num("credits used", TIPS.spent), cls: "num mid" }, { ...num("hours lent"), cls: "num mid" }, { ...num("credits earned", TIPS.earned), cls: "num mid" }, { h: "now", bare: true }, { h: "lends", cls: "mid" }, ...(me.admin ? [num("")] : [])], { label: "Members" });
   const editor = el("div", { class: "stack" }), link = reveal();
 
   function edit(person) {
     const box = form("Save " + person.name, [
       field("Share, 0.1 to 10", number("weight", person.weight, .1, 10)), field("Guaranteed jobs, 0 to 20", number("guaranteed", person.guaranteed, 0, 20, 1)),
       el("label", { class: "check half", style: { "align-self": "end", "padding-bottom": "8px" } }, el("input", { type: "checkbox", name: "can_high", checked: person.can_high }), el("span", null, "May use high priority")),
+      person.name !== me.name && el("label", { class: "check half", style: { "align-self": "end", "padding-bottom": "8px" } }, el("input", { type: "checkbox", name: "admin", checked: person.admin }), el("span", null, "Admin: can invite, edit and remove members")),
     ], async values => {
-      await api("PATCH", "people/" + person.name, { weight: Number(values.weight), guaranteed: Number(values.guaranteed), can_high: "can_high" in values });
+      await api("PATCH", "people/" + person.name, { weight: Number(values.weight), guaranteed: Number(values.guaranteed), can_high: "can_high" in values, ...(person.name !== me.name && { admin: "admin" in values }) });
       say("Saved " + person.name); editor.replaceChildren(); refresh();
     });
     box.querySelector(".row").append(button("Cancel", () => editor.replaceChildren()));
@@ -71,7 +73,7 @@ function list(root) {
   }
 
   const invite = form("Create invite link", [
-    field("Name", input("name", { pattern: "[a-z][a-z0-9\\-]{1,23}", title: "2 to 24 lowercase letters, digits and dashes, starting with a letter" }), "half"),
+    field("Name", input("name", { pattern: "[a-z][a-z0-9\\-]{1,23}", rule: "Use 2 to 24 lowercase letters, digits and dashes, starting with a letter" }), "half"),
     dim("The link works once, within a week."),
   ], async ({ name }) => {
     if (state.data.people.some(person => person.name === name) && !await ask(`${name} is already a member. Accepting a new link replaces all their current keys.`, "Create link", "Cancel")) return false;

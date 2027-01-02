@@ -60,9 +60,14 @@ export function status() {
 }
 
 export const heading = (tag, text, ...end) => el("div", { class: "head" }, el(tag, null, text), el("div", { class: "row end" }, ...end));
-export const input = (name, props) => el("input", { name, required: true, autocomplete: "off", autocapitalize: "none", spellcheck: "false", ...props });
+// A pattern comes with {rule}, the words for what it accepts.
+export function input(name, { rule, ...props } = {}) {
+  const node = el("input", { name, required: true, autocomplete: "off", autocapitalize: "none", spellcheck: "false", ...props });
+  if (rule) node.addEventListener("input", () => node.setCustomValidity(node.validity.patternMismatch ? rule : ""));
+  return node;
+}
 export const number = (name, value, min, max, step = "any") => input(name, { type: "number", value: String(value), min, max, step });
-export const num = h => ({ h, cls: "num" });
+export const num = (h, tip) => ({ h, tip, cls: "num" });
 export const dim = (...kids) => el("p", { class: "dim wide" }, kids);
 export function copier(text, label = "Copy") {
   return button(label, async node => {

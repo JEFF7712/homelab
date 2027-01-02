@@ -98,8 +98,8 @@ export function startShell({ logout, pages }) {
   input.addEventListener("input", suggest);
   input.addEventListener("keydown", event => {
     const step = { ArrowUp: -1, ArrowDown: 1 }[event.key];
+    if (event.key === "Tab") event.preventDefault();
     if (event.key === "Tab" && options.length) {
-      event.preventDefault();
       const [name] = options[picked];
       input.value = name + (commands[name]?.args ? " " : ""); suggest();
     } else if (event.key === "Escape") close();

@@ -1,4 +1,5 @@
 import { api, button, credits, el, field, gpuName, quote, refresh, say, state, table } from "/core.js";
+import { TIPS } from "/tips.js";
 import { LIMIT, copier, dim, form, heading, input, num, number, onDrop, picker, plural, status, upload } from "/transfer.js";
 
 // Pinned by digest. Images that vary by site stay blank.
@@ -110,22 +111,22 @@ function problem(files) {
 function build() {
   const { me } = state.data;
   const text = (name, props) => input(name, { required: false, maxlength: "80", ...props });
-  const version = (label, name, sample, pattern) => field(label, text(name, { placeholder: sample, pattern, title: "A version such as " + sample }), "half");
-  const check = (name, label) => el("label", { class: "check wide" }, el("input", { name, type: "checkbox" }), el("span", null, label));
+  const version = (label, name, sample, pattern, tip) => field(label, text(name, { placeholder: sample, pattern, rule: "Write a version such as " + sample }), "half", tip);
+  const check = (name, label, tip) => el("label", { class: "check wide" }, el("input", { name, type: "checkbox" }), el("span", { "data-tip": tip }, label));
   const area = (label, name, rows, placeholder) => field(label, el("textarea", { name, rows, placeholder, spellcheck: "false" }), "wide");
   const choice = (name, items) => el("select", { name }, items.map(item => new Option(item)));
 
   const help = dim(), result = el("p", { class: "wide", tabindex: "-1" });
   const more = el("details", { class: "wide" }, el("summary", null, "Machine, priority and arrays"), el("div", { class: "form" },
     field("Machine", el("select", { name: "machine" }, new Option("Any machine", "")), "half"), field("GPU model contains", text("gpu_name", { placeholder: "RTX 4070" }), "half"),
-    version("Minimum compute", "min_compute", "7.5", "[1-9][0-9]?[.][0-9]+"), version("Minimum NVIDIA driver", "min_driver", "550.54.14", "[0-9]+([.][0-9]+)*"),
-    field("CPUs", number("cpus", 2, .25, 128)), field("Priority", choice("priority", ["normal", "low", "high"])), field("Run after job", text("after", { placeholder: "Job ID" })), field("Array size", number("count", 1, 1, 100, 1)),
-    check("video", "NVIDIA video libraries, for NVENC"), check("fastest", "Prefer the fastest measured GPU"), check("prefer_idle", "Prefer idle cards, even at a cost"),
+    version("Minimum compute", "min_compute", "7.5", "[1-9][0-9]?[.][0-9]+", TIPS.cuda), version("Minimum NVIDIA driver", "min_driver", "550.54.14", "[0-9]+([.][0-9]+)*"),
+    field("CPUs", number("cpus", 2, .25, 128)), field("Priority", choice("priority", ["normal", "low", "high"]), "", TIPS.priority), field("Run after job", text("after", { placeholder: "Job ID" }), "", TIPS.after), field("Array size", number("count", 1, 1, 100, 1)),
+    check("video", "NVIDIA video libraries, for NVENC"), check("fastest", "Prefer the fastest measured GPU"), check("prefer_idle", "Prefer idle cards, even at a cost", TIPS.preferIdle),
     dim("Array jobs read their number, from 1, in GPU_POOL_INDEX.")));
   const sheet = form("Submit job", [field("Template", choice("template", presets.map(item => item.name)), "wide"), help,
     field("Container image", input("image", { maxlength: "400" }), "wide"), area("Shell command", "command", 3, "Leave blank to use the image entrypoint"),
     area("Input folders, one per line", "inputs", 2, "project"), area("Environment, one NAME=value per line", "env", 2, "EPOCHS=40"),
-    field("VRAM, GiB", number("gpu_gib", 0, 0, 1024, 1), "third"), field("RAM, GiB", number("memory_gib", 2, .25, 512), "third"), field("Hours per attempt", number("max_hours", 6, .01, me.admin ? 168 : 24), "half third"), more,
+    field("VRAM, GB", number("gpu_gib", 0, 0, 1024, 1), "third", TIPS.needsVram), field("RAM, GB", number("memory_gib", 2, .25, 512), "third", TIPS.needsRam), field("Hours per attempt", number("max_hours", 6, .01, me.admin ? 168 : 24), "half third", TIPS.limit), more,
     dim("Save results to ", el("code", null, "$JOB_DIR"), ". Machine owners can read inputs and commands, so keep credentials out."), result], async () => {
     result.textContent = "";
     const job = spec(), made = await api("POST", job.end ? "arrays" : "jobs", job);
@@ -152,7 +153,7 @@ function build() {
     at.command.rows = Math.min(14, Math.max(3, at.command.value.split("\n").length));
     at.inputs.value = old.inputs.join("\n"); at.video.checked = video === VIDEO;
     at.env.value = [...Object.entries(video && video !== VIDEO ? { ...env, NVIDIA_DRIVER_CAPABILITIES: video } : env).map(([name, value]) => name + "=" + value), ...hidden.map(name => name + "=")].join("\n"); checkEnv();
-    for (const name of Object.keys(FLAGS)) at[name].value = old[name] ?? FLAGS[name][1] ?? "";
+    for (const name of Object.keys(FLAGS)) { at[name].value = old[name] ?? FLAGS[name][1] ?? ""; at[name].setCustomValidity(""); }
     at.machine.value = gone ? "" : old.machine || ""; at.after.value = waits ? old.after : "";
     at.count.value = 1; at.fastest.checked = Boolean(old.fastest); at.prefer_idle.checked = Boolean(old.prefer_idle);
     more.open = Boolean(at.machine.value || old.gpu_name || old.min_compute || old.min_driver || old.fastest || old.prefer_idle || old.priority !== "normal");
@@ -184,7 +185,7 @@ function build() {
   }
 
   const verdict = el("h2", { role: "status" }, "Checking fit"), wait = dim(), cost = el("p", { class: "note" }), shell = el("pre", { tabindex: "0", "aria-label": "Command" });
-  const plan = table(["machine", { h: "fit", cls: "wrap", bare: true }, num("per hour"), num("up to")], { label: "Fit by machine", cls: "long", empty: "No machines yet." });
+  const plan = table(["machine", { h: "fit", cls: "wrap", bare: true }, num("per hour", TIPS.price), num("up to")], { label: "Fit by machine", cls: "long", empty: "No machines yet." });
   const brief = el("span", { class: "fit", "aria-hidden": "true" }, "Checking fit");
   send.before(brief);
   const judge = (text, tone = "") => { verdict.textContent = brief.textContent = text; brief.className = "fit " + tone; };
@@ -212,7 +213,7 @@ function build() {
     wait.textContent = `${plural(queued, "job")} queued. ${best > 2 ? "Lower the requirements." : seconds == null ? "Wait unknown, no recent history." : seconds < 1 ? "No wait expected." : `Estimated wait about ${Math.ceil(seconds / 60)} min.`}`;
     plan.render(shown.map(m => {
       const status = ["fits now", "would interrupt work"][rank(m)] || m.reason, free = state.data.machines.find(item => item.name === m.name)?.owner === me.name;
-      const card = `${gpuName(m.gpu)}, ${m.gpu_gib} GiB, ${m.memory_gib} GiB RAM`;
+      const card = `${gpuName(m.gpu)}, ${m.gpu_gib} GB, ${m.memory_gib} GB RAM`;
       return { key: m.name, cells: [m.name, { sig: status + card, make: () => el("div", null, el("div", { class: ["", "hot", "dim", "dim"][rank(m)] }, status), dim(card)) },
         free ? "free" : credits(m.credits_per_hour), free ? "0" : credits(m.credits_per_hour * job.max_hours * (job.end || 1))] };
     }));
@@ -246,7 +247,7 @@ function build() {
   function machines(data) {
     const { machine } = at, old = machine.value, key = data.machines.map(m => m.name).join();
     if (machine.dataset.key === key) return;
-    machine.replaceChildren(new Option("Any machine", ""), ...data.machines.map(m => new Option(`${m.name}, ${gpuName(m.gpu)} ${m.gpu_gib} GiB`, m.name)));
+    machine.replaceChildren(new Option("Any machine", ""), ...data.machines.map(m => new Option(`${m.name}, ${gpuName(m.gpu)} ${m.gpu_gib} GB`, m.name)));
     machine.dataset.key = key; machine.value = key.split(",").includes(old) ? old : "";
   }
 

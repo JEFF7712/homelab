@@ -1,17 +1,19 @@
-// Figures and charts the pages share. Every chart reads out the value under the pointer, a finger or the arrow keys.
-import { el, when } from "/core.js";
+// Figures and charts the pages share. Bars, spans and lanes explain a mark in a tooltip beside it. Line charts
+// read out in their heading, because one pointer reads several lines at once.
+import { el, explained, when } from "/core.js";
+import { point } from "/tips.js";
 
 const NS = "http://www.w3.org/2000/svg";
 const svg = (tag, props, ...kids) => { const node = document.createElementNS(NS, tag); for (const [k, v] of Object.entries(props)) node.setAttribute(k, v); node.append(...kids); return node; };
 const clamp = (v, low, high) => Math.max(low, Math.min(high, v));
 
-// A row of figures: {label, value, note}. Values update in place.
+// A row of figures, each a name or [name, tooltip]. Values update in place.
 export function figures(names) {
-  const cells = names.map(name => ({ value: el("b"), note: el("small"), name }));
+  const cells = names.map(name => ({ value: el("b"), note: el("small"), name: Array.isArray(name) ? explained(...name) : name }));
   const put = (node, text) => { if (node.textContent !== text) node.textContent = text; };
   return {
     node: el("dl", { class: "figures" }, cells.map(c => el("div", null, el("dt", null, c.name), el("dd", null, c.value, c.note)))),
-    set(rows) { rows.forEach(([value, note], i) => { put(cells[i].value, String(value)); put(cells[i].note, note || ""); cells[i].note.title = note || ""; }); },
+    set(rows) { rows.forEach(([value, note], i) => { put(cells[i].value, String(value)); put(cells[i].note, note || ""); }); },
   };
 }
 
@@ -24,7 +26,7 @@ export function choice(label, options, value, pick) {
 
 // One bar per day or hour. name(i) labels a bar, text(i) is what it reads out.
 export function bars() {
-  const chart = el("div", { class: "hist hours" }), axis = el("div", { class: "axis" }), readout = el("span", { class: "dim end", role: "status" });
+  const chart = el("div", { class: "hist hours" }), axis = el("div", { class: "axis" }), readout = el("span", { class: "dim end" });
   let drawn = "";
   return {
     chart, axis, readout,
@@ -34,10 +36,7 @@ export function bars() {
       drawn = sig;
       const peak = Math.max(...values, 1e-9);
       readout.textContent = rest;
-      chart.replaceChildren(...values.map((v, i) => {
-        const show = () => { readout.textContent = text(i); };
-        return el("div", { tabindex: "0", role: "img", "aria-label": text(i), onmouseenter: show, onfocus: show, onmouseleave: () => { readout.textContent = rest; } }, el("i", { style: { height: 100 * v / peak + "%", "--c": "var(--line)" } }));
-      }));
+      chart.replaceChildren(...values.map((v, i) => el("div", { tabindex: "0", role: "img", "aria-label": text(i), "data-tip": text(i) }, el("i", { style: { height: 100 * v / peak + "%", "--c": "var(--line)" } }))));
       axis.replaceChildren(...[0, .33, .66, 1].map(f => el("span", null, name(Math.round(f * (values.length - 1))))));
     },
   };
@@ -129,19 +128,19 @@ export const hasReadings = report => report.points.some(p => [p.utilization_pct,
 const KINDS = { queued: "#2e2e2d", starting: "var(--dim)", running: "var(--accent)", uploading: "var(--ink)" };
 // What happened when, as one bar. spans: {kind, from, to, text}.
 export function timeline() {
-  const bar = el("div", { class: "spans" }), keys = el("span", { class: "row" }), readout = el("span", { class: "dim end", role: "status" }), from = el("span"), to = el("span");
+  const bar = el("div", { class: "spans" }), keys = el("span", { class: "row" }), from = el("span"), to = el("span");
   let drawn = "";
   return {
-    node: el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Timeline"), keys, readout), bar, el("div", { class: "axis" }, from, to)),
+    node: el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Timeline"), keys), bar, el("div", { class: "axis" }, from, to)),
     set(spans, live) {
-      const list = spans.filter(s => s.to > s.from), sig = list.map(s => s.kind + s.text).join();
+      const list = spans.filter(s => s.to > s.from), sig = list.map(s => s.kind).join();
       if (!list.length) return;
       if (sig !== drawn) {
         drawn = sig;
-        bar.replaceChildren(...list.map(s => { const show = () => { readout.textContent = s.text; }; return el("i", { tabindex: "0", role: "img", onmouseenter: show, onfocus: show, onclick: show, onmouseleave: () => { readout.textContent = ""; }, style: { background: KINDS[s.kind] } }); }));
+        bar.replaceChildren(...list.map(s => el("i", { tabindex: "0", role: "img", style: { background: KINDS[s.kind] } })));
         keys.replaceChildren(...Object.keys(KINDS).filter(kind => list.some(s => s.kind === kind)).map(kind => el("span", { class: "key", style: { "--c": KINDS[kind] } }, kind)));
       }
-      list.forEach((s, i) => { bar.children[i].style.flexGrow = s.to - s.from; bar.children[i].setAttribute("aria-label", s.text); });
+      list.forEach((s, i) => { bar.children[i].style.flexGrow = s.to - s.from; bar.children[i].setAttribute("aria-label", s.text); if (bar.children[i].dataset.tip !== s.text) bar.children[i].dataset.tip = s.text; });
       from.textContent = when(list[0].from); to.textContent = live ? "now" : when(list.at(-1).to);
     },
   };
@@ -188,15 +187,16 @@ const HOLD = { running: "var(--accent)", yours: "var(--ink)", others: "#4b4b49",
 const clockTime = at => new Date(at * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hour12: false });
 // One lane per card: who held it, when, and what is booked. Runs: {machine, person, job, start, end, outcome}.
 export function lanes(me) {
-  const box = el("div", { class: "lanes" }), readout = el("span", { class: "dim end said", role: "status" }), axis = el("div", { class: "axis" });
+  const box = el("div", { class: "lanes" }), readout = el("span", { class: "sr", role: "status" }), axis = el("div", { class: "axis" });
   const keys = el("span", { class: "row keys" }, Object.keys(HOLD).map(kind => el("span", { class: "key " + kind, style: HOLD[kind] ? { "--c": HOLD[kind] } : {} }, kind)));
   let drawn = "";
-  const say = run => { readout.textContent = run ? run.text : ""; };
+  // Arrow keys move through the marks inside one focused lane, so the words are also announced.
+  const say = (run, mark) => { readout.textContent = run ? run.text : ""; point(mark); };
   function lane(card, runs, place, first, end) {
     const bars = runs.map(run => {
       const a = Math.max(run.start, first), b = Math.min(run.end, end), kind = run.outcome === "reserved" ? "reserved" : run.outcome === "running" ? "running" : run.person === me ? "yours" : "others";
       return el(run.job ? "a" : "i", { class: [kind, run.outcome === "interrupted" && "cut"].filter(Boolean).join(" "), href: run.job ? "#/jobs/" + run.job : null, tabindex: run.job ? "-1" : null, "aria-hidden": "true",
-        style: { ...(kind === "running" ? { right: 100 - place(b) + "%" } : { left: place(a) + "%" }), width: Math.max(0, place(b) - place(a)) + "%", "--c": HOLD[kind] }, onmouseenter: () => say(run), onmouseleave: () => say(null), onpointerdown: () => say(run) });
+        style: { ...(kind === "running" ? { right: 100 - place(b) + "%" } : { left: place(a) + "%" }), width: Math.max(0, place(b) - place(a)) + "%", "--c": HOLD[kind] }, "data-tip": run.text });
     });
     let at = null;
     const track = el("div", { class: "lane", tabindex: runs.length ? "0" : null, role: "img", "aria-label": `${card.name}: ${runs.length ? runs.length + " jobs or reservations, arrow keys read them" : "not used"}`, onblur: () => { bars[at]?.classList.remove("at"); at = null; say(null); },
@@ -205,9 +205,9 @@ export function lanes(me) {
         if (event.key === "Enter" && runs[at]?.job) location.hash = "#/jobs/" + runs[at].job;
         if (!step || !runs.length) return;
         event.preventDefault(); bars[at]?.classList.remove("at");
-        at = clamp((at ?? (step < 0 ? runs.length : -1)) + step, 0, runs.length - 1); bars[at].classList.add("at"); say(runs[at]);
+        at = clamp((at ?? (step < 0 ? runs.length : -1)) + step, 0, runs.length - 1); bars[at].classList.add("at"); say(runs[at], bars[at]);
       } }, bars);
-    return [card.present ? el("a", { href: "#/machines/" + card.name, class: "clip" }, card.name) : el("span", { class: "dim clip", title: card.name + " is no longer in the pool" }, card.name, el("small", null, " left the pool")), track];
+    return [card.present ? el("a", { href: "#/machines/" + card.name, class: "clip" }, card.name) : el("span", { class: "dim clip", "data-tip": card.name + " is no longer in the pool." }, card.name, el("small", null, " left the pool")), track];
   }
   return {
     node: box, axis, readout, keys,

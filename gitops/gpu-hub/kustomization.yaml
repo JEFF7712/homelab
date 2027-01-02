@@ -34,6 +34,8 @@ configMapGenerator:
       - app/app.js
       - app/charts.js
       - app/compare.js
+      - app/scroll.js
+      - app/tips.js
       - app/core.js
       - app/font.js
       - app/jobs.js
@@ -57,6 +59,8 @@ configMapGenerator:
       - app/app.js
       - app/charts.js
       - app/compare.js
+      - app/scroll.js
+      - app/tips.js
       - app/core.js
       - app/demo.js
       - app/font.js

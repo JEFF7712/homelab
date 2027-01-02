@@ -805,6 +805,8 @@ class Hub:
         notes = []
         for m in report:
             why = m["reason"]
+            if why == "different machine requested":
+                continue
             if why == "retry cooldown":
                 until = json.loads(row["avoid"])[m["name"]]
                 why += f" ({int(until - self.clock())}s)"
@@ -1595,10 +1597,12 @@ MODULES = (
     "members",
     "overview",
     "pool3d",
+    "scroll",
     "setup",
     "shell",
     "storage",
     "submit",
+    "tips",
     "transfer",
     "workflows",
 )

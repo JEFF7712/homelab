@@ -8,12 +8,16 @@ export const stepName = step => "step " + Math.round(step).toLocaleString();
 export const shellText = command => command?.[0] === "sh" && command[1] === "-c" ? command.slice(2).join(" ") : (command || []).join(" ");
 export const thin = (points, most = 400) => { const every = Math.ceil(points.length / most); return every < 2 ? points : points.filter((_, i) => i % every === 0 || i === points.length - 1); };
 
+// A terminal log as it reads on screen: no color codes, and a progress bar shows its last state.
+const bare = text => text.replace(/\x1b(?:\[[0-?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\)|[@-Z\\^_])/g, "");
+export const plain = text => bare(text).replace(/\r+(?=\n|$)/g, "").replace(/[^\n]*\r/g, "");
+
 // The loss a training log prints, in order. A run that resumes from a checkpoint replaces the steps it repeats.
 export function lossReader() {
   const points = [];
   let rest = "";
   return text => {
-    const list = (rest + text).split("\n");
+    const list = bare(rest + text).split(/[\r\n]+/);
     rest = list.pop();
     let grew = false;
     for (const line of list) {
@@ -29,7 +33,7 @@ export function lossReader() {
 
 const short = n => String(+n.toPrecision(4));
 const ran = ({ job, tries }) => tries.reduce((n, a) => n + (a.started ? a.ended - a.started : 0), 0) + (!job.finished && job.running_at ? now() - job.running_at : 0);
-const envText = ({ env, hidden_env: hidden }) => hidden ? hidden.join(" ") : Object.entries(env || {}).map(([name, value]) => name + "=" + value).join(" ");
+export const envText = ({ env, hidden_env: hidden }) => hidden ? hidden.join(" ") : Object.entries(env || {}).map(([name, value]) => name + "=" + value).join(" ");
 const ROWS = [
   ["state", r => jobState(r.job)],
   ["ran", r => ran(r) ? dur(ran(r)) : "not yet"],

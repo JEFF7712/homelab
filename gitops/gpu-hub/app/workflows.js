@@ -2,10 +2,10 @@ import { api, ask, bytes, dur, el, field, now, say, state, table, when } from "/
 import { figures } from "/charts.js";
 import { danger, dim, form, heading, input, num, opener, plural } from "/transfer.js";
 
-const slug = (name, placeholder) => input(name, { placeholder, pattern: "[a-z][a-z0-9\\-]{1,31}", title: "2 to 32 lowercase letters, digits or dashes, starting with a letter" });
+const slug = (name, placeholder) => input(name, { placeholder, pattern: "[a-z][a-z0-9\\-]{1,31}", rule: "Use 2 to 32 lowercase letters, digits or dashes, starting with a letter" });
 const local = date => new Date(date - date.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 
-function mount(root) {
+function mount(root, [template]) {
   const { me } = state.data;
   root.className = "stack";
   root.append(heading("h1", "Automate"));
@@ -18,7 +18,7 @@ function mount(root) {
   const first = input("first", { type: "datetime-local", oninput: () => first.setCustomValidity("") });
   first.defaultValue = local(new Date(Math.ceil((Date.now() + 60000) / 3600000) * 3600000));
   const schedule = form("Schedule job", [
-    field("Job to repeat", input("template", { list: "my-jobs", placeholder: "Job ID" })),
+    field("Job to repeat", input("template", { value: template || "", list: "my-jobs", placeholder: "Job ID" })),
     field("Repeat every, hours", input("interval", { type: "number", min: 1, max: 8760, required: false, placeholder: "Blank runs once" })),
     field("First run, " + Intl.DateTimeFormat().resolvedOptions().timeZone, first, "half"),
     dim("Each run is a new copy. Repeats count elapsed hours, so local times can shift with daylight saving."),
@@ -30,6 +30,7 @@ function mount(root) {
     }
     await change("POST", "schedules", { template: values.template.trim(), first: Math.floor(at / 1000), ...(values.interval && { interval_hours: Number(values.interval) }) }, "Scheduled for " + when(at / 1000));
   });
+  const plan = opener("New schedule", schedule);
   const timetable = table(["job", "repeats", "first run", "next run", "last job", { h: "note", cls: "wrap" }, num("")], { label: "Schedules" });
   const jobLink = id => id ? { sig: id, make: () => el("a", { href: "#/jobs/" + id }, id) } : "none yet";
 
@@ -77,10 +78,11 @@ function mount(root) {
     drawn = JSON.stringify(projects); list.replaceChildren(...projects.map(view));
   }
 
-  root.append(numbers.node, jobs, heading("h2", "Schedules", opener("New schedule", schedule)), schedule, timetable.node,
+  root.append(numbers.node, jobs, heading("h2", "Schedules", plan), schedule, timetable.node,
     el("section", { class: "stack", style: { "margin-top": "28px" } }, heading("h2", "Shared projects", opener("New project", project)),
       dim("Members import their own copy of shared files. If you change the files, share them again under a new label."), project, none, list));
   load();
+  if (template) schedule.fold(true);
 
   return {
     update(data) {

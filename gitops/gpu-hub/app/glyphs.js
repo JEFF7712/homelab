@@ -47,7 +47,7 @@ const rgb = hex => [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255);
    (pixels) plus whatever tick() sets. Returns null without WebGL 2. */
 export function createGlyphs(canvas, { scene, font, ink, accent, cell, tick }) {
   const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, depth: false, powerPreference: "low-power" });
-  if (!gl) return null;
+  if (!gl || gl.isContextLost()) return null;
   const calm = matchMedia("(prefers-reduced-motion: reduce)");
   let passes, targets = [], atlas, shapes, cw, ch, cols = 0, rows = 0, count, frame = 0, shown = false, dead = false, last = 0, slow = 0, coarse = 1;
   const touch = matchMedia("(pointer: coarse)").matches;
