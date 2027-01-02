@@ -79,16 +79,35 @@ def selected(name: str, path: str, glob: str) -> bool:
     )
 
 
-def list_files(snapshot: Snapshot, path: str, glob: str, limit: int) -> str:
+def page(kind: str, total: int, offset: int, rows: list[str]) -> str:
+    end = offset + len(rows)
+    more = f". More: offset={end}" if end < total else ""
+    span = f"{offset + 1} to {end}" if rows else "none"
+    return "\n".join([f"{kind}, showing {span}{more}", *rows])
+
+
+def list_files(
+    snapshot: Snapshot, path: str, glob: str, limit: int, offset: int = 0
+) -> str:
     names = [n for n in snapshot.paths if selected(n, path, glob)]
-    shown = names[:limit]
-    return "\n".join([f"{len(names)} files, showing {len(shown)}", *shown])
+    rows = names[offset : offset + limit]
+    return page(f"{len(names)} files", len(names), offset, rows)
 
 
-def search(snapshot: Snapshot, query: str, path: str, glob: str, limit: int) -> str:
+def excerpt(line: bytes, at: int) -> str:
+    """Long lines are cut around the match, and say so."""
+    start = max(0, at - LINE // 2) if len(line) > LINE else 0
+    text = line[start : start + LINE].decode(errors="replace").strip()
+    before = "[...] " if start else ""
+    return before + text + (" [...]" if start + LINE < len(line) else "")
+
+
+def search(
+    snapshot: Snapshot, query: str, path: str, glob: str, limit: int, offset: int = 0
+) -> str:
     """Literal, case-insensitive matches as path:line: text."""
     pattern = re.compile(re.escape(query.encode()), re.IGNORECASE)
-    shown: list[str] = []
+    rows: list[str] = []
     matches = files = 0
     for name in snapshot.paths:
         data = snapshot.text.get(name)
@@ -99,10 +118,27 @@ def search(snapshot: Snapshot, query: str, path: str, glob: str, limit: int) -> 
             found = pattern.search(line)
             if not found:
                 continue
+            if offset <= matches < offset + limit:
+                rows.append(f"{name}:{number}: {excerpt(line, found.start())}")
             matches += 1
-            if len(shown) < limit:
-                start = max(0, found.start() - LINE // 2) if len(line) > LINE else 0
-                text = line[start : start + LINE].decode(errors="replace").strip()
-                shown.append(f"{name}:{number}: {text}")
-    head = f"{matches} matching lines in {files} files, showing {len(shown)}"
-    return "\n".join([head, *shown])
+    kind = f"{matches} matching lines in {files} files"
+    return page(kind, matches, offset, rows)
+
+
+READ_BYTES = 200_000
+
+
+def read_files(snapshot: Snapshot, paths: list[str]) -> str:
+    """Several whole files. Those past the size budget are named, not cut."""
+    parts, used = [], 0
+    for path in paths:
+        data = snapshot.text.get(path)
+        if data is None:
+            state = "binary or over 1 MiB" if path in snapshot.paths else "not found"
+            parts.append(f"=== {path}: {state}")
+        elif used + len(data) > READ_BYTES:
+            parts.append(f"=== {path}: left out, read it with get_file_content")
+        else:
+            used += len(data)
+            parts.append(f"=== {path}\n{data.decode(errors='replace')}")
+    return "\n".join(parts)
