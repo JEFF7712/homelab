@@ -29,7 +29,7 @@ from learn_anki import (
 )
 from learn_store import ASSISTANCE, KINDS, RESULTS, Store, StoreError, similar_names
 
-VERSION = "1.3.0"
+VERSION = "1.3.1"
 PROTOCOL_VERSIONS = ("2025-06-18", "2025-03-26", "2024-11-05")
 MAX_REQUEST_BYTES = 4 * 1024 * 1024
 TICK_SECONDS = 600
@@ -215,6 +215,12 @@ TOOLS = [
                             " order. Basic: Front, Back. Cloze: Text with"
                             " {{c1::...}}, Back Extra.",
                         },
+                        "allow_blank": {
+                            "type": "array",
+                            "items": TEXT,
+                            "description": "Fields left empty on purpose; any other"
+                            " blank field is refused",
+                        },
                         "why": {
                             **TEXT,
                             "description": "Why it is worth years of reviews",
@@ -274,7 +280,9 @@ TOOLS = [
 ]
 TOOL_INDEX = {entry["name"]: entry for entry in TOOLS}
 JSON_TYPES = {"string": str, "integer": int, "array": list, "boolean": bool}
-CARD_KEYS = {"deck", "note_type", "fields", "why", "source"}
+CARD_KEYS = {"deck", "note_type", "fields", "why", "source", "allow_blank"}
+# Extras on Anki's stock note types, which are normally empty.
+OPTIONAL_FIELDS = {"Back Extra", "Add Reverse"}
 
 
 def normal(text: str) -> str:
@@ -288,11 +296,14 @@ def check_card(card: Any) -> dict[str, Any]:
     fields = card.get("fields")
     if not isinstance(fields, dict) or not fields:
         raise StoreError("a card needs fields, such as Front and Back")
-    texts = [card.get(key) for key in CARD_KEYS - {"fields"}]
+    texts = [card.get(key) for key in CARD_KEYS - {"fields", "allow_blank"}]
     if not all(isinstance(text, str | None) for text in texts) or not all(
         isinstance(text, str) for text in fields.values()
     ):
         raise StoreError("card values must be text")
+    blank = card.get("allow_blank") or []
+    if not isinstance(blank, list) or not all(isinstance(name, str) for name in blank):
+        raise StoreError("allow_blank must be a list of field names")
     return {
         **card,
         "deck": card.get("deck") or CARD_DECK,
@@ -489,16 +500,24 @@ class App:
             if problem or self.identity(card) in waiting or normal(first) in taken:
                 duplicates.append(first)
                 continue
-            card["similar"] = similar_names(first, known[kind])
-            blank = [name for name in order if not card["fields"].get(name)]
-            if card["similar"] or blank:
-                warnings.append(
+            allowed = OPTIONAL_FIELDS | set(card.get("allow_blank") or [])
+            blank = [
+                name
+                for name in order
+                if not card["fields"].get(name) and name not in allowed
+            ]
+            if blank:
+                refused.append(
                     {
                         "card": number,
-                        "similar_existing": card["similar"],
-                        "blank_fields": blank,
+                        "error": f"blank: {', '.join(blank)}. Fill them, or list any"
+                        " left empty on purpose in allow_blank",
                     }
                 )
+                continue
+            card["similar"] = similar_names(first, known[kind])
+            if card["similar"]:
+                warnings.append({"card": number, "similar_existing": card["similar"]})
             waiting.add(self.identity(card))
             known[kind].append(first)
             fresh.append(card)
@@ -516,10 +535,14 @@ class App:
 
     def tool_cancel_proposal(self, proposal_id: int) -> dict[str, Any]:
         """Withdraw an undecided draft. Cards the user approved are theirs."""
-        waiting = {card["id"] for card in self.store.proposals("proposed")}
-        if proposal_id not in waiting:
+        states = {
+            card["id"]: card["status"]
+            for card in self.store.proposals("proposed", "rejected")
+        }
+        if proposal_id not in states:
             raise StoreError(f"proposal {proposal_id} is not waiting for approval")
-        self.store.decide(proposal_id, approve=False)
+        if states[proposal_id] == "proposed":
+            self.store.decide(proposal_id, approve=False)
         return {"proposal_id": proposal_id, "status": "rejected"}
 
     def tool_list_card_formats(self) -> dict[str, Any]:
