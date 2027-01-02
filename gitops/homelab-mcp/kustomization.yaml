@@ -20,3 +20,4 @@ configMapGenerator:
       - app/queries.py
       - app/backend.py
       - app/summary.py
+      - app/views.py

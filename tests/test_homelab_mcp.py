@@ -1,6 +1,7 @@
 import importlib
 import subprocess
 import sys
+import time
 import unittest
 import urllib.error
 from email.message import Message
@@ -14,6 +15,7 @@ APP = ROOT / "gitops/homelab-mcp"
 with patch.dict(sys.modules), patch.object(sys, "path", [str(APP / "app"), *sys.path]):
     gateway = importlib.import_module("server")
     queries = importlib.import_module("queries")
+    views = importlib.import_module("views")
 
 
 class GatewayTest(unittest.TestCase):
@@ -96,7 +98,10 @@ class GatewayTest(unittest.TestCase):
                 "logs",
                 {"host": "nas-01", "since": 1, "until": 2, "contains": '"} |= "bad'},
             )
-            self.assertNotIn("bad", read.call_args.kwargs["query"])
+            self.assertEqual(
+                read.call_args.kwargs["query"],
+                '{hostname="nas-01",component="system-journal"} |= "\\"} |= \\"bad"',
+            )
 
     def test_every_result(self) -> None:
         for tool in queries.TOOLS:
@@ -266,4 +271,125 @@ class SourceTest(unittest.TestCase):
         ):
             result = queries.run("ci_pipeline", {})
         self.assertEqual(result["main"]["state"], "success")
-        self.assertIn("No failures", result["message"])
+        self.assertIn("main has not failed", result["message"])
+
+    def test_config_diff_names_missing_files(self) -> None:
+        missing = urllib.error.HTTPError("", 404, "", Message(), None)
+        args = {"path": "gitops/a.yaml", "ref_a": "a" * 40, "ref_b": "main"}
+        with patch.object(queries, "read", side_effect=["old", missing, {}]):
+            self.assertIn("+++ /dev/null", queries.run("config_diff", args))
+        for effects, text in (
+            ([missing, {}, missing, {}], "neither"),
+            ([missing, missing], "not a commit"),
+        ):
+            with patch.object(queries, "read", side_effect=effects):
+                with self.assertRaisesRegex(queries.BadInput, text):
+                    queries.run("config_diff", args)
+
+
+class ViewsTest(unittest.TestCase):
+    def test_errors_say_what_to_change(self) -> None:
+        now = int(time.time())
+        for tool, args, text in (
+            ("host_overview", {"host": "sam-pc"}, "k8s_get kind=nodes"),
+            ("k8s_get", {"kind": "pods", "namespace": "immich"}, "private"),
+            ("app_diag", {"name": "beets-nightly"}, "namespace"),
+            ("app_diag", {"name": "identity"}, "private"),
+            (
+                "k8s_describe",
+                {"kind": "nodes", "namespace": "default", "name": "x"},
+                "Leave out namespace",
+            ),
+            ("k8s_describe", {"kind": "pods", "name": "x"}, "needs its namespace"),
+            ("logs", {"since": now - 60}, "host or namespace"),
+            ("logs", {"since": now - 90000, "namespace": "media"}, "24 hours"),
+            ("alert_rule", {}, "Missing: alertname"),
+        ):
+            with self.assertRaisesRegex(queries.BadInput, text):
+                queries.run(tool, args)
+
+    def test_namespace_logs_leave_out_private_apps(self) -> None:
+        now = int(time.time())
+        stream = {
+            "stream": {"pod": "beets-1-x"},
+            "values": [["2000000000", "two"], ["1000000000", "one"]],
+        }
+        with patch.object(
+            queries, "read", return_value={"data": {"result": [stream]}}
+        ) as read:
+            args = {"namespace": "media", "workload": "beets", "since": now - 60}
+            result = queries.observe("logs", args)
+        query = read.call_args.kwargs["query"]
+        self.assertIn('pod=~"beets(-.*)?"', query)
+        for prefix in queries.PRIVATE_PODS:
+            self.assertRegex(query, f'pod!~"[^"]*{prefix}')
+        self.assertEqual([e["message"] for e in result["entries"]], ["two", "one"])
+        self.assertEqual(result["entries"][0]["pod"], "beets-1-x")
+
+    def test_log_groups(self) -> None:
+        rows = [
+            {"time": str(n), "message": f"open /a/{n}: denied {n}"} for n in range(5)
+        ] + [{"time": "9", "message": "Fatal: canceled"}]
+        result = views.log_entries(rows, 10, True, False)
+        self.assertEqual([g["count"] for g in result["groups"]], [5, 1])
+
+    def test_events_merge_pods_of_one_workload(self) -> None:
+        items = [
+            {
+                "when": str(9 - n),
+                "reason": "Unhealthy",
+                "message": f"dial 10.0.0.{n}",
+                "count": 2,
+                "involvedObject": {
+                    "kind": "Pod",
+                    "namespace": "media",
+                    "name": f"sonarr-6f8d84bb79-kzt7{n}",
+                },
+            }
+            for n in range(3)
+        ]
+        (group,) = views.event_groups(items)["groups"]
+        self.assertEqual((group["count"], group["last"], group["first"]), (6, "9", "7"))
+
+    def test_backup_overdue_comes_from_its_own_alert(self) -> None:
+        def sample(dataset: str, value: int) -> dict:
+            name = "x_backup_last_success_timestamp_seconds"
+            return {
+                "metric": {"__name__": name, "dataset": dataset},
+                "value": [0, str(value)],
+            }
+
+        rule = {
+            "name": "Stale",
+            "query": "time() - x_backup_last_success_timestamp_seconds > 9",
+            "alerts": [{"state": "firing", "labels": {"dataset": "old"}}],
+        }
+        result = views.backups([sample("new", 7200), sample("old", 0)], [rule], 10800)
+        self.assertEqual([r["dataset"] for r in result["firing"]], ["old"])
+        fresh = result["backups"][1]
+        self.assertEqual((fresh["age_hours"], fresh["alerts"]), (1.0, {"Stale": "ok"}))
+
+    def test_overview_reports_a_broken_source(self) -> None:
+        with (
+            patch.object(queries, "read", side_effect=OSError),
+            patch.object(queries.hosts, "query", return_value={"health": "DEGRADED"}),
+        ):
+            result = queries.health_overview()
+        self.assertEqual(result["problems"], {"zfs": ["DEGRADED"]})
+        self.assertIn("alerts", result["could_not_check"])
+        self.assertEqual(result["ok"], [])
+
+    def test_timers_are_durations(self) -> None:
+        now = time.time()
+        row = {
+            "next": (now + 90) * 1e6,
+            "last": (now - 30) * 1e6,
+            "unit": "a.timer",
+            "activates": "a.service",
+        }
+        with patch.object(queries.hosts.subprocess, "run") as ssh:
+            ssh.return_value.returncode = 0
+            ssh.return_value.stdout = gateway.encode({"timers": [row]})
+            (timer,) = queries.run("timers", {"host": "nas-01"})["timers"]
+        self.assertAlmostEqual(timer["seconds_until_next"], 90, delta=2)
+        self.assertAlmostEqual(timer["seconds_since_last"], 30, delta=2)
