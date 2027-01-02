@@ -69,7 +69,9 @@ For a bounded acceptance run, create a Job from the reconciled CronJob using
 `kubectl create job --from=cronjob/beets-nightly <unique-name> --dry-run=client
 -o json`, then set its container command to `python3 /config/nightly.py
 /data/music/<artist>/<album>`. Review the generated Job before creating it.
-Do not overlap a manual run with another importer. Run the same bounded Job
+`nightly.py` holds `/data/.beets/nightly.lock`, so a run started during another
+one logs `beets_already_running` and exits. Do not overlap a direct `beet import`
+with it. Run the same bounded Job
 again with a new name: it should add zero tracks and preserve its saved state.
 Direct mutations require `HOMELAB_AUTHORIZED=1`.
 
