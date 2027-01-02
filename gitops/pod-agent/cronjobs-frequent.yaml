@@ -27,7 +27,7 @@ spec:
               type: RuntimeDefault
           initContainers:
             - name: wait-for-network
-              image: registry.rupan.dev/apps/pod-agent@sha256:a40d5f57d8945869cbc5f73cc68a4f00b5ea2006e5fc5b68b44e017d2ef2aaab  # yamllint disable-line rule:line-length
+              image: registry.rupan.dev/apps/pod-agent@sha256:29fa9ab60d1d69de6081d64ef6ae30aad0ed4a004952c83d3662f515630034a2  # yamllint disable-line rule:line-length
               imagePullPolicy: IfNotPresent
               command: [python, /app/wait-for-network.py]
               resources:
@@ -46,7 +46,7 @@ spec:
                 runAsUser: 101
           containers:
             - name: veto-sweep
-              image: registry.rupan.dev/apps/pod-agent@sha256:a40d5f57d8945869cbc5f73cc68a4f00b5ea2006e5fc5b68b44e017d2ef2aaab  # yamllint disable-line rule:line-length
+              image: registry.rupan.dev/apps/pod-agent@sha256:29fa9ab60d1d69de6081d64ef6ae30aad0ed4a004952c83d3662f515630034a2  # yamllint disable-line rule:line-length
               imagePullPolicy: IfNotPresent
               args:
                 - veto-sweep
@@ -116,7 +116,7 @@ spec:
               type: RuntimeDefault
           initContainers:
             - name: wait-for-network
-              image: registry.rupan.dev/apps/pod-agent@sha256:a40d5f57d8945869cbc5f73cc68a4f00b5ea2006e5fc5b68b44e017d2ef2aaab  # yamllint disable-line rule:line-length
+              image: registry.rupan.dev/apps/pod-agent@sha256:29fa9ab60d1d69de6081d64ef6ae30aad0ed4a004952c83d3662f515630034a2  # yamllint disable-line rule:line-length
               imagePullPolicy: IfNotPresent
               command: [python, /app/wait-for-network.py]
               resources:
@@ -135,7 +135,7 @@ spec:
                 runAsUser: 101
           containers:
             - name: oauth-refresh
-              image: registry.rupan.dev/apps/pod-agent@sha256:a40d5f57d8945869cbc5f73cc68a4f00b5ea2006e5fc5b68b44e017d2ef2aaab  # yamllint disable-line rule:line-length
+              image: registry.rupan.dev/apps/pod-agent@sha256:29fa9ab60d1d69de6081d64ef6ae30aad0ed4a004952c83d3662f515630034a2  # yamllint disable-line rule:line-length
               imagePullPolicy: IfNotPresent
               args:
                 - etsy
@@ -206,7 +206,7 @@ spec:
               type: RuntimeDefault
           initContainers:
             - name: wait-for-network
-              image: registry.rupan.dev/apps/pod-agent@sha256:a40d5f57d8945869cbc5f73cc68a4f00b5ea2006e5fc5b68b44e017d2ef2aaab  # yamllint disable-line rule:line-length
+              image: registry.rupan.dev/apps/pod-agent@sha256:29fa9ab60d1d69de6081d64ef6ae30aad0ed4a004952c83d3662f515630034a2  # yamllint disable-line rule:line-length
               imagePullPolicy: IfNotPresent
               command: [python, /app/wait-for-network.py]
               resources:
@@ -225,7 +225,7 @@ spec:
                 runAsUser: 101
           containers:
             - name: email-watch
-              image: registry.rupan.dev/apps/pod-agent@sha256:a40d5f57d8945869cbc5f73cc68a4f00b5ea2006e5fc5b68b44e017d2ef2aaab  # yamllint disable-line rule:line-length
+              image: registry.rupan.dev/apps/pod-agent@sha256:29fa9ab60d1d69de6081d64ef6ae30aad0ed4a004952c83d3662f515630034a2  # yamllint disable-line rule:line-length
               imagePullPolicy: IfNotPresent
               args:
                 - email-watch
@@ -295,7 +295,7 @@ spec:
               type: RuntimeDefault
           containers:
             - name: watchdog
-              image: registry.rupan.dev/apps/pod-agent@sha256:a40d5f57d8945869cbc5f73cc68a4f00b5ea2006e5fc5b68b44e017d2ef2aaab  # yamllint disable-line rule:line-length
+              image: registry.rupan.dev/apps/pod-agent@sha256:29fa9ab60d1d69de6081d64ef6ae30aad0ed4a004952c83d3662f515630034a2  # yamllint disable-line rule:line-length
               imagePullPolicy: IfNotPresent
               args:
                 - watchdog
