@@ -224,3 +224,52 @@ spec:
     namespaceSelector:
       matchLabels:
         kubernetes.io/metadata.name: immich
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: homelab-ops-media
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+      - apiGroups:
+          - batch
+        apiVersions:
+          - v1
+        resources:
+          - jobs
+        operations:
+          - CREATE
+  matchConditions:
+    - name: connector
+      expression: request.userInfo.username == 'system:serviceaccount:homelab-ops:homelab-ops'
+  validations:
+    - expression: object.metadata.name.startsWith(params.metadata.name + '-manual-')
+    - expression: dyn(object.spec.template.spec) == dyn(params.spec.jobTemplate.spec.template.spec)
+    - expression: '!has(object.spec.template.metadata.annotations)'
+    - expression: object.spec.parallelism == 1 && object.spec.completions == 1
+    - expression: object.spec.activeDeadlineSeconds == params.spec.jobTemplate.spec.activeDeadlineSeconds
+        && object.spec.backoffLimit == params.spec.jobTemplate.spec.backoffLimit
+    - expression: object.metadata.ownerReferences.size() == 1 && object.metadata.ownerReferences[0].uid
+        == params.metadata.uid && object.metadata.ownerReferences[0].controller
+  paramKind:
+    apiVersion: batch/v1
+    kind: CronJob
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: homelab-ops-media
+spec:
+  policyName: homelab-ops-media
+  validationActions:
+    - Deny
+  paramRef:
+    name: beets-nightly
+    namespace: media
+    parameterNotFoundAction: Deny
+  matchResources:
+    namespaceSelector:
+      matchLabels:
+        kubernetes.io/metadata.name: media
