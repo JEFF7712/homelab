@@ -1,0 +1,14 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: poolhouse-svc
+  namespace: poolhouse
+spec:
+  type: ClusterIP
+  selector:
+    app: poolhouse-web
+  ports:
+    - name: http
+      protocol: TCP
+      port: 80
+      targetPort: http
