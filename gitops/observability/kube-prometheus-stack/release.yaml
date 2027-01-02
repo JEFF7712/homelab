@@ -147,6 +147,12 @@ spec:
                   - 10.0.30.14:9101
                 labels:
                   host: homelab-04
+          - job_name: homelab-05-node
+            static_configs:
+              - targets:
+                  - 10.0.30.15:9101
+                labels:
+                  host: homelab-05
           - job_name: repo-monitor
             scrape_interval: 5m
             static_configs:
@@ -245,7 +251,9 @@ spec:
           - action: drop
             sourceLabels: [__name__]
             regex: '(apiserver|etcd|scheduler)_.*'
-          # No rule or dashboard reads it (2026-12-23); 3.7k series.
+        # The probes endpoint has its own list. No rule or dashboard reads
+        # this histogram (2026-12-23); 3.7k series.
+        probesMetricRelabelings:
           - action: drop
             sourceLabels: [__name__]
             regex: prober_probe_duration_seconds_bucket

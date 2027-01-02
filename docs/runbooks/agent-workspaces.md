@@ -146,8 +146,7 @@ other's key for `developer` (`hosts/vm*/configuration.nix` in `nixos-config`),
 so control of one guest is control of both. To separate them, remove both
 `sshPeers` grants, their routes and the two keys.
 
-This disk is not covered by the nightly workspace backup, which runs on
-homelab-04 only. Push work you need to keep.
+The nightly workspace backup covers this disk (see Backup and restore).
 
 homelab-05 reserves 9.5 GiB for the guest and 6 GiB for typical CI. The CI
 slice may still burst to 10 GiB.
@@ -249,15 +248,15 @@ If the guest does not boot, restore the saved `domain.xml.before-discard-*`,
 ## Backup and restore
 
 `agent-workspace-backup` (`flake/modules/agent-workspace-backup.nix`) backs up
-`/persist/agent-workspaces` daily at 07:10 from a btrfs snapshot, while the
-guests run. A restored guest starts as after a power loss. The encrypted
+`/persist/agent-workspaces` daily from a btrfs snapshot, while the guests run:
+homelab-04 at 07:10 and homelab-05 (`rupan2`) at 08:10. A restored guest starts as after a power loss. The encrypted
 repository is `/tank/backups/restic/agent-workspaces` on nas-01;
 `adguard-netbird-01` copies it off-host nightly. It keeps 7 daily, 4 weekly and
 3 monthly snapshots, and prunes and checks on Sundays. A failure never fails the
 unit; `AgentWorkspaceBackupStale` fires after two days without a success.
 
 The password is in `secrets/shared/agent-workspace-backup.sops.yaml`, which the
-operator keys can also decrypt, so losing homelab-04 does not lose the backup.
+operator keys can also decrypt, so losing a host does not lose the backup.
 To restore one guest as root on homelab-04:
 
 ```sh
@@ -265,8 +264,9 @@ virsh shutdown agent-rupan          # wait for "shut off"
 set -a; . /run/secrets/agent-workspace-backup.env; set +a
 export RESTIC_REST_USERNAME=agent-workspaces
 export RESTIC_REPOSITORY=rest:https://restic.rupan.dev/agent-workspaces/
-restic snapshots
-restic restore latest:/persist/agent-workspace-backup/frozen/agent-workspaces/rupan \
+restic snapshots                    # on homelab-05 use agent-rupan2, rupan2 and --host homelab-05
+restic restore --host homelab-04 \
+  latest:/persist/agent-workspace-backup/frozen/agent-workspaces/rupan \
   --target /persist/agent-workspaces/rupan.restored
 # Move the old directory aside, put the restored one in its place, then:
 virsh start agent-rupan

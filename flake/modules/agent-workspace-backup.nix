@@ -24,7 +24,15 @@ let
   };
 in
 {
-  options.homelab.agentWorkspaceBackup.enable = lib.mkEnableOption "nightly restic backups of the agent workspace disks";
+  options.homelab.agentWorkspaceBackup = {
+    enable = lib.mkEnableOption "nightly restic backups of the agent workspace disks";
+    startAt = lib.mkOption {
+      type = lib.types.str;
+      # After the night's other backups, which keep nas-01's one disk busy.
+      default = "07:10";
+      description = "systemd calendar expression; hosts share one repository, so stagger them.";
+    };
+  };
 
   config = lib.mkIf cfg.enable {
     assertions = [
@@ -46,6 +54,7 @@ in
       # Activation must not stop a running backup and wait for a fresh one.
       restartIfChanged = false;
       environment = {
+        BACKUP_HOST = config.networking.hostName;
         PERSIST = "/persist";
         WORKSPACES = lib.removePrefix "/persist/" (toString workspaces.storageRoot);
         METRICS = "/var/lib/persist-usage-metrics/agent_workspace_backup.prom";
@@ -69,8 +78,7 @@ in
     systemd.timers.agent-workspace-backup = {
       wantedBy = [ "timers.target" ];
       timerConfig = {
-        # After the night's other backups, which keep nas-01's one disk busy.
-        OnCalendar = "07:10";
+        OnCalendar = cfg.startAt;
         # A new or changed timer proves itself soon after its deployment.
         OnActiveSec = "5min";
         Persistent = true;

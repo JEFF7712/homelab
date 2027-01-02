@@ -1,3 +1,3 @@
 profile: server
-image: registry.rupan.dev/apps/rupan-dev@sha256:c6c71c12f6806473ac29a8d42fc5c5c4996d3ad563a60b6ee92963e95f703fef
+image: registry.rupan.dev/apps/rupan-dev@sha256:3683e08811dd997f23cc8e50f37d4b5fff3d209fc0a898def967d7097612ad03
 port: 3000

@@ -126,9 +126,20 @@ class PersonalAppsBackupTests(unittest.TestCase):
                 connection.execute("INSERT INTO users VALUES ('rupan')")
                 connection.commit()
                 with sqlite3.connect(collection) as cards:
+                    cards.create_collation(
+                        "unicase",
+                        lambda a, b: (
+                            (a.casefold() > b.casefold())
+                            - (a.casefold() < b.casefold())
+                        ),
+                    )
                     cards.execute("PRAGMA journal_mode=WAL")
                     cards.execute("CREATE TABLE notes (id INTEGER)")
                     cards.execute("INSERT INTO notes VALUES (42)")
+                    # Anki collections index names with this collation.
+                    cards.execute("CREATE TABLE decks (name TEXT COLLATE unicase)")
+                    cards.execute("CREATE INDEX idx_decks ON decks (name)")
+                    cards.execute("INSERT INTO decks VALUES ('Chem'), ('bio')")
                     cards.commit()
                     archive = load("ankibase").backup(data, root / "backups")
             restored = root / "restored"

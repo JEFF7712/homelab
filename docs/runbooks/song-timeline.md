@@ -137,9 +137,9 @@ The `song-timeline` Deployment (`SONG_TIMELINE_ROLE=server`) holds no GPU.
 It serves the API, owns the store, `queue.json` and `failures.json` as their
 only writer, and starts a `song-timeline-worker-*` Job (template in the
 `song-timeline-worker` ConfigMap) whenever there is work and no unfinished
-or failed worker Job exists. The Job asks for `nvidia.com/gpu: 1` on any
-node labelled `nvidia.com/gpu.present`, so the scheduler picks whichever GPU
-has room. It runs the server's own image (the server stamps it in, so a
+or failed worker Job exists. The Job asks for `nvidia.com/gpu: 1` on
+homelab-05 only: a song peaks at 3.5 to 5.2 GiB, and on homelab-04, whose
+Kubernetes share is 5.5 GiB, that got the worker evicted. It runs the server's own image (the server stamps it in, so a
 publish moves both), claims songs over `POST /claim`, analyses each in a
 fresh child process, posts the timeline or failure to `POST /result` and
 exits after ten idle minutes, which keeps it warm for a listening session's
@@ -250,9 +250,9 @@ rerun the `uv pip compile` command at its top.
   night (2026-11-30) ran ~130 songs in one process and then failed the rest.
   `nvidia-smi` in the pod should show almost nothing in use between songs.
   Songs that failed are queued again by the next nightly playlist run.
-- Worker Job pod `Pending` with `nvidia.com/gpu`: every GPU node is held or
-  lacks the Job's 2 GiB memory request (homelab-04's Kubernetes share mostly
-  goes to the inference server), or the device plugin is not running
+- Worker Job pod `Pending` with `nvidia.com/gpu`: homelab-05's GPU is held or
+  the node lacks the Job's 1792 MiB memory request (about 1.9 GiB is
+  unreserved there when no other GPU job runs), or the device plugin is not running
   (`gitops/platform/nvidia-device-plugin/`). The Job starts on its own once
   a GPU frees up; `kubectl -n media get jobs -l app=song-timeline-worker`.
 - `Could not start a worker Job` in the server log: the API call failed (RBAC
