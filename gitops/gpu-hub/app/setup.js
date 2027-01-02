@@ -1,0 +1,68 @@
+import { ago, api, ask, button, el, field, refresh, state, table } from "/core.js";
+import { copier, danger, dim, form, heading, input, num, number, opener, reveal } from "/transfer.js";
+
+const section = (title, ...rest) => el("section", { class: "sec stack" }, heading("h2", title), rest);
+const command = text => el("div", null, el("pre", { tabindex: "0", style: { "margin-bottom": "12px" } }, text), copier(() => text));
+
+function mount(root) {
+  const { me } = state.data, home = location.origin;
+  const keys = table(["name", "access", "last used", "expires", num("")], { label: "Agent keys", empty: "No agent keys yet." }), fresh = reveal();
+  const make = form("Create key", [
+    field("Name", input("label", { maxlength: "40", placeholder: "laptop agent" }), "half"),
+    field("Access", el("select", { name: "scope" }, new Option("Its own files and jobs", "isolated"), new Option("All my files and jobs", "personal"))),
+    field("Valid for, days", number("days", 90, 1, 365, 1)),
+  ], async values => {
+    fresh.show(`Key for ${values.label.trim()}. Copy it now, it won’t be shown again.`, (await api("POST", "keys", { ...values, days: Number(values.days) })).key);
+    refresh();
+  });
+
+  const notifying = () => localStorage.getItem("gpu-notify") === me.name;
+  const notes = button("", async () => {
+    if (notifying()) localStorage.removeItem("gpu-notify");
+    else if (!("Notification" in window)) throw new Error("This browser does not offer notifications.");
+    else if (await Notification.requestPermission() !== "granted") throw new Error("Notifications are blocked. Allow them in the browser’s site settings.");
+    else localStorage.setItem("gpu-notify", me.name);
+    label();
+  });
+  // app.js imports this page, so it is loaded back only on use.
+  const look = button("", async () => (await import("/app.js")).theme());
+  const label = () => {
+    notes.textContent = notifying() ? "Turn off notifications" : "Turn on notifications";
+    look.textContent = document.documentElement.dataset.theme === "light" ? "Use dark theme" : "Use light theme";
+  };
+  document.addEventListener("themechange", label); label();
+
+  const request = el("select", { onchange: () => { bodyField.hidden = request.selectedIndex > 0; } }, new Option("POST /api/plan"), new Option("GET /api/capacity"));
+  const body = el("textarea", { rows: "3", spellcheck: "false" }, '{"gpu_gib":4,"memory_gib":1}'), bodyField = field("Requirements, as JSON", body);
+  const reply = el("pre", { tabindex: "0", hidden: true, role: "status", style: { "max-height": "400px" } });
+  const send = button("Send request", async () => {
+    try { reply.textContent = JSON.stringify(await (request.selectedIndex ? api("GET", "capacity") : api("POST", "plan", JSON.parse(body.value))), null, 2); }
+    catch (error) { reply.textContent = error instanceof SyntaxError ? "That is not valid JSON. Check the quotes and commas." : error.message; }
+    reply.hidden = false;
+  });
+
+  root.append(heading("h1", "Setup"), el("section", { class: "stack" }, me.agent ? dim("Sign in with your personal key to manage keys.") : [
+    heading("h2", "Agent keys", opener("New key", make)),
+    dim("One for each AI agent or extra computer. They submit jobs as you, but can’t invite people or make keys."), make, fresh.node, keys.node]),
+  el("div", { class: "cols" },
+    section("Install", dim("On Linux, or in WSL on Windows. Have your key ready."),
+      command(`mkdir -p ~/.local/bin\ncurl -fsSL ${home}/gpu-pool -o ~/.local/bin/gpu-pool\nchmod +x ~/.local/bin/gpu-pool\n~/.local/bin/gpu-pool login --url ${home}`),
+      dim("Give your AI agent ", el("a", { href: "/agents.md" }, "these instructions"), " to have it submit jobs.")),
+    section("Lend your GPU", dim("On Linux with Docker and the NVIDIA container toolkit. Use your personal key, not an agent key."), command("gpu-pool lend"),
+      dim("Lend only to people you trust. Jobs run in containers with limited networking, but reach your GPU driver. Steam games pause lending. To stop gracefully, run ", el("code", null, "gpu-pool pause"), "."))),
+  section("This browser", el("div", { class: "row" }, notes, look, button("Sign out", async () => {
+    if (await ask("Sign out here? You need your key to sign back in.", "Sign out", "Stay signed in")) (await import("/app.js")).logout();
+  })), dim("Notifies you of job changes and low storage while this page is open.")),
+  el("details", { class: "sec" }, el("summary", null, "Explore the API"), el("div", { class: "stack" },
+    dim("Requests here use your session and never start work."), field("Request", request), bodyField, el("div", null, send), reply)));
+
+  return {
+    update(data) {
+      keys.render(data.me.keys.filter(key => key.agent).map(key => ({ key: key.id, cells: [key.label, key.scope === "isolated" ? "agents/" + key.id : "all my files and jobs", ago(key.last_used),
+        key.expires ? new Date(key.expires * 1000).toLocaleDateString() : "no expiry",
+        { sig: "", make: () => danger("Revoke", key.label, `Revoke ${key.label}? Anything using this key stops working at once.`, "keys/" + key.id) }] })));
+    },
+    destroy() { document.removeEventListener("themechange", label); },
+  };
+}
+export default { mount };

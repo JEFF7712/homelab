@@ -93,7 +93,7 @@ a per-card `credits_per_hour`. Rates depend on measured FP32 performance or
 fall back to VRAM size. Benchmarks expire after 30 days. Pool health checks
 do not contribute to member balances or rankings.
 
-In the dashboard, open Setup & keys → Explore the API. To make a placement
+In the dashboard, open Setup, then Explore the API. To make a placement
 request from a script, send JSON using an isolated bearer key. Keep the
 key out of commands, logs and job payloads.
 
