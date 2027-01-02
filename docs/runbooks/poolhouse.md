@@ -11,7 +11,8 @@ reaches its `main` deploys itself: the `poolhouse-deploy` operation
    once on an empty data folder. The repository's scripts run as `nobody` with a
    bare environment, away from the operation's tokens.
 3. It opens one PR per changed part and merges it on the usual required checks.
-   Flux rolls it out.
+   Flux rolls it out. When `main` moves under a PR and its checks fail for that,
+   it proposes again from the new `main`, three times at most in one run.
 
 | Part | Files |
 | --- | --- |

@@ -181,6 +181,41 @@ class DeployTest(unittest.TestCase):
         self.assertEqual(tip(f"{name}^"), tip("main"))
         self.assertEqual(len(self.forgejo.pulls), count)
 
+    def test_a_proposal_overtaken_by_main_starts_again(self) -> None:
+        path = self.work / "new.pyz"
+        path.write_bytes(program(11))
+        refused: list[int] = []
+
+        def finish(token: str, pull: dict[str, Any]) -> None:
+            if len(refused) < moves:
+                refused.append(pull["number"])
+                git(self.seed, "fetch", "-q", "origin")
+                git(self.seed, "checkout", "-q", "-B", "main", "origin/main")
+                git(self.seed, "commit", "-q", "--allow-empty", "-m", "other work")
+                git(self.seed, "push", "-q", "origin", "main")
+                raise ValueError("behind main")
+            if broken:
+                refused.append(pull["number"])
+                raise ValueError("a check failed")
+            self.finish(token, pull)
+
+        deploy.propose.__kwdefaults__["finish"] = finish
+        args = (self.checkout, self.forgejo, "token", SHA, self.site, path)
+        moves, broken = 1, True
+        with self.assertRaisesRegex(ValueError, "a check failed"):
+            deploy.deploy_to_latest(*args)
+        self.assertEqual(len(refused), 2)
+        moves, broken = 99, False
+        refused.clear()
+        with self.assertRaisesRegex(ValueError, "behind main"):
+            deploy.deploy_to_latest(*args)
+        self.assertEqual(len(refused), deploy.ATTEMPTS)
+        moves = 1
+        refused.clear()
+        deploy.deploy_to_latest(*args)
+        self.assertEqual(self.live(deploy.PROGRAM), program(11))
+        self.assertEqual(len(self.forgejo.pulls), 2)
+
     def test_a_closed_proposal_stays_closed(self) -> None:
         self.run_with(program(11, 4))
         self.forgejo.pulls[-1]["state"] = "closed"

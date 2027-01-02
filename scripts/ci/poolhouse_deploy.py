@@ -46,6 +46,7 @@ ANNOTATION = re.compile(r'(compute-pool/code: ")[0-9a-f]{12}(")')
 SCHEMA = re.compile(r"^SCHEMA_VERSION = (\d+)$", re.MULTILINE)
 NOBODY = 65534
 START_SECONDS = 30
+ATTEMPTS = 3
 
 
 def check_state(runs: list[dict[str, Any]]) -> str:
@@ -297,6 +298,24 @@ def deploy(
     return done
 
 
+def deploy_to_latest(
+    checkout: Any, forgejo: Any, token: str, sha: str, site: Path, program: Path
+) -> list[str]:
+    """Start again when main moved under a proposal, whose checks fail on overlap."""
+    for left in reversed(range(ATTEMPTS)):
+        try:
+            return deploy(checkout, forgejo, token, sha, site, program)
+        except ValueError as error:
+            checkout.git("fetch", "origin", "main")
+            unmoved = checkout.git(
+                "merge-base", "--is-ancestor", "FETCH_HEAD", "HEAD", check=False
+            )
+            if not left or unmoved.returncode == 0:
+                raise
+            print(f"{error}; main moved, so proposing again from there")
+    raise AssertionError("unreachable")
+
+
 def main(
     clone: Callable[..., Any] = Checkout,
     fetch: Callable[[Path], Any] = Source,
@@ -315,7 +334,7 @@ def main(
             return 0
         site, program = source.build()
         checkout = clone(token, Path(own), HOMELAB)
-        for line in deploy(
+        for line in deploy_to_latest(
             checkout, Forgejo(token, HOMELAB), token, source.sha, site, program
         ):
             print(line)
