@@ -14,6 +14,7 @@ from pathlib import Path
 SQLITE_MAGIC = b"SQLite format 3\x00"
 SIDECARS = ("-wal", "-shm", "-journal")
 SKIP_DIRECTORIES = {"backups", ".pages", ".venv"}
+LOCK_WAIT_SECONDS = 30
 
 
 def _sqlite_database(path: Path) -> bool:
@@ -38,13 +39,29 @@ def _snapshot_sqlite(source: Path, target: Path, deadline: float) -> None:
         if time.monotonic() > deadline:
             raise TimeoutError("SQLite online backup exceeded thirty minutes")
 
-    origin = sqlite3.connect(source, timeout=30)
+    origin = sqlite3.connect(source, timeout=LOCK_WAIT_SECONDS)
     snapshot = sqlite3.connect(target)
     # Anki indexes text with its own case-folding collation; integrity_check
     # cannot verify those indexes without it.
     snapshot.create_collation("unicase", _unicase)
     try:
-        origin.backup(snapshot, pages=256, progress=progress)
+        try:
+            origin.execute("SELECT count(*) FROM sqlite_master").fetchall()
+        except sqlite3.OperationalError as error:
+            if "locked" not in str(error):
+                raise
+            # Anki's sync server keeps media.db in exclusive locking mode while
+            # it runs, so no other connection can read it. Copy the file and
+            # its WAL instead; the integrity check below rejects a torn copy.
+            snapshot.close()
+            shutil.copy2(source, target)
+            wal = source.with_name(source.name + "-wal")
+            if wal.exists():
+                shutil.copy2(wal, target.with_name(target.name + "-wal"))
+            snapshot = sqlite3.connect(target)
+            snapshot.create_collation("unicase", _unicase)
+        else:
+            origin.backup(snapshot, pages=256, progress=progress)
         result = snapshot.execute("PRAGMA integrity_check").fetchall()
         if result != [("ok",)]:
             raise RuntimeError(f"Backup integrity failed for {source.name}: {result}")
@@ -94,7 +111,9 @@ def backup(data: Path, destination: Path) -> Path:
             with tarfile.open(pending, "r:gz") as check:
                 names = check.getnames()
                 if "data/ankibase.db" not in names:
-                    raise RuntimeError("Backup archive is incomplete: missing data/ankibase.db")
+                    raise RuntimeError(
+                        "Backup archive is incomplete: missing data/ankibase.db"
+                    )
                 # Reading every file checks gzip/truncation, not just tar headers.
                 for member in check:
                     if member.isfile():
