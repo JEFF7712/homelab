@@ -1631,6 +1631,7 @@ PAGES = {
     },
     "/icon.svg": ("icon.svg", "image/svg+xml"),
     "/icon.png": ("icon.png", "image/png"),
+    "/setup.md": ("setup.md", "text/markdown; charset=utf-8"),
     "/skill.md": ("skill.md", "text/markdown; charset=utf-8"),
     "/agents.md": ("agents.md", "text/markdown; charset=utf-8"),
     "/gpu-pool.release.json": ("gpu-pool.release.json", "application/json"),

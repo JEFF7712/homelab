@@ -31,6 +31,8 @@ data:
         location = / {
             # Load the simulated pool before the dashboard.
             sub_filter '<script type="module" src="/app.js">' '<script type="module" src="/demo.js"></script><script type="module" src="/app.js">';
+            # Link previews read the title without running scripts.
+            sub_filter '<title>gpu pool</title>' '<title>Poolhouse demo</title>';
             sub_filter_once on;
             try_files /index.html =404;
         }
