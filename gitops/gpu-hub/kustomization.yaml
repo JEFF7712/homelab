@@ -29,9 +29,21 @@ configMapGenerator:
       - app/gpu_pool_cli.py
       - app/index.html
       - app/app.js
+      - app/core.js
+      - app/gpu3d.js
+      - app/jobs.js
+      - app/machines.js
+      - app/members.js
+      - app/motion.js
+      - app/overview.js
+      - app/setup.js
+      - app/shell.js
+      - app/stage.js
+      - app/storage.js
+      - app/submit.js
+      - app/transfer.js
       - app/workflows.js
       - app/capacity.py
-      - app/capacity.js
       - app/agents.md
   # Mounted by the pods the hub creates, which name it literally.
   - name: gpu-hub-helper

@@ -47,6 +47,12 @@ curl -X PATCH -H "Authorization: Bearer $KEY" https://gpu.rupan.dev/api/people/N
 
 ## Dashboard
 
+Plain ES modules with no build step, developed in `web/` of
+`JEFF7712/cooperative-compute-pool`, which has a server that runs this hub with
+a synthetic pool. Change them there and copy them here. A new module needs an
+entry in `MODULES` in `hub.py` and in `kustomization.yaml`. The content security
+policy allows only same-origin scripts and inline styles.
+
 Overview refreshes every five seconds. Free VRAM sums the free cards, though
 each job must fit one card. The two leaderboards use raw GB-hours for running
 attempts and attempts that ended in the last seven days, including interrupted
@@ -133,7 +139,7 @@ while the page is open. The CLI supports larger files. A job array uses
 `GPU_POOL_INDEX`. Use `--after ID --input jobs/ID` to consume a predecessor's
 verified output. Failures and cancellations stop downstream jobs.
 
-Under Workflows, a personal key can share an exact file manifest with named
+Under Automate, a personal key can share an exact file manifest with named
 members. Changing the source invalidates it. Imports consume the recipient's
 quota and remain available after withdrawal. Membership changes cannot recall
 imported copies. Schedule an existing job once or at a whole-hour interval,
