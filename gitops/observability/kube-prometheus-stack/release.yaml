@@ -251,7 +251,9 @@ spec:
           - action: drop
             sourceLabels: [__name__]
             regex: '(apiserver|etcd|scheduler)_.*'
-          # No rule or dashboard reads it (2026-12-23); 3.7k series.
+        # The probes endpoint has its own list. No rule or dashboard reads
+        # this histogram (2026-12-23); 3.7k series.
+        probesMetricRelabelings:
           - action: drop
             sourceLabels: [__name__]
             regex: prober_probe_duration_seconds_bucket
