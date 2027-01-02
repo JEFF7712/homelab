@@ -89,6 +89,7 @@ def node_ready_runner(
 class DeployFleetTest(unittest.TestCase):
     OLD = "/nix/store/" + "a" * 32 + "-nixos-system-old"
     NEW = "/nix/store/" + "b" * 32 + "-nixos-system-new"
+    DRV = "/nix/store/" + "c" * 32 + "-nixos-system-new.drv"
 
     def deployer(self, **kwargs) -> FleetDeployer:
         """Model remote systems for existing deployment/probe tests."""
@@ -98,7 +99,9 @@ class DeployFleetTest(unittest.TestCase):
         def with_systems(argv, **options):
             result = runner(argv, **options)
             if argv[:3] == ["nix", "eval", "--raw"]:
-                return subprocess.CompletedProcess(argv, 0, self.NEW, "")
+                return subprocess.CompletedProcess(
+                    argv, 0, f"{self.DRV} {self.NEW}", ""
+                )
             if argv[0] == "ssh" and argv[-1] == "readlink -e /run/current-system":
                 return subprocess.CompletedProcess(
                     argv, 0, running.get(argv[-2], self.OLD), ""
@@ -254,7 +257,7 @@ class DeployFleetTest(unittest.TestCase):
                     FleetDeploymentError, "NAS storage preflight failed"
                 ):
                     deployer.execute()
-                self.assertFalse(any(cmd[0] == "nixos-rebuild" for cmd in commands))
+                self.assertFalse(any(cmd[0] == "nix-copy-closure" for cmd in commands))
 
     def test_nas_existing_datasets_are_checked_before_rebuild(self) -> None:
         commands: list[list[str]] = []
@@ -276,7 +279,7 @@ class DeployFleetTest(unittest.TestCase):
         self.assertIn("tank/forgejo tank/s3", storage[0][-1])
         self.assertLess(
             commands.index(storage[0]),
-            next(i for i, cmd in enumerate(commands) if cmd[0] == "nixos-rebuild"),
+            next(i for i, cmd in enumerate(commands) if cmd[0] == "nix-copy-closure"),
         )
 
     def test_nas_storage_evaluation_failure_blocks_rebuild(self) -> None:
@@ -482,11 +485,9 @@ class DeployFleetTest(unittest.TestCase):
         cmd_verbs = [" ".join(c[:2]) for c in executed_commands]
         self.assertIn("kubectl cordon", cmd_verbs)
         self.assertIn("kubectl drain", cmd_verbs)
-        self.assertIn("nixos-rebuild build", cmd_verbs)
+        self.assertIn("nix-copy-closure --to", cmd_verbs)
         build = next(
-            i
-            for i, cmd in enumerate(executed_commands)
-            if cmd[:2] == ["nixos-rebuild", "build"]
+            i for i, cmd in enumerate(executed_commands) if cmd[0] == "nix-copy-closure"
         )
         drain = next(
             i
@@ -494,7 +495,6 @@ class DeployFleetTest(unittest.TestCase):
             if cmd[:2] == ["kubectl", "drain"]
         )
         self.assertLess(build, drain)
-        self.assertNotIn("--no-link", executed_commands[build])
         self.assertTrue(
             any(
                 cmd[0] == "ssh"
@@ -844,16 +844,10 @@ class DeployFleetTest(unittest.TestCase):
         with self.assertRaises(FleetDeploymentError):
             deployer.execute()
 
-        # Check that homelab-03 was NEVER touched
-        hosts_targeted = [
-            c[c.index("--flake") + 1] for c in executed_commands if "--flake" in c
-        ]
+        # Both hosts are prepared, but homelab-03 is never switched.
         self.assertEqual(
-            hosts_targeted,
-            [
-                str(Path("./flake").resolve()) + "#homelab-02",
-                str(Path("./flake").resolve()) + "#homelab-03",
-            ],
+            [c[2] for c in executed_commands if c[0] == "nix-copy-closure"],
+            ["rupan@10.0.30.12", "rupan@10.0.30.13"],
         )
         self.assertFalse(
             any(
@@ -901,12 +895,11 @@ class DeployFleetTest(unittest.TestCase):
         self.assertTrue(result["dry_run"])
 
         # In dry run mode, cordon and drain should have --dry-run=client
-        # and nixos-rebuild should be dry-activate
         for cmd in executed_commands:
             if cmd[0] == "kubectl" and cmd[1] in ("cordon", "drain"):
                 self.assertIn("--dry-run=client", cmd)
-            if cmd[0] == "nixos-rebuild":
-                self.assertEqual(cmd[1], "build")
+            if cmd[0] == "ssh":
+                self.assertNotIn("switch-to-configuration switch", cmd[-1])
 
     def test_cli_parser(self) -> None:
         parser = build_parser()
@@ -931,7 +924,7 @@ class DeployFleetTest(unittest.TestCase):
         ) -> subprocess.CompletedProcess[str]:
             del kwargs
             output = (
-                self.NEW
+                f"{self.DRV} {self.NEW}"
                 if argv[:3] == ["nix", "eval", "--raw"]
                 else self.OLD
                 if argv[0] == "ssh" and argv[-1] == "readlink -e /run/current-system"
@@ -978,7 +971,7 @@ class DeployFleetTest(unittest.TestCase):
             argv: list[str], **kwargs: object
         ) -> subprocess.CompletedProcess[str]:
             del kwargs
-            if "nixos-rebuild" in argv:
+            if argv[0] == "nix-copy-closure":
                 return subprocess.CompletedProcess(argv, 1, "", "rebuild switch error")
             return subprocess.CompletedProcess(argv, 0, "", "")
 
@@ -1053,6 +1046,7 @@ class DeployFleetTest(unittest.TestCase):
 class FleetClosureTest(unittest.TestCase):
     OLD = DeployFleetTest.OLD
     NEW = DeployFleetTest.NEW
+    DRV = DeployFleetTest.DRV
 
     def run_deployment(
         self,
@@ -1071,22 +1065,18 @@ class FleetClosureTest(unittest.TestCase):
         self.sleeps = []
         probes = iter(range(1000))
         pod_listings = iter(job_pods)
-        self.build_directories = []
         self.active = self.OLD
         host = FLEET_HOSTS["homelab-02"]
 
         def runner(argv, **kwargs):
             self.commands.append(argv)
-            if argv[:2] == ["nixos-rebuild", "build"]:
-                self.build_directories.append(Path(kwargs["cwd"]))
-                self.assertTrue(self.build_directories[-1].is_dir())
             output, code = "", 0
             if argv[:3] == ["nix", "eval", "--raw"]:
-                output = self.OLD if unchanged else self.NEW
-            elif argv[:2] == ["nixos-rebuild", "build"] and build_failure:
-                code = 1
+                output = f"{self.DRV} {self.OLD if unchanged else self.NEW}"
             elif argv[0] == "ssh":
                 remote = argv[-1]
+                if f"--realise {self.DRV}" in remote and build_failure:
+                    code = 1
                 if remote == "readlink -e /run/current-system":
                     output = self.active
                 elif (
@@ -1140,9 +1130,9 @@ class FleetClosureTest(unittest.TestCase):
         self.assertEqual(result["hosts"][0]["status"], "unchanged")
         self.assertFalse(
             any(
-                cmd[0] == "nixos-rebuild" or cmd[:2] != ["kubectl", "get"]
+                cmd[0] == "nix-copy-closure" or cmd[:2] != ["kubectl", "get"]
                 for cmd in self.commands
-                if cmd[0] in {"kubectl", "nixos-rebuild"}
+                if cmd[0] in {"kubectl", "nix-copy-closure"}
             )
         )
         self.assertFalse(
@@ -1152,11 +1142,25 @@ class FleetClosureTest(unittest.TestCase):
             )
         )
 
-    def test_build_result_link_is_isolated_and_its_directory_is_removed(self):
+    def test_host_builds_the_evaluated_derivation_without_evaluating_again(self):
         self.run_deployment()
-        self.assertEqual(len(self.build_directories), 1)
-        self.assertFalse(self.build_directories[0].exists())
-        self.assertNotEqual(self.build_directories[0], Path.cwd())
+        evaluations = [cmd for cmd in self.commands if cmd[:2] == ["nix", "eval"]]
+        self.assertEqual(len(evaluations), 1)
+        copy = self.commands.index(
+            ["nix-copy-closure", "--to", "rupan@10.0.30.12", self.DRV]
+        )
+        build = next(
+            i
+            for i, cmd in enumerate(self.commands)
+            if cmd[0] == "ssh" and f"--realise {self.DRV} --add-root" in cmd[-1]
+        )
+        present = next(
+            i
+            for i, cmd in enumerate(self.commands)
+            if cmd[0] == "ssh" and cmd[-1].startswith("test -x " + self.NEW)
+        )
+        self.assertLess(copy, build)
+        self.assertLess(build, present)
 
     def test_build_failure_leaves_workloads_and_live_system_untouched(self):
         with self.assertRaises(FleetDeploymentError):
@@ -1340,6 +1344,7 @@ class FleetClosureTest(unittest.TestCase):
 class EtcdQuorumGateTest(unittest.TestCase):
     OLD = DeployFleetTest.OLD
     NEW = DeployFleetTest.NEW
+    DRV = DeployFleetTest.DRV
     MEMBERS = "homelab-01 homelab-02 homelab-03"
 
     def run_deployment(self, host_name, *, unhealthy=lambda ip, active: False):
@@ -1353,7 +1358,7 @@ class EtcdQuorumGateTest(unittest.TestCase):
             self.commands.append(argv)
             output, code = "", 0
             if argv[:3] == ["nix", "eval", "--raw"]:
-                output = self.NEW
+                output = f"{self.DRV} {self.NEW}"
             elif argv[:3] == ["kubectl", "get", "nodes"]:
                 output = self.MEMBERS
             elif argv[:3] == ["kubectl", "get", "node"]:
@@ -1605,6 +1610,7 @@ class HealCordonsTest(unittest.TestCase):
 
     OLD = DeployFleetTest.OLD
     NEW = DeployFleetTest.NEW
+    DRV = DeployFleetTest.DRV
 
     def heal(self, *, marked=True, running=None, ready=True, failed="", holder=None):
         self.api = LeaseApi()
@@ -1632,7 +1638,7 @@ class HealCordonsTest(unittest.TestCase):
             elif argv[0] == "kubectl" and "lease" in " ".join(argv) or "-f" in argv:
                 return self.api(argv, **kwargs)
             elif argv[:3] == ["nix", "eval", "--raw"]:
-                output = self.NEW
+                output = f"{self.DRV} {self.NEW}"
             elif argv[0] == "ssh" and argv[-1] == "readlink -e /run/current-system":
                 output = running or self.NEW
             elif argv[0] == "ssh" and argv[-1].startswith("systemctl --failed"):
