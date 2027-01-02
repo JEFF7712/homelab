@@ -1,6 +1,6 @@
 import { $, api, ask, dur, el, refresh, say, setKey, state, subscribe } from "/core.js";
-import { createGpu } from "/gpu3d.js";
-import { enter, leave, reveal } from "/motion.js";
+import { ready } from "/font.js";
+import { createPool, solo } from "/pool3d.js";
 import { startShell } from "/shell.js";
 import overview from "/overview.js";
 import jobs from "/jobs.js";
@@ -21,10 +21,12 @@ const links = new Map(Object.keys(pages).map(name => [name, el("a", { href: "#/"
 const more = el("button", { id: "more", type: "button", "aria-expanded": "false", onclick: () => tray(!$("app").classList.contains("tray")) }, "more");
 $("nav").append(...links.values());
 links.get("run").after(more);
+const narrow = matchMedia("(max-width:600px)"), place = () => { narrow.matches ? $("nav").append($("find")) : $("who").before($("find")); $("find").textContent = narrow.matches ? "find" : "ctrl k"; };
+narrow.addEventListener("change", place); place();
+$("find").addEventListener("click", () => tray(false));
 function tray(open) {
   $("app").classList.toggle("tray", open);
   more.setAttribute("aria-expanded", String(open)); more.textContent = open ? "close" : "more";
-  if (!open) { $("out").hidden = true; $("cmd").blur(); }
 }
 $("view").addEventListener("click", event => {
   if (!$("app").classList.contains("tray")) return;
@@ -50,7 +52,6 @@ function navigate() {
   scrollTo(0, 0);
   page = pages[known].mount(root, args) || {};
   page.update?.(state.data, null);
-  enter(root);
 }
 addEventListener("hashchange", navigate);
 
@@ -58,12 +59,16 @@ let art = null;
 function entry(section) {
   $("app").hidden = Boolean(section); $("entry").hidden = !section;
   for (const id of ["login", "join", "welcome"]) $(id).hidden = id !== section;
-  if (section && !art) art = createGpu($("entry-art"), { kind: "desktop", load: .75 });
+  if (section && !art) ready.then(() => {
+    if (art || !$("app").hidden) return;
+    art = createPool($("entry-art"), { layout: solo(innerWidth > 900 ? -.42 : 0, innerWidth > 900 ? 0 : .62) });
+    art?.set([{ id: "entry", model: "gpu pool", n: 22, load: .8, fill: .6, live: 1 }]);
+  });
   if (!section && art) { art.destroy(); art = null; }
 }
 
 export function logout() {
-  setKey(""); leave(); route = null; page?.destroy?.(); page = null;
+  setKey(""); route = null; page?.destroy?.(); page = null;
   $("view").replaceChildren(); $("new-key").textContent = "";
   history.replaceState(null, "", "#/");
   entry("login");
@@ -87,13 +92,12 @@ subscribe(({ data, prev, error }) => {
   }
   if (!data) { $("entry-error").textContent = error; return; }
   if ($("app").hidden && $("welcome").hidden) { $("entry-error").textContent = ""; entry(null); }
-  $("who").textContent = data.me.name + "@pool $";
+  $("who").textContent = data.me.name;
   tick();
   if (error) return;
   notify(data, prev);
   navigate();
   page?.update?.(data, prev);
-  reveal($("view"));
 });
 
 function tick() {
@@ -113,18 +117,8 @@ $("login-form").addEventListener("submit", event => {
   refresh();
 });
 
-export function theme(next) {
-  const root = document.documentElement;
-  const value = next || (root.dataset.theme === "light" ? "dark" : "light");
-  root.dataset.theme = value; localStorage.setItem("gpu-theme", value);
-  tint();
-  document.dispatchEvent(new Event("themechange"));
-}
-function tint() { document.querySelector("meta[name=theme-color]").content = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim(); }
-document.documentElement.dataset.theme = localStorage.getItem("gpu-theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
-tint();
 
-startShell({ logout, theme, pages: Object.keys(pages).map(name => [names[name] || name, name]) });
+startShell({ logout, pages: Object.keys(pages).map(name => [names[name] || name, name]) });
 
 const code = new URLSearchParams(location.hash.slice(1)).get("join");
 if (code) {
@@ -144,7 +138,7 @@ if (code) {
       $("enter").onclick = () => { $("welcome").hidden = true; $("new-key").textContent = ""; refresh(); };
     } catch (error) { $("entry-error").textContent = error.message; $("accept").disabled = false; }
   };
-} else if (state.key) refresh();
+} else if (state.key) ready.then(refresh);
 else entry("login");
 
 setInterval(() => {

@@ -1,5 +1,5 @@
-import { ago, api, ask, button, credits, el, field, gpuName, pace, refresh, say, state, stateCell, stateTag, subscribe, table, when } from "/core.js";
-import { createGpu } from "/gpu3d.js";
+import { ago, api, ask, button, credits, el, field, gpuName, refresh, say, shape, state, stateCell, stateTag, subscribe, table, when } from "/core.js";
+import { createPool, solo } from "/pool3d.js";
 import { bare, jobLink, machineLink } from "/overview.js";
 
 const SENSORS = [
@@ -36,14 +36,14 @@ function history(points, total) {
     const text = p.samples ? `${hour(p)}: ${p.busy} busy, ${p.idle} idle` : `${hour(p)}: no readings`;
     const show = () => { readout.textContent = text; bars.forEach(bar => bar.classList.toggle("on", bar === node)); };
     const node = el("div", { class: p.samples ? "" : "gap", tabindex: "0", role: "img", "aria-label": text, onmouseenter: show, onfocus: show },
-      el("i", { style: { height: 100 * p.busy / max + "%", "--c": "var(--used)" } }), el("i", { style: { height: 100 * p.idle / max + "%", "--c": "var(--lent)" } }));
+      el("i", { style: { height: 100 * p.busy / max + "%", "--c": "var(--accent)" } }), el("i", { style: { height: 100 * p.idle / max + "%", "--c": "#2e2e2d" } }));
     node.show = show;
     return node;
   });
   // A finger slides across the bars to read them.
   const scrub = event => { if (event.pointerType !== "mouse") document.elementFromPoint(event.clientX, event.clientY)?.closest(".hist>div")?.show?.(); };
   return el("section", { class: "sec" },
-    el("div", { class: "head" }, el("h2", null, "Last 24 hours"), el("span", { class: "key", style: { "--c": "var(--used)" } }, "busy"), el("span", { class: "key", style: { "--c": "var(--lent)" } }, "idle"), readout),
+    el("div", { class: "head" }, el("h2", null, "Last 24 hours"), el("span", { class: "key", style: { "--c": "var(--accent)" } }, "busy"), el("span", { class: "key", style: { "--c": "#2e2e2d" } }, "idle"), readout),
     el("div", { class: "hist", onpointerdown: scrub, onpointermove: scrub }, bars),
     el("div", { class: "axis" }, [0, 6, 12, 18, 23].map(i => points[i] && el("span", null, hour(points[i])))));
 }
@@ -117,7 +117,6 @@ function list(root) {
       if (dead) return;
       report = next;
       if (!chart.contains(document.activeElement) && !chart.matches(":hover")) {
-        if (chart.firstChild) chart.dataset.still = "";
         chart.replaceChildren(history(report.series, state.data.machines.length));
       }
       books.render(report.reservations); costs();
@@ -139,7 +138,7 @@ function detail(root, name) {
   const find = () => state.data.machines.find(m => m.name === name);
   const first = find();
   if (!first) { root.append(el("h1", null, name), el("p", { class: "note" }, "No machine has this name. "), el("a", { href: "#/machines" }, "See all machines")); return; }
-  const tag = el("span"), facts = el("dl", { class: "facts" }), canvas = el("canvas", { role: "img", "aria-label": `${gpuName(first.gpu)} drawn in text characters` });
+  const tag = el("span"), facts = el("dl", { class: "facts" }), canvas = el("canvas", { role: "img", "aria-label": `${gpuName(first.gpu)} drawn in text characters` }), art = el("div", { class: "art" }, canvas);
   const charts = SENSORS.map(([label, unit, limit]) => {
     const value = el("span", { class: "end" }), bars = el("div", { class: "hist spark", "aria-hidden": "true" });
     return { label, unit, limit, value, bars, node: el("figure", null, el("div", { class: "head", style: { "margin-bottom": "6px" } }, el("figcaption", { class: "dim" }, label), value), bars) };
@@ -151,16 +150,23 @@ function detail(root, name) {
   }));
   const quiet = el("p", { class: "void" }, "This machine doesn’t share sensor readings."), grid = el("div", { class: "cols pair", style: { gap: "28px clamp(32px,5vw,80px)" } }, charts.map(c => c.node));
   root.append(el("div", { class: "head" }, el("h1", null, name), tag, actions),
-    el("div", { class: "hero" }, canvas, facts),
+    el("div", { class: "hero" }, facts, art),
     el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Sensors"), el("span", { class: "dim end" }, "since you opened the dashboard")), quiet, grid));
-  const gpu = createGpu(canvas, { kind: first.profile });
+  const gpu = createPool(canvas, { layout: solo() });
+  let turn = 0, tilt = 0, held = null;
+  art.onpointerdown = event => { held = [event.clientX, event.clientY]; art.setPointerCapture(event.pointerId); };
+  art.onpointermove = event => {
+    if (!held) return;
+    turn -= (event.clientX - held[0]) * .008; if (event.pointerType === "mouse") tilt = Math.max(-.45, Math.min(.6, tilt + (event.clientY - held[1]) * .005));
+    held = [event.clientX, event.clientY]; gpu?.aim(turn, tilt);
+  };
+  art.onpointerup = art.onpointercancel = () => { held = null; };
   return {
     update() {
       const m = find();
       if (!m) { location.hash = "#/machines"; return; }
-      const t = m.telemetry;
       tag.replaceChildren(stateTag(m.state));
-      gpu.set({ kind: m.profile, load: pace(m), temp: t.temperature_c ?? null, state: m.state });
+      gpu?.set([{ ...shape(m, state.data.jobs), n: Math.round(14 + Math.sqrt(m.gpu_gib) * 1.8) }]);
       facts.replaceChildren(...[
         ["GPU", gpuName(m.gpu)], ["Owner", m.owner], ["Job", m.job && el("a", { href: "#/jobs/" + m.job }, m.job)], ["Note", m.note],
         ["VRAM", m.gpu_gib + " GB"], ["RAM for jobs", m.memory_gib + " GB"], ["Kind", m.profile],
@@ -174,11 +180,11 @@ function detail(root, name) {
         c.value.textContent = points.length ? (c.label === "VRAM used" ? points.at(-1).toFixed(1) : Math.round(points.at(-1))) + c.unit : "no reading";
         c.bars.replaceChildren(...Array.from({ length: POINTS }, (_, i) => {
           const v = points[i - POINTS + points.length];
-          return el("div", null, v != null && el("i", { style: { height: Math.max(3, Math.min(100, 100 * v / limit)) + "%", "--c": "var(--used)" } }));
+          return el("div", null, v != null && el("i", { style: { height: Math.max(3, Math.min(100, 100 * v / limit)) + "%", "--c": "var(--accent)" } }));
         }));
       }
     },
-    destroy() { gpu.destroy(); },
+    destroy() { gpu?.destroy(); },
   };
 }
 
