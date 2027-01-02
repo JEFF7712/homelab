@@ -20,7 +20,7 @@ function mount(root, args) {
   const usage = el("span", { class: "dim" }), bar = el("div"), notice = status();
   const summary = el("span", { class: "dim end", role: "status" }), note = el("p", { class: "note" });
   const find = el("input", { type: "search", placeholder: "Part of a name", oninput: draw });
-  const grid = table([{ h: "name", cls: "wrap" }, num("size"), "modified", num("")], { label: "Files" });
+  const grid = table([{ h: "name", cls: "wrap" }, { h: "size", cls: "num", bare: true }, { h: "modified", bare: true }, num("")], { label: "Files" });
   const create = form("Open folder", [field("Folder name", input("name", { placeholder: "models/input" }), "half")], ({ name }) => {
     const path = name.split("/").map(part => part.trim()).filter(part => part && part !== ".");
     if (!path.length || path.includes("..")) throw new Error("Type a folder name.");

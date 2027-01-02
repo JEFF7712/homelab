@@ -17,7 +17,19 @@ const pages = { "": overview, jobs, machines, run, files, share, people, setup }
 const names = { "": "pool", share: "automate" };
 let page = null, route = null;
 
-for (const name of Object.keys(pages)) $("nav").append(el("a", { href: "#/" + name }, names[name] || name));
+const links = new Map(Object.keys(pages).map(name => [name, el("a", { href: "#/" + name }, names[name] || name)]));
+const more = el("button", { id: "more", type: "button", "aria-expanded": "false", onclick: () => tray(!$("app").classList.contains("tray")) }, "more");
+$("nav").append(...links.values());
+links.get("run").after(more);
+function tray(open) {
+  $("app").classList.toggle("tray", open);
+  more.setAttribute("aria-expanded", String(open)); more.textContent = open ? "close" : "more";
+  if (!open) { $("out").hidden = true; $("cmd").blur(); }
+}
+$("view").addEventListener("click", event => {
+  if (!$("app").classList.contains("tray")) return;
+  event.preventDefault(); event.stopPropagation(); tray(false);
+}, true);
 
 function navigate() {
   if (!state.data || !$("welcome").hidden) return;
@@ -27,8 +39,9 @@ function navigate() {
   if (next === route) return;
   route = next;
   page?.destroy?.();
-  [...$("nav").children].forEach((link, i) => {
-    if (Object.keys(pages)[i] === known) { link.setAttribute("aria-current", "page"); link.scrollIntoView({ block: "nearest", inline: "nearest" }); }
+  tray(false);
+  links.forEach((link, name) => {
+    if (name === known) { link.setAttribute("aria-current", "page"); link.scrollIntoView({ block: "nearest", inline: "nearest" }); }
     else link.removeAttribute("aria-current");
   });
   document.title = [args[0], names[known] || known, "gpu pool"].filter(Boolean).join(" · ");
@@ -104,9 +117,12 @@ export function theme(next) {
   const root = document.documentElement;
   const value = next || (root.dataset.theme === "light" ? "dark" : "light");
   root.dataset.theme = value; localStorage.setItem("gpu-theme", value);
+  tint();
   document.dispatchEvent(new Event("themechange"));
 }
+function tint() { document.querySelector("meta[name=theme-color]").content = getComputedStyle(document.documentElement).getPropertyValue("--bg").trim(); }
 document.documentElement.dataset.theme = localStorage.getItem("gpu-theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark");
+tint();
 
 startShell({ logout, theme, pages: Object.keys(pages).map(name => [names[name] || name, name]) });
 

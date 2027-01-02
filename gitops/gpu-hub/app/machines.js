@@ -1,6 +1,6 @@
 import { ago, api, ask, button, credits, el, field, gpuName, pace, refresh, say, state, stateCell, stateTag, subscribe, table, when } from "/core.js";
 import { createGpu } from "/gpu3d.js";
-import { jobLink, machineLink } from "/overview.js";
+import { bare, jobLink, machineLink } from "/overview.js";
 
 const SENSORS = [
   ["Utilization", "%", 100, t => t.utilization_pct],
@@ -34,13 +34,17 @@ function history(points, total) {
   const readout = el("span", { class: "dim end", role: "status" }, "average cards per hour");
   const bars = points.map(p => {
     const text = p.samples ? `${hour(p)}: ${p.busy} busy, ${p.idle} idle` : `${hour(p)}: no readings`;
-    const show = () => { readout.textContent = text; };
-    return el("div", { class: p.samples ? "" : "gap", tabindex: "0", role: "img", "aria-label": text, onmouseenter: show, onfocus: show },
+    const show = () => { readout.textContent = text; bars.forEach(bar => bar.classList.toggle("on", bar === node)); };
+    const node = el("div", { class: p.samples ? "" : "gap", tabindex: "0", role: "img", "aria-label": text, onmouseenter: show, onfocus: show },
       el("i", { style: { height: 100 * p.busy / max + "%", "--c": "var(--used)" } }), el("i", { style: { height: 100 * p.idle / max + "%", "--c": "var(--lent)" } }));
+    node.show = show;
+    return node;
   });
+  // A finger slides across the bars to read them.
+  const scrub = event => { if (event.pointerType !== "mouse") document.elementFromPoint(event.clientX, event.clientY)?.closest(".hist>div")?.show?.(); };
   return el("section", { class: "sec" },
     el("div", { class: "head" }, el("h2", null, "Last 24 hours"), el("span", { class: "key", style: { "--c": "var(--used)" } }, "busy"), el("span", { class: "key", style: { "--c": "var(--lent)" } }, "idle"), readout),
-    el("div", { class: "hist" }, bars),
+    el("div", { class: "hist", onpointerdown: scrub, onpointermove: scrub }, bars),
     el("div", { class: "axis" }, [0, 6, 12, 18, 23].map(i => points[i] && el("span", null, hour(points[i])))));
 }
 
@@ -49,7 +53,7 @@ function ledger(rows) {
   const names = [...new Set(rows.map(r => r.machine))].sort();
   const num = h => ({ h, cls: "num" });
   const label = day => new Date(day + "T00:00Z").toLocaleDateString([], { weekday: "short", day: "numeric", timeZone: "UTC" });
-  const grid = table(["machine", ...days.map(day => num(label(day))), num("hours"), num("credits")], { empty: "No lending this week.", label: "Lending" });
+  const grid = table(["machine", ...days.map(day => num(label(day))), num("hours"), num("credits")], { empty: "No lending this week.", label: "Lending", cls: "tiles" });
   grid.render(names.map(name => {
     const own = rows.filter(r => r.machine === name);
     const sum = key => own.reduce((n, r) => n + r[key], 0);
@@ -90,7 +94,7 @@ function bookings(reload) {
 }
 
 function list(root) {
-  const grid = table(["machine", "state", "gpu", { h: "vram", cls: "num" }, { h: "load", cls: "num" }, { h: "temp", cls: "num" }, { h: "credits/h", cls: "num" }, "owner", "job", { h: "note", cls: "wrap" }], { empty: "No machines yet. Run gpu-pool lend on a PC with an NVIDIA GPU to add one.", label: "Machines" });
+  const grid = table(["machine", bare("state"), bare("gpu"), { h: "vram", cls: "num" }, { h: "load", cls: "num" }, { h: "temp", cls: "num" }, { h: "credits/h", cls: "num" }, "owner", "job", { h: "note", cls: "wrap", bare: true }], { empty: "No machines yet. Run gpu-pool lend on a PC with an NVIDIA GPU to add one.", label: "Machines" });
   const chart = el("div");
   const past = table(["machine", { h: "online", cls: "num" }, { h: "idle", cls: "num" }, { h: "idle at this hour", cls: "num" }, { h: "energy", cls: "num" }, { h: "cost", cls: "num" }], { empty: "No readings yet.", label: "Availability" });
   const earned = el("div");
@@ -140,12 +144,12 @@ function detail(root, name) {
     const value = el("span", { class: "end" }), bars = el("div", { class: "hist spark", "aria-hidden": "true" });
     return { label, unit, limit, value, bars, node: el("figure", null, el("div", { class: "head", style: { "margin-bottom": "6px" } }, el("figcaption", { class: "dim" }, label), value), bars) };
   });
-  const actions = el("div", { class: "row end" }, el("a", { href: "#/run/" + name }, "Run a job here"));
+  const actions = el("div", { class: "row end acts" }, el("a", { href: "#/run/" + name }, "Run a job here"));
   if ((first.mine || state.data.me.admin) && !state.data.me.agent && first.kind === "helper") actions.append(button("Remove machine", async () => {
     if (!await ask(`Remove ${name} from the pool? Its key is revoked now and any job on it goes back to the queue.`, "Remove machine")) return;
     await api("DELETE", "machines/" + name); say("Removed " + name); await refresh(); location.hash = "#/machines";
   }));
-  const quiet = el("p", { class: "void" }, "This machine doesn’t share sensor readings."), grid = el("div", { class: "cols", style: { gap: "28px clamp(32px,5vw,80px)" } }, charts.map(c => c.node));
+  const quiet = el("p", { class: "void" }, "This machine doesn’t share sensor readings."), grid = el("div", { class: "cols pair", style: { gap: "28px clamp(32px,5vw,80px)" } }, charts.map(c => c.node));
   root.append(el("div", { class: "head" }, el("h1", null, name), tag, actions),
     el("div", { class: "hero" }, canvas, facts),
     el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Sensors"), el("span", { class: "dim end" }, "since you opened the dashboard")), quiet, grid));

@@ -124,7 +124,7 @@ function build() {
   const sheet = form("Submit job", [field("Template", choice("template", presets.map(item => item.name)), "wide"), help,
     field("Container image", input("image", { maxlength: "400" }), "wide"), area("Shell command", "command", 3, "Leave blank to use the image entrypoint"),
     area("Input folders, one per line", "inputs", 2, "project"),
-    field("VRAM, GiB", number("gpu_gib", 0, 0, 1024, 1)), field("RAM, GiB", number("memory_gib", 2, .25, 512)), field("Hours per attempt", number("max_hours", 6, .01, me.admin ? 168 : 24), "half"), more,
+    field("VRAM, GiB", number("gpu_gib", 0, 0, 1024, 1), "third"), field("RAM, GiB", number("memory_gib", 2, .25, 512), "third"), field("Hours per attempt", number("max_hours", 6, .01, me.admin ? 168 : 24), "half third"), more,
     dim("Save results to ", el("code", null, "$JOB_DIR"), ". Machine owners can read inputs and commands, so keep credentials out."), result], async () => {
     result.textContent = "";
     const job = spec(), made = await api("POST", job.end ? "arrays" : "jobs", job);
@@ -160,7 +160,10 @@ function build() {
   }
 
   const verdict = el("h2", { role: "status" }, "Checking fit"), wait = dim(), cost = el("p", { class: "note" }), shell = el("pre", { tabindex: "0", "aria-label": "Command" });
-  const plan = table(["machine", { h: "fit", cls: "wrap" }, num("per hour"), num("up to")], { label: "Fit by machine", empty: "No machines yet." });
+  const plan = table(["machine", { h: "fit", cls: "wrap", bare: true }, num("per hour"), num("up to")], { label: "Fit by machine", cls: "long", empty: "No machines yet." });
+  const brief = el("span", { class: "fit", "aria-hidden": "true" }, "Checking fit");
+  send.before(brief);
+  const judge = (text, tone = "") => { verdict.textContent = brief.textContent = text; brief.className = "fit " + tone; };
   let timer, serial = 0;
 
   function changed() {
@@ -175,13 +178,13 @@ function build() {
       if (wrong) throw new Error(`${wrong.labels[0].firstChild.textContent}: ${wrong.validationMessage}`);
       const answer = await api("POST", "plan", job);
       if (ticket === serial) draw(job, answer);
-    } catch (error) { if (ticket === serial) { verdict.textContent = "Can’t check fit"; wait.textContent = error.message; } }
+    } catch (error) { if (ticket === serial) { judge("Can’t check fit"); wait.textContent = error.message; } }
   }
   function draw(job, { machines, queued, estimated_wait_seconds: seconds }) {
     const rank = m => m.eligible ? Number(m.interrupts) : /^(needs|owner)/.test(m.reason) ? 3 : 2;
     const shown = machines.filter(m => m.reason !== "different machine requested").sort((a, b) => rank(a) - rank(b));
     const best = shown.length ? rank(shown[0]) : 3, count = plural(shown.filter(m => rank(m) === best).length, "machine");
-    verdict.textContent = [`Fits ${count} now`, `Fits ${count} by interrupting work`, "Would wait in the queue", "No machine can run this"][best];
+    judge([`Fits ${count} now`, `Fits ${count} by interrupting work`, "Would wait in the queue", "No machine can run this"][best], best ? "" : "lentc");
     wait.textContent = `${plural(queued, "job")} queued. ${best > 2 ? "Lower the requirements." : seconds == null ? "Wait unknown, no recent history." : seconds < 1 ? "No wait expected." : `Estimated wait about ${Math.ceil(seconds / 60)} min.`}`;
     plan.render(shown.map(m => {
       const status = ["fits now", "would interrupt work"][rank(m)] || m.reason, free = state.data.machines.find(item => item.name === m.name)?.owner === me.name;

@@ -2,6 +2,7 @@ import { ago, credits, dur, el, gpuName, jobState, meter, now, stateCell, table 
 import { createStage } from "/stage.js";
 
 const active = job => !job.finished;
+export const bare = h => ({ h, bare: true });
 export const jobLink = id => ({ sig: id, make: () => el("a", { href: "#/jobs/" + id }, id) });
 export const machineLink = name => name ? { sig: name, make: () => el("a", { href: "#/machines/" + name }, name) } : "";
 export const since = job => job.finished ? ago(job.finished) : job.running_at ? dur(now() - job.running_at) : job.state === "queued" ? dur(now() - job.created) + " waiting" : "starting";
@@ -44,7 +45,7 @@ export default {
     const canvas = el("canvas", { id: "stage", role: "img" });
     const used = board("Compute used", "credits, last 7 days", "--used", "No GPU time used this week.");
     const lent = board("Compute lent", "credits, last 7 days", "--lent", "Nobody has lent a GPU this week.");
-    const jobs = table(["job", "state", "owner", "machine", "priority", { h: "time", cls: "num" }], { empty: "No jobs running or waiting.", label: "Active jobs" });
+    const jobs = table(["job", bare("state"), bare("owner"), bare("machine"), bare("priority"), { h: "time", cls: "num", bare: true }], { empty: "No jobs running or waiting.", label: "Active jobs" });
     root.append(
       el("div", { class: "head", style: { margin: "0" } }, title, detail, el("a", { class: "main end", href: "#/run" }, "Run a job")),
       canvas,
