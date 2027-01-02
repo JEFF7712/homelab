@@ -1560,11 +1560,29 @@ class Throttle:
             self.failures[address].append(time.monotonic())
 
 
+MODULES = (
+    "app",
+    "core",
+    "gpu3d",
+    "jobs",
+    "machines",
+    "members",
+    "motion",
+    "overview",
+    "setup",
+    "shell",
+    "stage",
+    "storage",
+    "submit",
+    "transfer",
+    "workflows",
+)
 PAGES = {
     "/": ("index.html", "text/html; charset=utf-8"),
-    "/app.js": ("app.js", "text/javascript; charset=utf-8"),
-    "/capacity.js": ("capacity.js", "text/javascript; charset=utf-8"),
-    "/workflows.js": ("workflows.js", "text/javascript; charset=utf-8"),
+    **{
+        f"/{name}.js": (f"{name}.js", "text/javascript; charset=utf-8")
+        for name in MODULES
+    },
     "/agents.md": ("agents.md", "text/markdown; charset=utf-8"),
     "/gpu-pool.release.json": ("gpu-pool.release.json", "application/json"),
     "/gpu-pool.release.json.sig": ("gpu-pool.release.json.sig", "text/plain"),

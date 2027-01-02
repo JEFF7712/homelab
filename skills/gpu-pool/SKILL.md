@@ -17,7 +17,7 @@ just gpu-pool wait JOB
 just gpu-pool get jobs/JOB ./results
 ```
 
-If it has no key, ask the person you work for to make one under "Keys for your agents" on the website and run `just gpu-pool login`. Do not use their own key.
+If it has no key, ask the person you work for to make one under Setup, Agent keys on the website and run `just gpu-pool login`. Do not use their own key.
 
 ## Which tool
 

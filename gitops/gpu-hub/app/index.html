@@ -4,350 +4,246 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex">
-<meta name="color-scheme" content="light dark">
-<title>GPU pool</title>
+<meta name="color-scheme" content="dark light">
+<title>gpu pool</title>
 <style>
 :root {
+  color-scheme:dark;
+  --bg:#0b0c0b; --raise:#121412; --ink:#e6e3d8; --dim:#989a8f; --faint:#4d5049; --line:#262925;
+  --used:#d98a00; --hot:#ffb02e; --lent:#1fa08c; --lent-ink:#45c9b4; --bad:#ff7461; --on-hot:#0b0c0b;
+  --font:ui-monospace,"JetBrains Mono","SF Mono",Menlo,"Cascadia Mono",Consolas,"DejaVu Sans Mono","Liberation Mono",monospace;
+  --pad:clamp(16px,3vw,40px);
+}
+:root[data-theme=light] {
   color-scheme:light;
-  --mono:ui-monospace,"Liberation Mono",monospace;
-  --paper:#f7f8fa; --surface:white; --heading:#f1f3f7; --code:#151925;
-  --ink:#14171f; --muted:#5d6879; --line:#dce0e8; --control:#cdd3df;
-  --blue:#254aff; --action:#254aff; --action-hover:#1635c3; --hover:#edf1ff; --art:#254aff;
-  --success:#08794f; --error:#b12f19; --warning:#965205; --track:#eef0f5; --lent:#139571;
+  --bg:#f4f3ee; --raise:#eae8e0; --ink:#1b1c19; --dim:#5f6158; --faint:#a9aba0; --line:#d3d1c6;
+  --used:#b06400; --hot:#8f5000; --lent:#0d8a78; --lent-ink:#0a6d5f; --bad:#b32d1b; --on-hot:#f4f3ee;
 }
-@media (prefers-color-scheme: dark) {
-  :root {
-    color-scheme:dark;
-    --paper:#0e1117; --surface:#171c25; --heading:#202733; --code:#090c12;
-    --ink:#f0f3fa; --muted:#abb7cb; --line:#303949; --control:#596880;
-    --blue:#8baaff; --action:#3659e8; --action-hover:#2545cb; --hover:#243351; --art:#1a3290;
-    --success:#61d8ae; --error:#ff9588; --warning:#ffc375; --track:#303d53; --lent:#4ac69e;
-  }
-}
-* { box-sizing:border-box }
+* { box-sizing:border-box; border-radius:0 }
 [hidden] { display:none!important }
-body { margin:0; background:var(--paper); color:var(--ink); font:15px/1.5 Arial,Helvetica,sans-serif; font-variant-numeric:tabular-nums }
-header { background:var(--surface); border-bottom:1px solid var(--line) }
-main,.bar { width:min(1120px,92%); margin:auto }
-main { padding:42px 0 80px }
-.bar,.line,nav,form,.brand { display:flex; align-items:center; gap:14px }
-.bar { min-height:68px }
-.brand { gap:9px; font-size:20px; font-weight:bold; letter-spacing:-.8px; margin-right:28px }
-.brand svg { width:30px }
-nav { align-self:stretch }
-nav button { border:0; border-bottom:2px solid transparent; color:var(--muted); padding:0 8px; height:100% }
-nav button[aria-current] { color:var(--blue); border-color:currentColor }
-#who { margin-left:auto; font:14px var(--mono); overflow-wrap:anywhere }
-.line { justify-content:space-between }
-h1,h2,h3,p { margin:0 }
-h1 { font-size:clamp(32px,4vw,44px); font-weight:600; letter-spacing:-.055em; line-height:1.1 }
-h2 { font-size:22px; letter-spacing:-.04em; margin-bottom:14px }
-h3 { font-size:16px; letter-spacing:-.02em }
-.line h2 { margin:0 }
-section { margin-top:34px }
-p { max-width:70ch; margin:10px 0 16px }
-.soft,small,.micro,th { color:var(--muted) }
-.micro,th,label { font:600 11px/1.5 var(--mono); letter-spacing:.08em; text-transform:uppercase }
-#live:before,.state:before { content:""; display:inline-block; width:7px; height:7px; background:currentColor; margin-right:8px; vertical-align:1px }
-#live:before,.free,.done { color:var(--success) }
-#live.stale:before,.failed,.error { color:var(--error) }
-.running,.busy,a { color:var(--blue) }
-.paused,.queued,.starting { color:var(--warning) }
-.offline,.canceled { color:var(--muted) }
-button,input { border:1px solid var(--control); font:inherit; border-radius:0; background:var(--surface); color:inherit; padding:10px 14px; min-width:0 }
-button { font-size:14px; font-weight:500; cursor:pointer }
-button:hover { background:var(--hover); color:var(--blue) }
-button:disabled { opacity:.6 }
-button.main { background:var(--action); border-color:var(--action); color:white; padding:12px 18px }
-button.main:hover { background:var(--action-hover) }
-:focus-visible { outline:2px solid var(--blue); outline-offset:2px }
-#logout,td button { font-size:13px; padding:6px 10px }
-form { flex-wrap:wrap; margin:18px 0 }
-pre { background:var(--code); color:#f0f4ff; padding:18px; font:14px/1.7 var(--mono); white-space:pre-wrap; overflow-wrap:anywhere; max-height:44vh; overflow:auto }
-.error,#welcome { padding:16px; background:var(--surface); border-left:3px solid currentColor; margin:0 0 20px; overflow-wrap:anywhere }
-#entry { max-width:960px; margin:clamp(20px,9vh,110px) auto 0; display:grid; grid-template-columns:1fr 1fr; border:1px solid var(--line); background:var(--surface) }
-.art { display:grid; place-items:center; background:var(--art); color:white; overflow:hidden }
-.art svg { width:100%; height:100%; max-height:490px }
-.access { margin:0; padding:clamp(28px,5vw,66px); align-self:center; min-width:0 }
-.access h1 { margin:18px 0 14px }
-.access form { display:grid; gap:10px; margin:30px 0 14px }
-.access button { display:flex; justify-content:space-between; margin-top:6px }
-.metrics,.boards,.scroll,.empty { border:1px solid var(--line); background:var(--surface) }
-.metrics,.boards { display:grid; grid-template-columns:repeat(4,1fr); margin-top:22px }
-.metrics>div,.boards>div { padding:22px 24px; min-width:0 }
-.metrics>div+div,.boards>div+div { border-left:1px solid var(--line) }
-.metrics strong { display:block; margin-top:8px; font-size:36px; letter-spacing:-.05em; line-height:1.2 }
-.metrics div:first-child strong { color:var(--blue) }
-.metrics small { font-size:18px; font-weight:400; letter-spacing:0 }
-.boards { grid-template-columns:1fr 1fr; margin-top:14px }
-.rank { display:grid; grid-template-columns:24px minmax(68px,1fr) 1.6fr 74px; align-items:center; gap:10px; font:14px var(--mono); margin-top:18px }
-.rank span { overflow-wrap:anywhere }
-.rank b { text-align:right; font-weight:500 }
-.track { height:9px; background:var(--track) }
-.track i { display:block; height:100%; background:var(--blue) }
-#lent i { background:var(--lent) }
-.boards p { margin:20px 0 0 }
-.caption { font-size:13px; margin:10px 0; max-width:none }
-.scroll { overflow:auto }
-table { width:100%; border-collapse:collapse; text-align:left; white-space:nowrap; font-size:14px }
-th,td { padding:13px 18px; border-bottom:1px solid var(--line) }
-th { background:var(--heading) }
-tr:last-child td { border:0 }
-td:first-child { font-family:var(--mono); font-weight:bold }
-.empty { padding:26px; max-width:none; text-align:center }
-@media(max-width:760px){
-  .bar { flex-wrap:wrap; gap:10px; padding:12px 0 }
-  .brand { margin:0 }
-  nav { order:3; width:100%; height:40px; margin-bottom:-12px }
-  main { padding-top:28px }
-  #entry,.boards { grid-template-columns:1fr }
-  .art { height:158px }
-  .art svg { height:180px }
-  .metrics { grid-template-columns:1fr 1fr }
-  .metrics>div,.boards>div { padding:16px }
-  .metrics>div:nth-child(3),.boards>div+div { border-left:0 }
-  .metrics>div:nth-child(n+3),.boards>div+div { border-top:1px solid var(--line) }
-  .metrics strong { font-size:28px }
-  .rank { gap:6px; grid-template-columns:20px 1fr 1fr 60px }
-  th,td { padding:11px }
-  #live { max-width:100px; text-align:right }
-  form input { width:100% }
+html { scrollbar-color:var(--faint) transparent; scrollbar-width:thin }
+body { margin:0; min-height:100dvh; background:var(--bg); color:var(--ink); font:14px/1.55 var(--font); font-variant-ligatures:none; font-variant-numeric:tabular-nums; padding-bottom:44px }
+h1,h2,h3,p,figure,dl,dd,ul { margin:0; padding:0 }
+h1 { font-size:22px; font-weight:500; letter-spacing:-.02em; line-height:1.3 }
+h2 { font-size:15px; font-weight:600 }
+h3 { font-size:14px; font-weight:600 }
+p { max-width:76ch; text-wrap:pretty }
+a { color:inherit; text-decoration-color:var(--faint); text-underline-offset:4px }
+a:hover { color:var(--hot); text-decoration-color:currentColor }
+::selection { background:var(--hot); color:var(--on-hot) }
+:focus-visible { outline:1px solid var(--hot); outline-offset:2px }
+.dim { color:var(--dim) } .hot { color:var(--hot) } .lentc { color:var(--lent-ink) } .bad { color:var(--bad) }
+.num { text-align:right }
+.clip { overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.sr { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); white-space:nowrap }
+
+button,input,select,textarea { font:inherit; color:inherit; background:transparent; border:1px solid var(--line); padding:7px 11px; min-width:0 }
+button { cursor:pointer; white-space:nowrap }
+button:hover { border-color:var(--ink) }
+button:active { background:var(--raise) }
+button:disabled { opacity:.45; cursor:default }
+button.main { background:var(--hot); border-color:var(--hot); color:var(--on-hot); font-weight:600 }
+button.main:hover { background:var(--ink); border-color:var(--ink); color:var(--bg) }
+button.link { border:0; padding:0; text-decoration:underline; text-decoration-color:var(--faint); text-underline-offset:4px }
+button.link:hover { color:var(--hot) }
+button.link.danger:hover { color:var(--bad) }
+input,select,textarea { background:var(--raise); width:100% }
+input:hover,select:hover,textarea:hover { border-color:var(--faint) }
+input:focus,select:focus,textarea:focus { outline:0; border-color:var(--hot) }
+input::placeholder,textarea::placeholder { color:var(--dim); opacity:.75 }
+input[type=checkbox] { appearance:none; width:14px; height:14px; padding:0; vertical-align:-2px; margin:0 9px 0 0; flex:none }
+input[type=checkbox]:checked { background:var(--hot); border-color:var(--hot); box-shadow:inset 0 0 0 2px var(--bg) }
+input[type=checkbox]:focus-visible { outline:1px solid var(--hot); outline-offset:2px }
+textarea { resize:vertical; line-height:1.5 }
+select option { background:var(--bg); color:var(--ink) }
+label { display:block }
+label>span:first-child { display:block; color:var(--dim); margin-bottom:5px }
+label.check { display:flex; align-items:center }
+details>summary { cursor:pointer; color:var(--dim); list-style:none }
+details>summary:before { content:"+ " } details[open]>summary:before { content:"- " }
+details>summary:hover { color:var(--ink) }
+pre { margin:0; font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; background:var(--raise); border:1px solid var(--line); padding:14px 16px; overflow:auto }
+code { color:var(--hot); font:inherit }
+
+#top { display:flex; align-items:center; gap:28px; padding:0 var(--pad); height:52px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:5 }
+#brand { font-weight:600; text-decoration:none; white-space:nowrap }
+#brand:hover { color:inherit }
+#brand i { display:inline-block; width:.6em; height:1.05em; background:var(--hot); vertical-align:-.16em; margin-left:.35em; animation:blink 1.1s steps(2,jump-none) infinite }
+@keyframes blink { to { opacity:0 } }
+#nav { display:flex; gap:20px; overflow-x:auto; scrollbar-width:none; height:100%; flex:1; min-width:0 }
+#nav a { display:flex; align-items:center; color:var(--dim); text-decoration:none; white-space:nowrap; border-bottom:1px solid transparent; margin-bottom:-1px }
+#nav a:hover { color:var(--ink) }
+#nav a[aria-current] { color:var(--ink); border-color:var(--hot) }
+#live { white-space:nowrap; color:var(--dim) }
+#live.stale { color:var(--bad) }
+#view { position:relative; padding:28px var(--pad) 72px; max-width:1560px; margin:auto }
+
+.head { display:flex; align-items:baseline; gap:8px 24px; flex-wrap:wrap; margin-bottom:20px }
+.head .end { margin-left:auto }
+.sec { margin-top:52px }
+.sec>.head { margin-bottom:12px }
+.cols { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:52px clamp(32px,5vw,80px) }
+.form { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:18px 20px }
+.wide { grid-column:1/-1 } .half { grid-column:span 2 }
+.row { display:flex; align-items:center; gap:10px 16px; flex-wrap:wrap }
+.note { color:var(--dim); margin-top:8px }
+.void { color:var(--dim); padding:22px 0; border-top:1px solid var(--line); border-bottom:1px solid var(--line); max-width:none }
+
+.tbl { overflow-x:auto; scrollbar-width:thin }
+table { width:100%; border-collapse:collapse; text-align:left; white-space:nowrap }
+th { font-weight:400; color:var(--dim) }
+th,td { padding:8px 24px 8px 0; border-bottom:1px solid var(--line); vertical-align:top }
+th:last-child,td:last-child { padding-right:0 }
+tbody tr:hover td { background:var(--raise) }
+td.wrap { white-space:normal; overflow-wrap:anywhere; min-width:200px }
+td .row { gap:14px; flex-wrap:nowrap }
+
+.st:before { content:"- "; white-space:pre }
+.st { color:var(--dim); white-space:nowrap }
+.st.running:before,.st.busy:before { content:"> " } .st.running,.st.busy,.st.starting,.st.uploading { color:var(--hot) }
+.st.starting:before,.st.uploading:before { content:"^ " }
+.st.queued:before { content:". " } .st.queued { color:var(--ink) }
+.st.free:before,.st.done:before { content:"+ " } .st.free,.st.done { color:var(--lent-ink) }
+.st.failed:before { content:"x " } .st.failed { color:var(--bad) }
+.st.paused:before,.st.reserved:before,.st.in:before { content:"= " }
+
+.meter { height:12px; background:repeating-linear-gradient(90deg,var(--line) 0 5px,transparent 5px 7px) }
+.meter i { display:block; height:100%; width:calc(round(up,var(--v,0)*100%,7px)); max-width:100%; background:repeating-linear-gradient(90deg,var(--c,var(--used)) 0 5px,transparent 5px 7px); transition:width .6s steps(12) }
+
+#entry { min-height:100dvh; display:grid; grid-template-columns:minmax(0,1.5fr) minmax(320px,1fr); margin-bottom:-44px }
+#entry canvas { width:100%; height:100%; display:block; min-height:0 }
+#entry .art { min-height:0; max-height:100dvh; position:sticky; top:0; border-right:1px solid var(--line); overflow:hidden }
+#entry .side { align-self:center; padding:var(--pad); max-width:520px }
+#entry h1 { font-size:clamp(24px,2.4vw,32px); margin-bottom:12px }
+#entry form { display:grid; gap:14px; margin:28px 0 18px }
+
+#shell { position:fixed; inset:auto 0 0; z-index:10; background:var(--bg); border-top:1px solid var(--line) }
+#prompt { display:flex; align-items:center; height:44px; padding:0 var(--pad); gap:10px }
+#prompt label { color:var(--dim); white-space:nowrap }
+#prompt input { border:0; background:none; padding:0; flex:1; height:100% }
+#prompt kbd { font:inherit; color:var(--dim); white-space:nowrap }
+#out { max-height:min(46vh,420px); overflow:auto; padding:16px var(--pad); border-bottom:1px solid var(--line) }
+#out .hint { display:grid; grid-template-columns:minmax(120px,220px) 1fr; gap:2px 20px; color:var(--dim) }
+#out button.pick { display:grid; grid-template-columns:minmax(120px,220px) 1fr; gap:20px; width:100%; border:0; padding:3px 0; text-align:left; color:var(--dim) }
+#out button.pick b { font-weight:400; color:var(--ink) }
+#out button.pick[aria-selected=true] { background:var(--raise) } #out button.pick[aria-selected=true] b { color:var(--hot) }
+#said { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:55vw }
+
+dialog { background:var(--bg); color:var(--ink); border:1px solid var(--faint); padding:24px; max-width:min(520px,92vw) }
+dialog::backdrop { background:rgb(0 0 0/.6) }
+dialog .row { justify-content:flex-end; margin-top:24px }
+
+#rail { position:absolute; top:28px; left:calc(var(--pad)/2 - 4px); width:20px }
+#rail>* { position:absolute; left:3px; top:0 }
+#rail u { width:1px; height:100%; background:var(--line) }
+#rail i { left:2px; width:3px; background:var(--used) }
+#rail b { left:0; width:7px; height:14px; background:var(--hot) }
+#rail s { width:12px; height:1px; background:var(--faint) }
+#rail s:before { content:""; position:absolute; left:-3px; top:-3px; width:7px; height:7px; background:var(--bg); border:1px solid var(--faint) }
+#rail s.on { background:var(--used) } #rail s.on:before { background:var(--used); border-color:var(--used) }
+#stage { display:block; width:100%; height:440px; margin:12px 0 0 }
+.board { display:grid; grid-template-columns:28px minmax(0,1fr) auto; gap:5px 8px; padding:13px 0; border-top:1px solid var(--line) }
+.board:last-child { border-bottom:1px solid var(--line) }
+.board .meter { grid-column:2/-1 }
+.board:first-child b { font-size:22px; line-height:1.2; letter-spacing:-.02em } .board b { font-weight:500 }
+.board>span { align-self:end }
+.facts { display:grid; grid-template-columns:max-content minmax(0,1fr); gap:5px 24px; align-content:start }
+.facts dt { color:var(--dim) } .facts dd { overflow-wrap:anywhere }
+.hist { display:flex; align-items:stretch; height:150px; gap:3px; border-bottom:1px solid var(--faint) }
+.hist div { flex:1; display:flex; flex-direction:column-reverse; gap:2px; min-width:0 }
+.hist i { background:repeating-linear-gradient(0deg,var(--c) 0 3px,transparent 3px 5px) }
+.hist div:hover i,.hist div:focus-visible i { background:var(--c) }
+.hist .gap { background:repeating-linear-gradient(135deg,var(--line) 0 1px,transparent 1px 6px) }
+.axis { display:flex; justify-content:space-between; color:var(--dim); margin-top:6px }
+.key:before { content:""; display:inline-block; width:10px; height:10px; margin-right:8px; background:var(--c) }
+.spark { height:44px; gap:1px; border-color:var(--line) }
+#log { max-height:min(58vh,620px); min-height:96px; font-size:13px }
+.hero { display:grid; grid-template-columns:minmax(0,1.5fr) minmax(280px,1fr); gap:clamp(24px,4vw,64px) }
+.hero canvas { width:100%; height:360px; display:block; border:1px solid var(--line) }
+.tabs { display:flex; gap:18px; flex-wrap:wrap } .tabs button { border:0; padding:4px 0; color:var(--dim); border-bottom:1px solid transparent }
+.tabs button:hover { color:var(--ink) } .tabs button[aria-pressed=true] { color:var(--ink); border-color:var(--hot) }
+a.main { background:var(--hot); color:var(--on-hot); font-weight:600; padding:8px 12px; text-decoration:none } a.main:hover { background:var(--ink); color:var(--bg) }
+
+.stack { display:grid; gap:24px; grid-template-columns:minmax(0,1fr) }
+.stack :is(.note,.head) { margin:0 }
+:is(.form,.stack)>p:empty { display:none }
+article { margin-bottom:20px }
+fieldset { border:0; margin:0; padding:0 } legend { color:var(--dim); padding:0 0 6px }
+details>div { margin-top:18px }
+.stack code { white-space:nowrap } .stack p { overflow-wrap:anywhere }
+td.num>.row { justify-content:flex-end }
+.dropping { outline:1px dashed var(--hot); outline-offset:12px }
+.run { display:grid; grid-template-columns:minmax(0,1.25fr) minmax(0,1fr); gap:48px clamp(32px,5vw,80px); align-items:start }
+.run aside { position:sticky; top:80px }
+.run aside pre { max-height:190px }
+.run td.wrap { min-width:118px }
+.run :is(th,td):not(:last-child) { padding-right:16px }
+.run [name=command] { max-height:45vh }
+.old { opacity:.5 }
+
+@media(max-width:900px) {
+  #rail { display:none }
+  .run { grid-template-columns:minmax(0,1fr) } .run aside { position:static }
+  .hero { grid-template-columns:minmax(0,1fr) } .hero canvas { height:260px }
+  .cols { grid-template-columns:minmax(0,1fr) }
+  .form { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  #top { flex-wrap:wrap; height:auto; gap:0 16px; padding-top:12px }
+  #nav { order:3; flex:1 0 100%; height:40px }
+  #live { margin-left:auto }
+  #entry { grid-template-columns:minmax(0,1fr); grid-template-rows:38dvh auto }
+  #entry .art { border-right:0; border-bottom:1px solid var(--line); position:static }
+  #entry .side { align-self:start }
+  #prompt kbd { display:none }
+  input,select,textarea { font-size:16px }
 }
-nav {overflow-x:auto;white-space:nowrap}
-.grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); background:var(--surface);padding:22px;border:1px solid var(--line) }
-.grid label { display:block;min-width:0 }
-.wide { grid-column:1/-1 }
-select,textarea { padding:10px; border:1px solid var(--control); background:var(--surface);color:inherit }
-.grid input:not([type=checkbox]),.grid select,.grid textarea { width:100%;display:block;margin-top:6px;font:14px/1.5 var(--mono);text-transform:none;letter-spacing:0 }
-.grid textarea {resize:vertical}
-#jobs td:last-child {white-space:normal;min-width:170px}
-#details h3 {margin:16px 0 8px}
-#files td:first-child {white-space:normal;overflow-wrap:anywhere;min-width:160px}
-@media(max-width:820px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));padding:14px}.grid button{margin-bottom:6px}.bar{flex-wrap:wrap}}
-#job-filters,#log-filter {display:flex;flex-wrap:wrap;gap:10px;align-items:end}
-#job-filters label,#log-filter label {display:grid;gap:4px;min-width:0}
-#job-filters label:first-child,#log-filter label {flex:1 1 220px}
-#job-filters :is(input,select),#log-filter input {font:14px/1.5 var(--mono);text-transform:none;letter-spacing:0}
-#job-filters select {width:100%}
-#template-help {margin:0;overflow-wrap:anywhere}
-#command {min-height:92px;max-height:45vh}
-#details td {white-space:normal;overflow-wrap:anywhere;min-width:95px}
-#details td:last-child {min-width:200px}
-@media(max-width:520px){#submit-form label {grid-column:1/-1}}
-.history {display:grid;grid-template-columns:repeat(24,1fr);gap:4px;height:130px;align-items:end}
-.history div {display:flex;flex-direction:column-reverse;height:100%;background:var(--track)}
-.history i {background:var(--blue)}
-.history i+i {background:var(--lent)}
-.history .missing {opacity:.25}
-#capacity form label {display:grid;gap:5px;max-width:100%}
-#capacity form {align-items:flex-end}
-#capacity input, #capacity select {min-width:0;max-width:100%}
-#capacity .chart {background:var(--surface);border:1px solid var(--line);padding:20px}
-#capacity .line {flex-wrap:wrap}
-#drop { display:block; padding:18px; border:2px dashed var(--control); border-radius:8px }
-#live-charts {display:grid;grid-template-columns:repeat(auto-fit,minmax(min(230px,100%),1fr));gap:12px}
-#live-charts figure {margin:10px 0 0}
-#live-charts canvas {background:var(--track);width:100%;height:62px;border-radius:6px}
+@media(max-width:480px) { .form { grid-template-columns:minmax(0,1fr) } .half { grid-column:auto } }
+@media(prefers-reduced-motion:reduce) { *,*:before,*:after { animation:none!important; transition:none!important } }
 </style>
 </head>
 <body>
-<header><div class="bar">
-  <div class="brand"><svg viewBox="0 0 32 32" fill="var(--blue)" aria-hidden="true"><path d="M0 9 16 1 32 9 16 17ZM0 16 5 13.5 16 19 27 13.5 32 16 16 24ZM0 23 5 20.5 16 26 27 20.5 32 23 16 31Z"/></svg>GPU Pool</div>
-  <nav id="nav" hidden>
-    <button data-page="overview" aria-current="page">Overview</button>
-    <button data-page="submit">New job</button>
-    <button data-page="capacity">Machines</button>
-    <button data-page="storage">Storage</button>
-    <button data-page="workflows">Workflows</button>
-    <button data-page="members">Members</button>
-    <button data-page="setup">Setup &amp; keys</button>
-  </nav>
-  <span id="who"></span><button id="logout" hidden>Log out</button>
-</div></header>
-<main>
-  <p id="error" class="error" role="alert" hidden></p>
-  <div id="entry" hidden>
-    <div class="art">
-      <svg viewBox="0 0 440 440" aria-hidden="true" fill="none" stroke="white">
-        <defs>
-          <pattern id="dots" width="16" height="16" patternUnits="userSpaceOnUse"><circle fill="white" stroke="none" opacity=".35" cx="8" cy="8" r="1"/></pattern>
-          <pattern id="vents" width="6" height="6" patternUnits="userSpaceOnUse"><path d="M0 0V6" stroke-width="2"/></pattern>
-          <g id="chip" fill="var(--art)" stroke-width="1.5">
-            <path d="M70 198 220 123 370 198V220L220 295 70 220Z"/>
-            <path d="M70 198 220 273 370 198M220 273V295"/>
-            <path d="M80 209 210 274V284L80 219Z" fill="url(#vents)" stroke="none"/>
-            <path d="M334 224 357 212" stroke-width="4"/>
-            <path d="M130 198 220 153 310 198 220 243Z"/>
-            <path d="M152 198 220 164 288 198 220 232Z" fill="white"/>
-          </g>
-        </defs>
-        <rect width="440" height="440" fill="url(#dots)" stroke="none"/>
-        <path d="M70 94V351M370 94V351M220 30V409M0 110 440 330M0 330 440 110" stroke-dasharray="4 5" opacity=".7"/>
-        <use href="#chip" y="86"/><use href="#chip" y="10"/><use href="#chip" y="-66"/>
-      </svg>
-    </div>
-    <section class="access" id="join" hidden>
-      <span class="micro">Member invitation</span>
-      <h1>Join the pool</h1>
-      <p>Run jobs on shared GPUs or lend your own when it’s idle. This one-time invite creates your personal key.</p>
-      <button id="accept" class="main">Accept and show my key</button>
-    </section>
-    <section class="access" id="login" hidden>
-      <span class="micro">Member access</span>
-      <h1>Sign in</h1>
-      <p class="soft">Run jobs, lend your GPU and see who’s using the pool.</p>
+<div id="entry" hidden>
+  <div class="art"><canvas id="entry-art" role="img" aria-label="A graphics card drawn in text characters, turning slowly"></canvas></div>
+  <div class="side">
+    <section id="login" hidden>
+      <h1>gpu pool</h1>
+      <p class="dim">Run jobs on GPUs your friends aren’t using. Lend yours when it’s idle.</p>
       <form id="login-form">
-        <label for="key">Personal key</label>
-        <input id="key" type="password" autocomplete="current-password" placeholder="Enter your key" required>
-        <button class="main">Sign in <span aria-hidden="true">→</span></button>
+        <label><span>Personal key</span><input id="key" type="password" autocomplete="current-password" placeholder="gp_" required></label>
+        <button class="main">Sign in</button>
       </form>
-      <small>Need a key? Ask a pool admin for an invite.</small>
+      <p class="dim">No key yet? Ask a pool admin for an invite link.</p>
     </section>
+    <section id="join" hidden>
+      <h1>You’re invited</h1>
+      <p class="dim">This link works once. Accepting it creates your personal key and signs you in.</p>
+      <div class="row" style="margin-top:28px"><button id="accept" class="main">Accept invite</button></div>
+    </section>
+    <section id="welcome" hidden>
+      <h1>Save your key</h1>
+      <p class="dim">Put it in your password manager now. It won’t be shown again.</p>
+      <pre id="new-key" style="margin:24px 0"></pre>
+      <div class="row"><button id="copy-key">Copy key</button><button id="enter" class="main">Open the pool</button></div>
+    </section>
+    <p id="entry-error" class="bad" role="alert" style="margin-top:18px"></p>
   </div>
-  <section id="welcome" hidden>
-    <h2>Your key</h2>
-    <p>Save it in your password manager. It won't be shown again.</p>
-    <pre id="new-key"></pre>
-  </section>
-
-  <div id="pool" hidden>
-    <div id="overview">
-      <div class="line"><h1>Pool overview</h1><span class="micro" id="live"></span></div>
-      <div class="metrics">
-        <div><span class="micro">Free GPUs</span><strong id="free"></strong></div>
-        <div><span class="micro">Free VRAM</span><strong id="vram"></strong></div>
-        <div><span class="micro">Running jobs</span><strong id="running"></strong></div>
-        <div><span class="micro">Queued jobs</span><strong id="queued"></strong></div>
-      </div>
-      <section>
-        <div class="line"><h2>Leaderboard</h2><span class="micro">Last 7 days</span></div>
-        <div class="boards">
-          <div><div class="line"><h3>Compute used</h3><span class="micro">credits</span></div><div id="used"></div></div>
-          <div><div class="line"><h3>Compute lent</h3><span class="micro">credits</span></div><div id="lent"></div></div>
-        </div>
-        <p class="caption soft">Rates use measured compute speed when available. See Machines for credits per hour. Usage includes your own jobs. Lending counts only work for others.</p>
-      </section>
-      <section><h2>Machines</h2><div id="machines"></div><div id="live-charts"></div></section>
-      <section>
-        <div class="line"><h2>Jobs</h2><label><input id="mine" type="checkbox"> Mine only</label></div>
-        <form id="job-filters" role="search" aria-label="Filter jobs">
-          <label>Search jobs<input type="search" id="job-query" placeholder="ID, owner, machine, image or note"></label>
-          <label>State<select id="job-state"><option value="">All states</option><option>queued</option><option>starting</option><option>running</option><option>uploading</option><option>done</option><option>failed</option><option>canceled</option></select></label>
-          <label>Priority<select id="job-priority"><option value="">All priorities</option><option>low</option><option>normal</option><option>high</option></select></label>
-          <button type="reset">Clear filters</button>
-        </form>
-        <p id="job-count" role="status" class="caption soft"></p>
-        <div id="jobs"></div>
-      </section>
-      <section id="details" hidden></section>
-      <section id="log" hidden>
-        <div class="line"><h2 id="log-title"></h2><button id="close-log">Close log</button></div>
-        <form id="log-filter" role="search" aria-label="Search live log">
-          <label>Filter log lines<input type="search" id="log-query" placeholder="Case-insensitive text"></label>
-          <button type="reset">Show all lines</button>
-          <output id="log-matches" class="soft"></output>
-        </form>
-        <pre id="log-text" tabindex="0"></pre>
-      </section>
-    </div>
-        <div id="submit" hidden>
-      <div class="line"><h1>New job</h1><span class="micro">One GPU per job</span></div>
-      <p class="soft">Machine owners can read your inputs and commands. Keep credentials out of jobs. Write results to <code>$JOB_DIR</code>.</p>
-      <details><summary>Upload a Python project</summary>
-        <p>Drop main.py and supporting files together. Include a trusted requirements.txt to install dependencies on the worker. Review files before upload. Use the SDK for nested folders.</p>
-        <label id="drop">Drop files here or choose files<input type="file" multiple id="source-files"></label>
-        <p id="source-review" role="status"></p><button id="prepare" disabled>Upload and fill job form</button>
-      </details>
-      <form id="submit-form" class="grid">
-        <label class="wide">Template<select id="template" aria-describedby="template-help"></select></label>
-        <p class="wide soft" id="template-help" role="status"></p>
-        <label class="wide">Container image<input id="image" required placeholder="docker.io/library/python:3.13"></label>
-        <label class="wide">Shell command<textarea id="command" rows="3" placeholder="Leave blank to use the image entrypoint"></textarea></label>
-        <label class="wide"><input id="video" type="checkbox"> Request NVIDIA video libraries for NVENC</label>
-        <label class="wide">Input folders, one per line<textarea id="inputs" rows="2" placeholder="project"></textarea></label>
-        <label>VRAM minimum (GiB)<input id="gpu" type="number" min="0" max="1024" value="0" required></label>
-        <label>RAM (GiB)<input id="ram" type="number" min="0.25" max="512" step="any" value="2" required></label>
-        <label>CPUs<input id="cpu" type="number" min="0.25" max="128" step="any" value="2" required></label>
-        <label>Hours per attempt<input id="hours" type="number" min="0.01" max="24" step="any" value="6" required></label>
-        <label>Machine<select id="target"><option value="">Automatic</option></select></label>
-        <label>GPU model contains<input id="gpu-name" placeholder="e.g. RTX 4070"></label>
-        <label>Min compute capability<input id="min-compute" placeholder="e.g. 7.5" pattern="[0-9]+[.][0-9]+"></label>
-        <label>Min driver<input id="min-driver" placeholder="e.g. 550.54.14" pattern="[0-9]+([.][0-9]+)*"></label>
-        <label>Priority<select id="priority"><option>normal</option><option>low</option><option id="high">high</option></select></label>
-        <label>Run after job<input id="after" placeholder="Optional job ID"></label>
-        <label>Array size<input id="count" type="number" min="1" max="100" value="1" required></label>
-        <label class="wide"><input id="fastest" type="checkbox"> Prefer the fastest measured GPU before device type and size</label>
-        <label class="wide"><input id="idle" type="checkbox"> Prefer idle cards, even when borrowing costs credit</label>
-        <div class="wide"><button id="plan" type="button">Check fit</button> <button id="generate" type="button">Generate CLI command</button> <button class="main">Submit job</button></div>
-      </form>
-      <div id="preview" role="status"></div>
-    </div>
-    <div id="storage" hidden>
-      <div class="line"><h1>Storage</h1><strong id="usage"></strong></div>
-      <p class="soft">Choose a folder to list its files. Use the CLI for large transfers and whole directories.</p>
-      <form id="browse"><input id="folder" aria-label="Folder" placeholder="All files"><button>Browse</button>
-        <input id="upload" type="file" aria-label="Choose file"><button id="send" type="button">Upload</button>
-      </form>
-      <p id="transfer" role="status"></p><div id="files"></div>
-    </div>
-    <div id="capacity" hidden></div>
-    <div id="workflows" hidden></div>
-    <div id="members" hidden>
-      <h1>Members</h1>
-    <section>
-      <h2>Balance</h2>
-      <p class="soft">GPU time used on other people's machines, less the time your own machine worked for others, in credits. When jobs wait, the lowest number goes first. It fades over a few weeks.</p>
-      <div id="people"></div>
-    </section>
-    <section id="admin" hidden>
-      <h2>Invite someone</h2>
-      <form id="invite-form">
-        <label for="invite-name">Name</label>
-        <input id="invite-name" pattern="[a-z][a-z0-9\-]{1,23}" title="2-24 lowercase letters, digits and dashes" autocapitalize="none" autocomplete="off" required>
-        <button class="main">Make a link</button>
-      </form>
-      <p class="soft">Send the link to that person only. It works once, for a week. Inviting someone again replaces their key.</p>
-      <pre id="invite-link" hidden></pre>
-    </section>
-    </div>
-    <div id="setup" hidden>
-      <h1>Setup &amp; keys</h1>
-      <section><h2>Notifications</h2><button id="notify">Enable browser notifications</button><p class="soft">Job changes and storage warnings while this dashboard stays open.</p></section>
-    <section>
-      <h2>Explore the API</h2>
-      <p class="soft">These examples use your session and never start work. Use a scoped bearer key for scripts.</p>
-      <label>Request<select id="example"><option>POST /api/plan</option><option>GET /api/capacity</option></select></label>
-      <label id="example-label">JSON requirements<textarea rows="3" id="example-body">{"gpu_gib":4,"memory_gib":1}</textarea></label>
-      <button id="example-run">Run example</button>
-      <pre id="example-result" hidden></pre>
-    </section>
-    <section id="keys-section">
-      <h2>Keys for your agents</h2>
-      <p class="soft">Give each AI agent or extra computer its own key, so you can revoke one alone. They can submit jobs as you, but can't invite people or make keys.</p>
-      <div id="keys"></div>
-      <form id="key-form">
-        <label for="key-label">Name</label>
-        <input id="key-label" maxlength="40" placeholder="laptop agent" autocomplete="off" required>
-        <label>Access <select id="scope"><option value="isolated">Own files and jobs</option><option value="personal">All my files and jobs</option></select></label>
-        <label>Days <input id="days" type="number" min="1" max="365" value="90" required></label>
-        <button class="main">Make a key</button>
-      </form>
-      <pre id="agent-key" hidden></pre>
-    </section>
-    <section>
-      <h2>Set up</h2>
-      <p>Install the tool on Linux, or in WSL on Windows, and log in with your key:</p>
-      <pre id="setup-install"></pre>
-      <p>Point your AI agent at <a href="/agents.md">the instructions for agents</a> to have it submit jobs.</p>
-      <p>To lend your GPU, on Linux with Docker and the NVIDIA container toolkit:</p>
-      <pre>gpu-pool lend</pre>
-      <p class="soft">Only lend to people you trust. Jobs run in containers with restricted networking and GPU driver access. Use your personal key to enroll. Steam games pause lending automatically. Use <code>gpu-pool pause</code> to request a graceful stop.</p>
-    </section>
-    </div>
+</div>
+<div id="app" hidden>
+  <header id="top">
+    <a id="brand" href="#/">gpu pool<i></i></a>
+    <nav id="nav" aria-label="Pages"></nav>
+    <span id="live" role="status"></span>
+  </header>
+  <main id="view"></main>
+  <div id="shell">
+    <div id="out" hidden></div>
+    <form id="prompt">
+      <label for="cmd" id="who"></label>
+      <input id="cmd" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="type a command, or help" aria-controls="out">
+      <span id="said" role="status"></span><kbd>ctrl k</kbd>
+    </form>
   </div>
-</main>
-<script src="/app.js"></script>
-<script src="/workflows.js"></script>
-<script src="/capacity.js"></script>
+</div>
+<dialog id="ask"><p id="ask-text"></p><div class="row"><button id="ask-no">Keep it</button><button id="ask-yes" class="main"></button></div></dialog>
+<script type="module" src="/app.js"></script>
 </body>
 </html>
