@@ -40,6 +40,7 @@ import monitor
 import performance
 import projects
 import scheduler
+import stats
 import timed_jobs
 from gpu_artifacts import MANIFEST_LIMIT, Artifacts, Refused, bad, clean_path
 
@@ -1721,6 +1722,9 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                         raise
                 case ("GET", "status"):
                     return self.json(hub.status(self.need_person()))
+                case ("GET", "stats"):
+                    self.need_person()
+                    return self.json(stats.report(hub, query))
                 case (_, "schedules", *tail):
                     return self.json(
                         timed_jobs.route(
