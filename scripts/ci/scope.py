@@ -375,6 +375,28 @@ def reading_tests(root: Path) -> Callable[[str], set[str]]:
     return readers
 
 
+_NIX_PATH = re.compile(r"(?<![\w.\"/])(\.{1,2}/[\w./@+-]*[\w@+-])")
+
+
+def nix_readers(root: Path) -> dict[str, set[str]]:
+    """Map each other file that a Nix file names to the Nix files naming it.
+
+    Evaluation reads these (readFile, importJSON) or a check builds from them,
+    so a change needs what its reader needs: #3465 changed a VM definition
+    homelab-04 reads, ran no flake check and turned main red. A directory a
+    Nix file names is left out; its contents have their own lanes.
+    """
+    readers: dict[str, set[str]] = {}
+    visible = (d for d in root.iterdir() if d.is_dir() and d.name[0] != ".")
+    for file in (file for directory in visible for file in directory.rglob("*.nix")):
+        name = file.relative_to(root)
+        for literal in _NIX_PATH.findall(file.read_text(errors="replace")):
+            path = os.path.normpath(name.parent / literal)
+            if not path.endswith(".nix") and not (root / path).is_dir():
+                readers.setdefault(path, set()).add(name.as_posix())
+    return readers
+
+
 def _checks_for(name: str) -> tuple[str, ...] | None:
     """Checks for one changed path; None when only the full gate covers it."""
     path = PurePosixPath(name)
@@ -409,12 +431,15 @@ def _checks_for(name: str) -> tuple[str, ...] | None:
 
 
 def classify(
-    paths: Sequence[str], readers: Callable[[str], set[str]] | None = None
+    paths: Sequence[str],
+    readers: Callable[[str], set[str]] | None = None,
+    nix: Mapping[str, set[str]] | None = None,
 ) -> Scope:
     """Choose the validation lanes for changed paths.
 
     A branch runs the checks its paths map to and, with `readers` (from
-    `reading_tests`), the unit tests that read or import a changed file.
+    `reading_tests`), the unit tests that read or import a changed file. With
+    `nix` (from `nix_readers`), a file Nix reads also gets its reader's checks.
     """
     if not paths:
         return Scope("full", "no changed paths")
@@ -432,6 +457,9 @@ def classify(
         if mapped is None:
             return Scope("full", "unmapped or infrastructure path", tuple(paths))
         checks.update(mapped)
+        for reader in (nix or {}).get(name, ()):
+            # flake.nix itself maps to the full gate; its checks are the lane.
+            checks.update(_checks_for(reader) or ("flake",))
         if readers is None and re.fullmatch(r"tests/test_\w+\.py", name):
             # With readers, a test module selects itself unless it was deleted.
             test_modules.add(_test_module(name))
@@ -514,7 +542,7 @@ def _determine(root: Path, env: Mapping[str, str]) -> Scope:
         and re.fullmatch(r"[0-9a-f]{40}", head)
         and _checked_out(root, head)
     ):
-        return classify(branch_files, reading_tests(root))
+        return classify(branch_files, reading_tests(root), nix_readers(root))
     if any(
         not re.fullmatch(r"[0-9a-f]{40}", ref) or set(ref) == {"0"}
         for ref in (base, head)
@@ -525,7 +553,7 @@ def _determine(root: Path, env: Mapping[str, str]) -> Scope:
             return Scope("full", "checkout does not match pipeline commit")
         pipeline_files = _file_list(env.get("CI_PIPELINE_FILES"))
         if pipeline_files is not None:
-            return classify(pipeline_files, reading_tests(root))
+            return classify(pipeline_files, reading_tests(root), nix_readers(root))
         subprocess.run(
             ["git", "merge-base", "--is-ancestor", base, head],
             cwd=root,
@@ -541,4 +569,5 @@ def _determine(root: Path, env: Mapping[str, str]) -> Scope:
     return classify(
         [os.fsdecode(path) for path in changes.split(b"\0") if path],
         reading_tests(root),
+        nix_readers(root),
     )
