@@ -1,6 +1,12 @@
 {
   "description": "Catalog operations each Woodpecker cron runs, by cron name (config/ci/woodpecker-crons.json). Agents own this file; scripts/ci/policy.py runs only read-only operations and operations the catalog grants to agents, so a schedule cannot run an operator-only operation. A schedule must finish well inside its interval: one that outlives it queues behind itself, and every queued operation then fails the current-main check.",
   "schedules": {
+    "backstop": {
+      "notes": [
+        "No operations: scripts/ci/policy.py runs the full gate (main-backstop) on main for this schedule, unless it already passed on the same commit."
+      ],
+      "operations": []
+    },
     "maintenance": {
       "notes": [
         "Short work only, so it finishes well inside its hourly interval. Every run writes several GB to the CI host's SSD in fresh containers; it ran half-hourly until 2027-01-01.",

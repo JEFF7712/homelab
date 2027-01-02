@@ -34,6 +34,8 @@ from scripts.ci.operation import SupersededSource, current_source, pack, unpack
 from scripts.ci.operation import main as operation_main
 from scripts.ci.platform_backup import snapshot_database
 from scripts.ci.policy import (
+    BACKSTOP,
+    BACKSTOP_SCHEDULE,
     DEPLOY_AUTHORS,
     MAIN_PIPELINE_PAGES,
     RELEASE_SCHEDULE,
@@ -687,7 +689,9 @@ class PolicyTest(unittest.TestCase):
             self.request["pipeline"].update(event="cron", cron=name)
             result = configuration(self.request, self.catalog, current=SHA)
             names = [item["name"].removesuffix(".yaml") for item in result["configs"]]
-            self.assertEqual(sorted(names), sorted([VALIDATION, *targets]))
+            # The backstop schedule runs the full gate instead of operations.
+            first = BACKSTOP if name == BACKSTOP_SCHEDULE else VALIDATION
+            self.assertEqual(sorted(names), sorted([first, *targets]))
             for item in result["configs"][1:]:
                 workflow = yaml.safe_load(item["data"])
                 operation = self.catalog[item["name"].removesuffix(".yaml")]
