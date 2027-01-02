@@ -156,6 +156,8 @@ data:
         service: http://residue-svc.residue:80
       - hostname: gpu.rupan.dev
         service: http://gpu-hub.gpu-hub:8080
+      - hostname: poolhouse-demo.rupan.dev
+        service: http://gpu-demo.gpu-hub:80
       - hostname: gpu-demo.rupan.dev
         service: http://gpu-demo.gpu-hub:80
       - hostname: poolhouse.rupan.dev
