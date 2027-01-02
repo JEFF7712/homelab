@@ -51,6 +51,26 @@ def upload(cwd: Path, paths: list[str]) -> None:
     )
 
 
+# Restic finds the previous backup by its paths and then skips unchanged files,
+# so the snapshots and the stage have the same names every run. Timestamped
+# names made it read all 37 GB again every hour until 2027-01-01.
+ZFS_SNAPSHOT = "platform-backup"
+NAS_STAGE = "platform-backup-stage"
+
+
+def create_snapshots(datasets: list[str]) -> list[str]:
+    """Snapshot datasets of one pool atomically, replacing what a killed run left."""
+    snapshots = [f"{dataset}@{ZFS_SNAPSHOT}" for dataset in datasets]
+    for snapshot in snapshots:
+        found = subprocess.run(
+            ["zfs", "list", "-H", "-t", "snapshot", snapshot], capture_output=True
+        )
+        if found.returncode == 0:
+            subprocess.run(["zfs", "destroy", snapshot], check=True)
+    subprocess.run(["zfs", "snapshot", *snapshots], check=True)
+    return snapshots
+
+
 def backup_woodpecker(persist_root: Path, frozen: Path) -> None:
     """Back up Woodpecker straight from an atomic btrfs snapshot.
 
@@ -688,16 +708,12 @@ def run_backup(
     if host != "nas-01":
         backup_woodpecker(persist_root, backup_base / "frozen")
         return
-    with tempfile.TemporaryDirectory(
-        prefix="platform-backup-", dir=backup_base
-    ) as temporary:
-        stage = Path(temporary)
-        datasets: list[str] = []
+    stage = backup_base / NAS_STAGE
+    stage.mkdir(mode=0o700)
+    try:
+        sources: list[str] = []
         snapshots: list[str] = []
         try:
-            suffix = "platform-backup-" + datetime.datetime.now(datetime.UTC).strftime(
-                "%Y%m%dT%H%M%S"
-            )
             # Capture the repository mirror alongside the Forgejo database.
             # Metadata is captured first so the data snapshot is never older
             # than what the metadata references; datasets sharing a pool
@@ -706,49 +722,47 @@ def run_backup(
             if cluster_snapshot:
                 tank_datasets.append("tank/cluster")
             for pool_datasets in (["zroot/persist", "zroot/forgejo"], tank_datasets):
-                pool_snapshots = [dataset + "@" + suffix for dataset in pool_datasets]
-                subprocess.run(["zfs", "snapshot", *pool_snapshots], check=True)
-                snapshots.extend(pool_snapshots)
+                snapshots.extend(create_snapshots(pool_datasets))
 
-            persist_snap = persist_root / ".zfs" / "snapshot" / suffix
-            for directory in ["forgejo", "garage"]:
-                src = (
-                    persist_snap / directory
-                    if persist_snap.is_dir()
-                    else persist_root / directory
-                )
-                shutil.copytree(src, stage / directory, symlinks=True)
-            niks3_src = (
-                persist_snap / "niks3"
-                if persist_snap.is_dir()
-                else persist_root / "niks3"
-            )
-            if niks3_src.is_dir():
-                shutil.copytree(niks3_src, stage / "niks3", symlinks=True)
+            # Uploaded from the snapshot itself: staging a copy wrote 18 GB to
+            # the system SSDs every hour.
+            persist_snap = persist_root / ".zfs/snapshot" / ZFS_SNAPSHOT
+            for directory in ("forgejo", "garage", "niks3"):
+                source = persist_snap / directory
+                if source.is_dir():
+                    sources.append(str(source))
+                elif directory != "niks3":
+                    raise ValueError(f"{directory} is missing from the snapshot")
 
             for dataset in ["tank/forgejo", "tank/forgejo-nvme", "tank/s3"]:
-                datasets.append("/" + dataset + "/.zfs/snapshot/" + suffix)
+                sources.append(f"/{dataset}/.zfs/snapshot/{ZFS_SNAPSHOT}")
 
             if bookshelf_relative is not None:
                 snapshot_sqlite_tree(
-                    Path("/tank/cluster/.zfs/snapshot") / suffix / bookshelf_relative,
+                    Path("/tank/cluster/.zfs/snapshot")
+                    / ZFS_SNAPSHOT
+                    / bookshelf_relative,
                     stage / "applications/bookshelf",
                 )
             if home_assistant_relative is not None:
                 snapshot_home_assistant_config(
                     Path("/tank/cluster/.zfs/snapshot")
-                    / suffix
+                    / ZFS_SNAPSHOT
                     / home_assistant_relative,
                     stage / "applications/home-assistant",
                 )
             if couchdb_relative is not None:
                 snapshot_couchdb(
-                    Path("/tank/cluster/.zfs/snapshot") / suffix / couchdb_relative,
+                    Path("/tank/cluster/.zfs/snapshot")
+                    / ZFS_SNAPSHOT
+                    / couchdb_relative,
                     stage / "applications/couchdb",
                 )
             if vaultwarden_relative is not None:
                 snapshot_vaultwarden_data(
-                    Path("/tank/cluster/.zfs/snapshot") / suffix / vaultwarden_relative,
+                    Path("/tank/cluster/.zfs/snapshot")
+                    / ZFS_SNAPSHOT
+                    / vaultwarden_relative,
                     stage / "applications/vaultwarden",
                 )
 
@@ -761,7 +775,7 @@ def run_backup(
                 if src_file.exists():
                     shutil.copy2(src_file, stage / "tofu-state" / name)
 
-            upload(stage, [".", *datasets])
+            upload(stage, [".", *sources])
         finally:
             failures: list[Exception] = []
             for snapshot in snapshots:
@@ -771,6 +785,8 @@ def run_backup(
                     failures.append(error)
             if failures:
                 raise ExceptionGroup("Platform backup cleanup failed", failures)
+    finally:
+        shutil.rmtree(stage)
 
 
 def main() -> None:

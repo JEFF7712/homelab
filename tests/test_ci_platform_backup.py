@@ -212,45 +212,100 @@ class PlatformBackupStagingTests(unittest.TestCase):
             self.assertEqual(len(uploads), 1)
             self.assertEqual(list((persist / "platform-backup").iterdir()), [])
 
-    @patch("scripts.ci.platform_backup.subprocess.run")
-    def test_nas_backup_stages_niks3_keys_when_present(self, run):
+    def nas_persist(self, root: Path) -> Path:
+        frozen = root / ".zfs/snapshot/platform-backup"
+        for name in ("forgejo", "garage", "niks3"):
+            (frozen / name).mkdir(parents=True)
+        database = root / "tofu-state/state.sqlite"
+        database.parent.mkdir()
+        with closing(sqlite3.connect(database)) as connection:
+            connection.execute("CREATE TABLE t (x INT)")
+        return frozen
+
+    def run_nas(self, persist: Path, leftover: str = "", fail: bool = False):
+        commands = []
+        staged = []
+
+        def fake_run(command, **kwargs):
+            commands.append(command)
+            if command[:2] == ["zfs", "list"]:
+                return subprocess.CompletedProcess(command, command[-1] != leftover)
+            if command[0] == "restic":
+                staged.append(
+                    sorted(
+                        str(path.relative_to(kwargs["cwd"]))
+                        for path in kwargs["cwd"].rglob("*")
+                        if path.is_file()
+                    )
+                )
+                if fail:
+                    raise subprocess.CalledProcessError(1, command)
+            return subprocess.CompletedProcess(command, 0, "", "")
+
+        with patch("scripts.ci.platform_backup.subprocess.run", side_effect=fake_run):
+            try:
+                run_backup("nas-01", persist_root=persist)
+            except subprocess.CalledProcessError:
+                self.assertTrue(fail)
+        self.assertEqual(list((persist / "platform-backup").iterdir()), [])
+        return commands, staged
+
+    def test_nas_backup_reads_bulk_state_from_the_snapshot(self) -> None:
         with tempfile.TemporaryDirectory() as temporary:
             persist = Path(temporary)
-            for name in ("forgejo", "garage", "niks3"):
-                (persist / name).mkdir()
-            (persist / "niks3/signing-key").write_text("homelab-niks3-1:secret\n")
-            db = persist / "tofu-state/state.sqlite"
-            db.parent.mkdir()
-            with sqlite3.connect(db) as conn:
-                conn.execute("CREATE TABLE t (x INT)")
-
-            staged_niks3 = []
-
-            commands = []
-
-            def fake_run(command, **kwargs):
-                commands.append(command)
-                if command[0] == "restic" and "backup" in command:
-                    staged_niks3.append(
-                        (kwargs["cwd"] / "niks3/signing-key").read_text()
-                    )
-                return subprocess.CompletedProcess(command, 0, "", "")
-
-            run.side_effect = fake_run
-            run_backup("nas-01", persist_root=persist)
-            self.assertEqual(staged_niks3, ["homelab-niks3-1:secret\n"])
-            self.assertFalse([c for c in commands if c[0] == "systemctl"])
-            snapshot_calls = [c for c in commands if c[:2] == ["zfs", "snapshot"]]
-            self.assertEqual(len(snapshot_calls), 2)
-            suffix = snapshot_calls[0][2].split("@")[1]
-            self.assertEqual(snapshot_calls[0][3], "zroot/forgejo@" + suffix)
-            upload = next(c for c in commands if c[0] == "restic" and "backup" in c)
-            self.assertIn("/tank/forgejo-nvme/.zfs/snapshot/" + suffix, upload)
-            self.assertTrue(snapshot_calls[0][2].startswith("zroot/persist@"))
+            frozen = self.nas_persist(persist)
+            commands, staged = self.run_nas(persist)
+            self.assertEqual(staged, [["tofu-state/state.sqlite"]])
             self.assertEqual(
-                [name.split("@")[0] for name in snapshot_calls[1][2:]],
-                ["tank/forgejo", "tank/s3"],
+                [c[2:] for c in commands if c[:2] == ["zfs", "snapshot"]],
+                [
+                    ["zroot/persist@platform-backup", "zroot/forgejo@platform-backup"],
+                    ["tank/forgejo@platform-backup", "tank/s3@platform-backup"],
+                ],
             )
+            upload = next(c for c in commands if c[0] == "restic")
+            self.assertEqual(
+                upload[upload.index("sovereign-platform") + 1 :],
+                [
+                    ".",
+                    *(str(frozen / name) for name in ("forgejo", "garage", "niks3")),
+                    "/tank/forgejo/.zfs/snapshot/platform-backup",
+                    "/tank/forgejo-nvme/.zfs/snapshot/platform-backup",
+                    "/tank/s3/.zfs/snapshot/platform-backup",
+                ],
+            )
+            # The same paths again, or restic reads every file again.
+            again, _ = self.run_nas(persist)
+            self.assertEqual(next(c for c in again if c[0] == "restic"), upload)
+
+    def test_nas_backup_replaces_a_killed_runs_snapshot_and_removes_its_own(
+        self,
+    ) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            persist = Path(temporary)
+            self.nas_persist(persist)
+            stale = "zroot/forgejo@platform-backup"
+            for fail in (False, True):
+                with self.subTest(fail=fail):
+                    commands, _ = self.run_nas(persist, leftover=stale, fail=fail)
+                    destroyed = [c[2] for c in commands if c[:2] == ["zfs", "destroy"]]
+                    self.assertEqual(destroyed[0], stale)
+                    self.assertEqual(
+                        destroyed[1:],
+                        [
+                            "zroot/persist@platform-backup",
+                            "zroot/forgejo@platform-backup",
+                            "tank/forgejo@platform-backup",
+                            "tank/s3@platform-backup",
+                        ],
+                    )
+
+    def test_nas_backup_refuses_a_snapshot_without_forgejo(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            persist = Path(temporary)
+            (self.nas_persist(persist) / "forgejo").rmdir()
+            with self.assertRaisesRegex(ValueError, "forgejo is missing"):
+                self.run_nas(persist)
 
     @patch("scripts.ci.platform_backup.subprocess.run")
     def test_failed_upload_cleans_persistent_stage(self, run):
