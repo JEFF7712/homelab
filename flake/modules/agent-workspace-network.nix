@@ -37,6 +37,21 @@ let
         lib.concatMapStringsSep ", " toString destination.ports
       } } ct state new accept
     '') (cfg.tcpEgress.${workspace.id} or [ ]);
+  guestAddress = workspace: builtins.head (lib.splitString "/" workspace.network.address);
+  sshPeersOf = workspace: cfg.sshPeers.${workspace.id} or [ ];
+  sshPeerRules =
+    workspace:
+    lib.concatMapStringsSep "\n" (peer: ''
+      iifname "${workspace.network.bridge}" ip daddr ${peer} tcp dport 22 ct state new accept
+      oifname "${workspace.network.bridge}" ip saddr ${peer} ip daddr ${guestAddress workspace} tcp dport 22 ct state new accept
+    '') (sshPeersOf workspace);
+  # Peers see the guest's own address, so the other host can admit one guest
+  # instead of everything masqueraded behind this host.
+  sshPeerNatRules =
+    workspace:
+    lib.concatMapStringsSep "\n" (peer: ''
+      ip saddr ${guestAddress workspace} ip daddr ${peer} accept
+    '') (sshPeersOf workspace);
   workspaceInputRules = workspace: ''
     iifname "${workspace.network.bridge}" ether saddr != ${workspace.network.mac} counter drop
     iifname "${workspace.network.bridge}" ip6 saddr ::/0 counter drop
@@ -58,6 +73,7 @@ let
     iifname "${workspace.network.bridge}" ip saddr != ${builtins.head (lib.splitString "/" workspace.network.address)} counter drop
     iifname "${workspace.network.bridge}" ct state established,related accept
     ${tcpEgressRules workspace}
+    ${sshPeerRules workspace}
     ${lib.optionalString (workspace.network.ha_api != null)
       ''iifname "${workspace.network.bridge}" ip daddr ${workspace.network.ha_api} tcp dport 443 ct state new accept''
     }
@@ -104,6 +120,11 @@ in
       default = { };
       description = "Host-owned destination TCP grants indexed by workspace ID, before private-network denial. A grant to one of the host's own addresses also admits the traffic on host input, including through the NixOS firewall.";
     };
+    sshPeers = lib.mkOption {
+      type = lib.types.attrsOf (lib.types.listOf (lib.types.strMatching "([0-9]{1,3}\\.){3}[0-9]{1,3}"));
+      default = { };
+      description = "Guest IPv4 addresses on other hosts that may open SSH to each workspace and that it may open SSH to, indexed by workspace ID. This traffic is not masqueraded; the host needs a route to each peer.";
+    };
     udpIngressPorts = lib.mkOption {
       type = lib.types.attrsOf (lib.types.listOf (lib.types.strMatching "[0-9]{1,5}-[0-9]{1,5}"));
       default = { };
@@ -149,6 +170,12 @@ in
           destinations: builtins.all (destination: destination.ports != [ ]) destinations
         ) (builtins.attrValues cfg.tcpEgress);
         message = "Agent workspace TCP grants must include destination ports.";
+      }
+      {
+        assertion = builtins.all (id: builtins.any (workspace: workspace.id == id) enabledWorkspaces) (
+          builtins.attrNames cfg.sshPeers
+        );
+        message = "Agent workspace SSH peers must reference an enabled workspace on this host.";
       }
       {
         assertion = builtins.all (id: builtins.any (workspace: workspace.id == id) enabledWorkspaces) (
@@ -228,6 +255,7 @@ in
         }
         chain postrouting {
           type nat hook postrouting priority srcnat; policy accept;
+          ${lib.concatMapStringsSep "\n" sshPeerNatRules enabledWorkspaces}
           ${lib.concatMapStringsSep "\n" (workspace: ''
             ip saddr ${workspace.network.segment} oifname "${workspace.network.uplink}" masquerade
           '') enabledWorkspaces}

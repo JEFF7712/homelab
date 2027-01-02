@@ -139,6 +139,13 @@ ln -s /etc/agent-workspaces/rupan2.xml $d/control/domain.xml
 systemctl restart agent-workspace-domains.service
 ```
 
+The two guests may open SSH to each other (`sshPeers` in each host's
+`services.agent-workspace-network`): TCP 22 only, from the other guest's own
+address, over a host route to the other hypervisor. Each guest accepts the
+other's key for `developer` (`hosts/vm*/configuration.nix` in `nixos-config`),
+so control of one guest is control of both. To separate them, remove both
+`sshPeers` grants, their routes and the two keys.
+
 This disk is not covered by the nightly workspace backup, which runs on
 homelab-04 only. Push work you need to keep.
 
