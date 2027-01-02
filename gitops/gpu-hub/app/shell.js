@@ -23,6 +23,7 @@ export function startShell({ logout, pages }) {
       const made = await api("POST", `jobs/${id}/rerun`, {}); say("Submitted " + made.id); await refresh(); go("#/jobs/" + made.id);
     } },
     gpu: { help: "show a machine", args: machines, run: name => { need(name, machines, "machine"); go("#/machines/" + name); } },
+    member: { help: "show a member", args: () => state.data.people.map(p => [p.name, `balance ${credits(p.balance)}`]), run: name => { need(name, commands.member.args, "member"); go("#/people/" + name); } },
     fit: { help: "where would a job of this many GB fit?", usage: "fit 12", async run(size) {
       const gib = Number(size || 0);
       if (!Number.isInteger(gib) || gib < 0) throw new Error("Give VRAM in whole GB, like fit 12");

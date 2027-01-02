@@ -1,9 +1,11 @@
-"""Short owner-authorized reservations and a sampled view of available cards."""
+"""Short owner-authorized reservations, and sampled views of cards and sensors."""
 
 from __future__ import annotations
 
 import json
+import math
 import secrets
+import sqlite3
 from http import HTTPStatus
 from typing import TYPE_CHECKING, Any
 
@@ -24,12 +26,29 @@ create trigger if not exists forget_reservations after delete on machines begin
  delete from reservations where machine=old.name;
  delete from capacity_history where machine=old.name;
 end;
+create table if not exists sensor_history (
+ machine text, bucket integer, samples integer, utilization_pct real,
+ used_vram_mib real, temperature_c real, power_w real,
+ primary key(machine,bucket)) without rowid;
+create trigger if not exists forget_sensors after delete on machines begin
+ delete from sensor_history where machine=old.name;
+end;
 create trigger if not exists revoke_reservations after update of disabled on people
 when new.disabled=1 begin
  delete from reservations where owner=new.name or member=new.name;
 end;
 """
 SAMPLE = 300
+KEEP = 7 * 86400
+# Seconds averaged into one stored reading, and the most points in one answer.
+SENSOR_SECONDS = 30
+POINTS = 240
+SENSORS = ("utilization_pct", "used_vram_mib", "temperature_c", "power_w")
+RECORD = f"""
+insert into sensor_history values(?,?,1,?,?,?,?)
+on conflict(machine,bucket) do update set samples=samples+1,
+{",".join(f"{s}=coalesce(({s}*samples+excluded.{s})/(samples+1),{s},excluded.{s})" for s in SENSORS)}
+"""
 
 
 def current(hub: Hub, now: float) -> dict[str, str]:
@@ -124,11 +143,15 @@ def sample(hub: Hub, now: float, offline_after: int) -> None:
         db.execute("delete from reservations where ends<=?", (now,))
         db.execute(
             "delete from capacity_history where bucket<=?",
-            (bucket - 7 * 86400 // SAMPLE,),
+            (bucket - KEEP // SAMPLE,),
         )
         for row in hub.all(
             "select m.*, t.readings,exists(select 1 from jobs where machine=m.name and state in ('starting','running')) busy from machines m left join telemetry t on t.machine=m.name"
         ):
+            db.execute(
+                "delete from sensor_history where machine=? and bucket<?",
+                (row["name"], (now - KEEP) // SENSOR_SECONDS),
+            )
             online = row["last_seen"] > now - offline_after
             idle = (
                 online
@@ -144,6 +167,53 @@ def sample(hub: Hub, now: float, offline_after: int) -> None:
                 "insert or ignore into capacity_history values(?,?,?,?,?,?)",
                 (bucket, row["name"], online, idle, row["busy"], watts),
             )
+
+
+def record(
+    db: sqlite3.Connection, machine: str, readings: dict[str, Any], now: float
+) -> None:
+    total, free = readings.get("gpu_total_mib"), readings.get("free_vram_mib")
+    used = max(0, total - free) if total is not None and free is not None else None
+    values = [{**readings, "used_vram_mib": used}.get(name) for name in SENSORS]
+    if any(value is not None for value in values):
+        db.execute(RECORD, (machine, int(now // SENSOR_SECONDS), *values))
+
+
+def sensors(hub: Hub, machine: str, query: dict[str, str]) -> dict[str, Any]:
+    if not hub.one("select 1 from machines where name=?", machine):
+        raise Refused(HTTPStatus.NOT_FOUND, "no such machine")
+    now = hub.clock()
+    try:
+        end = min(now, float(query.get("end", now)))
+        start = max(now - KEEP, float(query.get("start", end - 86400)))
+    except ValueError as error:
+        raise bad("start and end must be Unix times") from error
+    if not start < end:
+        raise bad("start must be before end, within the last 7 days")
+    width = max(1, math.ceil((end - start) / POINTS / SENSOR_SECONDS))
+    averages = ",".join(
+        f"round(sum({name}*samples)/sum(case when {name} is not null then samples end),1) {name}"
+        for name in SENSORS
+    )
+    rows = hub.all(
+        f"select bucket/? slot,{averages} from sensor_history "
+        "where machine=? and bucket between ? and ? group by slot order by slot",
+        width,
+        machine,
+        int(start // SENSOR_SECONDS),
+        int(end // SENSOR_SECONDS),
+    )
+    step = width * SENSOR_SECONDS
+    return {
+        "machine": machine,
+        "start": start,
+        "end": end,
+        "step": step,
+        "points": [
+            {"time": row["slot"] * step, **{name: row[name] for name in SENSORS}}
+            for row in rows
+        ],
+    }
 
 
 def report(hub: Hub, now: float) -> dict[str, Any]:

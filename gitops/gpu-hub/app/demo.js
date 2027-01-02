@@ -75,7 +75,7 @@ function close(item, at, outcome, code, reason = "") {
   const m = machine(item.machine);
   if (!m) return;
   item.tries.push({ job: item.id, attempt: item.attempt, machine: m.name, assigned: item.assigned, started: item.running_at, ended: at, outcome, exit_code: code, reason,
-    backend: "helper", gpu: m.gpu, gpu_gib: m.gib, driver: "580.95.05", compute_capability: m.compute, helper_version: "2", image_id: null, image_digest: null });
+    backend: "helper", gpu: m.gpu, gpu_gib: m.gib, driver: "580.95.05", compute_capability: m.compute, helper_version: "2", image_id: null, image_digest: null, rate: m.rate, lender: m.owner, credits: item.running_at ? (at - item.running_at) / 3600 * m.rate : null });
   if (item.running_at) runs.push({ job: item.id, person: item.owner, lender: m.owner, machine: m.name, gib: m.gib, gflops: m.gflops, rate: m.rate, start: item.running_at, end: at, outcome, wait: item.attempt === 1 ? item.assigned - item.created : null });
 }
 function end(item, at, state, code, reason = "") {
@@ -217,6 +217,50 @@ function stats(hours) {
     people: people.map(({ name }) => { const used = all.filter(r => r.person === name); return { name, used: tally(used, "lender", first, width, buckets), lent: tally(all.filter(r => r.lender === name && r.person !== name), "person", first, width, buckets), wait_seconds: median(used.map(r => r.wait)) }; }) };
 }
 
+const tidy = ({ trend, ...total }) => total;
+function split(list, key, other, first) {
+  const names = [...new Set(list.map(r => r[key]))];
+  return names.map(name => { const own = list.filter(r => r[key] === name), last = own.at(-1); return { name, gpu: key === "machine" ? machine(name)?.gpu : null, owner: key === "machine" ? last.lender : null, ...tidy(tally(own, other, first, 1, 0)) }; }).sort((a, b) => b.gpu_hours - a.gpu_hours);
+}
+function member(name, hours) {
+  const all = stats(hours), entry = all.people.find(p => p.name === name) || refuse(404, "no such member"), list = held(all.first, clock());
+  const used = list.filter(r => r.person === name), lent = list.filter(r => r.lender === name && r.person !== name), count = outcome => used.filter(r => r.outcome === outcome).length;
+  return { hours: all.hours, first: all.first, bucket_seconds: all.bucket_seconds, ...entry, done: count("done"), failed: count("failed"),
+    used_machines: split(used, "machine", "person", all.first), lent_machines: split(lent, "machine", "person", all.first), lent_to: split(lent, "person", "lender", all.first) };
+}
+
+// The same moment on the same machine always reads the same.
+const noise = (name, at) => { let h = Math.floor(at) | 0; for (const c of name) h = Math.imul(h ^ c.charCodeAt(0), 2654435761); h ^= h >>> 15; h = Math.imul(h, 2246822519); return ((h ^ h >>> 13) >>> 0) / 4294967296; };
+function sensors(name, query) {
+  const m = machine(name) || refuse(404, "no such machine"), now = clock(), end = Math.min(now, Number(query.get("end") || now)), start = Math.max(now - WEEK, Number(query.get("start") || end - DAY));
+  if (!(start < end)) refuse(400, "start must be before end, within the last 7 days");
+  const step = Math.max(1, Math.ceil((end - start) / 240 / 30)) * 30, busy = held(start, now).filter(r => r.machine === name), points = [];
+  for (let time = Math.floor(start / step) * step; time <= end; time += step) {
+    if (m.offline && time > born - 9 * 3600) break;
+    const on = busy.filter(r => r.start < time + step && r.end > time), share = Math.min(1, sum(on, r => Math.min(r.end, time + step) - Math.max(r.start, time)) / step), wave = noise(name, time);
+    const load = share * (80 + 16 * wave) + (1 - share) * 3 * wave, vram = on.length ? .3 + .6 * noise(on[0].job, 1) : .03;
+    points.push({ time, utilization_pct: +load.toFixed(1), used_vram_mib: Math.round(m.gib * 1024 * (share * vram + (1 - share) * .03)), temperature_c: +(37 + load * .4 + 2 * wave).toFixed(1), power_w: +(m.watts * (.08 + .0085 * load)).toFixed(1) });
+  }
+  return { machine: name, start, end, step, points };
+}
+
+const BUSY = ["busy with equal or higher priority", "finishing previous job"];
+function forecast() {
+  const now = clock(), free = new Map(), taken = new Set();
+  for (const j of jobs.filter(j => open(j) && j.machine)) free.set(j.machine, Math.max(3, 80 - (j.running_at ? now - j.running_at : 0)));
+  return jobs.filter(j => j.state === "queued").sort((a, b) => RANK[b.priority] - RANK[a.priority] || a.created - b.created).map((j, i) => {
+    const entry = { job: j.id, place: i + 1, fits: 0, starts_in: null }, before = j.after && jobs.find(x => x.id === j.after);
+    if (before && open(before)) return { ...entry, waits_for: "job" };
+    const looks = machines.map(m => [m, fit(needs(j), m, now)]).filter(([, f]) => f.eligible || BUSY.includes(f.reason));
+    if (!looks.length) return { ...entry, waits_for: "machine" };
+    const ready = looks.find(([m, f]) => f.eligible && !taken.has(m.name))?.[0].name;
+    const first = ready || looks.map(([m]) => m.name).sort((a, b) => (free.get(a) || 0) - (free.get(b) || 0))[0], starts_in = ready ? 0 : Math.round(free.get(first) || 0);
+    taken.add(first);
+    free.set(first, starts_in + 85);
+    return { ...entry, fits: looks.length, waits_for: ready ? "turn" : "card", starts_in };
+  });
+}
+
 function capacity() {
   const now = clock(), week = held(now - WEEK, now), days = new Map();
   for (const r of week.filter(r => r.person !== r.lender)) {
@@ -276,6 +320,9 @@ async function answer(method, path, query, body) {
   switch (`${method} ${what}`) {
     case "GET status": return status();
     case "GET stats": return stats(Number(query.get("hours") || 168));
+    case "GET queue": return forecast();
+    case "GET people": return member(id, Number(query.get("hours") || 168));
+    case "GET machines": return sensors(id, query);
     case "GET capacity": return capacity();
     case "POST capacity": {
       if (machine(body.machine)?.owner !== ME) refuse(403, "only its owner can reserve a machine");

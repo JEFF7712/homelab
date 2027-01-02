@@ -1,4 +1,5 @@
-import { ask, button, bytes, el, field, meter, refresh, say, state, table, when } from "/core.js";
+import { ago, ask, button, bytes, el, field, refresh, say, state, table, when } from "/core.js";
+import { figures } from "/charts.js";
 import { danger, dim, download, form, heading, input, listing, num, onDrop, opener, picker, plural, status, upload } from "/transfer.js";
 
 const CAP = 500;
@@ -17,7 +18,7 @@ function mount(root, args) {
     if (i >= own) crumbs.push(" / ", path === folder || (prefix && path === "jobs") ? part : el("a", { href: link(path) }, part));
   });
 
-  const usage = el("span", { class: "dim" }), bar = el("div"), notice = status();
+  const numbers = figures(["Storage used", "Free", "Here", "Files here", "Last change"]), notice = status();
   const summary = el("span", { class: "dim end", role: "status" }), note = el("p", { class: "note" });
   const find = el("input", { type: "search", placeholder: "Part of a name", oninput: draw });
   const grid = table([{ h: "name", cls: "wrap" }, { h: "size", cls: "num", bare: true }, { h: "modified", bare: true }, num("")], { label: "Files" });
@@ -53,7 +54,13 @@ function mount(root, args) {
     }).concat(files);
     grid.render(rows.slice(0, CAP), !items ? "Loading files." : query ? "No file here matches." : folder === prefix ? "No files yet. Upload one, or drop it here." : "Empty. Upload a file to create this folder.");
     note.textContent = rows.length > CAP ? `Showing ${CAP} of ${rows.length.toLocaleString()}. Open a folder or filter for the rest.` : "";
-    summary.textContent = `${plural(count, "file")}, ${bytes(size)}`;
+    summary.textContent = query ? `${plural(count, "file")} match, ${bytes(size)}` : "";
+    tally();
+  }
+  function tally() {
+    const { used_bytes: used, quota_bytes: quota } = state.data.me, all = items || [], newest = all.reduce((at, item) => Math.max(at, item.mtime), 0), big = all.reduce((top, item) => item.size > (top?.size || 0) ? item : top, null);
+    numbers.set([[bytes(used), `${Math.round(100 * used / quota)}% of ${bytes(quota)}`], [bytes(Math.max(0, quota - used)), used > quota * .8 ? "running low" : "for uploads and results"], [items ? bytes(all.reduce((n, item) => n + item.size, 0)) : "", big ? `largest ${bytes(big.size)}` : "nothing stored"],
+      [items ? all.length.toLocaleString() : "", folder ? "in " + folder : "in every folder"], [newest ? ago(newest) : "never", newest ? when(newest) : ""]]);
   }
   async function load() {
     const ticket = ++serial;
@@ -77,9 +84,7 @@ function mount(root, args) {
   }
 
   root.className = "stack"; root.style = "min-height:60vh;align-content:start";
-  const top = heading("h1", "Files", opener("New folder", create), picker("Upload files", send, "main"));
-  top.firstChild.after(usage);
-  root.append(top, create, bar, notice, el("div", { class: "head" }, el("nav", { "aria-label": "Folder", style: { "overflow-wrap": "anywhere" } }, crumbs), summary),
+  root.append(heading("h1", "Files", opener("New folder", create), picker("Upload files", send, "main")), numbers.node, create, notice, el("div", { class: "head" }, el("nav", { "aria-label": "Folder", style: { "overflow-wrap": "anywhere" } }, crumbs), summary),
     el("div", { class: "form" }, field("Filter, including subfolders", find, "half")), grid.node, note,
     dim("For whole folders and files over 128 MiB, use ", el("code", null, "gpu-pool put"), " and ", el("code", null, "gpu-pool get"), "."));
   onDrop(root, send);
@@ -89,8 +94,6 @@ function mount(root, args) {
     update({ me }) {
       if (seen === me.used_bytes) return;
       seen = me.used_bytes;
-      usage.textContent = `${bytes(seen)} of ${bytes(me.quota_bytes)} used`;
-      bar.replaceChildren(meter(seen / me.quota_bytes, seen > me.quota_bytes * .8 ? "--accent" : "--ink"));
       load();
     },
     destroy() { gone = true; },

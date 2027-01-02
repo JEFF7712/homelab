@@ -772,19 +772,14 @@ class Hub:
             )
         return report
 
-    def waiting_note(self, row: Any) -> str:
-        if row["state"] != "queued":
-            return row["reason"] or row["stopping"]
-        opt = self.one("select depends,target from job_options where job=?", row["id"])
-        if opt and opt["depends"]:
-            return "waiting for " + opt["depends"]
+    def candidate(self, row: Any) -> scheduler.Job:
         avoid = {
             m: until
             for m, until in json.loads(row["avoid"]).items()
             if until > self.clock()
         }
         needs = self.requirements(row["id"])
-        candidate = scheduler.Job(
+        return scheduler.Job(
             row["id"],
             row["owner"],
             row["priority"],
@@ -796,6 +791,14 @@ class Hub:
             min_compute=needs.get("min_compute", ""),
             min_driver=needs.get("min_driver", ""),
         )
+
+    def waiting_note(self, row: Any) -> str:
+        if row["state"] != "queued":
+            return row["reason"] or row["stopping"]
+        opt = self.one("select depends,target from job_options where job=?", row["id"])
+        if opt and opt["depends"]:
+            return "waiting for " + opt["depends"]
+        candidate = self.candidate(row)
         report = self.fit_report(candidate, opt and opt["target"])
         if any(m["eligible"] for m in report):
             return row["reason"]
@@ -803,7 +806,8 @@ class Hub:
         for m in report:
             why = m["reason"]
             if why == "retry cooldown":
-                why += f" ({int(avoid[m['name']] - self.clock())}s)"
+                until = json.loads(row["avoid"])[m["name"]]
+                why += f" ({int(until - self.clock())}s)"
             notes.append(f"{m['name']}: {why}")
         return (
             "; ".join(filter(None, [row["reason"], *notes])) or "no machines registered"
@@ -1266,6 +1270,7 @@ class Hub:
                 "insert or replace into telemetry values(?,?)",
                 (machine, json.dumps(readings)),
             )
+            capacity.record(db, machine, readings, self.clock())
             paused = str(body.get("paused", ""))[:80]
             for row in self.all(
                 "select * from jobs where machine=? and state in "
@@ -1563,6 +1568,7 @@ class Throttle:
 
 MODULES = (
     "app",
+    "charts",
     "core",
     "font",
     "glyphs",
@@ -1725,6 +1731,15 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                 case ("GET", "stats"):
                     self.need_person()
                     return self.json(stats.report(hub, query))
+                case ("GET", "people", name, "stats"):
+                    self.need_person()
+                    return self.json(stats.person(hub, name, query))
+                case ("GET", "machines", name, "sensors"):
+                    self.need_person()
+                    return self.json(capacity.sensors(hub, name, query))
+                case ("GET", "queue"):
+                    self.need_person()
+                    return self.json(performance.forecast(hub))
                 case (_, "schedules", *tail):
                     return self.json(
                         timed_jobs.route(
@@ -1769,8 +1784,9 @@ def make_handler(hub: Hub, throttle: Throttle) -> type[BaseHTTPRequestHandler]:
                         [
                             dict(r)
                             for r in hub.all(
-                                "select a.*,d.backend,d.gpu,d.gpu_gib,d.driver,d.compute_capability,d.helper_version,d.image_id,d.image_digest "
-                                "from attempts a left join attempt_devices d using(job,attempt) where a.job=? order by a.attempt",
+                                "select a.*,d.backend,d.gpu,d.gpu_gib,d.driver,d.compute_capability,d.helper_version,d.image_id,d.image_digest,p.rate,u.gb_hours credits,u.lender "
+                                "from attempts a left join attempt_devices d using(job,attempt) left join pricing p using(job,attempt) "
+                                "left join usage u on u.job=a.job and u.ended=a.ended where a.job=? order by a.attempt",
                                 job,
                             )
                         ]

@@ -30,6 +30,7 @@ configMapGenerator:
       - app/gpu_pool_cli.py
       - app/index.html
       - app/app.js
+      - app/charts.js
       - app/core.js
       - app/font.js
       - app/jobs.js
@@ -51,6 +52,7 @@ configMapGenerator:
   - name: gpu-demo-site
     files:
       - app/app.js
+      - app/charts.js
       - app/core.js
       - app/demo.js
       - app/font.js

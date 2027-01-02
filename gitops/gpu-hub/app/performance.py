@@ -7,6 +7,7 @@ import sqlite3
 from typing import TYPE_CHECKING, Any
 
 import gpu_pool_cli
+import scheduler
 
 if TYPE_CHECKING:
     from hub import Hub
@@ -84,6 +85,84 @@ def estimate(hub: Hub, machines: list[dict[str, Any]], queued: int) -> int | Non
         start, period = waits[i]
         waits[i] = (start + period, period)
     return round(min(waits)[0])
+
+
+BUSY = ("busy with equal or higher priority", "finishing previous job")
+
+
+def forecast(hub: Hub) -> list[dict[str, Any]]:
+    """Who is next, when, and why not yet, from how long recent Jobs ran.
+
+    An estimate: it follows priority, guarantees and balance as the scheduler
+    does, but cannot know how long a Job will run or who submits next.
+    """
+    now = hub.clock()
+    recent = hub.all(
+        "select a.machine, avg(a.ended-a.started) seconds, count(*) n from attempts a "
+        "join jobs j on j.id=a.job where a.outcome='done' and j.owner not like 'probe-%' "
+        "and a.ended>? group by a.machine",
+        now - 7 * 86400,
+    )
+    runs = sum(r["n"] for r in recent)
+    usual = sum(r["seconds"] * r["n"] for r in recent) / runs if runs else None
+    typical = {r["machine"]: r["seconds"] for r in recent}
+    people = {p.name: p for p in hub.people()}
+    balance = scheduler.balances(people.values(), hub.usage(now), now)
+    lenders = {m.name: m.owner for m in hub.machines(now)}
+    free: dict[str, float] = {}
+    taken: set[str] = set()
+    borrowed: dict[str, int] = {}
+    for row in hub.all("select * from jobs where state in ('starting','running')"):
+        seconds = typical.get(row["machine"], usual)
+        if lenders.get(row["machine"]) != row["owner"]:
+            borrowed[row["owner"]] = borrowed.get(row["owner"], 0) + 1
+        if seconds is None:
+            continue
+        age = now - (row["running_at"] or now)
+        left = seconds - age if age < seconds else seconds / 2
+        free[row["machine"]] = max(0, min(left, row["max_hours"] * 3600 - age))
+
+    def turn(row: Any) -> tuple[float, ...]:
+        rank = scheduler.PRIORITIES[row["priority"]]
+        owner = people.get(row["owner"])
+        if not owner or borrowed.get(row["owner"], 0) >= owner.guaranteed:
+            rank = 0
+        return -rank, balance.get(row["owner"], 0), row["created"]
+
+    result = []
+    queued = hub.all(
+        "select j.*, o.depends, o.target from jobs j left join job_options o on o.job=j.id "
+        "where j.state='queued'"
+    )
+    for place, row in enumerate(sorted(queued, key=turn), 1):
+        entry = {"job": row["id"], "place": place, "fits": 0, "starts_in": None}
+        result.append(entry)
+        if row["depends"]:
+            entry["waits_for"] = "job"
+            continue
+        report = hub.fit_report(hub.candidate(row), row["target"])
+        open_to = [m for m in report if m["eligible"] or m["reason"] in BUSY]
+        entry["fits"] = len(open_to)
+        if not open_to:
+            entry["waits_for"] = "machine"
+            continue
+        ready = [m["name"] for m in open_to if m["eligible"] and m["name"] not in taken]
+        if ready:
+            # Jobs further back see this card as gone.
+            taken.add(ready[0])
+        entry["waits_for"] = "turn" if ready else "card"
+        starts = {
+            m["name"]: 0 if m["name"] in ready else free.get(m["name"]) for m in open_to
+        }
+        known = {name: at for name, at in starts.items() if at is not None}
+        if not known:
+            continue
+        name = min(known, key=lambda item: known[item])
+        entry["starts_in"] = round(known[name])
+        length = typical.get(name, usual)
+        if length is not None:
+            free[name] = known[name] + min(length, row["max_hours"] * 3600)
+    return result
 
 
 def tick(hub: Hub) -> None:

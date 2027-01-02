@@ -1,27 +1,7 @@
-import { ago, api, ask, button, credits, el, field, gpuName, refresh, say, shape, state, stateCell, stateTag, subscribe, table, when } from "/core.js";
+import { ago, api, ask, button, credits, el, field, gpuName, refresh, say, shape, state, stateCell, stateTag, table, when } from "/core.js";
 import { createPool, solo } from "/pool3d.js";
-import { bare, jobLink, machineLink } from "/overview.js";
-
-const SENSORS = [
-  ["Utilization", "%", 100, t => t.utilization_pct],
-  ["VRAM used", " GiB", 0, t => t.free_vram_mib == null || !t.gpu_total_mib ? null : (t.gpu_total_mib - t.free_vram_mib) / 1024],
-  ["Temperature", " °C", 100, t => t.temperature_c],
-  ["Power", " W", 0, t => t.power_w],
-];
-const POINTS = 90;
-let series = new Map(), person = "";
-subscribe(({ data, error }) => {
-  if (!data || error) return;
-  if (person !== data.me.name) { series = new Map(); person = data.me.name; }
-  for (const m of data.machines) for (const [name, , , read] of SENSORS) {
-    const value = read(m.telemetry || {}), id = m.name + "/" + name;
-    if (!Number.isFinite(value)) { series.delete(id); continue; }
-    const points = series.get(id) || [];
-    points.push(value);
-    if (points.length > POINTS) points.shift();
-    series.set(id, points);
-  }
-});
+import { choice, hasReadings, sensors } from "/charts.js";
+import { bare, jobLink, machineLink, memberLink } from "/overview.js";
 
 const vram = m => {
   const t = m.telemetry;
@@ -128,30 +108,42 @@ function list(root) {
   return {
     update(data) {
       grid.render(data.machines.map(m => ({ key: m.name, cells: [machineLink(m.name), stateCell(m.state), gpuName(m.gpu), vram(m), m.telemetry.utilization_pct != null ? Math.round(m.telemetry.utilization_pct) + "%" : "",
-        m.telemetry.temperature_c != null ? Math.round(m.telemetry.temperature_c) + " °C" : "", m.credits_per_hour.toFixed(1), m.owner, m.job ? jobLink(m.job) : "", m.state === "offline" ? "seen " + ago(m.last_seen) : m.note] })));
+        m.telemetry.temperature_c != null ? Math.round(m.telemetry.temperature_c) + " °C" : "", m.credits_per_hour.toFixed(1), memberLink(m.owner), m.job ? jobLink(m.job) : "", m.state === "offline" ? "seen " + ago(m.last_seen) : m.note] })));
     },
     destroy() { dead = true; clearInterval(timer); },
   };
 }
 
+const span = { hours: 24 };
 function detail(root, name) {
   const find = () => state.data.machines.find(m => m.name === name);
   const first = find();
   if (!first) { root.append(el("h1", null, name), el("p", { class: "note" }, "No machine has this name. "), el("a", { href: "#/machines" }, "See all machines")); return; }
   const tag = el("span"), facts = el("dl", { class: "facts" }), canvas = el("canvas", { role: "img", "aria-label": `${gpuName(first.gpu)} drawn in text characters` }), art = el("div", { class: "art" }, canvas);
-  const charts = SENSORS.map(([label, unit, limit]) => {
-    const value = el("span", { class: "end" }), bars = el("div", { class: "hist spark", "aria-hidden": "true" });
-    return { label, unit, limit, value, bars, node: el("figure", null, el("div", { class: "head", style: { "margin-bottom": "6px" } }, el("figcaption", { class: "dim" }, label), value), bars) };
-  });
   const actions = el("div", { class: "row end acts" }, el("a", { href: "#/run/" + name }, "Run a job here"));
   if ((first.mine || state.data.me.admin) && !state.data.me.agent && first.kind === "helper") actions.append(button("Remove machine", async () => {
     if (!await ask(`Remove ${name} from the pool? Its key is revoked now and any job on it goes back to the queue.`, "Remove machine")) return;
     await api("DELETE", "machines/" + name); say("Removed " + name); await refresh(); location.hash = "#/machines";
   }));
-  const quiet = el("p", { class: "void" }, "This machine doesn’t share sensor readings."), grid = el("div", { class: "cols pair", style: { gap: "28px clamp(32px,5vw,80px)" } }, charts.map(c => c.node));
+  const quiet = el("p", { class: "void" }, "Loading readings."), readings = sensors(first.gpu_gib);
+  let serial = 0, dead = false;
+  readings.node.hidden = true;
+  async function load() {
+    const ticket = ++serial, end = Date.now() / 1000;
+    try {
+      const report = await api("GET", `machines/${encodeURIComponent(name)}/sensors?start=${end - span.hours * 3600}`);
+      if (dead || ticket !== serial) return;
+      const some = hasReadings(report);
+      quiet.hidden = some; readings.node.hidden = !some;
+      quiet.textContent = find()?.telemetry.utilization_pct == null ? "This machine hasn’t shared any sensor readings in this period." : "No readings are stored for this period yet.";
+      readings.set(report);
+    } catch (error) { if (!dead && ticket === serial) { quiet.hidden = false; quiet.textContent = "Readings didn’t load: " + error.message; } }
+  }
   root.append(el("div", { class: "head" }, el("h1", null, name), tag, actions),
     el("div", { class: "hero" }, facts, art),
-    el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Sensors"), el("span", { class: "dim end" }, "since you opened the dashboard")), quiet, grid));
+    el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Sensors"), el("div", { class: "end" }, choice("Period", [[1, "1h"], [24, "24h"], [168, "7d"]], span.hours, hours => { span.hours = hours; load(); }))), quiet, readings.node));
+  load();
+  const timer = setInterval(() => { if (!document.hidden) load(); }, 20000);
   const gpu = createPool(canvas, { layout: solo() });
   let turn = 0, tilt = 0, held = null;
   art.onpointerdown = event => { held = [event.clientX, event.clientY]; art.setPointerCapture(event.pointerId); };
@@ -168,23 +160,13 @@ function detail(root, name) {
       tag.replaceChildren(stateTag(m.state));
       gpu?.set([{ ...shape(m, state.data.jobs), n: Math.round(14 + Math.sqrt(m.gpu_gib) * 1.8) }]);
       facts.replaceChildren(...[
-        ["GPU", gpuName(m.gpu)], ["Owner", m.owner], ["Job", m.job && el("a", { href: "#/jobs/" + m.job }, m.job)], ["Note", m.note],
+        ["GPU", gpuName(m.gpu)], ["Owner", el("a", { href: "#/people/" + m.owner }, m.owner)], ["Job", m.job && el("a", { href: "#/jobs/" + m.job }, m.job)], ["Note", m.note],
         ["VRAM", m.gpu_gib + " GB"], ["RAM for jobs", m.memory_gib + " GB"], ["Kind", m.profile],
         ["Speed", m.gflops ? Math.round(m.gflops).toLocaleString() + " GFLOP/s, measured " + ago(m.measured) : "not measured"],
         ["Price", m.credits_per_hour + " credits an hour"], ["Driver", m.driver], ["Compute", m.compute_capability], ["Last seen", ago(m.last_seen)], ["Helper", m.version && "version " + m.version],
       ].filter(([, v]) => v).flatMap(([k, v]) => [el("dt", null, k), el("dd", null, v)]));
-      grid.hidden = !SENSORS.some(([label]) => series.has(name + "/" + label)); quiet.hidden = !grid.hidden;
-      for (const c of charts) {
-        const points = series.get(name + "/" + c.label) || [];
-        const limit = c.limit || (c.label === "VRAM used" ? m.gpu_gib : Math.max(100, ...points));
-        c.value.textContent = points.length ? (c.label === "VRAM used" ? points.at(-1).toFixed(1) : Math.round(points.at(-1))) + c.unit : "no reading";
-        c.bars.replaceChildren(...Array.from({ length: POINTS }, (_, i) => {
-          const v = points[i - POINTS + points.length];
-          return el("div", null, v != null && el("i", { style: { height: Math.max(3, Math.min(100, 100 * v / limit)) + "%", "--c": "var(--accent)" } }));
-        }));
-      }
     },
-    destroy() { gpu?.destroy(); },
+    destroy() { dead = true; clearInterval(timer); gpu?.destroy(); },
   };
 }
 

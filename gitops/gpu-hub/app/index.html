@@ -11,6 +11,7 @@
 <link rel="modulepreload" href="/glyphs.js">
 <link rel="modulepreload" href="/pool3d.js">
 <link rel="modulepreload" href="/shell.js">
+<link rel="modulepreload" href="/charts.js">
 <link rel="modulepreload" href="/overview.js">
 <link rel="modulepreload" href="/jobs.js">
 <link rel="modulepreload" href="/machines.js">
@@ -111,7 +112,7 @@ table { width:100%; border-collapse:collapse; text-align:left; white-space:nowra
 th { font-weight:400; color:var(--dim); font-size:11px; letter-spacing:.07em; text-transform:uppercase }
 th,td { padding:8px 24px 8px 0; border-bottom:1px solid var(--line); vertical-align:top }
 th { padding:0 24px 8px 0 }
-th button { border:0; padding:0; font:inherit; letter-spacing:inherit; text-transform:inherit; color:inherit } th button:hover,th[aria-sort=descending] { color:var(--ink) } th[aria-sort=descending] button { text-decoration:underline; text-decoration-color:var(--accent); text-underline-offset:6px }
+th button { border:0; padding:0; font:inherit; letter-spacing:inherit; text-transform:inherit; color:inherit } th button:hover,:is(th[aria-sort=descending],th[aria-sort=ascending]) { color:var(--ink) } :is(th[aria-sort=descending],th[aria-sort=ascending]) button { text-decoration:underline; text-decoration-color:var(--accent); text-underline-offset:6px }
 th:last-child,td:last-child { padding-right:0 }
 td:not(:first-child) { color:var(--dim) } td a { text-decoration:none } td a:hover { text-decoration:underline }
 @media(hover:hover) { tbody tr:hover td { color:var(--ink) } }
@@ -185,7 +186,16 @@ dialog .row { justify-content:flex-end; margin-top:28px }
 .hours { height:104px } .hours i { border-top:2px solid var(--ink) }
 .axis { display:flex; justify-content:space-between; color:var(--dim); margin-top:8px }
 .key { color:var(--dim) } .key:before { content:""; display:inline-block; width:7px; height:7px; margin-right:8px; vertical-align:1px; background:var(--c) }
-.spark { height:52px; gap:1px }
+.plots { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:28px clamp(28px,4vw,64px) } .plots.one { grid-template-columns:minmax(0,1fr) }
+.plots .head { margin-bottom:8px; flex-wrap:nowrap } .plots .end { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+.plot { position:relative; height:112px; border:solid var(--line); border-width:1px 0; touch-action:pan-y; cursor:crosshair; background:linear-gradient(var(--line),var(--line)) 0 calc(50% + 10px)/100% 1px no-repeat }
+.plot svg { position:absolute; left:0; top:20px; width:100%; height:calc(100% - 20px); overflow:visible } .plot path { vector-effect:non-scaling-stroke } .plot .ln { fill:none; stroke:var(--ink); stroke-width:1.25; stroke-linejoin:round; stroke-linecap:round } .plot .ar { fill:rgb(255 255 255/.06) }
+.plot .high { position:absolute; left:0; top:2px; font-size:11px; color:var(--dim); pointer-events:none } .plot .none { position:absolute; inset:0; display:grid; place-items:center; color:var(--dim); background:#000 }
+.plot .cur { position:absolute; top:0; bottom:0; width:1px; background:var(--accent); pointer-events:none } .axis { font-size:12px; white-space:nowrap }
+.spans { display:flex; height:22px; gap:1px } .spans i { flex:1 1 0; min-width:3px; transition:opacity .12s } .spans:hover i:not(:hover) { opacity:.5 }
+.job { display:grid; grid-template-columns:minmax(260px,.8fr) minmax(0,1.5fr); gap:28px clamp(32px,5vw,88px); align-items:start } .job .sec { margin-top:0 } .job .sec+.sec { margin-top:32px }
+.figures:has(>:nth-child(5):last-child) { grid-template-columns:repeat(5,minmax(0,1fr)) }
+.sortby { display:none }
 #log { max-height:min(62vh,680px); min-height:110px; font-size:12.5px }
 .hero { display:grid; grid-template-columns:minmax(300px,1fr) minmax(0,1.15fr); gap:clamp(28px,4vw,72px); align-items:start }
 .hero .art canvas { display:block; width:100%; height:100% }
@@ -215,12 +225,13 @@ td.num>.row { justify-content:flex-end }
   #view:has(.desk) { padding-right:var(--pad) } .desk { display:block; position:relative }
   .map { position:relative; top:0; height:250px; margin:0 calc(-1*var(--pad)) -28px } .tag { display:none }
   .map canvas { -webkit-mask:none; mask:none }
-  .figures { grid-template-columns:repeat(3,minmax(0,1fr)) } .figures>div:nth-child(4) { padding-left:0 }
+  .figures,.figures:has(>:nth-child(5):last-child) { grid-template-columns:repeat(3,minmax(0,1fr)) } .figures>div:nth-child(4) { padding-left:0 } .figures>:nth-child(5):last-child { grid-column:span 2 }
 }
 @media(max-width:900px) {
+  .plots.slim { grid-template-columns:repeat(2,minmax(0,1fr)) }
   .run { grid-template-columns:minmax(0,1fr) } .run aside { position:static }
   .hero { grid-template-columns:minmax(0,1fr) } .hero .art { order:-1; height:260px; margin:0 calc(-1*var(--pad)) }
-  .cols { grid-template-columns:minmax(0,1fr) }
+  .cols,.job { grid-template-columns:minmax(0,1fr) }
   .form { grid-template-columns:repeat(2,minmax(0,1fr)) }
   #find,#who { display:none!important } #nav a { padding:0 9px }
   input,select,textarea { font-size:16px }
@@ -237,7 +248,7 @@ td.num>.row { justify-content:flex-end }
   #view { padding:20px var(--pad) 56px }
   .sec { margin-top:52px } .cols { gap:44px } .cols:has(>.sec) { gap:0 }
 
-  .map { height:210px } .figures { grid-template-columns:repeat(2,minmax(0,1fr)) } .figures>div:nth-child(n) { padding-left:14px } .figures>div:nth-child(odd) { padding-left:0 } .gauge .meter { display:none }
+  .map { height:210px } .figures,.figures:has(>:nth-child(5):last-child) { grid-template-columns:repeat(2,minmax(0,1fr)) } .figures>div:nth-child(n) { padding-left:14px } .figures>div:nth-child(odd) { padding-left:0 } .gauge .meter { display:none }
   .ranks td:first-child { flex:none; width:22px } .ranks td:nth-child(2) { order:-2; flex:1 0 60% } .ranks tr { padding-left:0 }
   #top { height:calc(45px + env(safe-area-inset-top)) } #top .meta { margin-left:auto } #brand { border:0 } #top .meta>* { border:0 }
 
@@ -256,7 +267,7 @@ td.num>.row { justify-content:flex-end }
   .head>.row:is(.acts,.find,:has(>:nth-child(2):not(.link))) { flex:1 0 100%; margin-top:6px }
   :is(.acts,.head>.row:has(>:nth-child(2):not(.link)))>:not(.link) { flex:1 } .head>.row>span>button { width:100% }
   .acts>a { display:flex; align-items:center; justify-content:center; min-height:44px; border:1px solid var(--line); text-decoration:none }
-  .find input { flex:1 } .find button { flex:none!important }
+  .find input { flex:1; width:0 } .find button { flex:none!important }
   .filters .tabs { flex:1 0 100%; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; margin-right:calc(-1*var(--pad)) }
   .filters [type=search] { flex:1 0 100%; max-width:none } .filters select { flex:1 }
   dialog .row>* { flex:1 }
@@ -288,7 +299,7 @@ td.num>.row { justify-content:flex-end }
   .run { gap:36px } .run form>.row { position:sticky; bottom:var(--foot); z-index:3; flex-wrap:nowrap; background:var(--bg); border-top:1px solid var(--line); margin:0 calc(-1*var(--pad)); padding:10px var(--pad) }
   .run form>.row>.main { flex:none; order:2 } .fit { display:block; flex:1; color:var(--dim); line-height:1.35 } .fit.ok { color:var(--ink) }
 
-  .pair { grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px 16px!important } .pair .head { gap:0 8px }
+  .plots { gap:22px 16px } .plots .head { flex-wrap:wrap; gap:0 8px } .plot { height:84px } .plots .end { margin:0 } .sortby { display:block }
   #log { font-size:12px; padding:12px } .facts { gap:6px 18px }
 }
 @media(prefers-reduced-motion:reduce) { *,*:before,*:after { animation:none!important; transition:none!important } }

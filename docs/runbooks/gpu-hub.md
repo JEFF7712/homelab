@@ -69,6 +69,12 @@ work. Each attempt counts in full. Usage includes work on your own machines.
 Lending only counts work for someone else. Machine owners can earn credit
 before they sign in. Only authenticated members can see the rankings.
 
+The hub averages shared sensor readings into 30 second steps and keeps them for
+7 days in `sensor_history`. Machine and job pages chart them through
+`GET /api/machines/NAME/sensors`. Lab nodes report no sensors, so theirs stay
+empty. `GET /api/queue` estimates when each waiting Job starts, from the last
+week's runtimes. It changes nothing about scheduling.
+
 ## Fairness
 
 Balance is GB-hours (card size times hours) used on others' machines divided by

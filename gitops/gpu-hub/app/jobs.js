@@ -1,5 +1,6 @@
-import { ago, api, ask, button, bytes, dur, el, gpuName, jobState, now, refresh, say, stateCell, stateTag, state, table, when } from "/core.js";
-import { bare, jobLink, machineLink, since } from "/overview.js";
+import { ago, api, ask, blocker, button, bytes, credits, dur, el, gpuName, jobState, now, refresh, round, say, starts, stateCell, stateTag, state, table, watchQueue, when } from "/core.js";
+import { choice, figures, hasReadings, lines, sensors, timeline } from "/charts.js";
+import { bare, jobLink, machineLink, memberLink, since } from "/overview.js";
 
 const groups = {
   all: () => true,
@@ -8,11 +9,20 @@ const groups = {
   failed: job => job.state === "failed",
   canceled: job => job.state === "canceled",
 };
-const filters = { group: "all", text: "", mine: false, priority: "" };
+const filters = { group: "all", text: "", mine: false, priority: "", sort: "time", up: false };
+const RANK = { running: 0, starting: 1, queued: 2, done: 3, failed: 4, canceled: 5 };
+const spent = job => (job.finished || now()) - (job.running_at || job.created);
+// Each reads a job as something to compare. Text goes up first, amounts go down first.
+const ORDERS = { job: j => j.id, state: j => RANK[j.state], owner: j => j.owner, machine: j => j.machine || "~", priority: j => ({ low: 0, normal: 1, high: 2 })[j.priority], time: j => j.created, length: spent };
+const AMOUNTS = ["priority", "time", "length"];
 
 function list(root) {
   const count = el("span", { class: "dim" });
-  const grid = table(["job", bare("state"), bare("owner"), bare("machine"), bare("priority"), { h: "time", cls: "num", bare: true }, { h: "what", cls: "wrap", bare: true }], { label: "Jobs", cls: "long" });
+  const col = (h, cls) => ({ h, sort: h, cls, bare: h !== "job" }), order = key => { filters.up = filters.sort === key ? !filters.up : !AMOUNTS.includes(key); filters.sort = key; sorter.value = key; draw(); };
+  const grid = table([col("job"), col("state"), col("owner"), col("machine"), col("priority"), { h: "submitted", sort: "time", cls: "num", bare: true }, { h: "time", sort: "length", cls: "num", bare: true }, { h: "what", cls: "wrap", bare: true }], { label: "Jobs", cls: "long", onsort: order });
+  const sorter = el("select", { class: "sortby", "aria-label": "Sort by", onchange: () => { filters.sort = ""; order(sorter.value); } }, [["time", "newest first"], ["length", "longest first"], ["state", "by state"], ["owner", "by owner"], ["machine", "by machine"], ["priority", "by priority"]].map(([v, t]) => el("option", { value: v }, t)));
+  sorter.value = filters.sort;
+  const ahead = watchQueue(draw);
   const tabs = el("div", { class: "tabs", role: "group", "aria-label": "State" }, Object.keys(groups).map(name =>
     el("button", { type: "button", onclick: () => { filters.group = name; draw(); } }, name)));
   const search = el("input", { type: "search", "aria-label": "Search jobs", placeholder: "id, owner, machine, image", value: filters.text, oninput: () => { filters.text = search.value; draw(); } });
@@ -23,15 +33,22 @@ function list(root) {
   mine.checked = filters.mine;
   root.append(
     el("div", { class: "head" }, el("h1", null, "Jobs"), count, el("a", { class: "main end", href: "#/run" }, "Run a job")),
-    el("div", { class: "row filters" }, tabs, search, priority, el("label", { class: "check" }, mine, "Only mine")),
+    el("div", { class: "row filters" }, tabs, search, priority, sorter, el("label", { class: "check" }, mine, "Only mine")),
     grid.node,
   );
+  function about(job) {
+    const entry = job.state === "queued" && ahead.entries.get(job.id), image = job.image?.split("@")[0].replace(/^docker\.io\/(library\/)?/, "") || "";
+    const text = [image, entry ? `${blocker(entry)}${entry.starts_in == null ? "" : ", likely start: " + starts(entry)}` : job.reason].filter(Boolean).join(". ");
+    return { sig: text, make: () => el("span", { class: "dim", title: entry ? job.reason : null }, text) };
+  }
   function draw() {
     const all = state.data.jobs;
     const text = filters.text.trim().toLowerCase();
     const base = all.filter(job => (!filters.mine || job.mine) && (!filters.priority || job.priority === filters.priority)
       && (!text || [job.id, job.owner, job.machine, job.image, job.reason, job.command?.join(" ")].some(v => v?.toLowerCase().includes(text))));
-    const rows = base.filter(groups[filters.group]);
+    const value = ORDERS[filters.sort], way = filters.up ? 1 : -1;
+    const rows = base.filter(groups[filters.group]).sort((a, b) => { const x = value(a), y = value(b); return (x < y ? -1 : x > y ? 1 : 0) * way || b.created - a.created; });
+    grid.sorted(filters.sort, filters.up ? "ascending" : "descending");
     [...tabs.children].forEach(tab => {
       const name = tab.textContent.split(" ")[0];
       tab.setAttribute("aria-pressed", name === filters.group);
@@ -40,14 +57,14 @@ function list(root) {
     count.textContent = "Everyone’s active jobs, and your own from the last 7 days";
     grid.render(rows.map(job => ({
       key: job.id,
-      cells: [jobLink(job.id), stateCell(jobState(job)), job.owner, machineLink(job.machine) || (job.gpu_gib ? `needs ${job.gpu_gib} GB` : "any"), job.priority, since(job),
-        { sig: [job.image, job.reason].join(), make: () => el("span", { class: "dim" }, job.image?.split("@")[0].replace(/^docker\.io\/(library\/)?/, "") || "", job.reason ? (job.image ? ". " : "") + job.reason : "") }],
+      cells: [jobLink(job.id), stateCell(jobState(job)), memberLink(job.owner), machineLink(job.machine) || (job.gpu_gib ? `needs ${job.gpu_gib} GB` : "any"), job.priority, ago(job.created), job.finished ? job.running_at ? dur(spent(job)) : "never ran" : since(job),
+        about(job)],
     })), all.length ? "No jobs match." : "No jobs yet.");
   }
-  return { update: draw };
+  return { update(data) { ahead.update(data); draw(); }, destroy: ahead.destroy };
 }
 
-function logView(id) {
+function logView(id, onText) {
   const box = el("pre", { id: "log", tabindex: "0", "aria-label": "Job log" });
   const find = el("input", { type: "search", "aria-label": "Filter log lines", placeholder: "filter lines" });
   const info = el("span", { class: "dim" });
@@ -72,7 +89,7 @@ function logView(id) {
       let part, grew = false;
       do {
         part = await api("GET", `jobs/${id}/log?offset=${offset}`);
-        offset = part.offset; text += part.text; grew ||= Boolean(part.text);
+        offset = part.offset; text += part.text; if (part.text) onText(part.text); grew ||= Boolean(part.text);
       } while (part.text && !dead && part.text.length > 500_000);
       if (dead) return;
       const over = ["done", "failed", "canceled"].includes(part.state);
@@ -93,28 +110,126 @@ function logView(id) {
   };
 }
 
+// The loss a training log prints, in order. A run that resumes from a checkpoint replaces the steps it repeats.
+function lossReader() {
+  const points = [];
+  let rest = "";
+  return text => {
+    const list = (rest + text).split("\n");
+    rest = list.pop();
+    let grew = false;
+    for (const line of list) {
+      const loss = line.match(/\b(?:train(?:ing)?[ _])?loss["']?\s*[:=]?\s*(\d*\.?\d+(?:e[-+]?\d+)?)/i);
+      if (!loss) continue;
+      const step = Number(line.match(/\b(?:global[ _])?(?:step|iter(?:ation)?)["']?\s*[:=#[]?\s*(\d+)/i)?.[1] ?? (points.at(-1)?.step ?? 0) + 1);
+      while (points.length && points.at(-1).step >= step) points.pop();
+      points.push({ step, loss: Number(loss[1]) }); grew = true;
+    }
+    return grew && points;
+  };
+}
+const thin = (points, most = 400) => { const every = Math.ceil(points.length / most); return every < 2 ? points : points.filter((_, i) => i % every === 0 || i === points.length - 1); };
+
+function spansOf(job, tries) {
+  const spans = [], add = (kind, from, to, text) => spans.push({ kind, from, to, text: `${text}, ${dur(to - from)}` });
+  let at = job.created;
+  for (const a of tries) {
+    add("queued", at, a.assigned, at === job.created ? "waited for a card" : "waited again");
+    add("starting", a.assigned, a.started || a.ended, "started up on " + a.machine);
+    if (a.started) add("running", a.started, a.ended, `ran on ${a.machine}, ${a.outcome}`);
+    at = a.ended;
+  }
+  if (job.finished) { if (job.finished - at > 1) add("queued", at, job.finished, "waited, then " + job.state); return spans; }
+  const end = now();
+  if (job.state === "queued" || !(job.assigned >= at)) { if (job.state === "queued") add("queued", at, end, "waiting for a card"); return spans; }
+  add("queued", at, job.assigned, tries.length ? "waited again" : "waited for a card");
+  add("starting", job.assigned, job.running_at || end, "starting up on " + job.machine);
+  if (job.running_at) add("running", job.running_at, end, "running on " + job.machine);
+  return spans;
+}
+
+const stepName = step => "step " + Math.round(step).toLocaleString();
 function detail(root, id) {
   const tag = el("span"), actions = el("div", { class: "row end acts" }), facts = el("dl", { class: "facts" }), command = el("pre");
   const source = el("details", { hidden: true, style: { "margin-top": "20px" } }, el("summary", null, "Command"), command);
-  const attempts = table([{ h: "try", cls: "num" }, bare("machine"), bare("gpu"), bare("outcome"), { h: "ran", cls: "num" }, { h: "reason", cls: "wrap", bare: true }, { h: "environment", cls: "wrap", bare: true }], { empty: "No finished attempts yet.", label: "Attempts" });
+  const attempts = table([{ h: "try", cls: "num" }, bare("machine"), bare("gpu"), bare("outcome"), { h: "ran", cls: "num" }, { h: "credits", cls: "num" }, { h: "reason", cls: "wrap", bare: true }, { h: "environment", cls: "wrap", bare: true }], { empty: "No finished attempts yet.", label: "Attempts" });
   const saves = table(["version", "saved", { h: "files", cls: "num" }, { h: "size", cls: "num" }, ""], { empty: "No checkpoints yet.", label: "Checkpoints" });
-  const own = el("div");
-  root.append(el("div", { class: "head" }, el("h1", null, id), tag, actions), facts, source, own);
-  let full = null, log = null, last = "", fetching = false, dead = false;
+  const own = el("div"), numbers = figures(["Ran", "Waited", "Cost", "Average load", "Peak VRAM", "Loss"]), story = timeline();
+  const readings = sensors(0), quiet = el("p", { class: "void" }), pick = el("div", { class: "end" }), usage = el("section", { class: "sec", hidden: true }, el("div", { class: "head" }, el("h2", null, "On the card"), pick), quiet, readings.node);
+  const curve = lines([{ label: "Training loss, read from the log", read: p => p.loss, show: v => v === 0 || v >= .001 ? String(+v.toPrecision(4)) : v.toExponential(2) }], { cls: "one", x: p => p.step, name: stepName, ends: stepName });
+  const learning = el("section", { class: "sec", hidden: true }, curve.node);
+  story.node.hidden = true;
+  root.append(el("div", { class: "head" }, el("h1", null, id), tag, actions), numbers.node, story.node,
+    el("section", { class: "sec job" }, el("div", null, facts, source), el("div", null, usage, learning)), own);
+  let full = null, log = null, last = "", fetching = false, dead = false, tries = [], chosen = null, card = null, loss = null, measured = 0, ticket = 0, runs = "";
+  const readLoss = lossReader(), ahead = watchQueue(draw);
+
+  // Every stretch the job spent on a card, oldest first.
+  function stretches(job) {
+    const list = tries.filter(a => a.started).map(a => ({ key: a.attempt, machine: a.machine, start: a.started, end: a.ended }));
+    if (!job.finished && job.running_at && job.machine) list.push({ key: "now", machine: job.machine, start: job.running_at, end: null });
+    return list;
+  }
+  async function measure(job) {
+    const list = stretches(job), run = list.find(r => r.key === chosen) || list.at(-1);
+    const sig = list.map(r => r.key + r.machine).join();
+    if (sig !== runs) { runs = sig; pick.replaceChildren(...(list.length > 1 ? [choice("Attempt", list.slice(-5).map(r => [r.key, r.key === "now" ? "now" : "try " + r.key]), run.key, key => { chosen = key; measured = 0; measure(current()); })] : [])); }
+    usage.hidden = !run;
+    if (!run || Date.now() - measured < 15000) return;
+    measured = run.end ? Infinity : Date.now();
+    const mine = ++ticket, end = run.end || now();
+    const note = text => { card = null; quiet.textContent = text; quiet.hidden = false; readings.node.hidden = true; draw(); };
+    if (end < now() - 7 * 86400) return note("Sensor readings are kept for 7 days.");
+    try {
+      const report = await api("GET", `machines/${encodeURIComponent(run.machine)}/sensors?start=${Math.min(run.start, end - 30)}&end=${end}`);
+      if (dead || mine !== ticket) return;
+      if (!hasReadings(report)) return note(end - run.start < 60 && !run.end ? "The first readings take up to a minute." : `${run.machine} shared no sensor readings during this run.`);
+      quiet.hidden = true; readings.node.hidden = false; readings.set(report);
+      const read = key => report.points.map(p => p[key]).filter(v => v != null), loads = read("utilization_pct"), held = read("used_vram_mib");
+      card = { load: loads.length ? loads.reduce((a, b) => a + b, 0) / loads.length : null, vram: held.length ? Math.max(...held) / 1024 : null };
+      draw();
+    } catch (error) { if (!dead && mine === ticket) note(error.status === 404 ? `${run.machine} is no longer in the pool.` : "Readings didn’t load: " + error.message); }
+  }
+  function learn(text) {
+    const points = readLoss(text);
+    if (!points || points.length < 2) return;
+    loss = points; learning.hidden = false;
+    curve.set({ start: points[0].step, end: points.at(-1).step, step: 0, points: thin(points) });
+    draw();
+  }
+  const current = () => ({ ...full, ...state.data.jobs.find(j => j.id === id) });
+  function totals(job) {
+    const live = !job.finished && job.running_at, on = live && state.data.machines.find(m => m.name === job.machine), free = on && on.owner === job.owner;
+    const ran = tries.reduce((n, a) => n + (a.started ? a.ended - a.started : 0), 0) + (live ? now() - job.running_at : 0);
+    const lent = !on && tries.length > 0 && tries.every(a => a.lender === job.owner);
+    const spent = tries.reduce((n, a) => n + (a.lender === job.owner ? 0 : a.credits || 0), 0) + (on && !free ? on.credits_per_hour * (now() - job.running_at) / 3600 : 0);
+    const spans = full ? spansOf(job, tries) : [], waited = full ? spans.filter(s => s.kind === "queued").reduce((n, s) => n + s.to - s.from, 0) : job.state === "queued" ? now() - job.created : null;
+    const hidden = job.mine === false, entry = job.state === "queued" ? ahead.entries.get(id) : null;
+    numbers.set([
+      [ran ? dur(ran) : "not yet", job.max_hours ? `limit ${job.max_hours} h a try` : ""],
+      [waited == null ? "n/a" : dur(waited), entry ? "starts in: " + starts(entry) : job.interruptions ? "interruptions included" : "before a card"],
+      [hidden && !on ? "n/a" : free || lent ? "free" : credits(spent), lent ? "on its owner’s card" : on ? free ? "on its owner’s card" : `${round(on.credits_per_hour)} credits an hour` : "credits"],
+      [card?.load == null ? "n/a" : Math.round(card.load) + "%", card?.load == null ? "no readings" : "over this try"],
+      [card?.vram == null ? "n/a" : round(card.vram) + " GB", job.gpu_gib ? `asked for ${job.gpu_gib} GB` : "no minimum asked"],
+      loss ? [String(+loss.at(-1).loss.toPrecision(4)), `lowest ${+loss.reduce((low, p) => Math.min(low, p.loss), Infinity).toPrecision(4)}`] : ["n/a", hidden ? "log is private" : "none in the log"],
+    ]);
+    if (spans.length) { story.node.hidden = false; story.set(spans, !job.finished); }
+    return entry;
+  }
 
   async function load() {
     if (fetching) return;
     fetching = true;
     try {
-      const [job, tries, points] = await Promise.all([api("GET", "jobs/" + id), api("GET", `jobs/${id}/attempts`), api("GET", `jobs/${id}/checkpoints`)]);
+      const [job, attempted, points] = await Promise.all([api("GET", "jobs/" + id), api("GET", `jobs/${id}/attempts`), api("GET", `jobs/${id}/checkpoints`)]);
       if (dead) return;
-      full = job;
+      full = job; tries = attempted;
       if (!log) {
-        log = logView(id);
+        log = logView(id, learn);
         own.append(log.node, el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Attempts")), attempts.node),
           el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Checkpoints")), saves.node));
       }
-      attempts.render(tries.map(a => ({ key: a.attempt, cells: [a.attempt, machineLink(a.machine), gpuName(a.gpu), stateCell(a.outcome), dur(a.ended - (a.started || a.assigned)), a.reason,
+      attempts.render(attempted.map(a => ({ key: a.attempt, cells: [a.attempt, machineLink(a.machine), gpuName(a.gpu), stateCell(a.outcome), dur(a.ended - (a.started || a.assigned)), a.lender === job.owner ? "free" : a.credits ? credits(a.credits) : "", a.reason,
         { sig: "env", make: () => el("details", null, el("summary", null, "driver " + (a.driver || "unknown")), el("dl", { class: "facts" },
           [["VRAM", a.gpu_gib && a.gpu_gib + " GiB"], ["Compute", a.compute_capability], ["Backend", a.backend], ["Helper", a.helper_version], ["Image digest", a.image_digest], ["Image ID", a.image_id]]
             .flatMap(([k, v]) => [el("dt", null, k), el("dd", null, v || "unknown")]))) }] })));
@@ -131,18 +246,20 @@ function detail(root, id) {
   }
 
   function draw() {
-    const seen = state.data.jobs.find(j => j.id === id);
-    const job = { ...full, ...seen };
-    if (!job.state) return;
+    const job = current();
+    if (!job.state || dead) return;
+    const entry = totals(job);
     const label = jobState(job);
     tag.replaceChildren(stateTag(label));
     const rows = [
-      ["Owner", job.owner],
+      ["Owner", el("a", { href: "#/people/" + job.owner }, job.owner)],
       ["Machine", job.machine && el("a", { href: "#/machines/" + job.machine }, job.machine)],
       ["Image", job.image],
       ["Asked for", [job.gpu_gib ? job.gpu_gib + " GB VRAM" : "any GPU", full && `${full.memory_gib} GB RAM`, full && `${full.cpus} CPUs`, full && `up to ${full.max_hours} h`, job.priority + " priority"].filter(Boolean).join(", ")],
       ["Submitted", when(job.created)],
-      [job.finished ? "Ran for" : "Running for", job.running_at && dur((job.finished || now()) - job.running_at)],
+      ["Likely start", entry && starts(entry)],
+      ["Waiting for", entry && blocker(entry)],
+      ["Place in line", entry && `${entry.place} of ${ahead.entries.size}`],
       ["Interrupted", job.interruptions ? job.interruptions + (job.interruptions === 1 ? " time" : " times") : ""],
       ["Exit status", job.finished && job.exit_code != null ? String(job.exit_code) : ""],
       ["Note", job.reason],
@@ -164,11 +281,12 @@ function detail(root, id) {
       ].filter(Boolean));
     }
     const next = [label, job.interruptions, job.machine].join();
-    if (job.mine !== false && next !== last) { last = next; load(); }
+    if (job.mine !== false && next !== last) { last = next; if (!job.finished) chosen = null; measured = 0; load(); }
+    measure(job);
   }
   // The hub shares only the summary of other people's jobs.
   if (state.data.jobs.find(j => j.id === id)?.mine !== false) load();
-  return { update: draw, destroy() { dead = true; log?.destroy(); } };
+  return { update(data) { ahead.update(data); draw(); }, destroy() { dead = true; ahead.destroy(); log?.destroy(); } };
 }
 
 export default { mount: (root, [id]) => id ? detail(root, id) : list(root) };
