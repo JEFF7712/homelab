@@ -37,6 +37,7 @@ from scripts.ci.policy import (
     BACKSTOP,
     BACKSTOP_SCHEDULE,
     DEPLOY_AUTHORS,
+    DROP_NIX_DB,
     MAIN_PIPELINE_PAGES,
     RELEASE_SCHEDULE,
     SCHEDULES,
@@ -402,7 +403,7 @@ class PolicyTest(unittest.TestCase):
             self.assertTrue(VALIDATION_COMMAND.startswith("nix develop ./flake#ci "))
             self.assertEqual(
                 workflow["steps"][0]["commands"],
-                [build_users.setup_command(), VALIDATION_COMMAND],
+                [build_users.setup_command(), VALIDATION_COMMAND, DROP_NIX_DB],
             )
             self.assertNotIn("from_secret", json.dumps(workflow))
 
