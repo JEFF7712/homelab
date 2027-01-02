@@ -47,10 +47,27 @@ if [[ "${SKIP_NIX_EVAL:-0}" != "1" ]]; then
       "./flake#nixosConfigurations.${host}.config.system.build.toplevel"
     )
   done
+  # A scoped run skips the flake lane, so build the flake checks that read a
+  # host's configuration here (tests/test_ci_routing.py keeps the list whole).
+  # They evaluate single options and take seconds beside a host's toplevel.
+  host_checks_pid=
+  if [[ $target != all ]]; then
+    host_checks=(
+      agent-workspace-host-reservations
+      agent-workspace-network
+      fleet-inventory
+      kiosk-tty1
+      zot-registry
+    )
+    nix build --no-link \
+      "${host_checks[@]/#/./flake#checks.x86_64-linux.}" &
+    host_checks_pid=$!
+  fi
   plan_err="$(mktemp)"
   trap 'rm -f "$plan_err"' EXIT
   if ! nix build --dry-run --no-link "${eval_targets[@]}" 2>"$plan_err"; then
     cat "$plan_err" >&2
     exit 1
   fi
+  if [[ -n $host_checks_pid ]]; then wait "$host_checks_pid"; fi
 fi

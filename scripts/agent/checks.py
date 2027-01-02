@@ -9,7 +9,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
-from scripts.ci.scope import classify, reading_tests
+from scripts.ci.scope import classify, nix_readers, reading_tests
 from scripts.ci.validate import UNIT_TEST_JOBS, lanes
 
 from .git_state import GitState, collect_git_state
@@ -65,7 +65,7 @@ def select_checks(state: GitState) -> CheckSelection:
     paths = state.affected_paths
     if not paths:
         return CheckSelection(paths, ())
-    scope = classify(paths, reading_tests(state.root))
+    scope = classify(paths, reading_tests(state.root), nix_readers(state.root))
     if scope.mode == "full":
         return CheckSelection(paths, (SelectedCheck("full", FULL, (scope.reason,)),))
     checks = []
