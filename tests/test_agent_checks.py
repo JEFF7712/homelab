@@ -145,24 +145,18 @@ class AgentCheckSelectionTest(unittest.TestCase):
         self.assertEqual(
             without_results, "docs: docs/readme.md changes documentation\n"
         )
-        with_results = render_check_changed_text(
-            selection,
-            {
-                "results": [
-                    {
-                        "name": "docs",
-                        "exit_code": 1,
-                        "evidence_path": "/tmp/evidence/docs.log",
-                    }
-                ],
-                "status": "fail",
-            },
-        )
-        self.assertEqual(
-            with_results,
-            "docs: docs/readme.md changes documentation\n"
-            "result docs: exit 1, evidence /tmp/evidence/docs.log\n",
-        )
+        with tempfile.TemporaryDirectory() as directory:
+            log = Path(directory) / "docs.log"
+            log.write_text("".join(f"line {number}\n" for number in range(100)))
+            outcome = {"name": "docs", "exit_code": 1, "evidence_path": str(log)}
+            failed = render_check_changed_text(selection, {"results": [outcome]})
+            passed = render_check_changed_text(
+                selection, {"results": [{**outcome, "exit_code": 0}]}
+            )
+        self.assertIn(f"result docs: exit 1, evidence {log}\n", failed)
+        self.assertTrue(failed.endswith("line 98\nline 99\n"))
+        self.assertNotIn("line 39\n", failed)
+        self.assertNotIn("line 99", passed)
 
 
 if __name__ == "__main__":

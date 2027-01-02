@@ -62,8 +62,7 @@ class AgentDoctorTest(unittest.TestCase):
             "adapter:.mcp.json",
             "adapter:.opencode/plugins/agent-harness.js",
             "hook:hooks/session-start",
-            "hook:hooks/stop",
-            "hook:hooks/validation-result",
+            "hook:hooks/pre-tool-use",
             "credential-reference:SSH_DEPLOY_KEY",
             "credential-reference:HASS_TOKEN",
         ):

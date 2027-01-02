@@ -4,7 +4,6 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from scripts.agent.evidence import write_evidence
 from scripts.agent.status import cluster_observation, configured_targets, status_payload
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -199,15 +198,6 @@ class AgentStatusTest(unittest.TestCase):
         payload = status_payload(ROOT, "cluster", runner=runner)
         self.assertEqual(payload["status"], "pass")
         self.assertEqual(payload["probes"][0]["resource_count"], 100)
-
-    def test_evidence_is_sanitized(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            path = write_evidence(
-                Path(directory), "network", "router", "failed", "token=secret"
-            )
-            content = path.read_text()
-        self.assertNotIn("secret", content)
-        self.assertIn("[REDACTED]", content)
 
     def test_network_includes_worker_result_within_remaining_budget(self) -> None:
         calls = []

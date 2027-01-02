@@ -8,8 +8,8 @@ establish what is deployed or healthy.
 
 ## Workflow reference
 
-- [Agent workflow](agent-workflow.md): commands, task continuity, clients and verification evidence.
-- [Task state decision](decisions/0001-agent-workflow-state.md): rationale for local task records.
+- [Agent tooling](agent-workflow.md): hooks, mutation guard, skills, check selection and delivery access.
+- [Agent tooling review](research/2027-01-02-agent-tooling-review.md): why the tooling has its current shape.
 - [Topology](../flake/topology/README.md): generate declared infrastructure diagrams.
 
 ## Runbooks
@@ -28,6 +28,10 @@ evidence from that time, not permanent health or capacity guarantees.
 - [Remote interactive coding sessions](runbooks/remote-agent-sessions.md)
 - [Agent workspace operations](runbooks/agent-workspaces.md)
 - [Registry node credential rotation](runbooks/registry-node-rotation.md)
+- [Agent environment and access](runbooks/agent-environment.md)
+- [Forgejo MCP](runbooks/forgejo-mcp.md)
+- [Homelab MCP](runbooks/homelab-mcp.md)
+- [Homelab operations MCP](runbooks/homelab-ops.md)
 
 ### CI, releases and recovery
 
@@ -46,6 +50,8 @@ evidence from that time, not permanent health or capacity guarantees.
 - [Repository health monitor](runbooks/repo-monitor.md)
 - [Forgejo deployment and disaster recovery](runbooks/forgejo-disaster-recovery.md)
 - [Independent platform recovery](runbooks/sovereign-platform-recovery.md)
+- [External backup and disaster recovery](runbooks/external-backup-recovery.md)
+- [Short-lived Home Assistant CI credentials](runbooks/kubernetes-ci-credentials.md)
 
 ### Network and platform
 
@@ -68,6 +74,13 @@ evidence from that time, not permanent health or capacity guarantees.
 - [Pod Security](runbooks/pod-security.md)
 - [Secret handling](runbooks/secrets.md)
 - [PostgreSQL Disaster Recovery](runbooks/postgres-disaster-recovery.md)
+- [home-pc-01, the remote gaming desktop](runbooks/home-pc-01.md)
+- [homelab-06, the future rack host](runbooks/homelab-06.md)
+- [K3s secret encryption and audit logs](runbooks/k3s-secret-encryption.md)
+- [NAS NFS access](runbooks/nfs-access.md)
+- [Identity](runbooks/identity.md)
+- [Rack UPS](runbooks/ups.md)
+- [Outside-in uptime monitor](runbooks/uptime-monitor.md)
 
 ### Applications and devices
 
@@ -105,6 +118,15 @@ evidence from that time, not permanent health or capacity guarantees.
 - [Offline library (Kiwix and maps)](runbooks/offline-library.md); for using it through a long outage, see the [doomsday guide](DOOMSDAY.md)
 - [NAS game share](runbooks/nas-game-share.md)
 - [pod-agent on the homelab](runbooks/pod-agent.md)
+- [GPU pool Python SDK and MCP server](runbooks/gpu-sdk.md)
+- [GPU job alerts on mobile](runbooks/gpu-pool-mobile.md)
+- [Distributed GPU training](runbooks/gpu-training.md)
+- [Private GPU workspaces](runbooks/gpu-workspace.md)
+- [Jellyfin playback](runbooks/jellyfin-playback.md)
+- [Karakeep and RomM](runbooks/karakeep-romm.md)
+- [Moonlight controller input](runbooks/moonlight.md)
+- [Outreach delivery](runbooks/outreach.md)
+- [Spotify Connect on Music Assistant](runbooks/spotify-connect.md)
 
 ## Network references and code pitfalls
 
@@ -117,10 +139,9 @@ evidence from that time, not permanent health or capacity guarantees.
 
 - [Music-to-light project plan](architecture/music-to-light.md) tracks AI choreography, song analysis and physical playback.
 
-- [Agent workflow specification](agent-workflow-spec.md): historical implementation spec; current behavior belongs to the workflow guide.
 - `docs/research/`: dated investigations and acceptance evidence, including [pod-agent release history](research/2026-10-07-pod-agent-release-history.md).
 - [Persistent agent RFC](research/2026-10-22-persistent-agent-pi-workers-rfc.md) and [audit](research/2026-10-22-persistent-agent-audit.md): retired on 2026-12-27, not to be implemented.
-- `docs/agent-tasks/`: point-in-time task exports; check file history before using a handoff. Local task state and raw runtime evidence remain in ignored `.agent-state/`.
+- `docs/agent-tasks/`: point-in-time acceptance records and reviews.
 
 Historical records can contain superseded paths, commands, approvals and proposed
 work. They do not override current source, the operating contract or runbooks.

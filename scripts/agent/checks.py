@@ -54,6 +54,8 @@ FULL = (
     "bash",
     "scripts/checks/all.sh",
 )
+# Enough to act on without opening the evidence file.
+FAILURE_LINES = 60
 # Left to CI, which scans every push for secrets.
 CI_ONLY = {"secrets", "topology"}
 
@@ -98,6 +100,9 @@ def render_check_changed_text(
             f"result {outcome['name']}: exit {outcome['exit_code']}, "
             f"evidence {outcome['evidence_path']}"
         )
+        if outcome["exit_code"]:
+            log = Path(outcome["evidence_path"]).read_text(encoding="utf-8")
+            lines.extend(log.splitlines()[-FAILURE_LINES:])
     return "".join(f"{line}\n" for line in lines)
 
 

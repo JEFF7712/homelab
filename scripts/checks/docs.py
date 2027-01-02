@@ -1,4 +1,5 @@
-"""Fail on trailing whitespace in repository Markdown files.
+"""Check repository Markdown: whitespace, links, commands, and that the agent
+map and the runbook index match the tree.
 
 Skipped trees are not owned prose: vendored dependency content (for example,
 OpenCode manages .opencode/node_modules itself and ignores it via
@@ -34,16 +35,10 @@ SKIP_DIRECTORIES = frozenset(
 )
 MAINTAINED_DOCS = ("README.md", "AGENTS.md", "AGENT_MAP.md", "docs/agent-workflow.md")
 CLI_CONTRACTS = {
-    "agent-context": ("context", ("--json", "--task")),
-    "agent-run": ("agent-run", ()),
-    "agent-verify": ("verify", ("--json", "--task", "--record")),
+    "agent-context": ("context", ("--json",)),
     "doctor": ("doctor", ("--json",)),
     "check-changed": ("check-changed", ("--json", "--select-only")),
-    "task-new": ("task-new", ("--json", "--template")),
-    "task-resume": ("task-resume", ("--json",)),
-    "task-checkpoint": ("task-checkpoint", ("--json",)),
-    "task-export": ("task-export", ("--replace",)),
-    "status": ("status", ("--json", "--timeout", "--record")),
+    "status": ("status", ("--json", "--timeout")),
 }
 
 
@@ -52,7 +47,7 @@ def maintained_docs(root: Path) -> Iterator[Path]:
         path = root / relative
         if path.is_file():
             yield path
-    for relative in ("docs/runbooks", "docs/network", "docs/decisions"):
+    for relative in ("docs/runbooks", "docs/network"):
         yield from sorted((root / relative).rglob("*.md"))
 
 
@@ -178,6 +173,46 @@ def command_contract_errors(root: Path) -> list[str]:
     return errors
 
 
+def _expand(path: str) -> list[str]:
+    match = re.search(r"\{([^{}]*)\}", path)
+    if not match:
+        return [path]
+    return [
+        expanded
+        for option in match.group(1).split(",")
+        for expanded in _expand(path[: match.start()] + option + path[match.end() :])
+    ]
+
+
+def map_path_errors(root: Path) -> list[str]:
+    """Agents go where the map points, so a moved source must move its row."""
+    errors = []
+    text = (root / "AGENT_MAP.md").read_text(encoding="utf-8")
+    for number, line in enumerate(text.splitlines(), 1):
+        for token in re.findall(r"`([^`\s<>]+/[^`\s<>]*)`", line):
+            # Shorthand relative to an earlier path in the row is not checked.
+            if token[0] == "/" or not (root / token.split("/", 1)[0]).is_dir():
+                continue
+            for path in _expand(token.partition("#")[0].rstrip("/")):
+                if path.split("/", 1)[0] in SKIP_DIRECTORIES:
+                    continue
+                if not any(root.glob(path)):
+                    errors.append(
+                        f"AGENT_MAP.md:{number}: {path} does not exist; point the "
+                        "row at its new location or delete the row"
+                    )
+    return errors
+
+
+def runbook_index_errors(root: Path) -> list[str]:
+    index = (root / "docs/README.md").read_text(encoding="utf-8")
+    return [
+        f"docs/README.md: add a link to runbooks/{path.name}"
+        for path in sorted((root / "docs/runbooks").glob("*.md"))
+        if f"(runbooks/{path.name}" not in index
+    ]
+
+
 def iter_markdown_files(root: Path) -> Iterator[Path]:
     for path in root.rglob("*.md"):
         if SKIP_DIRECTORIES.intersection(path.relative_to(root).parts):
@@ -195,7 +230,12 @@ def trailing_whitespace_errors(root: Path) -> list[str]:
 
 
 def main() -> int:
-    errors = trailing_whitespace_errors(ROOT) + local_link_errors(ROOT)
+    errors = (
+        trailing_whitespace_errors(ROOT)
+        + local_link_errors(ROOT)
+        + map_path_errors(ROOT)
+        + runbook_index_errors(ROOT)
+    )
     try:
         errors.extend(command_contract_errors(ROOT))
     except (OSError, ValueError, subprocess.TimeoutExpired) as error:

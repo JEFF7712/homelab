@@ -11,28 +11,12 @@ python_paths := "scripts opnsense_reconciler tests flake/modules services/bus-di
 agent-context *args:
     python -m scripts.agent context {{args}}
 
-[positional-arguments]
-agent-run id client *args:
-    python -m scripts.agent agent-run "$@"
-
-[positional-arguments]
-agent-verify *args:
-    python -m scripts.agent verify "$@"
-
-[positional-arguments]
-agent-smoke id client *args:
-    python -m scripts.agent.client_smoke "$@"
-
 doctor *args:
     python -m scripts.agent doctor {{args}}
 
 # Remove .worktrees/ checkouts that are clean and fully merged into main.
 worktree-gc *args:
     python -m scripts.agent.worktree_gc {{args}}
-
-# Archive complete task records and report stale active ones.
-task-gc *args:
-    python -m scripts.agent.task_gc {{args}}
 
 # Install or rotate the Canvas API token (hidden prompt, encrypted in place).
 canvas-token *args:
@@ -59,6 +43,11 @@ gpu-pool *args:
 # Read-only one-shot diagnosis of a Flux Kustomization or namespace.
 diag name *args:
     python -m scripts.agent.diag {{name}} {{args}}
+
+# CI runs for a commit, branch, PR or pipeline, with each failing step's log.
+[positional-arguments]
+ci *args:
+    python -m scripts.agent.ci "$@"
 
 check-changed *args:
     python -m scripts.agent check-changed {{args}}
@@ -254,18 +243,6 @@ provision-check-deps:
 
 refresh-crd-schemas:
     python scripts/checks/provision_schemas.py
-
-task-new id *args:
-    python -m scripts.agent task-new {{id}} {{args}}
-
-task-resume id *args:
-    python -m scripts.agent task-resume {{id}} {{args}}
-
-task-checkpoint id *args:
-    python -m scripts.agent task-checkpoint {{id}} {{args}}
-
-task-export id *args:
-    python -m scripts.agent task-export {{id}} {{args}}
 
 status target *args:
     python -m scripts.agent status {{target}} {{args}}

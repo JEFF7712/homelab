@@ -66,9 +66,6 @@ def run_doctor(root: Path, live: bool = False) -> dict[str, Any]:
         ".mcp.json",
         ".opencode/plugins/agent-harness.js",
         "opencode.json",
-        ".agents/plugins/homelab-workflow/plugin.json",
-        ".agents/plugins/homelab-workflow/hooks.json",
-        ".muse/harness/.muse-plugin/plugin.json",
     ):
         path = root / relative
         present = path.is_file()
@@ -100,14 +97,13 @@ def run_doctor(root: Path, live: bool = False) -> dict[str, Any]:
                 else (
                     f"repair configuration syntax in {relative}"
                     if present
-                    else "use explicit just agent-context and task-checkpoint commands"
+                    else "run just agent-context explicitly"
                 ),
             }
         )
     for relative in (
         "hooks/session-start",
-        "hooks/stop",
-        "hooks/validation-result",
+        "hooks/pre-tool-use",
     ):
         executable = (root / relative).is_file() and os.access(root / relative, os.X_OK)
         checks.append(

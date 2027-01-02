@@ -7,24 +7,17 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest import mock
 
 from tests.agent_helpers import commit, make_repository
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[1]
 COMMANDS = (
-    "agent-run",
-    "verify",
     "context",
     "doctor",
     "check-changed",
-    "task-new",
-    "task-resume",
-    "task-checkpoint",
-    "task-export",
     "status",
 )
-JSON_COMMANDS = ("context", "doctor", "check-changed", "task-resume", "status")
+JSON_COMMANDS = ("context", "doctor", "check-changed", "status")
 
 
 def run_agent(
@@ -49,38 +42,6 @@ class AgentCliTest(unittest.TestCase):
         self.assertEqual(payload["command"], "context")
         self.assertEqual(payload["status"], "error")
         self.assertEqual(result.stderr, "")
-
-    def test_verify_records_real_exit_status_and_can_checkpoint_evidence(self) -> None:
-        from scripts.agent.tasks import create_task
-        from tests.test_agent_tasks import creation_payload
-
-        with tempfile.TemporaryDirectory() as directory:
-            root = make_repository(Path(directory))
-            (root / "source").write_text("initial")
-            commit(root, "initial")
-            create_task(root, "verify-demo", creation_payload())
-            result = run_agent(
-                "verify",
-                "--json",
-                "--task",
-                "verify-demo",
-                "--record",
-                "--",
-                sys.executable,
-                "-c",
-                "raise SystemExit(7)",
-                cwd=root,
-            )
-            self.assertEqual(result.returncode, 7, result.stderr)
-            payload = json.loads(result.stdout)
-            verification = payload["results"][0]["verification"]
-            record = json.loads(
-                (root / ".agent-state/tasks/verify-demo/task.json").read_text()
-            )
-            self.assertEqual(record["verification_records"], [verification])
-            self.assertEqual(verification["exit_code"], 7)
-            self.assertFalse(verification["stale"])
-            self.assertTrue(verification["time"])
 
     def test_help_lists_public_commands(self) -> None:
         result = run_agent("--help")
@@ -127,28 +88,6 @@ class AgentCliTest(unittest.TestCase):
         detached_payload = json.loads(detached.stdout)
         self.assertIsNone(detached_payload["repository"]["branch"])
         self.assertTrue(detached_payload["repository"]["detached"])
-
-    def test_task_stdin_refuses_tty_instead_of_hanging(self) -> None:
-        from scripts.agent.__main__ import _read_json_stdin
-        from scripts.agent.tasks import TaskError
-
-        with (
-            mock.patch.object(sys.stdin, "isatty", return_value=True),
-            self.assertRaisesRegex(TaskError, "no JSON on stdin"),
-        ):
-            _read_json_stdin()
-
-    def test_task_new_template_prints_valid_creation_document(self) -> None:
-        with tempfile.TemporaryDirectory() as directory:
-            result = run_agent(
-                "task-new", "template-demo", "--template", cwd=Path(directory)
-            )
-
-        self.assertEqual(result.returncode, 0, result.stderr)
-        template = json.loads(result.stdout)
-        self.assertEqual(template["status"], "active")
-        self.assertIn("acceptance_criteria", template)
-        self.assertIn("owned_files", template)
 
     def test_unknown_command_exits_two_without_traceback(self) -> None:
         result = run_agent("does-not-exist")

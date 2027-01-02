@@ -8,6 +8,8 @@ from scripts.checks.docs import (
     command_contract_errors,
     iter_markdown_files,
     local_link_errors,
+    map_path_errors,
+    runbook_index_errors,
     trailing_whitespace_errors,
 )
 
@@ -36,6 +38,28 @@ class DocsCheckTest(unittest.TestCase):
         self.assertEqual(len(errors), 3)
         self.assertIn("README.md:2: missing local link target", errors[0])
         self.assertIn("missing Markdown anchor", errors[1])
+
+    def test_stale_map_paths_and_unindexed_runbooks_are_reported(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "gitops/app").mkdir(parents=True)
+            (root / "gitops/app/a.yaml").touch()
+            (root / "docs/runbooks").mkdir(parents=True)
+            (root / "docs/runbooks/listed.md").touch()
+            (root / "docs/runbooks/forgotten.md").touch()
+            (root / "docs/README.md").write_text("[x](runbooks/listed.md)\n")
+            (root / "AGENT_MAP.md").write_text(
+                "`gitops/app/{a,gone}.yaml` `gitops/*/a.yaml` `gitops/<app>/` "
+                "`/persist/app` `app/shorthand.py` `docs/runbooks/listed.md#part`\n"
+                "`gitops/moved/`\n"
+            )
+            stale = map_path_errors(root)
+            unindexed = runbook_index_errors(root)
+        self.assertEqual(len(stale), 2)
+        self.assertIn("AGENT_MAP.md:1: gitops/app/gone.yaml", stale[0])
+        self.assertIn("AGENT_MAP.md:2: gitops/moved", stale[1])
+        self.assertEqual(len(unindexed), 1)
+        self.assertIn("runbooks/forgotten.md", unindexed[0])
 
     def test_recipe_and_cli_contract_drift_is_reported_without_execution(self) -> None:
         root_source = Path(__file__).resolve().parents[1]
