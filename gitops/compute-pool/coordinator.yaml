@@ -13,7 +13,7 @@ spec:
   template:
     metadata:
       annotations:
-        compute-pool/code: 8ae59be2fd06
+        compute-pool/code: "83e6d7a3b790"
       labels:
         app: coordinator
     spec:
@@ -30,13 +30,22 @@ spec:
       containers:
         - name: coordinator
           image: registry.rupan.dev/upstream/docker.io/library/python@sha256:be8ccd085666c34273c9dc5607c9842f8b2e3116128aae45148ce164c07ce09d  # yamllint disable-line rule:line-length
-          command: [python3, /app/pool.pyz, serve, --data, /data, --host, 0.0.0.0, --port, "8080", --behind-proxy]
+          command: [python3, /app/pool.pyz, serve]
+          args:
+            - --data=/data
+            - --host=0.0.0.0
+            - --port=8080
+            - --behind-proxy
+            - --metrics-host=0.0.0.0
+            - --metrics-port=9090
           env:
             - name: PYTHONDONTWRITEBYTECODE
               value: "1"
           ports:
             - name: http
               containerPort: 8080
+            - name: metrics
+              containerPort: 9090
           readinessProbe:
             httpGet:
               path: /healthz

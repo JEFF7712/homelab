@@ -71,7 +71,7 @@ spec:
   template:
     metadata:
       annotations:
-        compute-pool/code: 8ae59be2fd06
+        compute-pool/code: "83e6d7a3b790"
       labels:
         app: controller
     spec:

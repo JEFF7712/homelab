@@ -26,3 +26,68 @@ spec:
             severity: warning
           annotations:
             summary: "Compute pool has no recent successful NAS backup"
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PodMonitor
+metadata:
+  name: compute-pool
+  labels:
+    release: kube-prometheus-stack
+spec:
+  selector:
+    matchLabels:
+      app: coordinator
+  podMetricsEndpoints:
+    - port: metrics
+      interval: 30s
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: compute-pool-state
+  labels:
+    release: kube-prometheus-stack
+spec:
+  groups:
+    - name: compute-pool-state
+      rules:
+        - alert: ComputePoolStalled
+          expr: absent(compute_pool_tick_age_seconds) or compute_pool_tick_age_seconds > 60
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "The compute pool does not answer or has stopped checking leases"
+        - alert: ComputePoolFaults
+          expr: increase(compute_pool_failures_total[15m]) > 0
+          labels:
+            severity: warning
+          annotations:
+            summary: "The compute pool failed to handle a request. Its log has the trace"
+        - alert: ComputePoolWorkerMissing
+          expr: compute_pool_worker_online == 0 and compute_pool_worker_seen_age_seconds < 604800
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ $labels.worker }} stopped reporting to the compute pool"
+        - alert: ComputePoolJobStuckStarting
+          expr: compute_pool_start_age_seconds > 1800
+          for: 5m
+          labels:
+            severity: warning
+          annotations:
+            summary: "A compute pool job has been starting for more than 30 minutes"
+        - alert: ComputePoolJobKeepsStopping
+          expr: compute_pool_job_interruptions_max > 10
+          labels:
+            severity: warning
+          annotations:
+            summary: "A compute pool job has been interrupted more than 10 times"
+        - alert: ComputePoolStoragePressure
+          expr: compute_pool_storage_used_ratio_max > 0.9 or compute_pool_disk_free_bytes < 21474836480
+          for: 15m
+          labels:
+            severity: warning
+          annotations:
+            summary: "A compute pool member or the pool's disk is almost full"

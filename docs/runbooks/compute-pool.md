@@ -20,6 +20,20 @@ In the pool repository run `deploy/build.sh TARGET` with the path of
 Then set the annotation `compute-pool/code` in `coordinator.yaml` and
 `controller.yaml` to the first 12 digits of its SHA-256, which restarts both.
 
+A release can raise the database schema, and an older release then refuses to
+start. The hourly backup would then replace the last copy the older release can
+read, so first run a backup job whose command ends in a folder of its own, such
+as `/archive/before-schema-3`. To go back, restore that folder with the old code.
+
+## Dashboard and metrics
+
+The coordinator serves the dashboard at `/`. Run
+`kubectl -n compute-pool port-forward deploy/coordinator 18080:8080`, open
+<http://127.0.0.1:18080> and sign in with a member key.
+
+Prometheus scrapes port 9090, which has no key and names only machines. The
+alerts are in `gitops/compute-pool/monitoring.yaml`.
+
 ## First key
 
 `init` works once, on an empty pool, and prints an administrator key:
