@@ -192,6 +192,10 @@ class HostSecretsTest(unittest.TestCase):
 
     @only("homelab-05")
     def test_voice_host_secrets_restart_their_consumers(self) -> None:
+        self.assertIn(
+            "/run/secrets/agent-workspace-backup.env",
+            self.unit("agent-workspace-backup"),
+        )
         self.assertEqual(
             sorted(self.restarts("mosquitto-roku-bridge-password")),
             [

@@ -16,11 +16,11 @@ backup() {
     { restic cat config > /dev/null 2>&1 || restic init; } &&
     btrfs subvolume snapshot -r "$PERSIST" "$frozen" &&
     # A fixed snapshot name lets each run skip what its parent already holds.
-    restic --retry-lock 1h backup --host homelab-04 --tag agent-workspaces \
+    restic --retry-lock 1h backup --host "$BACKUP_HOST" --tag agent-workspaces \
       "$frozen/$WORKSPACES" &&
     drop_snapshot || return 1
   if [[ "$(date +%u)" == 7 ]]; then
-    restic --retry-lock 1h forget --host homelab-04 --tag agent-workspaces \
+    restic --retry-lock 1h forget --host "$BACKUP_HOST" --tag agent-workspaces \
       --group-by host,tags --keep-daily 7 --keep-weekly 4 --keep-monthly 3 \
       --prune &&
       restic --retry-lock 1h check --read-data-subset=5%

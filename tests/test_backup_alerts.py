@@ -207,10 +207,17 @@ class AgentWorkspaceBackupAlertTests(unittest.TestCase):
         )
 
     def test_warns_after_two_days_or_without_a_metric(self) -> None:
-        series = [{"series": self.SUCCESS, "values": "0+0x6000"}]
+        other = self.SUCCESS.replace("homelab-04", "homelab-05")
+        other_job = {**self.JOB, "job": "homelab-05-node"}
+        series = [
+            {"series": self.SUCCESS, "values": "0+0x6000"},
+            {"series": other, "values": "0+0x6000"},
+        ]
+        both = {"AgentWorkspaceBackupStale": [self.JOB, other_job]}
         self.run_case(series, "47h", {"AgentWorkspaceBackupStale": []})
-        self.run_case(series, "50h", {"AgentWorkspaceBackupStale": [self.JOB]})
-        self.run_case([], "2h", {"AgentWorkspaceBackupStale": [self.JOB]})
+        self.run_case(series, "50h", both)
+        self.run_case([], "2h", both)
+        self.run_case(series[:1], "2h", {"AgentWorkspaceBackupStale": [other_job]})
 
 
 if __name__ == "__main__":

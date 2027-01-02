@@ -32,6 +32,8 @@ in
     ../../modules/apollo-ble-bridge.nix
     ../../modules/woodpecker-sandbox.nix
     ../../modules/agent-workspaces.nix
+    ../../modules/agent-workspace-backup.nix
+    ../../modules/persist-capacity.nix
     ../../modules/agent-workspace-network.nix
   ];
 
@@ -96,6 +98,12 @@ in
       Gateway = fleetInventory.hosts.homelab-04.address;
     }
   ];
+  homelab.agentWorkspaceBackup = {
+    enable = true;
+    startAt = "08:10";
+  };
+  # The backup reports through its host metrics exporter.
+  homelab.persistCapacity.enable = true;
   services.agent-workspace-network = {
     enable = true;
     udpIngressPorts.rupan2 = [ "60000-61000" ];
