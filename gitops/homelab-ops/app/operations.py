@@ -62,6 +62,18 @@ OPS = {
     "flux_resume": FLUX,
     "run_cronjob_now": ["cronjob"],
 }
+DESCRIPTIONS = {
+    "restart_unit": "Restart one allowlisted systemd unit on a host. Returns once systemd accepts it, not when it finishes.",
+    "start_timer": "Turn on a timer's schedule. It does not run the service now: use restart_unit for that.",
+    DEPLOY: "Deploy main to one host. A preview evaluates the system and can take 30 seconds.",
+    "rollout_restart": "Restart an app's pods.",
+    "scale": "Set a deployment to 0 or 1 replicas.",
+    "delete_pod": "Delete a stuck pod (crash looping, terminating or unknown). Healthy pods are refused.",
+    "flux_reconcile": "Retry an app's Flux deploy from the current main.",
+    "flux_suspend": "Pause Flux for a HelmRelease.",
+    "flux_resume": "Resume Flux for a HelmRelease.",
+    "run_cronjob_now": "Start one Job from a CronJob's current template.",
+}
 SA = Path("/var/run/secrets/kubernetes.io/serviceaccount")
 NTFY = "http://ntfy-ntfy.observability.svc.cluster.local/homelab-alerts"
 LOCK = threading.Lock()
@@ -109,13 +121,52 @@ def schema(op: str) -> dict:
             "Show Rupan the preview's rev and closure diff and get his explicit "
             "approval for this host before every dry_run=false call.",
         }
-    if op == "flux_reconcile":
-        fields["with_source"] = {"type": "boolean", "default": False}
     return {
         "type": "object",
         "properties": fields,
         "required": required,
         "additionalProperties": False,
+    }
+
+
+def allowed_actions(a: dict) -> dict:
+    """What the writes may target, so clients need not probe with refusals."""
+    namespace = a.get("namespace")
+    if set(a) - {"namespace"} or not isinstance(namespace, str | None):
+        raise Refused("Only an optional namespace is accepted")
+    lists = {
+        "rollout_restart": TARGETS.get("deployment", {}),
+        "delete_pod (only when stuck)": TARGETS.get("deployment", {}),
+        "scale": TARGETS.get("scale", {}),
+        "flux_reconcile kustomization": TARGETS.get("kustomization", {}),
+        "flux_reconcile, flux_suspend, flux_resume helmrelease": TARGETS.get(
+            "helmrelease", {}
+        ),
+        "run_cronjob_now": TARGETS.get("cronjob", {}),
+    }
+    if namespace:
+        return {k: v[namespace] for k, v in lists.items() if namespace in v}
+    hosts = TARGETS.get("hosts", {})
+    return {
+        **lists,
+        "deploy_host": sorted(TARGETS.get("deploy_hosts", {})),
+        "restart_unit": {h: [u + ".service" for u in v] for h, v in hosts.items()},
+        "start_timer": {h: [u + ".timer" for u in v] for h, v in hosts.items()},
+    }
+
+
+def impact(obj: dict) -> dict:
+    spec, status = obj.get("spec", {}), obj.get("status", {})
+    recreate = spec.get("strategy", {}).get("type") == "Recreate"
+    wanted = spec.get("replicas", 1)
+    return {
+        "ready": f"{status.get('readyReplicas', 0)}/{wanted}",
+        "strategy": spec.get("strategy", {}).get("type"),
+        "expect": "nothing runs, so a restart does nothing"
+        if not wanted
+        else "an outage while the old pod stops and the new one starts"
+        if recreate
+        else "no outage if the new pod becomes ready",
     }
 
 
@@ -172,8 +223,6 @@ def validate(op: str, a: dict) -> str:
     elif name not in allowed.get(ns, []):
         known = ", ".join(allowed.get(ns, [])) or "nothing"
         raise Refused(f"Target is not allowed. {op} can target in {ns}: {known}")
-    if a.get("with_source"):
-        raise Refused("No source is allowlisted. flux-system is denied.")
     return kind
 
 
@@ -306,7 +355,8 @@ def plan(op: str, a: dict) -> tuple[str, str, dict, dict]:
                 "metadata": {"annotations": {"kubectl.kubernetes.io/restartedAt": now}}
             }
         }
-    elif op == "scale":
+        return "PATCH", path, patch, {**patch, "impact": impact(obj)}
+    if op == "scale":
         path += "/scale"
         patch["spec"] = {"replicas": a["replicas"]}
     elif op == "flux_reconcile":

@@ -16,14 +16,25 @@ class Combined(unittest.TestCase):
         with patch.object(interactive, "reader", return_value={"tools": [read]}):
             result = interactive.dispatch("owner", "jwt", "tools/list", {})
             self.assertEqual(
-                [read], [t for t in result["tools"] if t["annotations"]["readOnlyHint"]]
+                [read, interactive.ACTIONS],
+                [t for t in result["tools"] if t["annotations"]["readOnlyHint"]],
             )
             self.assertEqual(
-                {t["name"] for t in result["tools"][1:]}, set(interactive.OPS)
+                {t["name"] for t in result["tools"][2:]}, set(interactive.OPS)
             )
             read["name"] = "scale"
             with self.assertRaises(ValueError):
                 interactive.dispatch("owner", "jwt", "tools/list", {})
+
+    def test_allowed_actions_match_what_validates(self) -> None:
+        result = interactive.allowed_actions({"namespace": "media"})
+        self.assertIn("jellyfin", result["rollout_restart"])
+        self.assertNotIn("scale", result)
+        self.assertEqual(interactive.allowed_actions({"namespace": "identity"}), {})
+        call = {"name": "allowed_actions", "arguments": {"host": "x"}}
+        self.assertTrue(
+            interactive.dispatch("owner", "jwt", "tools/call", call)["isError"]
+        )
 
     def test_dispatch(self) -> None:
         with (
