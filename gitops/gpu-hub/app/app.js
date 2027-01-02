@@ -60,7 +60,7 @@ function navigate() {
     if (name === known) { link.setAttribute("aria-current", "page"); link.scrollIntoView({ block: "nearest", inline: "nearest" }); }
     else link.removeAttribute("aria-current");
   });
-  document.title = [args[0], known === null ? "no such page" : names[known] || known, "gpu pool"].filter(Boolean).join(" · ");
+  document.title = [args[0], known === null ? "no such page" : names[known] || known, $("brand").textContent].filter(Boolean).join(" · ");
   const root = el("div");
   $("view").replaceChildren(root);
   page = (pages[known] || nowhere).mount(root, args) || {};

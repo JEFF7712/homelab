@@ -23,15 +23,15 @@ const people = [
   { name: "sol", weight: 1, guaranteed: 1, can_high: false, admin: false, appetite: 1 },
 ];
 let machines = [
-  ["jamie", "mira", "NVIDIA GeForce RTX 4090", 24, "desktop", 48, 21400, 450, "8.9"],
+  ["kenji", "mira", "NVIDIA GeForce RTX 4090", 24, "desktop", 48, 21400, 450, "8.9"],
   ["alex", "mira", "NVIDIA RTX A5000", 24, "server", 96, 11800, 230, "8.6"],
   ["maya", "theo", "NVIDIA RTX A4000", 16, "server", 64, 8900, 140, "8.6"],
   ["emma", "juno", "NVIDIA GeForce RTX 4070", 12, "desktop", 24, 10900, 200, "8.9"],
   ["ben", ME, "NVIDIA GeForce RTX 4060 Laptop GPU", 8, "laptop", 12, 5600, 95, "8.9"],
-  ["chris", "juno", "NVIDIA GeForce RTX 4080", 16, "desktop", 24, 15200, 320, "8.9"],
-  ["nina", "sol", "NVIDIA GeForce RTX 3060", 12, "desktop", 16, 0, 170, "8.6"],
+  ["amara", "juno", "NVIDIA GeForce RTX 4080", 16, "desktop", 24, 15200, 320, "8.9"],
+  ["priya", "sol", "NVIDIA GeForce RTX 3060", 12, "desktop", 16, 0, 170, "8.6"],
 ].map(([name, owner, gpu, gib, profile, ram, gflops, watts, compute]) => ({
-  name, owner, gpu, gib, profile, ram, gflops, watts, compute, load: 2, heat: 38, gaming: name === "chris", offline: name === "nina",
+  name, owner, gpu, gib, profile, ram, gflops, watts, compute, load: 2, heat: 38, gaming: name === "amara", offline: name === "priya",
   rate: gflops ? Math.max(gib / 2, Math.min(gib * 2, gflops / 500)) : gib,
 }));
 const WORK = [
@@ -135,7 +135,7 @@ function second(at) {
     const held = holder(m), on = held?.state === "running" && held.delivery !== "uploading";
     m.goal = !held ? between(0, 4) : on ? (rand() < .15 ? between(76, 99) : m.goal > 60 ? m.goal : 90) : 12;
     m.load += (m.goal - m.load) * .35; m.heat += (36 + m.load * .42 - m.heat) * .12;
-    if (m.name === "chris" && rand() < 1 / 200) {
+    if (m.name === "amara" && rand() < 1 / 200) {
       m.gaming = !m.gaming;
       if (m.gaming && held) interrupt(held, at, "the owner started a game");
     }
@@ -459,6 +459,8 @@ copy.onclick = async () => {
   setTimeout(() => { copy.textContent = "Copy"; }, 1800);
 };
 const login = document.getElementById("login");
+for (const node of [document.getElementById("brand"), login.querySelector("h1")]) node.textContent = "Poolhouse";
+document.title = "Poolhouse demo";
 login.lastElementChild.remove();
 login.querySelector("form").before(make("div", { id: "demo" },
   make("p", { textContent: "This is a demo. To look around, copy this key and sign in with it:" }),

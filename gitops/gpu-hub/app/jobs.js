@@ -1,4 +1,4 @@
-import { ago, api, ask, blocker, button, bytes, credits, dur, el, exact, factList, gpuName, jobState, moment, now, refresh, round, say, starts, showState, stateCell, state, table, watchQueue, when } from "/core.js";
+import { $, ago, api, ask, blocker, button, bytes, credits, dur, el, exact, factList, gpuName, jobState, moment, now, refresh, round, say, starts, showState, stateCell, state, table, watchQueue, when } from "/core.js";
 import { choice, figures, hasReadings, lines, sensors, timeline, underline } from "/charts.js";
 import { MOST, compare, envText, limit, lossReader, plain, shellText, stepName, thin } from "/compare.js";
 import { brief } from "/agents.js";
@@ -311,7 +311,7 @@ function detail(root, id) {
         }),
       ].filter(Boolean));
     }
-    document.title = `${label} · ${id} · gpu pool`;
+    document.title = `${label} · ${id} · ${$("brand").textContent}`;
     results.hidden = !(full && job.finished && tries.length);
     if (job.mine !== false && !fetching && mark(job) !== last) { if (!job.finished) chosen = null; measured = 0; load(); }
     measure(job);
