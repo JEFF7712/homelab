@@ -5,7 +5,7 @@
 {
   imports = [
     ./hardware-configuration.nix
-    ./access.nix
+    ../../modules/remote-host-access.nix
     ./offsite-backup.nix
     ./uptime-monitor.nix
     ./desktop.nix

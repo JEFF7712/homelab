@@ -29,10 +29,13 @@ fleetInventory:
     ports = [ 443 ];
   }
   {
-    # home-pc-01-ssh relay: read-only agent-observer access to the remote
-    # desktop (docs/runbooks/home-pc-01.md).
+    # home-pc-01-ssh and homelab-06-ssh relays: read-only agent-observer access
+    # to the remote hosts (docs/runbooks/home-pc-01.md, homelab-06.md).
     address = fleetInventory.hosts.adguard-netbird-01.address;
-    ports = [ 2201 ];
+    ports = [
+      2201
+      2204
+    ];
   }
   {
     # Sam's gaming PC, wired then Wi-Fi: the `homelab` account that sets it

@@ -49,7 +49,7 @@ FLEET = {
 }
 # Remote NetBird hosts see CI and the agent VM only as adguard-netbird-01's
 # mesh address (netbird-lan-egress masquerade); they carry no legacy NAS key.
-REMOTE = {"home-pc-01": "100.94.249.145"}
+REMOTE = {"home-pc-01": "100.94.249.145", "homelab-06": "100.94.249.145"}
 # Groups that grant root, device, container, key or shared-data access.
 PRIVILEGED_GROUPS = {
     "adm",

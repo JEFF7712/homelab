@@ -99,6 +99,7 @@
       "name": "home-pc-01",
       "paths": [
         "flake/hosts/home-pc-01/",
+        "flake/modules/remote-host-access.nix",
         "flake/modules/fleet-ssh-keys.nix",
         "config/ci/remote-hosts.known_hosts",
         "config/uptime/"
@@ -143,6 +144,20 @@
       ],
       "operations": [
         "deploy-fleet"
+      ],
+      "auto": true
+    },
+    {
+      "name": "homelab-06",
+      "paths": [
+        "flake/hosts/homelab-06/",
+        "flake/modules/remote-host-access.nix",
+        "flake/modules/disko-single-disk.nix",
+        "flake/modules/fleet-ssh-keys.nix",
+        "config/ci/remote-hosts.known_hosts"
+      ],
+      "operations": [
+        "deploy-homelab-06"
       ],
       "auto": true
     },

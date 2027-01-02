@@ -11,7 +11,7 @@ address, so it is not an inventory host. `flake/flake.nix` adds it to
 LAN hosts cannot open connections into the mesh directly (see
 [NetBird](netbird.md)). CI and the agent VM (both seen as `homelab-04`) use the
 `home-pc-01-ssh` relay on `adguard-netbird-01`, `10.0.30.10:2201`, which
-reconnects from `100.94.249.145`: the source `flake/hosts/home-pc-01/access.nix`
+reconnects from `100.94.249.145`: the source `flake/modules/remote-host-access.nix`
 admits for the CI deploy key (`rupan`) and the agent VM observer key. The
 NetBird policy `homelab-to-home-pc-01` admits `adguard-netbird-01` on TCP 22;
 it is dashboard state, managed through the NetBird API. Operator keys stay

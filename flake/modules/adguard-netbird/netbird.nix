@@ -12,6 +12,14 @@ let
   # and reconnects from here, so the peer sees this host's mesh address
   # (100.94.249.145) and a NetBird policy with it as the source admits the flow.
   relays = {
+    homelab-06-ssh = {
+      port = 2204;
+      target = "100.94.106.225:22";
+      sources = [
+        hosts.homelab-04.address
+        hosts.homelab-05.address
+      ];
+    };
     home-pc-01-ssh = {
       port = 2201;
       target = "100.94.53.129:22";
