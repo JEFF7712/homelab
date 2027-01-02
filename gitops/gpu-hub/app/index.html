@@ -2,7 +2,24 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0b">
+<meta name="format-detection" content="telephone=no">
+<link rel="modulepreload" href="/app.js">
+<link rel="modulepreload" href="/core.js">
+<link rel="modulepreload" href="/shell.js">
+<link rel="modulepreload" href="/motion.js">
+<link rel="modulepreload" href="/gpu3d.js">
+<link rel="modulepreload" href="/stage.js">
+<link rel="modulepreload" href="/overview.js">
+<link rel="modulepreload" href="/jobs.js">
+<link rel="modulepreload" href="/machines.js">
+<link rel="modulepreload" href="/submit.js">
+<link rel="modulepreload" href="/transfer.js">
+<link rel="modulepreload" href="/storage.js">
+<link rel="modulepreload" href="/workflows.js">
+<link rel="modulepreload" href="/members.js">
+<link rel="modulepreload" href="/setup.js">
 <meta name="robots" content="noindex">
 <meta name="color-scheme" content="dark light">
 <title>gpu pool</title>
@@ -12,7 +29,7 @@
   --bg:#0b0c0b; --raise:#121412; --ink:#e6e3d8; --dim:#989a8f; --faint:#4d5049; --line:#262925;
   --used:#d98a00; --hot:#ffb02e; --lent:#1fa08c; --lent-ink:#45c9b4; --bad:#ff7461; --on-hot:#0b0c0b;
   --font:ui-monospace,"JetBrains Mono","SF Mono",Menlo,"Cascadia Mono",Consolas,"DejaVu Sans Mono","Liberation Mono",monospace;
-  --pad:clamp(16px,3vw,40px);
+  --pad:max(clamp(16px,3vw,40px),env(safe-area-inset-left),env(safe-area-inset-right)); --foot:env(safe-area-inset-bottom);
 }
 :root[data-theme=light] {
   color-scheme:light;
@@ -21,8 +38,8 @@
 }
 * { box-sizing:border-box; border-radius:0 }
 [hidden] { display:none!important }
-html { scrollbar-color:var(--faint) transparent; scrollbar-width:thin }
-body { margin:0; min-height:100dvh; background:var(--bg); color:var(--ink); font:14px/1.55 var(--font); font-variant-ligatures:none; font-variant-numeric:tabular-nums; padding-bottom:44px }
+html { -webkit-text-size-adjust:100%; text-size-adjust:100%; -webkit-tap-highlight-color:transparent; scrollbar-color:var(--faint) transparent; scrollbar-width:thin }
+body { margin:0; min-height:100dvh; background:var(--bg); color:var(--ink); font:14px/1.55 var(--font); font-variant-ligatures:none; font-variant-numeric:tabular-nums; padding-bottom:calc(44px + var(--foot)) }
 h1,h2,h3,p,figure,dl,dd,ul { margin:0; padding:0 }
 h1 { font-size:22px; font-weight:500; letter-spacing:-.02em; line-height:1.3 }
 h2 { font-size:15px; font-weight:600 }
@@ -66,6 +83,7 @@ pre { margin:0; font:inherit; white-space:pre-wrap; overflow-wrap:anywhere; back
 code { color:var(--hot); font:inherit }
 
 #top { display:flex; align-items:center; gap:28px; padding:0 var(--pad); height:52px; border-bottom:1px solid var(--line); position:sticky; top:0; background:var(--bg); z-index:5 }
+@supports(padding-top:env(safe-area-inset-top)) { #top { padding-top:env(safe-area-inset-top); height:calc(52px + env(safe-area-inset-top)) } }
 #brand { font-weight:600; text-decoration:none; white-space:nowrap }
 #brand:hover { color:inherit }
 #brand i { display:inline-block; width:.6em; height:1.05em; background:var(--hot); vertical-align:-.16em; margin-left:.35em; animation:blink 1.1s steps(2,jump-none) infinite }
@@ -94,7 +112,9 @@ table { width:100%; border-collapse:collapse; text-align:left; white-space:nowra
 th { font-weight:400; color:var(--dim) }
 th,td { padding:8px 24px 8px 0; border-bottom:1px solid var(--line); vertical-align:top }
 th:last-child,td:last-child { padding-right:0 }
-tbody tr:hover td { background:var(--raise) }
+@media(hover:hover) { tbody tr:hover td { background:var(--raise) } }
+.filters { gap:12px 28px; margin-bottom:18px } .filters select { width:auto } .filters [type=search] { max-width:300px }
+.find { flex-wrap:nowrap } .find input { width:220px }
 td.wrap { white-space:normal; overflow-wrap:anywhere; min-width:200px }
 td .row { gap:14px; flex-wrap:nowrap }
 
@@ -117,7 +137,8 @@ td .row { gap:14px; flex-wrap:nowrap }
 #entry h1 { font-size:clamp(24px,2.4vw,32px); margin-bottom:12px }
 #entry form { display:grid; gap:14px; margin:28px 0 18px }
 
-#shell { position:fixed; inset:auto 0 0; z-index:10; background:var(--bg); border-top:1px solid var(--line) }
+#more,.fit { display:none }
+#shell { position:fixed; inset:auto 0 0; padding-bottom:var(--foot); z-index:10; background:var(--bg); border-top:1px solid var(--line) }
 #prompt { display:flex; align-items:center; height:44px; padding:0 var(--pad); gap:10px }
 #prompt label { color:var(--dim); white-space:nowrap }
 #prompt input { border:0; background:none; padding:0; flex:1; height:100% }
@@ -152,7 +173,7 @@ dialog .row { justify-content:flex-end; margin-top:24px }
 .hist { display:flex; align-items:stretch; height:150px; gap:3px; border-bottom:1px solid var(--faint) }
 .hist div { flex:1; display:flex; flex-direction:column-reverse; gap:2px; min-width:0 }
 .hist i { background:repeating-linear-gradient(0deg,var(--c) 0 3px,transparent 3px 5px) }
-.hist div:hover i,.hist div:focus-visible i { background:var(--c) }
+.hist { touch-action:pan-y } .hist div.on i,.hist div:hover i,.hist div:focus-visible i { background:var(--c) }
 .hist .gap { background:repeating-linear-gradient(135deg,var(--line) 0 1px,transparent 1px 6px) }
 .axis { display:flex; justify-content:space-between; color:var(--dim); margin-top:6px }
 .key:before { content:""; display:inline-block; width:10px; height:10px; margin-right:8px; background:var(--c) }
@@ -187,7 +208,7 @@ td.num>.row { justify-content:flex-end }
   .hero { grid-template-columns:minmax(0,1fr) } .hero canvas { height:260px }
   .cols { grid-template-columns:minmax(0,1fr) }
   .form { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  #top { flex-wrap:wrap; height:auto; gap:0 16px; padding-top:12px }
+  #top { flex-wrap:wrap; height:auto; gap:0 16px; padding-top:calc(12px + env(safe-area-inset-top)) }
   #nav { order:3; flex:1 0 100%; height:40px }
   #live { margin-left:auto }
   #entry { grid-template-columns:minmax(0,1fr); grid-template-rows:38dvh auto }
@@ -196,7 +217,78 @@ td.num>.row { justify-content:flex-end }
   #prompt kbd { display:none }
   input,select,textarea { font-size:16px }
 }
-@media(max-width:480px) { .form { grid-template-columns:minmax(0,1fr) } .half { grid-column:auto } }
+@media(pointer:coarse) {
+  button:not(.link),input:not([type=checkbox]),select,a.main { min-height:44px } a.main { display:inline-flex; align-items:center }
+  input[type=checkbox] { width:20px; height:20px }
+  label.check,summary { min-height:44px; display:flex; align-items:center } summary:before { white-space:pre }
+  button.link { padding:10px 0 }
+}
+@media(max-width:600px) {
+  :root { --foot:calc(54px + env(safe-area-inset-bottom)) }
+  body { padding-bottom:var(--foot) }
+  #view { padding:20px var(--pad) 48px }
+  .sec { margin-top:40px } .cols { gap:40px } .cols:has(>.sec) { gap:0 }
+
+  /* Scroll position, drawn along the header rule. */
+  #top { flex-wrap:nowrap; padding-top:env(safe-area-inset-top); height:calc(44px + env(safe-area-inset-top)) }
+  #top:after { content:""; position:absolute; inset:auto 0 -1px; height:2px; background:var(--used); transform:scaleX(0); transform-origin:0 0 }
+  @supports(animation-timeline:scroll()) { #top:after { animation:fill steps(48) both; animation-timeline:scroll(root) } }
+
+  /* Pages sit under the thumb. The rest, and the command line, are in the tray. */
+  #nav { position:fixed; inset:auto 0 0; height:auto; padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); flex-wrap:wrap-reverse; gap:0; overflow:visible; background:var(--bg); border-top:1px solid var(--line) }
+  #nav>* { flex:0 0 20%; height:53px; justify-content:center; font-size:clamp(12px,3.5vw,14px); margin:0; border:0; border-top:2px solid transparent }
+  #nav a[aria-current],#app.tray #more,#nav:has(#more~[aria-current]) #more { color:var(--ink); border-color:var(--hot) }
+  #nav a[href="#/run"] { color:var(--hot) }
+  #more { display:flex; align-items:center; padding:0; color:var(--dim) }
+  #more~a { flex-basis:25%; display:none } .tray #more~a { display:flex }
+  #shell { bottom:var(--foot); padding:0; border:0 } .tray #shell { bottom:calc(var(--foot) + 53px); border-top:1px solid var(--line) }
+  #prompt { height:auto; flex-wrap:wrap; gap:0 10px } #prompt :is(label,input) { display:none }
+  .tray #prompt label { display:block } .tray #prompt input { display:block; height:48px }
+  #said { order:-1; flex:1 0 100%; max-width:none; white-space:normal; overflow-wrap:anywhere } #said:not(:empty) { padding:12px 0; }
+  #shell:has(#said:not(:empty)) { border-top:1px solid var(--line) }
+  #out .hint,#out button.pick { grid-template-columns:minmax(96px,32%) 1fr } #out button.pick { min-height:44px; align-items:center }
+
+  .head { gap:6px 16px } .head>:is(h1,h2,h3) { flex-grow:1 } .head>.end { margin-left:0 } .head>.row:empty { display:none }
+  .head>a.main[href="#/run"] { display:none }
+  .head>.row:is(.acts,.find,:has(>:nth-child(2):not(.link))) { flex:1 0 100%; margin-top:6px }
+  :is(.acts,.head>.row:has(>:nth-child(2):not(.link)))>:not(.link) { flex:1 } .head>.row>span>button { width:100% }
+  .acts>a { display:flex; align-items:center; justify-content:center; min-height:44px; border:1px solid var(--line); text-decoration:none }
+  .find input { flex:1 } .find button { flex:none!important }
+  .filters .tabs { flex:1 0 100%; flex-wrap:nowrap; overflow-x:auto; scrollbar-width:none; margin-right:calc(-1*var(--pad)) }
+  .filters [type=search] { flex:1 0 100%; max-width:none } .filters select { flex:1 }
+  dialog .row>* { flex:1 }
+
+  /* A table row reads as one record: name and state, then the rest as labelled values. */
+  .tbl { overflow:visible } table,tbody { display:block; white-space:normal } thead { display:none }
+  tr { display:flex; flex-wrap:wrap; gap:3px 18px; padding:11px 0 12px; border-bottom:1px solid var(--line); position:relative }
+  tbody tr:first-child { border-top:1px solid var(--line) }
+  tr:after { content:""; flex:1 0 100%; margin-top:-3px }
+  .run td:not(:last-child) { padding:0 }
+  td,td.num { display:block; padding:0; border:0; text-align:left; order:1; color:var(--dim); min-width:0 }
+  td.wrap,.run td.wrap { flex:0 1 auto; min-width:0 }
+  td:empty { display:none }
+  td:first-child { order:-2; flex:1; color:var(--ink) } td:has(>.st) { order:-1 }
+  td[data-h]:before { content:attr(data-h) " "; color:var(--dim) } td[data-h] { color:var(--ink) }
+  td:first-child>a { text-decoration:none } td:first-child>a:after,td:first-child>span>a:first-child:after { content:""; position:absolute; inset:0 }
+  tr:has(td:first-child a:active) { background:var(--raise) }
+  td:not(:first-child) :is(a,button,summary) { position:relative; z-index:1 }
+  td:not(:first-child)>a { padding:8px 0; margin:-8px 0; display:inline-block }
+  td:has(>button) { margin-left:auto } td:has(>.link,>.row) { margin:-10px 0 -10px auto } td>.row { gap:24px }
+  .long td.wrap { flex:1 0 100%; display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden }
+  .tiles tr { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); gap:8px } .tiles tr:after { display:none }
+  .tiles td { display:block; min-height:1lh } .tiles td:first-child,.tiles td:not([data-h]) { grid-column:1/-1 } .tiles td:empty:not([data-h]) { display:none }
+  .tiles td { font-size:13px } .tiles td:first-child { font-size:inherit } .tiles td[data-h]:before { display:block; font-size:11px; line-height:1.3 }
+
+  .form { grid-template-columns:repeat(6,minmax(0,1fr)); gap:16px 12px; align-items:end } .form>* { grid-column:span 3 }
+  .form>:is(.wide,.half,:has(>[type=datetime-local])) { grid-column:1/-1 } .form>.third { grid-column:span 2 }
+  form>.row>.main { flex:1 }
+  .run { gap:36px } .run form>.row { position:sticky; bottom:var(--foot); z-index:3; flex-wrap:nowrap; background:var(--bg); border-top:1px solid var(--line); margin:0 calc(-1*var(--pad)); padding:10px var(--pad) }
+  .run form>.row>.main { flex:none; order:2 } .fit { display:block; flex:1; color:var(--dim); line-height:1.35 } .fit.lentc { color:var(--lent-ink) }
+
+  .hero canvas { height:210px } .pair { grid-template-columns:repeat(2,minmax(0,1fr)); gap:24px 16px!important } .pair .head { gap:0 8px }
+  #log { font-size:12px; padding:12px } .facts { gap:6px 18px }
+}
+@keyframes fill { from { transform:scaleX(0) } to { transform:scaleX(1) } }
 @media(prefers-reduced-motion:reduce) { *,*:before,*:after { animation:none!important; transition:none!important } }
 </style>
 </head>

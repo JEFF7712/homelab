@@ -83,13 +83,15 @@ export function ask(text, verb, no = "Keep it") {
 }
 
 /* Keyed table. cols: ["name", {h:"size", cls:"num"}]. rows: {key, cells}.
+   Phones show each row as a record; bare columns go without a label there and
+   cls "tiles" or "long" picks another arrangement.
    A cell is text, or {sig, make}: make() builds a node and runs again only when
    sig changes, so focus and hover survive live updates. */
-export function table(cols, { empty = "Nothing here yet.", label = "" } = {}) {
+export function table(cols, { empty = "Nothing here yet.", label = "", cls = "" } = {}) {
   const spec = cols.map(col => typeof col === "string" ? { h: col } : col);
-  const body = el("tbody");
-  const grid = el("table", null, el("thead", null, el("tr", null, spec.map(c => el("th", { class: c.cls, scope: "col" }, c.h)))), body);
-  const box = el("div", { class: "tbl", tabindex: "0", role: "region", "aria-label": label || spec[0].h }, grid);
+  const body = el("tbody", { role: "rowgroup" });
+  const grid = el("table", { role: "table" }, el("thead", { role: "rowgroup" }, el("tr", { role: "row" }, spec.map(c => el("th", { class: c.cls, scope: "col", role: "columnheader" }, c.h)))), body);
+  const box = el("div", { class: "tbl " + cls, tabindex: "0", role: "region", "aria-label": label || spec[0].h }, grid);
   const none = el("p", { class: "void", hidden: true }, empty);
   const known = new Map();
   return {
@@ -102,8 +104,8 @@ export function table(cols, { empty = "Nothing here yet.", label = "" } = {}) {
       rows.forEach((row, index) => {
         let old = known.get(row.key);
         if (!old) {
-          const cells = spec.map(c => el("td", { class: c.cls }));
-          old = { node: el("tr", null, cells), cells, sigs: [] };
+          const cells = spec.map((c, i) => el("td", { class: c.cls, role: "cell", "data-h": !c.bare && (i || c.cls === "num") && c.h || null }));
+          old = { node: el("tr", { role: "row" }, cells), cells, sigs: [] };
           known.set(row.key, old);
         }
         row.cells.forEach((cell, i) => {

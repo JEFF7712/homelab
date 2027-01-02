@@ -1,5 +1,5 @@
 import { ago, api, ask, button, bytes, dur, el, gpuName, jobState, now, refresh, say, stateCell, stateTag, state, table, when } from "/core.js";
-import { jobLink, machineLink, since } from "/overview.js";
+import { bare, jobLink, machineLink, since } from "/overview.js";
 
 const groups = {
   all: () => true,
@@ -12,18 +12,18 @@ const filters = { group: "all", text: "", mine: false, priority: "" };
 
 function list(root) {
   const count = el("span", { class: "dim" });
-  const grid = table(["job", "state", "owner", "machine", "priority", { h: "time", cls: "num" }, { h: "what", cls: "wrap" }], { label: "Jobs" });
+  const grid = table(["job", bare("state"), bare("owner"), bare("machine"), bare("priority"), { h: "time", cls: "num", bare: true }, { h: "what", cls: "wrap", bare: true }], { label: "Jobs", cls: "long" });
   const tabs = el("div", { class: "tabs", role: "group", "aria-label": "State" }, Object.keys(groups).map(name =>
     el("button", { type: "button", onclick: () => { filters.group = name; draw(); } }, name)));
-  const search = el("input", { type: "search", "aria-label": "Search jobs", placeholder: "id, owner, machine, image", value: filters.text, style: { "max-width": "300px" }, oninput: () => { filters.text = search.value; draw(); } });
-  const priority = el("select", { "aria-label": "Priority", style: { width: "auto" }, onchange: () => { filters.priority = priority.value; draw(); } },
+  const search = el("input", { type: "search", "aria-label": "Search jobs", placeholder: "id, owner, machine, image", value: filters.text, oninput: () => { filters.text = search.value; draw(); } });
+  const priority = el("select", { "aria-label": "Priority", onchange: () => { filters.priority = priority.value; draw(); } },
     [["", "any priority"], ["low", "low"], ["normal", "normal"], ["high", "high"]].map(([v, t]) => el("option", { value: v }, t)));
   priority.value = filters.priority;
   const mine = el("input", { type: "checkbox", onchange: () => { filters.mine = mine.checked; draw(); } });
   mine.checked = filters.mine;
   root.append(
     el("div", { class: "head" }, el("h1", null, "Jobs"), count, el("a", { class: "main end", href: "#/run" }, "Run a job")),
-    el("div", { class: "row", style: { "margin-bottom": "18px", gap: "12px 28px" } }, tabs, search, priority, el("label", { class: "check" }, mine, "Only mine")),
+    el("div", { class: "row filters" }, tabs, search, priority, el("label", { class: "check" }, mine, "Only mine")),
     grid.node,
   );
   function draw() {
@@ -49,7 +49,7 @@ function list(root) {
 
 function logView(id) {
   const box = el("pre", { id: "log", tabindex: "0", "aria-label": "Job log" });
-  const find = el("input", { type: "search", "aria-label": "Filter log lines", placeholder: "filter lines", style: { width: "220px" } });
+  const find = el("input", { type: "search", "aria-label": "Filter log lines", placeholder: "filter lines" });
   const info = el("span", { class: "dim" });
   const MAX = 400_000;
   let text = "", offset = 0, busy = false, dead = false, ended = false, timer, pause;
@@ -85,7 +85,7 @@ function logView(id) {
   timer = setInterval(() => { if (!document.hidden) pull(); }, 2000);
   pull();
   return {
-    node: el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Log"), info, el("div", { class: "row end", style: { "flex-wrap": "nowrap" } }, find, button("Save log", () => {
+    node: el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Log"), info, el("div", { class: "row end find" }, find, button("Save log", () => {
       const link = el("a", { download: id + ".log", href: URL.createObjectURL(new Blob([text])) });
       link.click(); setTimeout(() => URL.revokeObjectURL(link.href), 30000);
     }))), box),
@@ -94,9 +94,9 @@ function logView(id) {
 }
 
 function detail(root, id) {
-  const tag = el("span"), actions = el("div", { class: "row end" }), facts = el("dl", { class: "facts" }), command = el("pre");
+  const tag = el("span"), actions = el("div", { class: "row end acts" }), facts = el("dl", { class: "facts" }), command = el("pre");
   const source = el("details", { hidden: true, style: { "margin-top": "20px" } }, el("summary", null, "Command"), command);
-  const attempts = table([{ h: "try", cls: "num" }, "machine", "gpu", "outcome", { h: "ran", cls: "num" }, { h: "reason", cls: "wrap" }, { h: "environment", cls: "wrap" }], { empty: "No finished attempts yet.", label: "Attempts" });
+  const attempts = table([{ h: "try", cls: "num" }, bare("machine"), bare("gpu"), bare("outcome"), { h: "ran", cls: "num" }, { h: "reason", cls: "wrap", bare: true }, { h: "environment", cls: "wrap", bare: true }], { empty: "No finished attempts yet.", label: "Attempts" });
   const saves = table(["version", "saved", { h: "files", cls: "num" }, { h: "size", cls: "num" }, ""], { empty: "No checkpoints yet.", label: "Checkpoints" });
   const own = el("div");
   root.append(el("div", { class: "head" }, el("h1", null, id), tag, actions), facts, source, own);

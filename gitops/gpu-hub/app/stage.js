@@ -114,7 +114,7 @@ export function createStage(canvas, { onPick } = {}) {
       q.exit = wire(route([core.x + 4, core.y + core.h], [core.x + 4, q.out], [13, q.out]));
     } else {
       q.slots = max(1, floor((cols + 1) / (QUEUE + 1)));
-      core.w = min(cols, q.slots * (QUEUE + 1) - 1);
+      core.w = min(cols, max(36, q.slots * (QUEUE + 1) - 1));
       rows = 12 + max(pitch, stack);
       spread(4, min(56, floor((cols - 4 + gap) / perRow) - gap));
       wires = new Uint8Array(cols * rows);
