@@ -337,6 +337,7 @@ class ViewsTest(unittest.TestCase):
         items = [
             {
                 "when": str(9 - n),
+                "firstTimestamp": str(3 + n),
                 "reason": "Unhealthy",
                 "message": f"dial 10.0.0.{n}",
                 "count": 2,
@@ -349,7 +350,7 @@ class ViewsTest(unittest.TestCase):
             for n in range(3)
         ]
         (group,) = views.event_groups(items)["groups"]
-        self.assertEqual((group["count"], group["last"], group["first"]), (6, "9", "7"))
+        self.assertEqual((group["count"], group["last"], group["first"]), (6, "9", "3"))
 
     def test_backup_overdue_comes_from_its_own_alert(self) -> None:
         def sample(dataset: str, value: int) -> dict:
