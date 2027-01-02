@@ -24,7 +24,7 @@ routed Jellyfin `10.0.40.16` times out from the LAN and from CI. It happened
 in September 2026 and again on 2026-11-02, after an FRR restart.
 
 Signs: an ntfy alert "VIP data plane down" from the maintenance schedule's
-`vip-dataplane-watch` (every 30 minutes), and `opnsense-plan`'s data-plane
+`vip-dataplane-watch` (hourly), and `opnsense-plan`'s data-plane
 probe reporting `TimeoutError` for the VIPs while the Cilium peers are
 established. The 2026-11-02 evening dropout lasted six hours before that watch
 existed, because only the nightly proof and main pushes probed the VIPs. Do not

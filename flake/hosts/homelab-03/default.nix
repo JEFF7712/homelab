@@ -3,6 +3,7 @@
   imports = [
     ../../modules/ups-shutdown.nix
     ./hardware-configuration.nix
+    ../../modules/btrfs-single-metadata.nix
     ../../modules/disko-single-disk.nix
     ../../modules/k3s-joiner.nix
   ];

@@ -4,7 +4,9 @@ Prometheus uses a 20 GiB `Retain` local NVMe PV on homelab-05 at
 `/persist/prometheus`, with 7-day/9-GB retention. Its node affinity follows the PV;
 losing that node temporarily stops metrics collection until it is recovered or a
 replacement PV is provisioned. The TSDB no longer depends on NFS availability.
-The old NFS PVC is retained for rollback and is not pruned by this migration.
+The old NFS PVC was kept for rollback until 2027-01-01, then deleted: the local
+volume had long passed the old copy's last sample (2026-11-10). The migration
+and rollback steps below are history.
 
 Deploy the fleet declaration first so homelab-05 has the writable directory
 (`1000:2000`, mode 0750), then apply the GitOps PV and Helm values. The new claim
