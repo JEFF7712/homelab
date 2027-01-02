@@ -22,7 +22,7 @@ metadata:
   name: gpus
 spec:
   hard:
-    requests.nvidia.com/gpu: "1"
+    requests.nvidia.com/gpu: "2"
 ---
 apiVersion: v1
 kind: LimitRange
