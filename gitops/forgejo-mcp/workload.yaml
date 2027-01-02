@@ -57,7 +57,8 @@ spec:
               value: rupanpandyan@gmail.com
             - name: ACCESS_AUD
               value: f250c3d08071ea626f5e1e8a0737dd7b1c7681fe4ea1bb82e3fd275cdc2241d1
-            # The gateway answers close_pull_request itself (PATCH state=closed).
+            # The gateway answers close_pull_request, search_code and
+            # list_files itself.
             - name: FORGEJO_ACCESS_TOKEN
               valueFrom:
                 secretKeyRef: {name: forgejo-mcp, key: token}
@@ -72,7 +73,7 @@ spec:
             tcpSocket:
               port: http
           resources:
-            requests: {cpu: 25m, memory: 48Mi}
+            requests: {cpu: 25m, memory: 128Mi}
             limits: {cpu: "1", memory: 384Mi}
           volumeMounts:
             - name: code

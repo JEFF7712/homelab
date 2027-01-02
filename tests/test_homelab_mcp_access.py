@@ -18,7 +18,7 @@ class AccessTest(unittest.TestCase):
             "https://chatgpt.com/connector_platform_oauth_redirect",
             "https://chatgpt.com/connector/oauth/*",
         ]
-        self.check_app(apps["homelab_mcp"], "homelab-mcp.rupan.dev", claude)
+        self.check_app(apps["homelab_mcp"], "homelab-mcp.rupan.dev", chatgpt + claude)
         self.check_app(apps["forgejo_mcp"], "forgejo-mcp.rupan.dev", chatgpt + claude)
 
     def test_read_server_has_no_public_route(self) -> None:

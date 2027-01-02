@@ -1,13 +1,14 @@
 # Homelab operations
 
 The one homelab MCP connector: `https://homelab-mcp.rupan.dev/ops/mcp` in
-Claude with blank OAuth client settings. It serves both the diagnostic and the
+Claude with blank OAuth client settings. In ChatGPT, follow the steps in
+[forgejo-mcp](forgejo-mcp.md) with this URL. It serves both the diagnostic and the
 operations tools. Reads go to the [read server](homelab-mcp.md) over its
 internal Service, forwarding the Access assertion for independent
 verification. The two deployments stay separate so the write identity never
 holds the broad read grants: service accounts, network policies and mounted
 keys differ.
-Claude must preview first, name the target and reason and get Rupan's
+Clients must preview first, name the target and reason and get Rupan's
 explicit approval before **every** call with dry_run=false. Approval is a
 client rule. An authenticated owner client can send a write directly.
 
