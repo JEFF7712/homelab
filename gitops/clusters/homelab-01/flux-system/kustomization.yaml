@@ -43,6 +43,7 @@ patches:
         value: 2Gi
   # Kustomizations read only gitops/; the rest of the repository doubled the
   # artifact every reconcile downloads and unpacks.
+  # Setting ignore replaces Flux's default excludes, so zip files need theirs.
   - target:
       kind: GitRepository
       name: flux-system
@@ -52,3 +53,4 @@ patches:
         value: |
           /*
           !/gitops/
+          *.zip
