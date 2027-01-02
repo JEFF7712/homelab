@@ -62,7 +62,10 @@
     let
       kernelModulesOverlay = import ../nix/kernel-modules-overlay.nix;
       # Remote NetBird hosts: no LAN address, so not inventory hosts.
-      remoteHosts = [ "home-pc-01" ];
+      remoteHosts = [
+        "home-pc-01"
+        "homelab-06"
+      ];
     in
     {
       nixosConfigurations =

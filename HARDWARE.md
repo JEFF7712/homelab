@@ -121,3 +121,12 @@
 - Adapter: USB 3.0 to SATA, 2.5"/3.5" HDD/SSD — $8.91
 
 **Total: $1,956.40**
+
+## ASRock B660M Pro RS desktop
+
+- Role: `homelab-06`, remote until it moves to the rack
+- CPU: Intel Core i7-12700 (12C/20T, UHD 770)
+- RAM: 32 GB DDR4 (2× 16 GB G.Skill F4-3200C16-16GVR, running at 2667 MT/s)
+- Storage: 500 GB Samsung 980 PRO NVMe
+- NIC: 1 GbE (I219-V), no Wi-Fi
+- MAC: a8:a1:59:ab:43:db

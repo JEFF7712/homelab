@@ -1,10 +1,10 @@
 { lib, ... }:
 let
-  sshKeys = import ../../modules/fleet-ssh-keys.nix;
-  # This host is a remote NetBird peer, not on the LAN. CI (homelab-04) and the
-  # agent VMs (behind homelab-04 and homelab-05) reach it only through the home-pc-01-ssh relay on
-  # adguard-netbird-01 (10.0.30.10:2201), which connects from that peer's mesh
-  # address; the NetBird policy homelab-to-home-pc-01 admits it on TCP 22.
+  sshKeys = import ./fleet-ssh-keys.nix;
+  # For remote NetBird peers that are not on the LAN. CI (homelab-04) and the
+  # agent VMs (behind homelab-04 and homelab-05) reach them only through the
+  # <host>-ssh relays on adguard-netbird-01 (adguard-netbird/netbird.nix), which
+  # connect from that peer's mesh address; a NetBird policy admits it on TCP 22.
   homelabMeshSource = "100.94.249.145";
 in
 {
@@ -25,7 +25,7 @@ in
   ];
 
   users.users.rupan.openssh.authorizedKeys.keys = sshKeys.operatorKeys ++ [
-    ''restrict,from="${homelabMeshSource}" ${lib.fileContents ../../../config/ci/fleet-deploy.pub}''
+    ''restrict,from="${homelabMeshSource}" ${lib.fileContents ../../config/ci/fleet-deploy.pub}''
   ];
 
   # Read-only observer, as on the LAN fleet (see common-base.nix).
