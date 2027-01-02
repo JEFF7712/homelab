@@ -1,6 +1,7 @@
 import { ago, api, ask, blocker, button, bytes, credits, dur, el, exact, factList, gpuName, jobState, moment, now, refresh, round, say, starts, showState, stateCell, state, table, watchQueue, when } from "/core.js";
 import { choice, figures, hasReadings, lines, sensors, timeline, underline } from "/charts.js";
 import { MOST, compare, envText, limit, lossReader, plain, shellText, stepName, thin } from "/compare.js";
+import { brief } from "/agents.js";
 import { arrive } from "/motion.js";
 import { bare, jobLink, machineLink, memberLink, since } from "/overview.js";
 import { TIPS } from "/tips.js";
@@ -13,7 +14,7 @@ const groups = {
   failed: job => job.state === "failed",
   canceled: job => job.state === "canceled",
 };
-const filters = { group: "all", text: "", mine: false, priority: "", sort: "time", up: false };
+const filters = { group: "all", text: "", mine: false, agents: false, priority: "", sort: "time", up: false };
 const picked = new Set();
 const RANK = { running: 0, starting: 1, queued: 2, done: 3, failed: 4, canceled: 5 };
 const spent = job => (job.finished || now()) - (job.running_at || job.created);
@@ -22,6 +23,7 @@ const ORDERS = { job: j => j.id, state: j => RANK[j.state], owner: j => j.owner,
 const AMOUNTS = ["priority", "time", "length"];
 
 function list(root) {
+  const senderOf = job => job.agent ? { sig: job.owner + job.agent.label, make: () => el("span", null, el("a", { href: "#/people/" + job.owner }, job.owner), el("span", { class: "dim" }, " by "), el("a", { href: "#/agents", "data-tip": "Sent by your agent " + job.agent.label + "." }, job.agent.label)) } : memberLink(job.owner);
   const count = el("span", { class: "dim" });
   const col = (h, tip) => ({ h, tip, sort: h, bare: h !== "job" }), order = key => { filters.up = filters.sort === key ? !filters.up : !AMOUNTS.includes(key); filters.sort = key; sorter.value = key; draw(); };
   const grid = table([col("job"), col("state"), col("owner"), col("machine"), col("priority", TIPS.priority), { h: "submitted", sort: "time", cls: "num", bare: true }, { h: "time", sort: "length", cls: "num", bare: true }, { h: "what", cls: "wrap", bare: true }, { h: "compare", cls: "num" }], { label: "Jobs", cls: "long", onsort: order });
@@ -38,9 +40,11 @@ function list(root) {
   priority.value = filters.priority;
   const mine = el("input", { type: "checkbox", onchange: () => { filters.mine = mine.checked; draw(); } });
   mine.checked = filters.mine;
+  const agents = el("input", { type: "checkbox", onchange: () => { filters.agents = agents.checked; draw(); } });
+  agents.checked = filters.agents;
   root.append(
     el("div", { class: "head" }, el("h1", null, "Jobs"), count, el("a", { class: "main end", href: "#/run" }, "Run a job")),
-    el("div", { class: "row filters" }, tabs, search, priority, sorter, el("label", { class: "check" }, mine, "Only mine"), side),
+    el("div", { class: "row filters" }, tabs, search, priority, sorter, el("label", { class: "check" }, mine, "Only mine"), el("label", { class: "check" }, agents, "From agents"), side),
     grid.node,
   );
   function pick(job) {
@@ -61,8 +65,8 @@ function list(root) {
     side.hidden = !picked.size; side.firstChild.disabled = picked.size < 2;
     side.firstChild.textContent = picked.size < 2 ? "Tick another to compare" : `Compare ${picked.size} jobs`;
     const text = filters.text.trim().toLowerCase();
-    const base = all.filter(job => (!filters.mine || job.mine) && (!filters.priority || job.priority === filters.priority)
-      && (!text || [job.id, job.owner, job.machine, job.image, job.reason, job.command?.join(" ")].some(v => v?.toLowerCase().includes(text))));
+    const base = all.filter(job => (!filters.mine || job.mine) && (!filters.agents || job.agent) && (!filters.priority || job.priority === filters.priority)
+      && (!text || [job.id, job.owner, job.agent?.label, job.machine, job.image, job.reason, job.command?.join(" ")].some(v => v?.toLowerCase().includes(text))));
     const value = ORDERS[filters.sort], way = filters.up ? 1 : -1;
     const rows = base.filter(groups[filters.group]).sort((a, b) => { const x = value(a), y = value(b); return (x < y ? -1 : x > y ? 1 : 0) * way || b.created - a.created; });
     grid.sorted(filters.sort, filters.up ? "ascending" : "descending");
@@ -74,7 +78,7 @@ function list(root) {
     count.textContent = "Everyone’s active jobs, and your own from the last 7 days";
     grid.render(rows.map(job => ({
       key: job.id,
-      cells: [jobLink(job.id), stateCell(jobState(job)), memberLink(job.owner), machineLink(job.machine) || (job.gpu_gib ? `needs ${job.gpu_gib} GB` : "any"), job.priority, moment(job.created), job.finished ? job.running_at ? dur(spent(job)) : "never ran" : since(job),
+      cells: [jobLink(job.id), stateCell(jobState(job)), senderOf(job), machineLink(job.machine) || (job.gpu_gib ? `needs ${job.gpu_gib} GB` : "any"), job.priority, moment(job.created), job.finished ? job.running_at ? dur(spent(job)) : "never ran" : since(job),
         about(job), pick(job)],
     })), all.length ? "No jobs match." : "No jobs yet.");
   }
@@ -271,6 +275,7 @@ function detail(root, id) {
     showState(tag, label);
     const rows = [
       ["Owner", { href: "#/people/" + job.owner, text: job.owner }],
+      ["Sent by", job.agent && { href: "#/agents", text: job.agent.label }],
       ["Machine", job.machine && { href: "#/machines/" + job.machine, text: job.machine }],
       ["Image", job.image],
       ["Asked for", [job.gpu_gib ? job.gpu_gib + " GB VRAM" : "any GPU", full && `${full.memory_gib} GB RAM`, full && `${full.cpus} CPUs`, full && `up to ${limit(full.max_hours)}`, job.priority + " priority"].filter(Boolean).join(", "), TIPS.priority],
@@ -298,6 +303,7 @@ function detail(root, id) {
       actions.replaceChildren(...[
         full && el("a", { href: "#/files/jobs/" + id }, "Results"),
         full && el("a", { href: "#/run/job/" + id }, "Edit and run"),
+        full && copier(() => brief(current()), "Copy for an agent"),
         full && !state.data.me.agent && el("a", { href: "#/automate/" + id }, "Schedule"),
         full && job.finished && button("Run again", async () => { const made = await api("POST", `jobs/${id}/rerun`, {}); say("Submitted " + made.id); await refresh(); location.hash = "#/jobs/" + made.id; }),
         !job.finished && (job.mine || state.data.me.admin) && button("Cancel job", async () => {
@@ -315,4 +321,4 @@ function detail(root, id) {
   return { update(data) { ahead.update(data); draw(); }, destroy() { dead = true; ahead.destroy(); log?.destroy(); } };
 }
 
-export default { mount: (root, [id, ...rest]) => id === "compare" ? compare(root, rest) : id ? detail(root, id) : list(root) };
+export default { mount: (root, [id, ...rest]) => id === "agents" ? (filters.agents = true, filters.group = "all", list(root)) : id === "compare" ? compare(root, rest) : id ? detail(root, id) : list(root) };

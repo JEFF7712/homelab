@@ -46,7 +46,9 @@ const born = clock(), runs = [], files = new Map(), uploads = new Map();
 let jobs = [], last = born - 600;
 let schedules = [], reservations = [{ id: newId(12), machine: "ben", owner: ME, member: "ines", starts: born + 7200, ends: born + 10800 }];
 let keys = [{ id: newId(12), label: "main", agent: false, scope: null, created: born - 40 * DAY, last_used: born, expires: null },
-  { id: newId(12), label: "laptop agent", agent: true, scope: "isolated", created: born - 12 * DAY, last_used: born - 5400, expires: born + 78 * DAY }];
+  { id: newId(12), label: "claude on my laptop", agent: true, scope: "personal", created: born - 34 * DAY, last_used: born - 40, expires: born + 56 * DAY },
+  { id: newId(12), label: "codex nightly", agent: true, scope: "isolated", created: born - 12 * DAY, last_used: born - 5400, expires: born + 78 * DAY }];
+const senderOf = item => { if (!item.sender) return null; const key = keys.find(k => k.id === item.sender); return key ? { id: key.id, label: key.label } : { id: "revoked", label: "an old key" }; };
 let projects = [{ name: "renders", owner: "mira", members: ["mira", ME, "theo"], shares: [{ label: "scenes-v2", publisher: "mira", files: 14, bytes: 48_230_112, created: born - 3 * DAY }] }];
 
 const machine = name => machines.find(m => m.name === name);
@@ -57,7 +59,7 @@ const text = value => new TextEncoder().encode(value);
 function job(owner, work, more) {
   const [image, command] = work;
   return { id: newId(), owner, image, command: ["sh", "-c", command], priority: "normal", gpu_gib: 0, memory_gib: 4, cpus: 2, max_hours: 6, created: last, state: "queued", machine: null, assigned: null,
-    running_at: null, finished: null, exit_code: null, interruptions: 0, delivery: "", reason: "", attempt: 1, tries: [], saves: [], log: "", steps: 0, lasts: between(35, 130), fails: rand() < .07, ...more };
+    running_at: null, finished: null, exit_code: null, interruptions: 0, delivery: "", reason: "", attempt: 1, tries: [], saves: [], log: "", steps: 0, lasts: between(35, 130), fails: rand() < .07, sender: owner === ME ? pickBy([[keys[1].id, 5], [keys[2].id, 3], [null, 3]], k => k[1])[0] : null, ...more };
 }
 function note(item, line) { if (item.owner === ME) item.log += line + "\n"; }
 const loss = step => (2.4 * Math.exp(-step / 14) + rand() * .05).toFixed(4);
@@ -76,7 +78,7 @@ function close(item, at, outcome, code, reason = "") {
   if (!m) return;
   item.tries.push({ job: item.id, attempt: item.attempt, machine: m.name, assigned: item.assigned, started: item.running_at, ended: at, outcome, exit_code: code, reason,
     backend: "helper", gpu: m.gpu, gpu_gib: m.gib, driver: "580.95.05", compute_capability: m.compute, helper_version: "2", image_id: null, image_digest: null, rate: m.rate, lender: m.owner, credits: item.running_at ? (at - item.running_at) / 3600 * m.rate : null });
-  if (item.running_at) runs.push({ job: item.id, person: item.owner, lender: m.owner, machine: m.name, gib: m.gib, gflops: m.gflops, rate: m.rate, start: item.running_at, end: at, outcome, wait: item.attempt === 1 ? item.assigned - item.created : null });
+  if (item.running_at) runs.push({ job: item.id, person: item.owner, lender: m.owner, machine: m.name, gib: m.gib, gflops: m.gflops, rate: m.rate, sender: item.sender, start: item.running_at, end: at, outcome, wait: item.attempt === 1 ? item.assigned - item.created : null });
 }
 function end(item, at, state, code, reason = "") {
   if (item.machine) close(item, at, state, code, reason);
@@ -123,6 +125,11 @@ function schedule(at) {
   }
 }
 
+function fromAgent(key, at) {
+  key.last_used = at;
+  jobs.push(job(ME, pick(WORK), { created: at, sender: key.id, gpu_gib: pick([4, 6, 8]), memory_gib: 4, lasts: between(150, 400) }));
+}
+
 function second(at) {
   for (const m of machines) {
     const held = holder(m), on = held?.state === "running" && held.delivery !== "uploading";
@@ -154,6 +161,9 @@ function second(at) {
     const owner = pickBy(people.filter(p => p.appetite && p.name !== ME), p => p.appetite);
     if (owner) jobs.push(job(owner.name, pick(WORK), { created: at, priority: owner.can_high && rand() < .12 ? "high" : rand() < .3 ? "low" : "normal", gpu_gib: pick([0, 4, 6, 8, 12, 16, 20]), memory_gib: pick([2, 4, 8]) }));
   }
+  // Your agents keep working while you look around.
+  const bots = keys.filter(k => k.agent);
+  if (bots.length && rand() < .03 && !jobs.some(j => open(j) && j.sender)) fromAgent(pickBy(bots, () => 1), at);
   for (const plan of schedules) if (plan.enabled && plan.next_run <= at) {
     plan.last_job = again(plan.template, at).id;
     if (plan.interval_hours) plan.next_run += plan.interval_hours * 3600; else plan.enabled = false;
@@ -178,7 +188,7 @@ function past() {
       if (ends > until) break;
       const who = pickBy(people, p => p.appetite), outcome = pickBy([["done", 88], ["failed", 7], ["interrupted", 5]], o => o[1])[0], waited = Math.min(900, wait(70)) + 2;
       const item = job(who.name, pick(WORK), { created: at - waited, machine: m.name, assigned: at - 6, running_at: at, gpu_gib: pick([0, 4, 6, 8]), steps: Math.round(length / 30) });
-      runs.push({ job: item.id, person: who.name, lender: m.owner, machine: m.name, gib: m.gib, gflops: m.gflops, rate: m.rate, start: at, end: ends, outcome, wait: waited });
+      runs.push({ job: item.id, person: who.name, lender: m.owner, machine: m.name, gib: m.gib, gflops: m.gflops, rate: m.rate, sender: item.sender, start: at, end: ends, outcome, wait: waited });
       if (who.name === ME && outcome !== "interrupted" && ends > born - WEEK) {
         runs.pop();
         item.log = `[demo] Nothing really runs here. This log is simulated.\n[pool] attempt 1 on ${m.name} (${m.gpu})\n` + Array.from({ length: Math.min(60, item.steps) }, (_, i) => `step ${String((i + 1) * 20).padStart(5)}  loss ${loss(i + 1)}\n`).join("");
@@ -251,6 +261,17 @@ function card(name, hours) {
     runs: past.slice(-600).map(r => ({ person: r.person, job: !r.outcome || (r.person === ME && jobs.some(j => j.id === r.job)) ? r.job : null, start: r.start, end: r.end, outcome: r.outcome || "running", credits: r.person === m.owner ? 0 : hoursOf(r) * r.rate })) };
 }
 
+function agents(hours) {
+  const buckets = { 24: 24, 168: 7, 720: 30 }[hours] || refuse(400, "hours must be 24, 168 or 720"), now = clock(), first = now - hours * 3600, width = hours * 3600 / buckets;
+  const sideOf = sender => !sender ? "you" : keys.some(k => k.id === sender) ? sender : "revoked", mine = jobs.filter(j => j.owner === ME), before = runs.filter(r => r.person === ME && !mine.some(j => j.id === r.job));
+  const time = held(first, now).filter(r => r.person === ME).map(r => ({ ...r, sender: r.outcome ? r.sender : mine.find(j => j.id === r.job)?.sender }));
+  const ids = new Set(["you", ...keys.filter(k => k.agent).map(k => k.id), ...[...mine, ...before].map(x => sideOf(x.sender))]);
+  return { hours, first, bucket_seconds: width, keys: [...ids].map(id => {
+    const own = mine.filter(j => sideOf(j.sender) === id), old = before.filter(r => sideOf(r.sender) === id && r.end > first), count = state => own.filter(j => j.state === state && j.finished > first).length + old.filter(r => r.outcome === state).length;
+    return { id, submitted: own.filter(j => j.created > first).length + new Set(old.map(r => r.job)).size, done: count("done"), failed: count("failed"), active: own.filter(open).length, last: Math.max(0, ...own.map(j => j.created), ...old.map(r => r.start)) || null, used: tally(time.filter(r => sideOf(r.sender) === id), "lender", first, width, buckets) };
+  }) };
+}
+
 // The same moment on the same machine always reads the same.
 const noise = (name, at) => { let h = Math.floor(at) | 0; for (const c of name) h = Math.imul(h ^ c.charCodeAt(0), 2654435761); h ^= h >>> 15; h = Math.imul(h, 2246822519); return ((h ^ h >>> 13) >>> 0) / 4294967296; };
 function sensors(name, query) {
@@ -315,7 +336,7 @@ function status() {
         state: m.offline ? "offline" : on ? "busy" : m.gaming ? "paused" : booked ? "reserved" : "free", note: m.gaming ? "game running" : "" };
     }),
     jobs: [...jobs].sort((a, b) => b.created - a.created).map(j => { const mine = j.owner === ME, { id, owner, state, priority, created, running_at, finished, exit_code, interruptions, gpu_gib, delivery } = j;
-      return { id, owner, state, priority, machine: j.machine, created, running_at, finished, exit_code, interruptions, gpu_gib, mine, delivery, ...(mine && { image: j.image, command: j.command, reason: j.reason }) }; }),
+      return { id, owner, state, priority, machine: j.machine, created, running_at, finished, exit_code, interruptions, gpu_gib, mine, delivery, ...(mine && { image: j.image, command: j.command, reason: j.reason, agent: senderOf(j) }) }; }),
     people: people.map(({ appetite, ...p }) => ({ ...p, balance: +(sum(recent.filter(r => r.person === p.name && r.lender !== p.name), faded) - sum(recent.filter(r => r.lender === p.name && r.person !== p.name), faded)).toFixed(1) })),
     week,
   };
@@ -324,7 +345,7 @@ function status() {
 function submit(body, at = clock()) {
   if (!/^[\w./:@-]+$/.test(body.image || "")) refuse(400, "image must name a container image");
   if (body.after && !jobs.some(j => j.id === body.after && j.owner === ME)) refuse(400, "no such Job of yours: " + body.after);
-  const made = job(ME, [body.image, ""], { created: at, fails: false, lasts: between(45, 90), command: body.command || [] });
+  const made = job(ME, [body.image, ""], { created: at, fails: false, lasts: between(45, 90), sender: null, command: body.command || [] });
   for (const name of ["priority", "gpu_gib", "memory_gib", "cpus", "max_hours", "gpu_name", "min_compute", "after", "fastest", "env", "inputs"]) if (body[name] != null) made[name] = body[name];
   made.image = body.image.includes("/") && /[.:]/.test(body.image.split("/")[0]) ? body.image : "docker.io/" + (body.image.includes("/") ? "" : "library/") + body.image;
   made.target = body.machine; jobs.push(made);
@@ -343,6 +364,7 @@ async function answer(method, path, query, body) {
     case "GET status": return status();
     case "GET stats": return stats(Number(query.get("hours") || 168));
     case "GET queue": return forecast();
+    case "GET agents": return agents(Number(query.get("hours") || 168));
     case "GET schedule": return plan(Number(query.get("hours") || 24));
     case "GET people": return member(id, Number(query.get("hours") || 168));
     case "GET machines": return sub === "stats" ? card(id, Number(query.get("hours") || 168)) : sensors(id, query);
@@ -371,7 +393,7 @@ async function answer(method, path, query, body) {
       if (sub === "settings") return { image: j.image, command: j.command, env: j.env || {}, inputs: j.inputs || [], gpu_gib: j.gpu_gib, memory_gib: j.memory_gib, cpus: j.cpus, max_hours: j.max_hours, priority: j.priority, machine: j.target || null, after: j.after || null, fastest: Boolean(j.fastest), prefer_idle: false };
       if (sub === "checkpoints") return j.saves;
       if (sub === "log") { const from = Number(query.get("offset") || 0); return { text: j.log.slice(from), offset: j.log.length, state: j.state, exit_code: j.exit_code, delivery: j.delivery, reason: j.reason, machine: j.machine, attempt: j.attempt }; }
-      const { tries, saves, log, ...facts } = j; return facts;
+      const { tries, saves, log, sender, ...facts } = j; return { ...facts, agent: senderOf(j) };
     }
     case "GET files": return Promise.all(inside(query.get("path")).map(listed));
     case "DELETE files": for (const f of inside(query.get("path"))) files.delete(f.path); return {};
@@ -428,6 +450,7 @@ window.fetch = async (target, options = {}) => {
 };
 
 past();
+fromAgent(keys[1], born - 20);
 
 const make = (tag, props, ...kids) => { const node = Object.assign(document.createElement(tag), props); node.append(...kids); return node; };
 const copy = make("button", { type: "button", textContent: "Copy" });

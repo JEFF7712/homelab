@@ -130,6 +130,47 @@ class StatsTests(support.HubCase):
         )
         self.refused(401, support.cli.Api(self.url, ""), "GET", "machines/sam-pc/stats")
 
+    def test_each_key_answers_for_its_own_jobs(self) -> None:
+        made = {"label": "bot", "days": 1, "scope": "isolated"}
+        bot = support.cli.Api(self.url, self.admin.call("POST", "keys", made)["key"])
+        self.run_job(self.admin, 600)
+        job = self.submit(bot)
+        spec = self.start(self.machine)
+        self.advance_running(self.machine, spec, 1800)
+        found = {k["id"]: k for k in self.admin.call("GET", "agents")["keys"]}
+        mine = next(
+            k for k in self.admin.call("GET", "status")["me"]["keys"] if k["agent"]
+        )
+        self.assertEqual(set(found), {"you", mine["id"]})
+        self.assertEqual(
+            (found["you"]["submitted"], found["you"]["failed"], found["you"]["active"]),
+            (1, 1, 0),
+        )
+        seen = found[mine["id"]]
+        self.assertEqual((seen["submitted"], seen["active"]), (1, 1))
+        self.assertEqual(seen["used"]["gpu_hours"], 0.5)
+        self.assertEqual(
+            [k["id"] for k in bot.call("GET", "agents")["keys"]], [mine["id"]]
+        )
+        self.assertEqual(
+            [k["submitted"] for k in self.sam.call("GET", "agents")["keys"]], [0]
+        )
+        jobs = {j["id"]: j for j in self.admin.call("GET", "status")["jobs"]}
+        sender = {"id": mine["id"], "label": "bot"}
+        self.assertEqual(jobs[job]["agent"], sender)
+        self.assertEqual(self.admin.call("GET", f"jobs/{job}")["agent"], sender)
+        self.assertEqual([j["agent"] for i, j in jobs.items() if i != job], [None])
+        others = {j["id"]: j for j in self.sam.call("GET", "status")["jobs"]}
+        self.assertNotIn("agent", others[job])
+        self.admin.call("DELETE", "keys/" + mine["id"])
+        found = {k["id"]: k for k in self.admin.call("GET", "agents")["keys"]}
+        self.assertEqual(found["revoked"]["submitted"], 1)
+        self.assertEqual(
+            self.admin.call("GET", f"jobs/{job}")["agent"]["label"], "an old key"
+        )
+        self.refused(401, support.cli.Api(self.url, ""), "GET", "agents")
+        self.refused(400, self.admin, "GET", "agents", query={"hours": 5})
+
     def test_settings_refill_a_job_without_showing_agents_its_secrets(self) -> None:
         job = self.submit(self.admin, env={"TOKEN": "s3cret"}, machine="sam-pc")
         found = self.admin.call("GET", f"jobs/{job}/settings")

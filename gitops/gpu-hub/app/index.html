@@ -24,6 +24,7 @@
 <link rel="modulepreload" href="/storage.js">
 <link rel="modulepreload" href="/workflows.js">
 <link rel="modulepreload" href="/members.js">
+<link rel="modulepreload" href="/agents.js">
 <link rel="modulepreload" href="/setup.js">
 <link rel="icon" href="/icon.svg" type="image/svg+xml">
 <link rel="apple-touch-icon" href="/icon.png">
@@ -237,12 +238,15 @@ dialog .row { justify-content:flex-end; margin-top:28px }
 .tabs { position:relative; display:flex; gap:20px; flex-wrap:wrap } .tabs button { border:0; padding:4px 0; color:var(--dim) }
 .tabs button:hover,.tabs button[aria-pressed=true] { color:var(--ink) }
 
-.stack { display:grid; gap:24px; grid-template-columns:minmax(0,1fr) }
+.stack { display:grid; align-content:start; gap:24px; grid-template-columns:minmax(0,1fr) }
 .stack :is(.note,.head) { margin:0 }
 :is(.form,.stack)>p:empty { display:none }
 article { margin-bottom:20px }
 fieldset { border:0; margin:0; padding:0 } legend { color:var(--dim); padding:0 0 6px }
 details>div { margin-top:18px }
+.steps { list-style:none; margin:0; padding:0; counter-reset:step; display:grid; gap:36px } .steps>li { counter-increment:step; position:relative; padding-left:44px; display:grid; gap:14px; grid-template-columns:minmax(0,860px) } .steps>li:before { content:counter(step); position:absolute; left:0; top:0; color:var(--accent) } .steps b { font-weight:inherit; color:var(--ink) }
+.steps>li>div:not([class]) { display:grid; gap:14px } .steps+p { margin-top:36px } .code { position:relative } .code pre { margin:0; padding-right:96px; white-space:pre-wrap; overflow-wrap:anywhere } .code button { position:absolute; right:8px; top:8px; background:#000 }
+.asks { list-style:none; margin:0; padding:0; border-top:1px solid var(--line) } .asks li { display:flex; gap:24px; align-items:center; justify-content:space-between; padding:10px 0; border-bottom:1px solid var(--line) } .asks button { flex:none } .aside td:nth-child(n) { color:var(--dim) }
 .folds { border-top:1px solid var(--line) } .folds>details { border-bottom:1px solid var(--line) }
 .folds>details>summary { display:flex; align-items:baseline; gap:24px; padding:15px 0; transition:background var(--quick) } .folds>details>summary b { flex:none; width:25ch; font-weight:inherit; color:var(--ink) } .folds>details>summary .clip { flex:1; min-width:0 }
 .folds>details>summary:before { content:none } .folds>details>summary:after { content:""; flex:none; align-self:center; width:11px; height:11px; margin-right:4px; background:linear-gradient(var(--dim),var(--dim)) 50%/100% 1px no-repeat,linear-gradient(var(--dim),var(--dim)) 50%/1px 100% no-repeat; transition:transform var(--move) var(--out) }
@@ -261,6 +265,8 @@ td.num>.row { justify-content:flex-end }
 
 @media(max-width:1320px) { .late { display:none } }
 @media(min-width:601px) and (max-width:1220px) { .mid { display:none } }
+@media(max-width:960px) { #demo-tag { display:none!important } }
+@media(max-width:1220px) { #nav a { padding:0 8px; letter-spacing:.04em } #top .meta>* { padding:0 12px } }
 @media(max-width:1120px) {
   #view:has(.desk) { padding-right:var(--pad) } .desk { display:block; position:relative }
   .map { position:relative; top:0; height:250px; margin:0 calc(-1*var(--pad)) -28px } .tag { display:none }
@@ -273,7 +279,7 @@ td.num>.row { justify-content:flex-end }
   .hero { grid-template-columns:minmax(0,1fr) } .hero .art { order:-1; height:260px; margin:0 calc(-1*var(--pad)) }
   .cols,.job { grid-template-columns:minmax(0,1fr) }
   .form { grid-template-columns:repeat(2,minmax(0,1fr)) }
-  #find,#who { display:none!important } #nav a { padding:0 9px }
+  #find,#who { display:none!important } #nav a { padding:0 6px; letter-spacing:0 }
   input,select,textarea { font-size:16px }
 }
 @media(pointer:coarse) {
@@ -290,9 +296,9 @@ td.num>.row { justify-content:flex-end }
 
   .map { height:210px } .figures,.figures:has(>:nth-child(5):last-child) { grid-template-columns:repeat(2,minmax(0,1fr)) } .figures>div:nth-child(n) { padding-left:14px } .figures>div:nth-child(odd) { padding-left:0 } .gauge .meter { display:none }
   .ranks td:first-child { flex:none; width:22px } .ranks td:nth-child(2) { order:-2; flex:1 0 60% } .ranks tr { padding-left:0 }
-  #top { height:calc(45px + env(safe-area-inset-top)) } #top .meta { margin-left:auto } #brand { border:0 } #top .meta>* { border:0 }
+  #top { height:calc(45px + env(safe-area-inset-top)) } #top .meta { margin-left:auto } #brand { border:0 } #top .meta>* { border:0 } #top #find { display:block!important; min-height:0; padding:0 14px } #top #find~* { padding-left:8px }
 
-  /* Pages sit under the thumb. The rest, and the command palette, are in the tray. */
+  /* Pages sit under the thumb. The rest are in the tray. */
   #nav { position:fixed; inset:auto 0 0; padding:0 env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left); flex-wrap:wrap-reverse; gap:0; overflow:visible; background:#000; border-top:1px solid var(--line); --mark-color:var(--accent);
     clip-path:inset(calc(100% - var(--foot) - 4px) -4px -4px); transition:clip-path var(--quick) var(--out) } #nav #more~* { transition:display var(--quick) allow-discrete,color var(--quick) }
   #app.tray #nav { clip-path:inset(-4px); transition-duration:var(--move) }

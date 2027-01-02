@@ -369,3 +369,75 @@ def machine(hub: Hub, viewer: Any, name: str, query: dict[str, str]) -> dict[str
             for run in week[-MACHINE_RUNS:]
         ],
     }
+
+
+def agents(hub: Hub, viewer: Any, query: dict[str, str]) -> dict[str, Any]:
+    """What each of a person's keys did. An agent's key only reads about itself."""
+    window = query.get("hours", "168")
+    if window not in map(str, WINDOWS):
+        raise bad("hours must be 24, 168 or 720")
+    hours, now = int(window), hub.clock()
+    first, buckets = now - hours * 3600, WINDOWS[hours]
+    width = hours * 3600 / buckets
+    keys = {
+        row["key_hash"]: row["agent"]
+        for row in hub.all(
+            "select key_hash, agent from keys where person=?", viewer["name"]
+        )
+        if not viewer["agent"] or row["key_hash"] == viewer["key_hash"]
+    }
+    # Jobs outlive the key that submitted them. Those count together.
+    sides: dict[str, dict[str, Any]] = {}
+
+    def side(key: str | None) -> dict[str, Any] | None:
+        if key not in keys and viewer["agent"]:
+            return None
+        if key not in keys:
+            name = "revoked"
+        else:
+            name = key[:12] if keys[key] else "you"
+        return sides.setdefault(
+            name,
+            {
+                "id": name,
+                "tally": Tally(buckets),
+                "submitted": 0,
+                "done": 0,
+                "failed": 0,
+                "active": 0,
+                "last": None,
+            },
+        )
+
+    for key in keys:
+        side(key)
+    sent = {}
+    for row in hub.all(
+        "select j.id, j.state, j.created, j.finished, o.submitted_by from jobs j "
+        "left join job_options o on o.job=j.id where j.owner=? order by j.created",
+        viewer["name"],
+    ):
+        mine = side(row["submitted_by"])
+        if mine is None:
+            continue
+        sent[row["id"]] = mine
+        mine["last"] = row["created"]
+        mine["submitted"] += row["created"] > first
+        mine["active"] += not row["finished"]
+        if (row["finished"] or 0) > first and row["state"] in ("done", "failed"):
+            mine[row["state"]] += 1
+    for run in runs(hub, now, first):
+        if run["person"] == viewer["name"] and run["job"] in sent:
+            sent[run["job"]]["tally"].add(run, run["lender"], first, width)
+    return {
+        "hours": hours,
+        "first": first,
+        "bucket_seconds": width,
+        "keys": [
+            {
+                **{key: value for key, value in entry.items() if key != "tally"},
+                "used": entry["tally"].report(),
+            }
+            for entry in sides.values()
+        ],
+    }
