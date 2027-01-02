@@ -64,7 +64,7 @@ class Tally:
         return {
             "gpu_hours": round(self.hours, 2),
             "vram_gb_hours": round(self.vram, 1),
-            "pflop": round(self.pflop, 1),
+            "pflop": round(self.pflop, 4),
             "credits": round(self.credits, 2),
             "jobs": len(self.jobs),
             "people": len(self.others),

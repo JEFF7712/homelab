@@ -61,7 +61,7 @@ function mount(root) {
   return {
     update(data) {
       const own = data.machines.filter(m => m.owner === data.me.name), agents = data.me.keys.filter(key => key.agent), soon = agents.filter(key => key.expires).sort((a, b) => a.expires - b.expires)[0];
-      numbers.set([[data.me.name, data.me.agent ? "with an agent key" : data.me.admin ? "admin" : "member"], [agents.length, soon ? "first expires " + new Date(soon.expires * 1000).toLocaleDateString() : "none expire"],
+      numbers.set([[data.me.name, data.me.agent ? "with an agent key" : data.me.admin ? "admin" : "member"], data.me.agent ? ["hidden", "needs your personal key"] : [agents.length, soon ? "first expires " + new Date(soon.expires * 1000).toLocaleDateString() : agents.length ? "none expire" : "none yet"],
         [own.length, `${own.filter(m => m.state !== "offline").length} online`], [data.me.guaranteed + " cards", data.me.can_high ? "guaranteed, high priority allowed" : "guaranteed at once"], [Math.round(100 * data.me.used_bytes / data.me.quota_bytes) + "%", "of your quota used"]]);
       lends.render(own.map(m => ({ key: m.name, cells: [machineLink(m.name), stateCell(m.state), gpuName(m.gpu), m.state === "offline" ? "offline" : m.telemetry.utilization_pct != null ? "yes" : m.kind === "cluster" ? "no" : "no, lend with --telemetry", credits(m.credits_per_hour), ago(m.last_seen), m.version && "version " + m.version] })));
       keys.render(data.me.keys.filter(key => key.agent).map(key => ({ key: key.id, cells: [key.label, key.scope === "isolated" ? "agents/" + key.id : "all my files and jobs", ago(key.last_used),

@@ -148,6 +148,7 @@ function spansOf(job, tries) {
   return spans;
 }
 
+const limit = hours => hours < 1 ? dur(hours * 3600) : hours + " h";
 const stepName = step => "step " + Math.round(step).toLocaleString();
 function detail(root, id) {
   const tag = el("span"), actions = el("div", { class: "row end acts" }), facts = el("dl", { class: "facts" }), command = el("pre");
@@ -206,7 +207,7 @@ function detail(root, id) {
     const spans = full ? spansOf(job, tries) : [], waited = full ? spans.filter(s => s.kind === "queued").reduce((n, s) => n + s.to - s.from, 0) : job.state === "queued" ? now() - job.created : null;
     const hidden = job.mine === false, entry = job.state === "queued" ? ahead.entries.get(id) : null;
     numbers.set([
-      [ran ? dur(ran) : "not yet", job.max_hours ? `limit ${job.max_hours} h a try` : ""],
+      [ran ? dur(ran) : "not yet", job.max_hours ? `limit ${limit(job.max_hours)} a try` : ""],
       [waited == null ? "n/a" : dur(waited), entry ? "starts in: " + starts(entry) : job.interruptions ? "interruptions included" : "before a card"],
       [hidden && !on ? "n/a" : free || lent ? "free" : credits(spent), lent ? "on its owner’s card" : on ? free ? "on its owner’s card" : `${round(on.credits_per_hour)} credits an hour` : "credits"],
       [card?.load == null ? "n/a" : Math.round(card.load) + "%", card?.load == null ? "no readings" : "over this try"],
@@ -255,7 +256,7 @@ function detail(root, id) {
       ["Owner", el("a", { href: "#/people/" + job.owner }, job.owner)],
       ["Machine", job.machine && el("a", { href: "#/machines/" + job.machine }, job.machine)],
       ["Image", job.image],
-      ["Asked for", [job.gpu_gib ? job.gpu_gib + " GB VRAM" : "any GPU", full && `${full.memory_gib} GB RAM`, full && `${full.cpus} CPUs`, full && `up to ${full.max_hours} h`, job.priority + " priority"].filter(Boolean).join(", ")],
+      ["Asked for", [job.gpu_gib ? job.gpu_gib + " GB VRAM" : "any GPU", full && `${full.memory_gib} GB RAM`, full && `${full.cpus} CPUs`, full && `up to ${limit(full.max_hours)}`, job.priority + " priority"].filter(Boolean).join(", ")],
       ["Submitted", when(job.created)],
       ["Likely start", entry && starts(entry)],
       ["Waiting for", entry && blocker(entry)],

@@ -35,6 +35,11 @@ class StatsTests(support.HubCase):
         week = self.admin.call("GET", "status")["week"]["used"]["rupan"]
         self.assertAlmostEqual(used["credits"], week, places=2)
 
+    def test_a_short_run_on_a_slow_card_still_counts_as_measured(self) -> None:
+        self.hub.db.execute("update benchmarks set gflops=1100")
+        self.run_job(self.admin, 8)
+        self.assertGreater(self.report()["people"]["rupan"]["used"]["pflop"], 0)
+
     def test_own_card_counts_as_used_but_never_as_lent(self) -> None:
         self.run_job(self.sam, 600)
         sam = self.report()["people"]["sam"]
