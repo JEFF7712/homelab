@@ -52,6 +52,9 @@ spec:
             - name: site
               mountPath: /usr/share/nginx/html
               readOnly: true
+            - name: images
+              mountPath: /srv/images
+              readOnly: true
             - name: conf
               mountPath: /etc/nginx/conf.d
               readOnly: true
@@ -69,6 +72,9 @@ spec:
         - name: site
           configMap:
             name: poolhouse-files
+        - name: images
+          configMap:
+            name: poolhouse-images
         - name: conf
           configMap:
             name: poolhouse-nginx
