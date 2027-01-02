@@ -12,6 +12,7 @@ hosts=(
   homelab-05
 )
 if [[ $target != all ]]; then
+  checked_hosts=("${hosts[@]}")
   hosts=("$@")
   if [[ ${2:-} == --eval-only ]]; then hosts=("$target"); fi
 fi
@@ -36,21 +37,11 @@ if [[ "${CI_LINT_EXTERNAL:-0}" != "1" ]]; then bash scripts/checks/lint-changed.
 # idiom. Unguarded by CI_LINT_EXTERNAL so CI validate's nix lane runs it.
 deadnix -L --fail "${files[@]}"
 if [[ "${SKIP_NIX_EVAL:-0}" != "1" ]]; then
-  # One process evaluates every host's toplevel derivation graph.
-  # nix eval accepts a single installable, so nix build --dry-run
-  # evaluates all targets in one flake evaluation without building
-  # or fetching anything. The plan goes to stderr and is only
-  # surfaced when the gate fails.
-  eval_targets=()
-  for host in "${hosts[@]}"; do
-    eval_targets+=(
-      "./flake#nixosConfigurations.${host}.config.system.build.toplevel"
-    )
-  done
   # A scoped run skips the flake lane, so build the flake checks that read a
   # host's configuration here (tests/test_ci_routing.py keeps the list whole).
-  # They evaluate single options and take seconds beside a host's toplevel.
-  host_checks_pid=
+  # A host's own host-secrets check evaluates its whole system; one process
+  # builds them all, so no host is evaluated twice.
+  eval_targets=()
   if [[ $target != all ]]; then
     host_checks=(
       agent-workspace-host-reservations
@@ -59,15 +50,31 @@ if [[ "${SKIP_NIX_EVAL:-0}" != "1" ]]; then
       kiosk-tty1
       zot-registry
     )
-    nix build --no-link \
-      "${host_checks[@]/#/./flake#checks.x86_64-linux.}" &
-    host_checks_pid=$!
+    for host in "${hosts[@]}"; do
+      if [[ " ${checked_hosts[*]} " == *" $host "* ]]; then
+        host_checks+=("host-secrets-$host")
+      else
+        eval_targets+=("./flake#nixosConfigurations.${host}.config.system.build.toplevel")
+      fi
+    done
+    nix build --no-link --print-build-logs \
+      "${host_checks[@]/#/./flake#checks.x86_64-linux.}"
+  else
+    for host in "${hosts[@]}"; do
+      eval_targets+=("./flake#nixosConfigurations.${host}.config.system.build.toplevel")
+    done
   fi
-  plan_err="$(mktemp)"
-  trap 'rm -f "$plan_err"' EXIT
-  if ! nix build --dry-run --no-link "${eval_targets[@]}" 2>"$plan_err"; then
-    cat "$plan_err" >&2
-    exit 1
+  # One process evaluates every host's toplevel derivation graph.
+  # nix eval accepts a single installable, so nix build --dry-run
+  # evaluates all targets in one flake evaluation without building
+  # or fetching anything. The plan goes to stderr and is only
+  # surfaced when the gate fails.
+  if ((${#eval_targets[@]})); then
+    plan_err="$(mktemp)"
+    trap 'rm -f "$plan_err"' EXIT
+    if ! nix build --dry-run --no-link "${eval_targets[@]}" 2>"$plan_err"; then
+      cat "$plan_err" >&2
+      exit 1
+    fi
   fi
-  if [[ -n $host_checks_pid ]]; then wait "$host_checks_pid"; fi
 fi

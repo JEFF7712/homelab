@@ -1,18 +1,16 @@
 from __future__ import annotations
 
 import json
+import os
 import re
-import shutil
-import subprocess
 import unittest
+from collections.abc import Callable
 from pathlib import Path
+from typing import Any, ClassVar
 
 import yaml
 
 ROOT = Path(__file__).resolve().parents[1]
-# scripts/deploy_fleet.py activates nixosConfigurations.<host> on every node.
-K3S_NODES = {"homelab-01", "homelab-02", "homelab-03", "homelab-04", "homelab-05"}
-HOSTS = ["adguard-netbird-01", "nas-01", *sorted(K3S_NODES)]
 # Registry pull credentials are rendered from the image lock by the registry
 # rollout operations after registry-verify, so CI keeps owning them.
 CI_OWNED = {
@@ -51,234 +49,187 @@ def repository_path(store_path: str) -> str:
     return "secrets/" + store_path.split("/secrets/", 1)[1]
 
 
+HOST = os.environ.get("HOST_SECRETS_HOST", "")
+
+
+def only(*hosts: str) -> Callable[[Callable[..., None]], Callable[..., None]]:
+    return unittest.skipUnless(HOST in hosts, f"reads {', '.join(hosts)}")
+
+
+@unittest.skipUnless(HOST, "runs in the flake's host-secrets checks")
 class HostSecretsTest(unittest.TestCase):
+    """One host's facts, evaluated by hostSecrets in flake/flake.nix."""
+
+    config: ClassVar[dict[str, Any]]
+
     @classmethod
     def setUpClass(cls) -> None:
-        if shutil.which("nix") is None:
-            raise unittest.SkipTest("nix is required for host evaluation")
-        expression = """
-          let
-            flake = builtins.getFlake ROOT_FLAKE;
-            lib = flake.inputs.nixpkgs.lib;
-            describe = cfg: {
-              defaultSopsFile =
-                let attempt = builtins.tryEval (toString cfg.sops.defaultSopsFile);
-                in if attempt.success then attempt.value else null;
-              ageKeys = cfg.sops.age.sshKeyPaths;
-              secrets = lib.mapAttrs (_: s: {
-                inherit (s) key path owner mode restartUnits;
-                sopsFile = toString s.sopsFile;
-              }) cfg.sops.secrets;
-              templates = lib.mapAttrs (_: t: {
-                inherit (t) path restartUnits;
-              }) cfg.sops.templates;
-              units = lib.mapAttrs (_: s: builtins.toJSON {
-                script = s.script;
-                serviceConfig = s.serviceConfig;
-                unitConfig = s.unitConfig;
-              }) cfg.systemd.services;
-            };
-          in describe flake.nixosConfigurations.HOST.config
-        """
-        expression = expression.replace(
-            "ROOT_FLAKE", json.dumps(f"git+file://{ROOT}?dir=flake")
-        )
-        # One evaluator per host: all hosts in one process peaked near 2.3 GB,
-        # beside the CI flake lane's evaluator under the 8 GiB job limit.
-        cls.evaluated = {}
-        for host in HOSTS:
-            result = subprocess.run(
-                [
-                    "nix",
-                    "eval",
-                    "--impure",
-                    "--json",
-                    "--expr",
-                    expression.replace("HOST", json.dumps(host)),
-                ],
-                cwd=ROOT,
-                capture_output=True,
-                text=True,
-                timeout=600,
-                check=False,
-            )
-            if result.returncode:
-                raise RuntimeError(result.stderr)
-            cls.evaluated[host] = json.loads(result.stdout)
+        cls.config = json.loads(Path(os.environ["HOST_SECRETS_FACTS"]).read_text())
 
-    def test_hosts_decrypt_their_own_file_with_the_persisted_host_key(self) -> None:
-        for host in HOSTS:
-            with self.subTest(host=host):
-                config = self.evaluated[host]
-                self.assertEqual(
-                    config["ageKeys"], ["/persist/etc/ssh/ssh_host_ed25519_key"]
-                )
-                own = ROOT / f"secrets/hosts/{host}.sops.yaml"
-                if own.exists():
-                    self.assertEqual(
-                        repository_path(config["defaultSopsFile"]),
-                        f"secrets/hosts/{host}.sops.yaml",
-                    )
-                else:
-                    self.assertIsNone(config["defaultSopsFile"])
+    def unit(self, name: str) -> str:
+        return self.config["units"][name]
+
+    def restarts(self, secret: str) -> list[str]:
+        return self.config["secrets"][secret]["restartUnits"]
+
+    def test_host_decrypts_its_own_file_with_the_persisted_host_key(self) -> None:
+        self.assertEqual(
+            self.config["ageKeys"], ["/persist/etc/ssh/ssh_host_ed25519_key"]
+        )
+        own = f"secrets/hosts/{HOST}.sops.yaml"
+        if (ROOT / own).exists():
+            self.assertEqual(repository_path(self.config["defaultSopsFile"]), own)
+        else:
+            self.assertIsNone(self.config["defaultSopsFile"])
 
     def test_file_recipients_are_operators_plus_consuming_hosts(self) -> None:
         anchors = recipient_anchors()
         operators = {anchors[name] for name in OPERATORS}
-        consumers: dict[str, set[str]] = {}
-        for host in HOSTS:
-            for secret in self.evaluated[host]["secrets"].values():
-                path = repository_path(secret["sopsFile"])
-                if path.startswith(("secrets/hosts/", "secrets/shared/")):
-                    consumers.setdefault(path, set()).add(anchors[host])
-        self.assertIn("secrets/shared/mqtt-roku-bridge.sops.yaml", consumers)
-        for path, hosts in consumers.items():
+        consumed = {
+            repository_path(secret["sopsFile"])
+            for secret in self.config["secrets"].values()
+        }
+        for path in sorted(consumed):
+            if not path.startswith(("secrets/hosts/", "secrets/shared/")):
+                continue
             with self.subTest(path=path):
                 expected = rule_recipients(path)
                 self.assertTrue(operators <= expected)
                 if path.startswith("secrets/hosts/"):
-                    host = path.removeprefix("secrets/hosts/").removesuffix(
+                    owner = path.removeprefix("secrets/hosts/").removesuffix(
                         ".sops.yaml"
                     )
-                    self.assertEqual(expected - operators, {anchors[host]})
-                else:
-                    # Hosts outside HOSTS are migrated in later changes.
-                    evaluated = {anchors[host] for host in HOSTS}
-                    self.assertEqual((expected - operators) & evaluated, hosts)
+                    self.assertEqual(expected - operators, {anchors[owner]})
                 bundle = load_bundle(ROOT / path)
                 actual = {entry["recipient"] for entry in bundle["sops"]["age"]}
                 self.assertEqual(actual, expected)
+        # Every host's check together: a shared file's recipients are exactly
+        # the hosts that read it.
+        for file in sorted((ROOT / "secrets/shared").iterdir()):
+            path = file.relative_to(ROOT).as_posix()
+            with self.subTest(path=path):
+                self.assertEqual(
+                    anchors[HOST] in rule_recipients(path), path in consumed
+                )
 
     def test_every_declared_secret_exists_in_its_file(self) -> None:
-        for host in HOSTS:
-            for name, secret in self.evaluated[host]["secrets"].items():
-                with self.subTest(host=host, secret=name):
-                    path = ROOT / repository_path(secret["sopsFile"])
-                    if secret["key"]:
-                        bundle = load_bundle(path)
-                        self.assertIn(secret["key"], set(bundle) - {"sops"})
-                    self.assertEqual(secret["mode"], "0400")
-                    self.assertEqual(secret["path"], f"/run/secrets/{name}")
+        for name, secret in self.config["secrets"].items():
+            with self.subTest(secret=name):
+                if secret["key"]:
+                    bundle = load_bundle(ROOT / repository_path(secret["sopsFile"]))
+                    self.assertIn(secret["key"], set(bundle) - {"sops"})
+                self.assertEqual(secret["mode"], "0400")
+                self.assertEqual(secret["path"], f"/run/secrets/{name}")
 
     def test_no_unit_reads_hand_placed_secrets(self) -> None:
-        for host in HOSTS:
-            for unit, text in self.evaluated[host]["units"].items():
-                with self.subTest(host=host, unit=unit):
-                    paths = set(re.findall(r"/persist/secrets/[A-Za-z0-9._-]+", text))
-                    self.assertLessEqual(paths, CI_OWNED)
+        for unit, text in self.config["units"].items():
+            with self.subTest(unit=unit):
+                paths = set(re.findall(r"/persist/secrets/[A-Za-z0-9._-]+", text))
+                self.assertLessEqual(paths, CI_OWNED)
 
+    @only("homelab-01")
+    def test_first_k3s_node_holds_no_join_token(self) -> None:
+        self.assertNotIn("k3s-token", self.config["secrets"])
+
+    @only("homelab-02", "homelab-03", "homelab-04", "homelab-05")
     def test_joining_k3s_nodes_share_one_token(self) -> None:
-        for host in sorted(K3S_NODES - {"homelab-01"}):
-            with self.subTest(host=host):
-                secret = self.evaluated[host]["secrets"]["k3s-token"]
-                self.assertEqual(
-                    repository_path(secret["sopsFile"]), "secrets/shared/k3s.sops.yaml"
-                )
-                self.assertEqual(secret["restartUnits"], [])
-                self.assertIn(
-                    "--token-file /run/secrets/k3s-token",
-                    self.evaluated[host]["units"]["k3s"],
-                )
-        self.assertNotIn("k3s-token", self.evaluated["homelab-01"]["secrets"])
+        secret = self.config["secrets"]["k3s-token"]
+        self.assertEqual(
+            repository_path(secret["sopsFile"]), "secrets/shared/k3s.sops.yaml"
+        )
+        self.assertEqual(secret["restartUnits"], [])
+        self.assertIn("--token-file /run/secrets/k3s-token", self.unit("k3s"))
 
+    @only("adguard-netbird-01")
     def test_secret_changes_restart_their_consumers(self) -> None:
-        config = self.evaluated["adguard-netbird-01"]
         for name in (
             "mosquitto-home-assistant-password",
             "mosquitto-zigbee2mqtt-password",
             "mosquitto-roku-bridge-password",
             "mosquitto-bus-display-password",
         ):
-            self.assertEqual(
-                config["secrets"][name]["restartUnits"], ["mosquitto.service"]
-            )
-        self.assertEqual(
-            config["secrets"]["roku-bridge-bulbs"]["restartUnits"],
-            ["roku-bridge.service"],
-        )
+            self.assertEqual(self.restarts(name), ["mosquitto.service"])
+        self.assertEqual(self.restarts("roku-bridge-bulbs"), ["roku-bridge.service"])
         for template, unit in (
             ("roku-bridge-mqtt.env", "roku-bridge.service"),
             ("ledfx-roku-bridge-mqtt.env", "ledfx-roku-bridge.service"),
             ("zigbee2mqtt-secret.yaml", "zigbee2mqtt-secrets.service"),
         ):
             with self.subTest(template=template):
-                self.assertEqual(config["templates"][template]["restartUnits"], [unit])
+                self.assertEqual(
+                    self.config["templates"][template]["restartUnits"], [unit]
+                )
 
+    @only("adguard-netbird-01")
     def test_bridges_read_owned_secrets_directly(self) -> None:
-        config = self.evaluated["adguard-netbird-01"]
-        self.assertEqual(config["secrets"]["roku-bridge-bulbs"]["owner"], "roku-bridge")
-        bridge = config["units"]["roku-bridge"]
+        self.assertIn(
+            "secrets/shared/mqtt-roku-bridge.sops.yaml",
+            {repository_path(s["sopsFile"]) for s in self.config["secrets"].values()},
+        )
+        self.assertEqual(
+            self.config["secrets"]["roku-bridge-bulbs"]["owner"], "roku-bridge"
+        )
+        bridge = self.unit("roku-bridge")
         self.assertIn("--config /run/secrets/roku-bridge-bulbs", bridge)
         self.assertIn("/run/secrets/rendered/roku-bridge-mqtt.env", bridge)
 
-    def test_service_secrets_restart_their_consumers(self) -> None:
-        ci_host = self.evaluated["homelab-04"]
-        approvals = ci_host["units"]["approvals"]
+    @only("homelab-04")
+    def test_ci_host_secrets_restart_their_consumers(self) -> None:
+        approvals = self.unit("approvals")
         self.assertIn("operator-token:/run/secrets/approvals-operator-token", approvals)
         self.assertIn('"EnvironmentFile":"/run/secrets/approvals.env"', approvals)
         for name in ("approvals-operator-token", "approvals.env"):
-            self.assertEqual(
-                ci_host["secrets"][name]["restartUnits"], ["approvals.service"]
-            )
+            self.assertEqual(self.restarts(name), ["approvals.service"])
         # The workshop display replaced kiosk-rotate as the token's consumer.
         self.assertIn(
-            "ha-token:/run/secrets/kiosk-ha-token",
-            ci_host["units"]["workshop-display"],
+            "ha-token:/run/secrets/kiosk-ha-token", self.unit("workshop-display")
         )
-        self.assertEqual(
-            ci_host["secrets"]["kiosk-ha-token"]["restartUnits"],
-            ["workshop-display.service"],
+        self.assertEqual(self.restarts("kiosk-ha-token"), ["workshop-display.service"])
+        self.assertIn(
+            "/run/secrets/agent-workspace-backup.env",
+            self.unit("agent-workspace-backup"),
         )
-        voice_host = self.evaluated["homelab-05"]
+
+    @only("homelab-05")
+    def test_voice_host_secrets_restart_their_consumers(self) -> None:
         self.assertEqual(
-            sorted(
-                voice_host["secrets"]["mosquitto-roku-bridge-password"]["restartUnits"]
-            ),
+            sorted(self.restarts("mosquitto-roku-bridge-password")),
             [
                 "apollo-ble-bridge-kitchen.service",
                 "apollo-ble-bridge-living-room.service",
                 "controller-pairer.service",
             ],
         )
-        for host in ("homelab-04", "nas-01"):
-            with self.subTest(host=host):
-                self.assertIn(
-                    "/run/secrets/platform-backup.env",
-                    self.evaluated[host]["units"]["platform-backup"],
-                )
 
-    def test_workspace_backups_can_log_in_to_the_backup_server(self) -> None:
-        nas = self.evaluated["nas-01"]
-        self.assertIn(
-            nas["templates"]["restic-server.htpasswd"]["path"],
-            nas["units"]["restic-rest-server"],
-        )
-        self.assertIn(
-            "/run/secrets/agent-workspace-backup.env",
-            self.evaluated["homelab-04"]["units"]["agent-workspace-backup"],
-        )
+    @only("homelab-04", "nas-01")
+    def test_platform_backup_reads_its_environment_from_sops(self) -> None:
+        self.assertIn("/run/secrets/platform-backup.env", self.unit("platform-backup"))
 
-    def test_nas_state_and_registry_credentials_use_sops(self) -> None:
-        nas = self.evaluated["nas-01"]
+    @only("nas-01")
+    def test_nas_state_and_backup_credentials_use_sops(self) -> None:
+        self.assertIn(
+            self.config["templates"]["restic-server.htpasswd"]["path"],
+            self.unit("restic-rest-server"),
+        )
         for name in (
             "tofu-state-credentials.json",
             "tofu-state-server.pem",
             "tofu-state-server-key.pem",
         ):
             with self.subTest(secret=name):
-                self.assertEqual(nas["secrets"][name]["owner"], "tofu-state")
-                self.assertIn(f"/run/secrets/{name}", nas["units"]["tofu-state"])
+                self.assertEqual(self.config["secrets"][name]["owner"], "tofu-state")
+                self.assertIn(f"/run/secrets/{name}", self.unit("tofu-state"))
         self.assertIn(
             "RESTIC_PASSWORD_FILE=/run/secrets/registry-restic-password",
-            nas["units"]["registry-backup"],
+            self.unit("registry-backup"),
         )
 
+    @only("homelab-04")
     def test_ci_host_reads_woodpecker_environments_from_sops(self) -> None:
-        ci_host = self.evaluated["homelab-04"]
-        server = ci_host["units"]["woodpecker-server"]
+        server = self.unit("woodpecker-server")
         for name in ("woodpecker-server.env", "woodpecker-clone.env"):
             self.assertIn(f"/run/secrets/{name}", server)
-        clone = ci_host["secrets"]["woodpecker-clone.env"]
+        clone = self.config["secrets"]["woodpecker-clone.env"]
         self.assertEqual(
             repository_path(clone["sopsFile"]), "secrets/woodpecker-clone.sops.env"
         )
@@ -286,10 +237,10 @@ class HostSecretsTest(unittest.TestCase):
             with self.subTest(tier=tier):
                 self.assertIn(
                     f"/run/secrets/woodpecker-agent-{tier}.env",
-                    ci_host["units"][f"woodpecker-agent-{tier}"],
+                    self.unit(f"woodpecker-agent-{tier}"),
                 )
         self.assertIn(
-            "/run/secrets/woodpecker-policy.env", ci_host["units"]["woodpecker-policy"]
+            "/run/secrets/woodpecker-policy.env", self.unit("woodpecker-policy")
         )
 
 

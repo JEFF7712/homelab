@@ -126,8 +126,9 @@ recovery identities plus one age recipient per host, derived with `ssh-to-age`
 from the public half of the persisted host key. A host file's rule lists the
 operators and that host; a shared file's rule lists the operators and only the
 hosts that consume it. Never install an operator recovery identity on a host.
-`tests/test_host_secrets.py` checks that the encrypted recipients match the
-policy and that every declared key exists. When replacing a host key, update
+`tests/test_host_secrets.py`, run by the flake's `host-secrets-<host>` checks,
+checks that the encrypted recipients match the policy and the hosts that read
+each file, and that every declared key exists. When replacing a host key, update
 the rule, rewrap with `sops updatekeys secrets/hosts/<host>.sops.yaml`, and
 verify recovery access before deployment. Rewrap every shared file that lists
 the host as well.
