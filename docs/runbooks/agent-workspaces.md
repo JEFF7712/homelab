@@ -151,6 +151,35 @@ The nightly workspace backup covers this disk (see Backup and restore).
 homelab-05 reserves 9.5 GiB for the guest and 6 GiB for typical CI. The CI
 slice may still burst to 10 GiB.
 
+## Rupan's third NixOS guest
+
+`agent-rupan3` on homelab-06 (`nixosConfigurations.vm3` in `nixos-config`, domain
+[`rupan3-nixos.xml`](../../config/agent-workspaces/rupan3-nixos.xml)) has 12 vCPUs,
+20 GiB RAM and a 256 GiB disk at `172.31.10.14`. It holds the same credentials as
+the other two, also by Rupan's explicit choice (2027-01-02); its own SSH key
+(`observerKey3`) logs in as `agent-observer` only. Install and change it as
+described for the second guest, with `rupan3` in the paths.
+
+homelab-06 is not on the LAN, so the guest's homelab access differs:
+
+- The guest is its own NetBird peer, `vm3` (`100.94.219.189`), with its key in
+  `/var/lib/netbird`. The hypervisor gives it public internet only and has no
+  homelab access itself.
+- NetBird policies (dashboard state) replace the hypervisor's egress grants:
+  `vm3-to-homelab-ssh` (22 on the fleet), `vm3-to-routing-peer` (22 and relays
+  2201, 2204 on adguard-netbird-01), `vm3-to-nas`
+  (22, 2222, 3000, 8090), `vm3-to-ci` (8000, 8020 on homelab-04),
+  `vm3-to-kubernetes-api`, `vm3-to-workspace` and `vm3-to-workspace-2`
+  (22 on the other guests).
+- `rupan-to-vm3` and `rupan-to-vm3-udp` admit the laptop on 22, 443 and mosh.
+  The other guests use the `vm3-ssh` relay, `10.0.30.10:2205`, which
+  `homelab-to-vm3` admits.
+- It cannot reach OPNsense or Sam's PC; use another guest for those.
+
+None of this depends on where homelab-06 is. To revoke the guest, delete the
+`vm3` peer and its policies in NetBird, then its observer key and credential files.
+Like the second guest, its disk is not in the nightly workspace backup.
+
 ## Rupan's disk expansion
 
 On homelab-04, `agent-rupan-disk.service` uses libvirt to grow the running

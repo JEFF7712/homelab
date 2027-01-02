@@ -24,6 +24,10 @@ AGENT_VM2_KEY = (
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMvM8zYQf4NGK5JpWAMmDZLD5cKDrozenTHGbDDkGqTv"
     " developer@agent-rupan2"
 )
+AGENT_VM3_KEY = (
+    "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBvTUnReL678N6hkst8LYk527QGx4Bhafx7O236jqdxB"
+    " developer@agent-rupan3"
+)
 LAPTOP_OBSERVER_KEY = (
     "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIBGPgdA467aAFq4re73+3yM3Tws4F7GkecGh3LlN6S7/"
     " agent-observer@laptop-nixos"
@@ -38,6 +42,9 @@ AGENT_VM_MASQUERADE = "10.0.30.14"
 # The second agent VM, behind homelab-05.
 AGENT_VM2_SOURCES = {"homelab-05": "172.31.10.10"}
 AGENT_VM2_MASQUERADE = "10.0.30.15"
+# The third is a NetBird peer, masqueraded by the routing peer.
+AGENT_VM3_SOURCES = {"adguard-netbird-01": "100.94.219.189"}
+AGENT_VM3_MASQUERADE = "10.0.30.10"
 FLEET = {
     "adguard-netbird-01",
     "homelab-01",
@@ -120,7 +127,9 @@ class FleetSshAccessTest(unittest.TestCase):
         self.assertEqual(set(self.hosts), FLEET | set(REMOTE))
 
     def test_rupan_no_longer_trusts_the_agent_vm_key(self) -> None:
-        vm_keys = [key.split()[1] for key in (AGENT_VM_KEY, AGENT_VM2_KEY)]
+        vm_keys = [
+            key.split()[1] for key in (AGENT_VM_KEY, AGENT_VM2_KEY, AGENT_VM3_KEY)
+        ]
         for host, settings in self.hosts.items():
             with self.subTest(host=host):
                 for vm_key in vm_keys:
@@ -171,6 +180,9 @@ class FleetSshAccessTest(unittest.TestCase):
                 source2 = REMOTE.get(
                     host, AGENT_VM2_SOURCES.get(host, AGENT_VM2_MASQUERADE)
                 )
+                source3 = REMOTE.get(
+                    host, AGENT_VM3_SOURCES.get(host, AGENT_VM3_MASQUERADE)
+                )
                 if host in REMOTE:
                     laptop_source = "100.64.0.0/10"
                 elif host == "adguard-netbird-01":
@@ -186,6 +198,7 @@ class FleetSshAccessTest(unittest.TestCase):
                     [
                         f'restrict,pty,from="{source}" {AGENT_VM_KEY}',
                         f'restrict,pty,from="{source2}" {AGENT_VM2_KEY}',
+                        f'restrict,pty,from="{source3}" {AGENT_VM3_KEY}',
                         f'restrict,pty,from="{laptop_source}" {LAPTOP_OBSERVER_KEY}',
                     ],
                 )
