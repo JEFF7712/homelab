@@ -27,10 +27,12 @@
     },
     "release": {
       "notes": [
-        "Promotes application images. The CI policy starts it when a release pipeline succeeds (promote_after_release in scripts/ci/policy.py); the hourly run is the fallback."
+        "Promotes application images. The CI policy starts it when a release pipeline succeeds (promote_after_release in scripts/ci/policy.py); the hourly run is the fallback.",
+        "poolhouse-deploy ships JEFF7712/poolhouse main from GitHub once its checks passed there (docs/runbooks/poolhouse.md)."
       ],
       "operations": [
-        "registry-promote-first-party"
+        "registry-promote-first-party",
+        "poolhouse-deploy"
       ]
     },
     "promote": {
