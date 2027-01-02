@@ -20,6 +20,19 @@
         "compute": "7.5",
         "driver": "595.104.02"
       }
+    },
+    {
+      "node": "homelab-04",
+      "identity": "/identities/homelab-04.json",
+      "scratch_bytes": 107374182400,
+      "memory_bytes": 2684354560,
+      "gpu": {
+        "uuid": "GPU-51710026-b287-24e3-d34c-8601c14da1ca",
+        "name": "NVIDIA T1000",
+        "vram_mib": 4096,
+        "compute": "7.5",
+        "driver": "595.104.02"
+      }
     }
   ]
 }

@@ -2,8 +2,8 @@
 
 The planned successor to the [GPU hub](gpu-hub.md), developed in
 `JEFF7712/poolhouse`. It runs beside the hub and lends
-homelab-05's T600, which the hub no longer lists. It has no public address. The
-staged plan is `docs/migrate-from-gpu-hub.md` in that repository.
+homelab-04's T1000 and homelab-05's T600, which the hub no longer lists. It has
+no public address.
 
 | Part | Where |
 | --- | --- |
@@ -51,12 +51,18 @@ A node lends to the hub or to the pool, never to both. Other workloads still
 share its card through the cluster scheduler, as before.
 
 To lend one, remove it from `CLUSTER_MACHINES` in `gitops/gpu-hub/workload.yaml`,
-add it to `cluster.json`, raise the `gpus` quota, and add its identity to
-`gitops/secrets/compute-pool-identities.sops.yaml`. To return it, undo those
-changes: its running jobs stop and wait for another machine.
+add it to `cluster.json`, raise the `gpus` quota, and put its identity in a
+Secret `pool-identity-NODE` of its own (`gitops/secrets/`), which the
+controller's `identities` volume lists. To return it, undo those changes: its
+running jobs stop and wait for another machine.
 
-Hub jobs that name homelab-05 (`--machine homelab-05`, the two-card example in
-[GPU training](gpu-training.md)) wait until it returns.
+`memory_bytes` in `cluster.json` limits what all pool jobs on a node may use
+together. homelab-04 has 2.5 GiB: Kubernetes' share there is 7.5 GiB, the
+kubelet evicts pods when it runs out, and reel renders use 1 to 3 GiB of it.
+
+Hub jobs that name homelab-04 or homelab-05 wait until the node returns. That
+includes [terminal notebooks](gpu-notebook.md) and the two-card example in
+[GPU training](gpu-training.md), which accept only those two.
 
 ## Checks
 

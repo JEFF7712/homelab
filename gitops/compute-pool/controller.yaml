@@ -127,9 +127,11 @@ spec:
           configMap:
             name: pool-cluster
         - name: identities
-          secret:
-            secretName: pool-identities
-            # Absent until the first node is lent.
-            optional: true
+          projected:
+            sources:
+              - secret:
+                  name: pool-identities
+              - secret:
+                  name: pool-identity-homelab-04
         - name: tmp
           emptyDir: {}
