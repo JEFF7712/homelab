@@ -28,3 +28,27 @@ patches:
       - op: replace
         path: /spec/template/spec/containers/0/resources/limits/cpu
         value: "4"
+      # Each of the 41 Kustomizations unpacks the whole artifact into /tmp on
+      # every merge, which wrote hundreds of GB a day to a node's SSD in busy
+      # hours. tmpfs counts against the memory limit: 12 workers hold about
+      # 25 MB each.
+      - op: replace
+        path: /spec/template/spec/volumes/0
+        value:
+          name: temp
+          emptyDir:
+            medium: Memory
+      - op: replace
+        path: /spec/template/spec/containers/0/resources/limits/memory
+        value: 2Gi
+  # Kustomizations read only gitops/; the rest of the repository doubled the
+  # artifact every reconcile downloads and unpacks.
+  - target:
+      kind: GitRepository
+      name: flux-system
+    patch: |
+      - op: add
+        path: /spec/ignore
+        value: |
+          /*
+          !/gitops/
