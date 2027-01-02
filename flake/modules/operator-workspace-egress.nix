@@ -30,11 +30,13 @@ fleetInventory:
   }
   {
     # home-pc-01-ssh and homelab-06-ssh relays: read-only agent-observer access
-    # to the remote hosts (docs/runbooks/home-pc-01.md, homelab-06.md).
+    # to the remote hosts (docs/runbooks/home-pc-01.md, homelab-06.md), and
+    # vm3-ssh: the agent VM on homelab-06.
     address = fleetInventory.hosts.adguard-netbird-01.address;
     ports = [
       2201
       2204
+      2205
     ];
   }
   {

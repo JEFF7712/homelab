@@ -9,6 +9,8 @@
     ../../modules/disko-single-disk.nix
     ../../modules/host-secrets.nix
     ../../modules/remote-host-access.nix
+    ../../modules/agent-workspaces.nix
+    ../../modules/agent-workspace-network.nix
   ];
 
   networking.hostName = "homelab-06";
@@ -73,6 +75,44 @@
     port = 51820;
     interface = "wt0";
     autoStart = true;
+  };
+
+  # Rupan's third agent VM (docs/runbooks/agent-workspaces.md). It gets only the
+  # public internet from here: the guest is its own NetBird peer, so homelab
+  # access follows that peer's policies and this host needs none itself.
+  services.agent-workspaces = {
+    enable = true;
+    aggregateCpuPercent = 1200;
+    aggregateMemoryMaxMiB = 23552;
+  };
+  environment.etc."agent-workspaces/rupan3.xml".source =
+    ../../../config/agent-workspaces/rupan3-nixos.xml;
+  services.agent-workspace-network = {
+    enable = true;
+    recoveryManifest = {
+      schema_version = 1;
+      workspaces = [
+        {
+          id = "rupan3";
+          enabled = true;
+          host = "homelab-06";
+          network = {
+            segment = "172.31.10.12/30";
+            address = "172.31.10.14/30";
+            gateway = "172.31.10.13";
+            bridge = "aw-rupan3-br";
+            tap = "aw-rupan3-tap";
+            mac = "02:00:00:10:00:0e";
+            uplink = "enp0s31f6";
+            ha_api = null;
+            dns = [ "1.1.1.1" ];
+            ntp = [ ];
+            # laptop-nixos. SSH through this host as a jump needs no grant.
+            ingress_sources = [ "100.94.191.33/32" ];
+          };
+        }
+      ];
+    };
   };
 
   # Nobody is at the keyboard: reset on hangs and never sleep.

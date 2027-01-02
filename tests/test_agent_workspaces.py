@@ -378,8 +378,9 @@ class WorkspaceHostDeploymentTest(unittest.TestCase):
             for path in (root / "flake/hosts").glob("*/default.nix")
             if "modules/agent-workspaces.nix" in path.read_text()
         )
-        # homelab-05 runs only agent-rupan2 and deploys with the fleet.
-        self.assertEqual(hosts, ["homelab-04", "homelab-05"])
+        # homelab-05 runs only agent-rupan2 and deploys with the fleet;
+        # homelab-06 runs only agent-rupan3 and has its own operation.
+        self.assertEqual(hosts, ["homelab-04", "homelab-05", "homelab-06"])
         catalog = json.loads((root / "config/ci/operations.json").read_text())
         for name in (
             "deploy-agent-workspace-host-dry-run",

@@ -6,18 +6,29 @@
 }:
 let
   inherit (fleetInventory) hosts networks;
+  # Rupan's agent VM on homelab-06, itself a NetBird peer.
+  vm3 = "100.94.219.189";
   # LAN hosts cannot open connections to remote NetBird peers: this routing
   # peer's NetBird-managed forward rules drop new LAN-to-mesh flows (connections
   # it originates itself pass). Each relay listens on this host's LAN address
   # and reconnects from here, so the peer sees this host's mesh address
   # (100.94.249.145) and a NetBird policy with it as the source admits the flow.
   relays = {
+    vm3-ssh = {
+      port = 2205;
+      target = "${vm3}:22";
+      sources = [
+        hosts.homelab-04.address
+        hosts.homelab-05.address
+      ];
+    };
     homelab-06-ssh = {
       port = 2204;
       target = "100.94.106.225:22";
       sources = [
         hosts.homelab-04.address
         hosts.homelab-05.address
+        vm3
       ];
     };
     home-pc-01-ssh = {
@@ -26,6 +37,7 @@ let
       sources = [
         hosts.homelab-04.address
         hosts.homelab-05.address
+        vm3
       ];
     };
     # Gatus uptime metrics; Prometheus scrapes from the cluster nodes.
