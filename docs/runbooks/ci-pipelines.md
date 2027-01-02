@@ -151,6 +151,10 @@ Validation steps invoke `python -m scripts.ci.validate repository`:
   (`_LANES` in `scripts/ci/scope.py`): manifests, Home Assistant, OpenTofu,
   registry, Nix hosts or modules, Python lint, or docs. The lanes run at once
   (`scripts/ci/validate.py`), each with a secret scan beside it.
+- **Files Nix reads** (`nix_readers`) also get the checks of the `.nix` file that
+  names them, so a VM definition under `config/` evaluates its host. A scoped
+  host change builds the flake checks that read a host's configuration too
+  (`host_checks` in `scripts/checks/nix.sh`; a test keeps the list complete).
 - **Unit tests are selected, not run whole.** `reading_tests` builds one graph
   of the repository's Python modules. A change touches the module it edits, any
   module that names its path (`ROOT / "gitops" / ...` written in parts too, or a
