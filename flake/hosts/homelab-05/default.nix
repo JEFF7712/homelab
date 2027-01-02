@@ -90,10 +90,18 @@ in
   };
   environment.etc."agent-workspaces/rupan2.xml".source =
     ../../../config/agent-workspaces/rupan2-nixos.xml;
+  systemd.network.networks."30-infrastructure".routes = [
+    {
+      Destination = "172.31.10.2/32";
+      Gateway = fleetInventory.hosts.homelab-04.address;
+    }
+  ];
   services.agent-workspace-network = {
     enable = true;
     udpIngressPorts.rupan2 = [ "60000-61000" ];
     tcpEgress.rupan2 = import ../../modules/operator-workspace-egress.nix fleetInventory;
+    # Rupan's other agent VM, on homelab-04.
+    sshPeers.rupan2 = [ "172.31.10.2" ];
     recoveryManifest = {
       schema_version = 1;
       workspaces = [

@@ -92,6 +92,7 @@ pkgs.testers.nixosTest {
     services.agent-workspace-network = {
       enable = true;
       manifestFile = manifest;
+      sshPeers.packet-test = [ "10.10.10.4" ];
       tcpEgress.packet-test = [
         {
           address = "10.10.10.2";
@@ -154,6 +155,7 @@ pkgs.testers.nixosTest {
     machine.succeed("ip -n public address add 203.0.113.2/30 dev public-ns")
     machine.succeed("ip -n public address add 10.10.10.2/32 dev public-ns")
     machine.succeed("ip -n public address add 10.10.10.3/32 dev public-ns")
+    machine.succeed("ip -n public address add 10.10.10.4/32 dev public-ns")
     machine.succeed("ip route add 10.10.10.0/24 via 203.0.113.2 dev wan-test")
     machine.succeed("ip -n public route add default via 203.0.113.1")
     machine.succeed("ip netns exec public python3 -m http.server 8080 --bind 203.0.113.2 >/tmp/http.log 2>&1 &")
@@ -168,6 +170,19 @@ pkgs.testers.nixosTest {
         machine.fail(f"ip netns exec other curl --fail --silent --max-time 1 http://10.10.10.2:{port}/")
     machine.fail("ip netns exec guest curl --fail --silent --max-time 1 http://10.10.10.2:9090/")
     machine.fail("ip netns exec guest curl --fail --silent --max-time 1 http://10.10.10.3:8080/")
+    # An SSH peer is reachable both ways on port 22 only, under the guest's own address.
+    for port in [22, 8080]:
+        machine.succeed(f"ip netns exec public python3 -m http.server {port} --bind 10.10.10.4 >/tmp/http-peer-{port}.log 2>&1 &")
+        machine.wait_until_succeeds(f"ip netns exec public curl --fail --silent http://10.10.10.4:{port}/")
+        machine.succeed(f"ip netns exec guest python3 -m http.server {port} --bind 192.0.2.2 >/tmp/http-guest-{port}.log 2>&1 &")
+        machine.wait_until_succeeds(f"ip netns exec guest curl --fail --silent http://192.0.2.2:{port}/")
+    machine.wait_until_succeeds("ip netns exec guest curl --fail --silent --max-time 5 http://10.10.10.4:22/", timeout=120)
+    machine.succeed("grep -q '^192.0.2.2 ' /tmp/http-peer-22.log")
+    machine.succeed("ip netns exec public curl --fail --silent --max-time 5 --interface 10.10.10.4 http://192.0.2.2:22/")
+    machine.fail("ip netns exec guest curl --fail --silent --max-time 1 http://10.10.10.4:8080/")
+    machine.fail("ip netns exec public curl --fail --silent --max-time 1 --interface 10.10.10.4 http://192.0.2.2:8080/")
+    machine.fail("ip netns exec public curl --fail --silent --max-time 1 --interface 10.10.10.3 http://192.0.2.2:22/")
+    machine.fail("ip netns exec other curl --fail --silent --max-time 1 http://10.10.10.4:22/")
     for port in [8000, 8001]:
         machine.succeed(f"python3 -m http.server {port} --bind 203.0.113.1 >/tmp/http-host-{port}.log 2>&1 &")
         machine.wait_until_succeeds(f"curl --fail --silent http://203.0.113.1:{port}/")
