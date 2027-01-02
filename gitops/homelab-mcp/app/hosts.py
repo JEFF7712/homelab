@@ -2,6 +2,9 @@
 
 import json
 import subprocess
+import time
+
+import views
 
 ADDRESSES = {
     **{f"homelab-0{i}": f"10.0.30.1{i}" for i in range(1, 6)},
@@ -17,9 +20,9 @@ HOST_TOOLS = {
         "",
     ),
     "journal": (
-        "Fallback unit journal. Unix seconds within the past day, priority 0 through 7.",
+        "A unit's newest 500 journal lines read on the host. Use it when logs (Loki) is down. Past day, priority 0 through 7.",
         "host unit since",
-        "priority contains",
+        "priority contains limit group",
     ),
     "host_overview": (
         "Uptime, memory, load, disks and system generations.",
@@ -74,7 +77,38 @@ def query(tool: str, args: dict) -> dict:
         raise OSError("host read failed")
     data = json.loads(result.stdout)
     if tool == "journal":
-        data["lines"] = [
-            line for line in data["lines"][-500:] if args.get("contains", "") in line
+        lines = [
+            {"time": stamp, "message": text}
+            for stamp, _, text in (line.partition(" ") for line in data["lines"])
+            if args.get("contains", "") in text
+        ]
+        return views.log_entries(
+            lines[::-1],
+            args.get("limit", 100),
+            args.get("group", False),
+            len(data["lines"]) >= 500,
+        )
+    if tool == "timers":
+        now = time.time()
+        # systemd reports microseconds, and its own "left" and "passed" fields
+        # are raw clocks rather than durations.
+        data["timers"] = [
+            {
+                "timer": row.get("unit"),
+                "activates": row.get("activates"),
+                **{
+                    key: value
+                    for name, sign in (("next", 1), ("last", -1))
+                    if (at := (row.get(name) or 0) / 1_000_000)
+                    for key, value in (
+                        (name, views.iso(at)),
+                        (
+                            "seconds_until_next" if sign > 0 else "seconds_since_last",
+                            round(sign * (at - now)),
+                        ),
+                    )
+                },
+            }
+            for row in data["timers"]
         ]
     return data

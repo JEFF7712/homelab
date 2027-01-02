@@ -7,7 +7,7 @@ twenty-field object. Agents pay for all of it in context.
 import json
 from typing import Any
 
-# File content and diffs are returned exactly as Forgejo sent them.
+# File content and diffs keep their text. Only the JSON wrapper around it goes.
 VERBATIM = {"get_file_content", "get_pull_request_diff"}
 BODY = 500
 DROP = {
@@ -54,7 +54,7 @@ def slim(value: Any) -> Any:
 
 def compact(tool: str, result: dict) -> dict:
     """Shrink a tool result in place. Anything unexpected passes unchanged."""
-    if tool in VERBATIM or result.get("isError"):
+    if result.get("isError"):
         return result
     for block in result.get("content", []):
         if block.get("type") != "text":
@@ -67,6 +67,11 @@ def compact(tool: str, result: dict) -> dict:
             continue
         if isinstance(data, dict) and set(data) == {"Result"}:
             data = data["Result"]
+            if isinstance(data, str):
+                block["text"] = data
+                continue
+        if tool in VERBATIM:
+            continue
         data = slim(data)
         if tool in {"list_repo_pull_requests", "list_repo_issues"}:
             for item in data if isinstance(data, list) else []:

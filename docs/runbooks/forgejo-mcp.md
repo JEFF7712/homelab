@@ -12,12 +12,15 @@ workspaces. Access registers only the callbacks listed in
 `tofu/cloudflare-access/inventory.nix`. Both clients share the `claude` bot
 account and the `claude/` branch rule.
 
-The gateway answers two read tools itself because Forgejo has no code search
-API. `search_code` (literal, ignoring case) and `list_files` download the
+The gateway answers some tools itself. `get_commit_status` and `list_commits`
+call the Forgejo API. Forgejo has no code search API, so `search_code`
+(literal, ignoring case), `list_files` and `get_files` download the
 commit's archive and keep the last two commits in memory, so the first call
 after a commit takes a few seconds. They see only paths the other tools may
 read. Other responses lose repeated repository and user metadata
-(`app/compact.py`); file content and diffs pass unchanged.
+(`app/compact.py`); file content and diffs keep their text. Failures are tool
+results that start with a code such as NOT_FOUND, INVALID_REF or POLICY_DENIED,
+because ChatGPT hides the text of JSON-RPC errors.
 
 Smoke test list_branches with owner JEFF7712 and repo homelab. Repeat for
 pod-agent and nix-agent.

@@ -199,7 +199,7 @@ class Browse(unittest.TestCase):
         self.assertEqual(
             snapshot.search(self.files, "find me", "", "", 2).splitlines(),
             [
-                "3 matching lines in 2 files, showing 2",
+                "3 matching lines in 2 files, showing 1 to 2. More: offset=2",
                 "docs/b.md:1: find me",
                 "docs/b.md:2: find me",
             ],
@@ -232,6 +232,60 @@ class Browse(unittest.TestCase):
         ):
             with self.assertRaises(ValueError):
                 gateway.check("search_code", {**good, **extra})
+
+    def test_pages_cover_everything_once(self) -> None:
+        rows = []
+        for offset in range(3):
+            text = snapshot.search(self.files, "find me", "", "", 1, offset)
+            rows += text.splitlines()[1:]
+        self.assertEqual(len(set(rows)), 3)
+        self.assertNotIn("More", text)
+
+    def test_long_lines_show_the_match(self) -> None:
+        line = b"a" * 900 + b"needle" + b"b" * 900
+        text = snapshot.excerpt(line, 900)
+        self.assertIn("needle", text)
+        self.assertTrue(text.startswith("[...]") and text.endswith("[...]"))
+        self.assertEqual(snapshot.excerpt(b"short", 0), "short")
+
+    def test_batch_read(self) -> None:
+        text = snapshot.read_files(self.files, ["docs/b.md", "flake/image.bin", "x"])
+        self.assertIn("=== docs/b.md\nfind me", text)
+        self.assertIn("image.bin: binary", text)
+        self.assertIn("x: not found", text)
+        with patch.object(snapshot, "READ_BYTES", 3):
+            self.assertIn("left out", snapshot.read_files(self.files, ["docs/b.md"]))
+        gateway.check("get_files", dict(self.base, paths=["README.md"]))
+        for paths in ([], ["a"] * 21, "README.md", ["secrets/key.yaml"], [1]):
+            with self.assertRaises((ValueError, TypeError)):
+                gateway.check("get_files", dict(self.base, paths=paths))
+
+    def test_refusals_are_named(self) -> None:
+        for extra, code in (
+            ({"path": "secrets"}, "POLICY_DENIED"),
+            ({"repo": "infra"}, "POLICY_DENIED"),
+            ({"ref": "268df88565f7"}, "INVALID_REF"),
+            ({"limit": 0}, "INVALID_ARGUMENT"),
+        ):
+            with self.assertRaisesRegex(gateway.Denied, code):
+                gateway.check("list_files", {**self.base, **extra})
+        self.assertIn("NOT_FOUND", gateway.explain("The target couldn't be found."))
+        self.assertIn("LINE_RANGE", gateway.explain("start_line (9) is after"))
+
+    def test_commit_status_of_a_pr(self) -> None:
+        sha = "a" * 40
+        check = {"context": "ci", "status": "failure", "creator": {"login": "x"}}
+        replies = [
+            (200, {"head": {"sha": sha}}),
+            (200, {"state": "failure", "statuses": [check]}),
+        ]
+        args = dict(self.base, index=7)
+        gateway.check("get_commit_status", args)
+        with patch.object(gateway, "api", side_effect=replies) as api:
+            ok, text = gateway.commit_status(args)
+        self.assertTrue(ok)
+        self.assertEqual(json.loads(text)["state"], "failure")
+        self.assertIn(sha, api.call_args.args[1])
 
     def test_commit_is_downloaded_once(self) -> None:
         sha = "a" * 40
@@ -312,4 +366,6 @@ class Compact(unittest.TestCase):
     def test_content_and_plain_text_pass_unchanged(self) -> None:
         text = json.dumps({"Result": {"url": "u", "content": ""}})
         self.assertEqual(self.run_tool("get_file_content", text), text)
+        text = json.dumps({"Result": '{"a": null}\n'})
+        self.assertEqual(self.run_tool("get_file_content", text), '{"a": null}\n')
         self.assertEqual(self.run_tool("list_branches", "plain"), "plain")

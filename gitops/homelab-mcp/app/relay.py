@@ -23,7 +23,7 @@ class Relay(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if not self.path.startswith("/observe?") or len(self.path) > 32768:
             return self.send_error(400)
-        if not slots.acquire(False):
+        if not slots.acquire(timeout=5):
             return self.send_error(429)
         try:
             fields = parse_qs(

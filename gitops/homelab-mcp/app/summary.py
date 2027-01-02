@@ -76,6 +76,8 @@ def pod_problems(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
                     "reason": waiting.get("reason")
                     or state.get("terminated", {}).get("reason", ""),
                     "last_exit": last.get("reason", ""),
+                    "last_exit_at": last.get("finishedAt")
+                    or state.get("terminated", {}).get("finishedAt", ""),
                 }
             )
     return problems
@@ -113,6 +115,10 @@ def job_problems(
                     "job": latest["metadata"]["name"],
                     "reason": failed_cond.get("reason", "Failed"),
                     "message": failed_cond.get("message", "")[:200],
+                    "failed_at": failed_cond.get("lastTransitionTime", ""),
+                    "last_success": cron.get("status", {}).get(
+                        "lastSuccessfulTime", "never"
+                    ),
                 }
             )
     return failures

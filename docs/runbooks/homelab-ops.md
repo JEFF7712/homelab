@@ -26,6 +26,9 @@ check fails when it is stale.
 - `cronjob`: run the two restore drills from their current template. Check the
   returned Job name using the reader.
 
+The read tool allowed_actions returns this list to clients, for one namespace
+or all. A rollout_restart preview also says whether to expect an outage.
+
 GitOps can revert manual changes.
 
 Every invocation logs to stdout. Calls with dry_run=false, refused ones
