@@ -136,6 +136,12 @@ class ScopeTest(unittest.TestCase):
         listed = re.search(r"host_checks=\(([^)]*)\)", script)
         assert listed is not None
         self.assertEqual(set(listed[1].split()), reading)
+        hosts = re.search(r"^hosts=\(([^)]*)\)", script, re.MULTILINE)
+        assert hosts is not None
+        self.assertEqual(
+            {f"host-secrets-{host}" for host in hosts[1].split()},
+            {name for name in blocks[1::2] if name.startswith("host-secrets-")},
+        )
 
     def test_tests_that_scan_a_directory_read_what_the_scan_matches(self) -> None:
         """#2008 added gitops namespaces and skipped the test that scans them."""

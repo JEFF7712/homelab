@@ -86,10 +86,14 @@ class CacheTargetsTest(unittest.TestCase):
             for target in self.population_targets()
             if "#checks.x86_64-linux." in target
         }
-        # The unit suite reruns on every commit, so publishing it caches nothing.
-        self.assertEqual(
-            checks, set(json.loads(result.stdout)) - {"repository-contract"}
-        )
+        # These read the whole tree and rerun on every commit, so publishing
+        # them caches nothing.
+        uncached = {
+            name
+            for name in json.loads(result.stdout)
+            if name == "repository-contract" or name.startswith("host-secrets-")
+        }
+        self.assertEqual(checks, set(json.loads(result.stdout)) - uncached)
 
 
 class CacheMissingTest(unittest.TestCase):
