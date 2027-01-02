@@ -739,10 +739,10 @@
       ],
       "destination_repository": "apps/nix-agent-site",
       "destination_tags": [
-        "0.0.1000105",
-        "retention-deployed-83646a2661e6ab56"
+        "0.0.1000108",
+        "retention-deployed-718cf6c3303bb61d"
       ],
-      "digest": "sha256:83646a2661e6ab56e566cbe9c090b0d7e6a86d531d1af7c7e5552a031af29b6b",
+      "digest": "sha256:718cf6c3303bb61da193160705b299a512bb08760cfc71fe7c5e1775ec2e389e",
       "id": "first-party-jeff7712-nix-agent-site-6727a36d7b92",
       "kind": "first-party",
       "media_type": "application/vnd.oci.image.manifest.v1+json",
@@ -762,11 +762,11 @@
       },
       "retention_class": "deployed",
       "source": {
-        "digest": "sha256:83646a2661e6ab56e566cbe9c090b0d7e6a86d531d1af7c7e5552a031af29b6b",
-        "reference": "registry.rupan.dev/apps/nix-agent-site:0.0.1000105@sha256:83646a2661e6ab56e566cbe9c090b0d7e6a86d531d1af7c7e5552a031af29b6b",
+        "digest": "sha256:718cf6c3303bb61da193160705b299a512bb08760cfc71fe7c5e1775ec2e389e",
+        "reference": "registry.rupan.dev/apps/nix-agent-site:0.0.1000108@sha256:718cf6c3303bb61da193160705b299a512bb08760cfc71fe7c5e1775ec2e389e",
         "registry": "registry.rupan.dev",
         "repository": "apps/nix-agent-site",
-        "tag": "0.0.1000105"
+        "tag": "0.0.1000108"
       }
     },
     {
