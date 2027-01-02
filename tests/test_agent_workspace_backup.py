@@ -1,4 +1,4 @@
-"""Nightly agent workspace disk backup on homelab-04."""
+"""Nightly agent workspace disk backups on homelab-04 and homelab-05."""
 
 from __future__ import annotations
 
@@ -50,6 +50,7 @@ class AgentWorkspaceBackupTest(unittest.TestCase):
             env={
                 **os.environ,
                 "PATH": f"{self.root / 'bin'}:{os.environ['PATH']}",
+                "BACKUP_HOST": "homelab-05",
                 "PERSIST": str(self.root / "persist"),
                 "WORKSPACES": "agent-workspaces",
                 "METRICS": str(self.metrics),
@@ -75,6 +76,8 @@ class AgentWorkspaceBackupTest(unittest.TestCase):
         self.frozen.mkdir(parents=True)
         metrics = self.backup()
         self.assertIn("disk contents", self.calls.read_text())
+        # Retention groups by host, so each host must use its own name.
+        self.assertIn("--host homelab-05", self.calls.read_text())
         self.assertEqual(metrics["agent_workspace_backup_last_status"], 1)
         self.assertGreater(metrics[SUCCESS], 0)
 
