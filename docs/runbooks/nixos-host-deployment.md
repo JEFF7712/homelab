@@ -206,7 +206,7 @@ deploy job driving it. The switch itself finishes in the transient
 never verifies or uncordons the node, and the pipeline may stay "running" in
 Woodpecker until someone cancels it (#16028 on 2026-11-16). The deployer
 annotates every cordon it places with `homelab.fleet/deploy-cordon`. The
-`fleet-cordon-heal` operation in the `maintenance` schedule (every 30 minutes)
+`fleet-cordon-heal` operation in the `maintenance` schedule (hourly)
 runs `just deploy-fleet --heal-cordons`: with no marked cordon it exits without
 taking the fleet Lease; otherwise it takes the Lease (a live deployment keeps
 its own cordons) and uncordons a marked node that already runs the desired

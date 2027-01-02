@@ -697,7 +697,7 @@ class PolicyTest(unittest.TestCase):
                     else "scheduled-read-only"
                 )
                 self.assertEqual(workflow["concurrency"]["group"], expected)
-        # The whole-lock read-back takes minutes; every 30 minutes it used a
+        # The whole-lock read-back takes minutes; half-hourly it used a
         # sixth of the runners' registry time.
         self.assertNotIn("registry-drift-check", SCHEDULES["maintenance"])
         self.assertIn("registry-drift-check", SCHEDULES["nightly"])
