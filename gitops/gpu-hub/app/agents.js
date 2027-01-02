@@ -28,7 +28,7 @@ export function brief(job) {
     `How the pool works: ${location.origin}/agents.md`].filter(line => line === "" || line).join("\n");
 }
 
-function guide(demo) {
+function guide(demo, arrival) {
   // The demo has no hub to install from, so it shows a made-up address.
   const home = demo ? "https://pool.example" : location.origin;
   const skill = folder => `mkdir -p ${folder}/gpu-pool\ncurl -fsSL ${home}/skill.md -o ${folder}/gpu-pool/SKILL.md`;
@@ -40,11 +40,14 @@ function guide(demo) {
   const body = el("div"), pick = choice("Agent", Object.entries(TOOLS).map(([key, [name]]) => [key, name]), view.tool, key => { view.tool = key; draw(); });
   const draw = () => body.replaceChildren(...TOOLS[view.tool][1]());
   draw();
+  const prompt = `Read ${home}/setup.md and follow it to set up the GPU pool for me.`;
   return [
-    step("Install the command and sign in", dim("On the computer the agent works on. Sign in asks for the key, so it stays out of the chat."),
-      code(`mkdir -p ~/.local/bin\ncurl -fsSL ${home}/gpu-pool -o ~/.local/bin/gpu-pool\nchmod +x ~/.local/bin/gpu-pool\n~/.local/bin/gpu-pool login --url ${home}`)),
-    step("Teach it the pool", pick, body),
-    step("Ask for something", el("ul", { class: "asks" }, ASKS.map(text => el("li", null, el("span", null, text), copier(() => text))))),
+    step("Give your agent this prompt", dim("It installs the command and a skill, then runs a small test job. It asks before it installs anything."),
+      el("div", { class: "code prompt" }, el("pre", { tabindex: "0" }, prompt), Object.assign(copier(() => prompt, "Copy prompt"), { className: "main" })),
+      el("details", null, el("summary", null, "Set it up by hand"), el("div", { class: "hand" },
+        code(`mkdir -p ~/.local/bin\ncurl -fsSL ${home}/gpu-pool -o ~/.local/bin/gpu-pool\nchmod +x ~/.local/bin/gpu-pool`), pick, body))),
+    step("Sign in when it asks", dim("Run this in your own terminal and paste the key there. Keep the key out of the chat, which the agent’s provider may store."), code(`~/.local/bin/gpu-pool login${demo ? " --url " + home : ""}`)),
+    step("Ask for something", arrival, el("ul", { class: "asks" }, ASKS.map(text => el("li", null, el("span", null, text), copier(() => text))))),
   ];
 }
 
@@ -54,17 +57,19 @@ function mount(root) {
   const numbers = figures(["Working now", "Jobs", "Succeeded", "GPU hours", ["Credits", TIPS.credits]]);
   const team = table(["agent", bare("now"), num("jobs"), num("succeeded"), num("GPU hours"), { h: "trend", cls: "num late" }, { h: "last seen", cls: "num mid" }, { h: "files", cls: "mid", tip: "An agent with its own files can’t see your other jobs and files." }, { h: "key expires", cls: "num mid" }, num("")], { label: "Your agents", empty: "No agents yet. Connect one below." });
   const work = table(["job", bare("state"), bare("agent"), { h: "submitted", cls: "num", bare: true }, { h: "what", cls: "wrap", bare: true }], { label: "Jobs from agents", empty: "No agent has sent a job in the last 7 days." });
-  const fresh = reveal();
+  const fresh = reveal(), arrival = el("p", { class: "dim", role: "status" }, "Your agent shows up here once it has signed in.");
+  let waiting = null;
   const make = form("Create key", [
     field("Name", input("label", { maxlength: "40", placeholder: "claude on my laptop" }), "half"),
     field("Files and jobs", el("select", { name: "scope" }, new Option("Only its own", "isolated"), new Option("All of mine", "personal"))),
     field("Valid for, days", number("days", 90, 1, 365, 1)),
   ], async values => {
-    fresh.show(`Key for ${values.label.trim()}. Copy it now, it won’t be shown again. Sign in asks for it in the next step.`, (await api("POST", "keys", { ...values, days: Number(values.days) })).key);
-    refresh();
+    fresh.show(`Key for ${values.label.trim()}. Copy it now, it won’t be shown again. You need it in step 3.`, (await api("POST", "keys", { ...values, days: Number(values.days) })).key);
+    await refresh();
+    waiting = state.data.me.keys.filter(key => key.agent && key.label === values.label.trim()).sort((a, b) => b.created - a.created)[0]?.id;
   });
   const connect = el("section", { class: "sec" }, el("div", { class: "head" }, el("h2", null, "Connect an agent")),
-    el("ol", { class: "steps" }, step("Make it a key", dim("One per agent, so you can see what each did and cut one off. Agents submit jobs as you, but can’t invite people, lend machines or make keys."), make, fresh.node), guide(demo)),
+    el("ol", { class: "steps" }, step("Make it a key", dim("One per agent, so you can see what each did and cut one off. Agents submit jobs as you, but can’t invite people, lend machines or make keys."), make, fresh.node), guide(demo, arrival)),
     demo && dim("This demo has nothing to install, so the address is made up. A real pool shows its own."));
   const toggle = opener("Connect an agent", connect, "main");
   root.append(el("div", { class: "head" }, el("h1", null, "Agents"), count, el("div", { class: "row end" }, choice("Period", [[24, "24h"], [168, "7d"], [720, "30d"]], view.hours, hours => { view.hours = hours; load(); }), !me.agent && toggle)),
@@ -80,7 +85,12 @@ function mount(root) {
     catch (error) { if (!dead && ticket === serial) { fault.hidden = false; fault.textContent = "Agent activity didn’t load: " + error.message; } }
   }
   function draw() {
-    const { jobs, me } = state.data, sent = jobs.filter(j => j.agent), busy = id => sent.filter(j => j.agent.id === id && !j.finished);
+    const { jobs, me } = state.data, made = me.keys.find(key => key.id === waiting);
+    if (made) {
+      const text = made.last_used ? `${made.label} is connected.` : `Waiting for ${made.label} to sign in.`;
+      if (arrival.textContent !== text) { arrival.textContent = text; arrival.className = made.last_used ? "here" : "dim"; }
+    }
+    const sent = jobs.filter(j => j.agent), busy = id => sent.filter(j => j.agent.id === id && !j.finished);
     work.render(sent.slice(0, 8).map(j => ({ key: j.id, cells: [jobLink(j.id), stateCell(jobState(j)), j.agent.label, moment(j.created), { sig: j.command?.join() || "", make: () => el("span", { class: "dim" }, shellText(j.command || [])) }] })));
     if (!report) return;
     const keys = new Map(me.keys.map(key => [key.id, key])), all = report.keys, bots = all.filter(k => k.id !== "you");

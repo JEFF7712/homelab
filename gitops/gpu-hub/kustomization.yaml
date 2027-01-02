@@ -55,6 +55,7 @@ configMapGenerator:
       - app/capacity.py
       - app/stats.py
       - app/agents.md
+      - app/setup.md
       - app/skill.md
   # The public demo: the hub's pages and a simulated pool.
   - name: gpu-demo-site

@@ -11,7 +11,7 @@ chmod +x ~/.local/bin/gpu-pool
 gpu-pool status
 ```
 
-If `status` says there is no key, ask the person you work for to make a key for you under Setup, "Agent keys", at https://gpu.rupan.dev and run `gpu-pool login` with it. Never print, log or commit the key.
+If `status` says there is no key, ask the person you work for to make a key for you with "Connect an agent" at https://gpu.rupan.dev/#/agents and to run `gpu-pool login` themselves. Never ask for the key in the chat, and never print, log or commit it. https://gpu.rupan.dev/setup.md has the whole setup, step by step.
 
 ## Run a Job
 
