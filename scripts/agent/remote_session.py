@@ -16,6 +16,8 @@ import sys
 import tarfile
 import tempfile
 import uuid
+from concurrent.futures import ThreadPoolExecutor
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import BinaryIO, NoReturn
 from urllib.parse import urlsplit, urlunsplit
@@ -38,6 +40,10 @@ LOCAL_COMMANDS = {
 }
 LOCAL_FLAGS = {"-h", "--help", "-V", "--version"}
 SSH_PROBE_TIMEOUT = 8
+# One agent holds about 300 MB idle; its builds and tests need the rest.
+MIN_AVAILABLE_MIB = 2048
+MAX_LOAD_PER_CPU = 1.5
+SESSION_ID = re.compile(r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}")
 SOURCE_EXCLUDES = {
     ".git",
     ".worktrees",
@@ -310,7 +316,17 @@ def native_command(client: str, args: list[str]) -> bool:
     )
 
 
-def mapping_for(cwd: Path, config: Path) -> tuple[str, Path, Path] | None:
+def entry_hosts(entry: dict) -> list[str]:
+    hosts = entry.get("hosts") or [entry["host"]]
+    if not all(
+        isinstance(host, str) and re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", host)
+        for host in hosts
+    ):
+        raise ValueError("Invalid SSH host alias in remote agent configuration")
+    return list(hosts)
+
+
+def mapping_for(cwd: Path, config: Path) -> tuple[list[str], Path, Path] | None:
     if not config.exists():
         return None
     result = subprocess.run(
@@ -325,15 +341,13 @@ def mapping_for(cwd: Path, config: Path) -> tuple[str, Path, Path] | None:
     for entry in settings.get("repos", []):
         if local is None or Path(entry["local"]).resolve() != local:
             continue
-        host = entry.get("host")
-        if not host or host == "local":
+        if not entry.get("hosts") and entry.get("host") in {None, "", "local"}:
             return None
+        hosts = entry_hosts(entry)
         remote = Path(entry["remote"])
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", host):
-            raise ValueError("Invalid SSH host alias in remote agent configuration")
         if not remote.is_absolute() or ".." in remote.parts or "\0" in str(remote):
             raise ValueError("Remote checkout must be an absolute normalized path")
-        return host, remote, cwd.relative_to(local)
+        return hosts, remote, cwd.relative_to(local)
     roots = sorted(
         settings.get("roots", []),
         key=lambda entry: len(Path(entry["local"]).parts),
@@ -352,13 +366,11 @@ def mapping_for(cwd: Path, config: Path) -> tuple[str, Path, Path] | None:
             Path(excluded).resolve() == project for excluded in entry.get("exclude", [])
         ):
             continue
-        host, remote = entry["host"], Path(entry["remote"])
-        if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", host):
-            raise ValueError("Invalid SSH host alias in remote agent configuration")
+        hosts, remote = entry_hosts(entry), Path(entry["remote"])
         if not remote.is_absolute() or ".." in remote.parts or "\0" in str(remote):
             raise ValueError("Remote checkout must be an absolute normalized path")
         return (
-            host,
+            hosts,
             remote / project.relative_to(root) / ".checkout",
             cwd.relative_to(project),
         )
@@ -406,7 +418,8 @@ def transport_command(
     ]
 
 
-def server_available(host: str) -> bool:
+def probe(host: str, command: str) -> str | None:
+    """Output of a bounded, prompt-free SSH command, or None if it failed."""
     try:
         with subprocess.Popen(
             [
@@ -420,15 +433,17 @@ def server_available(host: str) -> bool:
                 "ConnectionAttempts=1",
                 "--",
                 host,
-                "true",
+                command,
             ],
             stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,
+            text=True,
             start_new_session=True,
         ) as process:
             try:
-                return process.wait(timeout=SSH_PROBE_TIMEOUT) == 0
+                output, _ = process.communicate(timeout=SSH_PROBE_TIMEOUT)
+                return output if process.returncode == 0 else None
             except subprocess.TimeoutExpired:
                 # ProxyJump children must not outlive the bounded probe.
                 try:
@@ -436,9 +451,190 @@ def server_available(host: str) -> bool:
                 except ProcessLookupError:
                     pass
                 process.wait()
-                return False
+                return None
     except OSError:
-        return False
+        return None
+
+
+def server_available(host: str) -> bool:
+    return probe(host, "true") is not None
+
+
+@dataclass(frozen=True)
+class Capacity:
+    available_mib: int
+    load_per_cpu: float
+    checkout: bool
+    conversation: bool
+
+    @property
+    def rank(self) -> tuple[bool, bool, int]:
+        return (
+            self.available_mib >= MIN_AVAILABLE_MIB,
+            self.load_per_cpu <= MAX_LOAD_PER_CPU,
+            self.available_mib,
+        )
+
+
+def has_conversation(client: str, session: str) -> bool:
+    if client == "claude":
+        root = (
+            Path(os.environ.get("CLAUDE_CONFIG_DIR", str(Path.home() / ".claude")))
+            / "projects"
+        )
+        return any(root.glob(f"*/{session}.jsonl"))
+    root = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex")))
+    return any(
+        any((root / directory).rglob(f"*{session}.jsonl"))
+        for directory in ("sessions", "archived_sessions")
+    )
+
+
+def local_capacity(remote: Path, client: str, session: str) -> Capacity:
+    meminfo = dict(
+        line.split(":", 1) for line in Path("/proc/meminfo").read_text().splitlines()
+    )
+    return Capacity(
+        available_mib=int(meminfo["MemAvailable"].split()[0]) // 1024,
+        load_per_cpu=round(os.getloadavg()[0] / (os.cpu_count() or 1), 2),
+        checkout=(remote / ".git").is_dir(),
+        conversation=bool(
+            SESSION_ID.fullmatch(session) and has_conversation(client, session)
+        ),
+    )
+
+
+def host_capacity(
+    host: str, remote: Path, client: str, session: str
+) -> Capacity | None:
+    output = probe(
+        host,
+        'exec "$HOME/.local/bin/homelab-agent" '
+        + shlex.join(["--capacity", str(remote), client, session]),
+    )
+    try:
+        return Capacity(**json.loads(output)) if output else None
+    except (TypeError, ValueError):
+        return None
+
+
+def resumed_session(client: str, args: list[str]) -> str | None:
+    """The conversation ID being resumed, "" for a picker or latest, else None."""
+    if client == "codex":
+        resuming = bool(args) and args[0] in {"resume", "fork"}
+    else:
+        resuming = any(
+            arg in {"-r", "--resume", "-c", "--continue"} or arg.startswith("--resume=")
+            for arg in args
+        )
+    if not resuming:
+        return None
+    return next((m[0] for arg in args if (m := SESSION_ID.search(arg))), "")
+
+
+def choose_host(
+    hosts: list[str],
+    capacities: dict[str, Capacity | None],
+    session: str | None,
+    last: str | None,
+    seedable: bool,
+) -> tuple[str | None, str]:
+    """Pick a host, or None with the reason no host is safe to use."""
+    reachable = {host: c for host in hosts if (c := capacities.get(host)) is not None}
+    if not reachable:
+        return None, "no server is reachable"
+    if session is not None:
+        for host, capacity in reachable.items():
+            if capacity.conversation:
+                return host, "it has that conversation"
+        home = last if last in hosts else hosts[0]
+        if home not in reachable:
+            return None, f"{home}, which was used last, is unreachable"
+        return home, "it was used last in this project"
+    candidates = {host: c for host, c in reachable.items() if c.checkout}
+    if not candidates:
+        # An unreachable host may hold this project's only server copy.
+        if not seedable or len(reachable) < len(hosts):
+            missing = ", ".join(host for host in hosts if host not in reachable)
+            return None, (
+                f"the project may already be on {missing}, which is unreachable"
+                if missing
+                else "no server has this checkout"
+            )
+        candidates = reachable
+    best = max(candidates, key=lambda host: candidates[host].rank)
+    if len(candidates) == 1 and len(hosts) > 1:
+        reason = "the only reachable server with this project"
+    else:
+        reason = "most room"
+    return best, reason
+
+
+def place(
+    hosts: list[str], remote: Path, client: str, args: list[str], seedable: bool
+) -> str | None:
+    forced = os.environ.get("HOMELAB_AGENT_HOST")
+    if forced:
+        if forced not in hosts:
+            raise ValueError(f"HOMELAB_AGENT_HOST must be one of: {', '.join(hosts)}")
+        hosts = [forced]
+    if len(hosts) == 1:
+        return hosts[0] if server_available(hosts[0]) else None
+    session = resumed_session(client, args)
+    with ThreadPoolExecutor(len(hosts)) as pool:
+        found = pool.map(
+            lambda host: host_capacity(host, remote, client, session or "-"), hosts
+        )
+        capacities = dict(zip(hosts, found))
+    state = (
+        Path(os.environ.get("XDG_STATE_HOME", str(Path.home() / ".local/state")))
+        / "homelab-agent/last-host"
+        / hashlib.sha256(f"{client}:{remote}".encode()).hexdigest()[:16]
+    )
+    last = state.read_text().strip() if state.exists() else None
+    host, reason = choose_host(hosts, capacities, session, last, seedable)
+    for name, capacity in capacities.items():
+        print(
+            f"  {name}: "
+            + (
+                f"{capacity.available_mib / 1024:.1f} GiB free, "
+                f"load {capacity.load_per_cpu:.1f} per CPU"
+                if capacity
+                else "unreachable"
+            ),
+            file=sys.stderr,
+        )
+    if host is None:
+        print(f"Not placed: {reason}.", file=sys.stderr, flush=True)
+        return None
+    print(f"Placed on {host}: {reason}.", file=sys.stderr, flush=True)
+    chosen = capacities[host]
+    if chosen and chosen.available_mib < MIN_AVAILABLE_MIB:
+        print(f"Warning: {host} is low on memory.", file=sys.stderr, flush=True)
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text(host + "\n")
+    return host
+
+
+def refresh(remote: Path) -> None:
+    """Fast-forward a clean checkout; leave anything else exactly as it is."""
+    git = ["git", "-C", str(remote)]
+    status = subprocess.run(
+        [*git, "status", "--porcelain"], capture_output=True, text=True, check=False
+    )
+    if status.returncode != 0 or status.stdout.strip():
+        return
+    try:
+        subprocess.run(
+            [*git, "pull", "--quiet", "--ff-only"],
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            timeout=SSH_PROBE_TIMEOUT - 2,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        pass
 
 
 def claude_trusted(*directories: Path) -> bool:
@@ -522,6 +718,12 @@ def main(argv: list[str] | None = None) -> None:
             sys.exit(0)
         receive_seed(remote, sys.stdin.buffer)
         return
+    if len(argv) == 4 and argv[0] == "--capacity" and argv[2] in CLIENTS:
+        print(json.dumps(asdict(local_capacity(Path(argv[1]), argv[2], argv[3]))))
+        return
+    if len(argv) == 2 and argv[0] == "--refresh":
+        refresh(Path(argv[1]))
+        return
     if argv and argv[0] == "--serve":
         if len(argv) < 4 or argv[3] not in CLIENTS:
             raise ValueError(
@@ -538,24 +740,32 @@ def main(argv: list[str] | None = None) -> None:
     mapping = None if native_command(client, args) else mapping_for(Path.cwd(), config)
     if mapping is None:
         os.execvp(client, [client, *args])
-    host, remote, relative = mapping
-    if not server_available(host):
+    hosts, remote, relative = mapping
+    settings = json.loads(config.read_text()) if config.exists() else {}
+    seedable = any(
+        Path.cwd().resolve().is_relative_to(Path(entry["local"]).resolve())
+        for entry in settings.get("roots", [])
+    )
+    host = place(hosts, remote, client, args, seedable)
+    if host is None:
         print(
-            f"Server {host} unavailable; running {client} locally in {Path.cwd()}. "
+            f"Server {' or '.join(hosts)} unavailable; running {client} locally in {Path.cwd()}. "
             "Server changes and conversations are not synchronized.",
             file=sys.stderr,
             flush=True,
         )
         os.execvp(client, [client, *args])
-    settings = json.loads(config.read_text()) if config.exists() else {}
-    if any(
-        Path.cwd().resolve().is_relative_to(Path(entry["local"]).resolve())
-        for entry in settings.get("roots", [])
-    ):
+    if seedable:
         local = Path.cwd().resolve()
         for _ in relative.parts:
             local = local.parent
         prepare_project(local, host, remote)
+    elif len(hosts) > 1:
+        probe(
+            host,
+            'exec "$HOME/.local/bin/homelab-agent" '
+            + shlex.join(["--refresh", str(remote)]),
+        )
     print(
         f"Remote {client}: {host}:{remote}. Laptop files are not synchronized.",
         file=sys.stderr,
