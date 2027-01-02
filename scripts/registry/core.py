@@ -2139,6 +2139,9 @@ def rewrite_consumer_digests(
         if relative in handled:
             continue
         path = root / relative
+        if not path.exists():
+            # The lock keeps a deleted manifest until the next full resolve.
+            continue
         text = path.read_text(encoding="utf-8")
         if old not in text:
             raise RegistryError(f"consumer {consumer} no longer pins {old}")

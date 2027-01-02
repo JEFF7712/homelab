@@ -2923,7 +2923,7 @@ class PromoteFirstPartyTests(unittest.TestCase):
         self.assertEqual(get.call_args.args[0], "ghcr.io")
         self.assertEqual(get.call_args.args[1], "jeff7712/rupan-dev/tags/list")
 
-    def test_discovers_gitops_consumers_and_skips_observed(self) -> None:
+    def test_discovers_gitops_consumers_and_skips_observed_and_deleted(self) -> None:
         old_digest = "sha256:" + "a" * 64
         new_digest = "sha256:" + "b" * 64
         with tempfile.TemporaryDirectory() as directory:
@@ -2939,6 +2939,7 @@ class PromoteFirstPartyTests(unittest.TestCase):
                 [
                     "gitops/websites/rupan-dev/deployment.yaml:1",
                     "observed:rupan-dev/website-deploy-xxx/web",
+                    "gitops/websites/rupan-dev/deleted.yaml:30",
                 ],
                 destination_registry="registry.rupan.dev",
                 destination_repository="apps/rupan-dev",
